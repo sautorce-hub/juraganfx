@@ -4,6 +4,7 @@ import { desc, eq } from 'drizzle-orm';
 import { db } from '../../db/index.ts';
 import {
   brokers,
+  memberships,
   notifications,
   referrals,
   userPreferences,
@@ -37,13 +38,13 @@ export function verifyTelegramInitData(
   }
   const params = new URLSearchParams(rawInitData);
   const hash = params.get('hash');
-  if (!hash) {
-    throw new Error('Missing Telegram initData hash');
+  if (!hash || !/^[a-f0-9]{64}$/i.test(hash)) {
+    throw new Error('Missing or malformed Telegram initData hash');
   }
 
   const authDate = Number(params.get('auth_date') || '0');
   const nowSec = Math.floor(Date.now() / 1000);
-  if (!authDate || nowSec - authDate > maxAgeSeconds || authDate - nowSec > 300) {
+  if (!Number.isFinite(authDate) || authDate <= 0 || nowSec - authDate > maxAgeSeconds || authDate - nowSec > 300) {
     throw new Error('Telegram authentication request has expired');
   }
 
@@ -70,15 +71,16 @@ export function verifyTelegramInitData(
     throw new Error('Missing Telegram user payload');
   }
   const parsedUser = JSON.parse(userJson) as VerifiedTelegramUser & { id: number | string };
-  if (!parsedUser.id) {
+  const normalizedId = parsedUser?.id !== undefined && parsedUser?.id !== null ? String(parsedUser.id).trim() : '';
+  if (!/^\d+$/.test(normalizedId)) {
     throw new Error('Invalid Telegram user ID');
   }
 
   return {
     user: {
-      id: String(parsedUser.id),
+      id: normalizedId,
       username: parsedUser.username,
-      first_name: parsedUser.first_name || 'Trader',
+      first_name: (parsedUser.first_name || 'Trader').trim() || 'Trader',
       last_name: parsedUser.last_name,
       photo_url: parsedUser.photo_url,
       language_code: parsedUser.language_code,
@@ -105,7 +107,7 @@ export async function upsertTelegramUser(verified: VerifiedTelegramUser, startPa
       let referredByUserId: number | null = null;
       let cleanRefCode = '';
 
-      if (startParam && startParam.startsWith('ref_')) {
+      if (startParam && startParam.toLowerCase().startsWith('ref_')) {
         cleanRefCode = startParam.slice(4).trim().toUpperCase();
         if (cleanRefCode) {
           const [referrer] = await tx
@@ -118,6 +120,11 @@ export async function upsertTelegramUser(verified: VerifiedTelegramUser, startPa
         }
       }
 
+      const [bronzeTier] = await tx
+        .select()
+        .from(memberships)
+        .where(eq(memberships.tier, 'bronze'));
+
       const [created] = await tx
         .insert(users)
         .values({
@@ -128,7 +135,7 @@ export async function upsertTelegramUser(verified: VerifiedTelegramUser, startPa
           photoUrl: verified.photo_url ?? null,
           referralCode: generateReferralCode(verified.id),
           referredByUserId,
-          membershipId: 1,
+          membershipId: bronzeTier?.id ?? 1,
         })
         .returning();
 

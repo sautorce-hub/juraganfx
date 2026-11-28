@@ -947,6 +947,7 @@ export function ProfileTab({
   lang,
   currency,
   onPrefChange,
+  onProfileUpdated,
   onNavigate,
   onLogout,
 }: {
@@ -954,15 +955,56 @@ export function ProfileTab({
   lang: Lang;
   currency: DisplayCurrency;
   onPrefChange: (patch: Record<string, unknown>) => Promise<void>;
+  onProfileUpdated?: () => Promise<void>;
   onNavigate?: (view: MiniAppView) => void;
   onLogout: () => void;
 }) {
   const [delMsg, setDelMsg] = useState('');
+  const [contactEmail, setContactEmail] = useState(data.user.email || '');
+  const [contactPhone, setContactPhone] = useState(data.user.phone || '');
+  const [contactSaving, setContactSaving] = useState(false);
+  const [contactStatus, setContactStatus] = useState<{ ok: boolean; text: string } | null>(null);
   const prefs = data.preferences;
+
+  useEffect(() => {
+    setContactEmail(data.user.email || '');
+    setContactPhone(data.user.phone || '');
+  }, [data.user.email, data.user.phone]);
 
   const requestDeletion = async () => {
     const res = await apiRequest<{ message: string }>('/api/profile/deletion-request', { method: 'POST' });
     setDelMsg(res.message);
+  };
+
+  const saveContact = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setContactStatus(null);
+    setContactSaving(true);
+    try {
+      await apiRequest('/api/profile/contact', {
+        method: 'PATCH',
+        body: JSON.stringify({
+          email: contactEmail.trim(),
+          phone: contactPhone.trim(),
+        }),
+      });
+      hapticResult('success');
+      setContactStatus({
+        ok: true,
+        text: lang === 'id' ? 'Kontak profil tersimpan.' : 'Profile contact saved.',
+      });
+      if (onProfileUpdated) {
+        await onProfileUpdated();
+      }
+    } catch (err) {
+      hapticResult('error');
+      setContactStatus({
+        ok: false,
+        text: err instanceof Error ? err.message : 'Gagal menyimpan kontak',
+      });
+    } finally {
+      setContactSaving(false);
+    }
   };
 
   return (
@@ -970,15 +1012,30 @@ export function ProfileTab({
       <div className="rounded-2xl jfx-glass-gold p-4 space-y-3">
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-3.5 min-w-0">
-            <div className="w-12 h-12 rounded-full bg-[#080D15] border border-[#D4AF37]/60 flex items-center justify-center font-bold text-[#D4AF37] shrink-0">
-              {data.user.firstName.slice(0, 2).toUpperCase()}
-            </div>
+            {data.user.photoUrl ? (
+              <img
+                src={data.user.photoUrl}
+                alt={data.user.firstName}
+                referrerPolicy="no-referrer"
+                className="w-12 h-12 rounded-full object-cover border border-[#D4AF37]/60 shrink-0"
+              />
+            ) : (
+              <div className="w-12 h-12 rounded-full bg-[#080D15] border border-[#D4AF37]/60 flex items-center justify-center font-bold text-[#D4AF37] shrink-0">
+                {data.user.firstName.slice(0, 2).toUpperCase()}
+              </div>
+            )}
             <div className="min-w-0">
               <div className="text-sm font-bold text-[#F8FAFC] truncate">
                 {data.user.firstName} {data.user.lastName || ''}
               </div>
               <div className="text-xs text-[#94A3B8] flex items-center gap-1.5 flex-wrap">
-                <span>{data.user.username ? `@${data.user.username}` : 'Web Account'}</span>
+                <span>
+                  {data.user.username
+                    ? `@${data.user.username}`
+                    : data.user.telegramId && !data.isDevPreview
+                    ? `TG #${data.user.telegramId}`
+                    : 'AI Studio Preview'}
+                </span>
                 <span>·</span>
                 <span
                   className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${getVipBadgeStyle(
@@ -987,6 +1044,11 @@ export function ProfileTab({
                 >
                   {data.user.membershipTier} VIP
                 </span>
+                {!data.isDevPreview && (
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[#10B981]/15 border border-[#10B981]/30 text-[#10B981]">
+                    Telegram Verified
+                  </span>
+                )}
               </div>
             </div>
           </div>
@@ -1030,6 +1092,67 @@ export function ProfileTab({
           )}
         </div>
       </div>
+
+      {/* Optional Contact Information (Email & Phone) */}
+      <form onSubmit={saveContact} className="rounded-2xl bg-[#17212F] border border-slate-800 p-4 space-y-3 text-xs">
+        <div>
+          <div className="font-semibold text-[#F8FAFC]">
+            {lang === 'id' ? 'Informasi Kontak Tambahan (Opsional)' : 'Optional Contact Information'}
+          </div>
+          <p className="text-[11px] text-[#94A3B8] mt-0.5">
+            {lang === 'id'
+              ? 'Email dan nomor WhatsApp bersifat opsional dan dapat dilengkapi kapan saja untuk verifikasi penarikan dana.'
+              : 'Email and phone number are optional and can be added anytime for withdrawal compliance.'}
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <div>
+            <label className="block text-[11px] text-[#94A3B8] mb-1">Email</label>
+            <input
+              type="email"
+              value={contactEmail}
+              disabled={Boolean(data.isDevPreview)}
+              onChange={(e) => setContactEmail(e.target.value)}
+              placeholder="trader@contoh.com"
+              className="w-full rounded-xl bg-[#080D15] border border-slate-700 px-3 py-2 text-xs text-[#F8FAFC] disabled:opacity-50"
+            />
+          </div>
+          <div>
+            <label className="block text-[11px] text-[#94A3B8] mb-1">
+              {lang === 'id' ? 'No. Telepon / WhatsApp' : 'Phone / WhatsApp'}
+            </label>
+            <input
+              type="tel"
+              value={contactPhone}
+              disabled={Boolean(data.isDevPreview)}
+              onChange={(e) => setContactPhone(e.target.value)}
+              placeholder="+62 812..."
+              className="w-full rounded-xl bg-[#080D15] border border-slate-700 px-3 py-2 text-xs text-[#F8FAFC] disabled:opacity-50"
+            />
+          </div>
+        </div>
+
+        {contactStatus && (
+          <p className={`text-[11px] ${contactStatus.ok ? 'text-[#10B981]' : 'text-[#EF4444]'}`}>
+            {contactStatus.text}
+          </p>
+        )}
+
+        <button
+          type="submit"
+          disabled={contactSaving || Boolean(data.isDevPreview)}
+          className="px-4 py-2 rounded-xl bg-[#D4AF37]/20 border border-[#D4AF37]/50 text-[#F3D97E] font-semibold hover:bg-[#D4AF37]/30 disabled:opacity-50"
+        >
+          {contactSaving
+            ? lang === 'id'
+              ? 'Menyimpan...'
+              : 'Saving...'
+            : lang === 'id'
+            ? 'Simpan Kontak'
+            : 'Save Contact Info'}
+        </button>
+      </form>
 
       {/* Language & Currency */}
       <div className="rounded-2xl bg-[#17212F] border border-slate-800 p-4 space-y-3 text-xs">
@@ -1118,7 +1241,15 @@ export function ProfileTab({
         className="w-full h-11 rounded-xl bg-[#17212F] border border-slate-700 text-xs font-semibold text-[#F8FAFC] flex items-center justify-center gap-2"
       >
         <LogOut className="w-4 h-4 text-[#EF4444]" />
-        <span>{lang === 'id' ? 'Keluar Sesi' : 'Sign Out'}</span>
+        <span>
+          {data.isDevPreview
+            ? lang === 'id'
+              ? 'Keluar Mode Preview'
+              : 'Exit Preview Mode'
+            : lang === 'id'
+            ? 'Segarkan Sesi Telegram'
+            : 'Refresh Telegram Session'}
+        </span>
       </button>
     </div>
   );

@@ -81,7 +81,11 @@ traderRouter.get('/public/landing', async (_req, res, next) => {
     const botUsername = process.env.TELEGRAM_BOT_USERNAME?.trim() || '';
     const appShortName = process.env.TELEGRAM_MINI_APP_SHORT_NAME?.trim() || '';
     const telegramMiniAppUrl =
-      botUsername && appShortName ? `https://t.me/${botUsername}/${appShortName}` : null;
+      botUsername && appShortName
+        ? `https://t.me/${botUsername}/${appShortName}`
+        : botUsername
+        ? `https://t.me/${botUsername}`
+        : null;
 
     const rateInfo = await getLatestUsdToIdrRate();
 
@@ -94,6 +98,7 @@ traderRouter.get('/public/landing', async (_req, res, next) => {
       articles: featuredArticles,
       promotions: activePromos,
       telegramMiniAppUrl,
+      telegramBotUrl: telegramMiniAppUrl,
       exchangeRate: rateInfo,
     });
   } catch (err) {
@@ -176,24 +181,47 @@ traderRouter.get('/dashboard', requireUserAuth, async (req: AuthenticatedRequest
         : { ...sig, locked: false }
     );
 
+    const isDevPreview = Boolean(req.isDevPreview);
+    const safeWallet = isDevPreview
+      ? {
+          id: wallet?.id || 0,
+          availableBalance: '0.000000',
+          pendingBalance: '0.000000',
+          reservedBalance: '0.000000',
+          lifetimeCashback: '0.000000',
+          totalWithdrawn: '0.000000',
+        }
+      : wallet;
+
     res.json({
+      isDevPreview,
       user: {
         id: req.user!.id,
+        telegramId: req.user!.telegramId,
         firstName: req.user!.firstName,
         lastName: req.user!.lastName,
         username: req.user!.username,
         photoUrl: req.user!.photoUrl,
+        email: req.user!.email,
+        phone: req.user!.phone,
         referralCode: req.user!.referralCode,
         membershipTier: vipSummary.currentTier?.name || 'Bronze',
       },
       preferences: prefs,
-      wallet,
-      stats: {
-        verifiedVolumeLots: formatDec(totalVerifiedLotsUnits),
-        totalTradingAccounts: accounts.length,
-        verifiedTradingAccounts: accounts.filter((a) => a.status === 'verified').length,
-        totalReferrals: userRefs.length,
-      },
+      wallet: safeWallet,
+      stats: isDevPreview
+        ? {
+            verifiedVolumeLots: '0.000000',
+            totalTradingAccounts: 0,
+            verifiedTradingAccounts: 0,
+            totalReferrals: 0,
+          }
+        : {
+            verifiedVolumeLots: formatDec(totalVerifiedLotsUnits),
+            totalTradingAccounts: accounts.length,
+            verifiedTradingAccounts: accounts.filter((a) => a.status === 'verified').length,
+            totalReferrals: userRefs.length,
+          },
       vip: {
         ...vipSummary,
         vipSignalAccess,
@@ -206,7 +234,7 @@ traderRouter.get('/dashboard', requireUserAuth, async (req: AuthenticatedRequest
         streakDay: rewardsOverview.checkin.currentStreakDay,
         activeBoosters: rewardsOverview.activeBoosters,
       },
-      cashbackSeries,
+      cashbackSeries: isDevPreview ? [] : cashbackSeries,
       brokers: activeBrokers.map((b) => ({
         ...b,
         accountTypes: acctTypes.filter((t) => t.brokerId === b.id),
@@ -243,6 +271,9 @@ traderRouter.get('/brokers', requireUserAuth, async (_req, res, next) => {
 // Trading Accounts
 traderRouter.get('/trading-accounts', requireUserAuth, async (req: AuthenticatedRequest, res, next) => {
   try {
+    if (req.isDevPreview) {
+      return res.json({ accounts: [] });
+    }
     const rows = await db
       .select()
       .from(tradingAccounts)
@@ -273,6 +304,11 @@ const registerAccountSchema = z.object({
 
 traderRouter.post('/trading-accounts', requireUserAuth, async (req: AuthenticatedRequest, res, next) => {
   try {
+    if (req.isDevPreview) {
+      return res.status(403).json({
+        error: 'Preview mode cannot access or create real trading account records. Open in Telegram to link accounts.',
+      });
+    }
     // Reject any attempt to send trading/investor passwords
     if ('password' in req.body || 'investorPassword' in req.body || 'tradingPassword' in req.body) {
       return res.status(400).json({ error: 'Never submit MT4/MT5 trading or investor passwords' });
@@ -331,6 +367,20 @@ traderRouter.post('/trading-accounts', requireUserAuth, async (req: Authenticate
 // Wallet, Ledger, Cashback History
 traderRouter.get('/wallet', requireUserAuth, async (req: AuthenticatedRequest, res, next) => {
   try {
+    if (req.isDevPreview) {
+      const rateInfo = await getLatestUsdToIdrRate();
+      return res.json({
+        wallet: {
+          id: 0,
+          availableBalance: '0.000000',
+          pendingBalance: '0.000000',
+          reservedBalance: '0.000000',
+          lifetimeCashback: '0.000000',
+          totalWithdrawn: '0.000000',
+        },
+        exchangeRate: rateInfo,
+      });
+    }
     await ensureWalletTx(db, req.user!.id);
     const [wallet] = await db.select().from(wallets).where(eq(wallets.userId, req.user!.id));
     const rateInfo = await getLatestUsdToIdrRate();
@@ -342,6 +392,9 @@ traderRouter.get('/wallet', requireUserAuth, async (req: AuthenticatedRequest, r
 
 traderRouter.get('/wallet/ledger', requireUserAuth, async (req: AuthenticatedRequest, res, next) => {
   try {
+    if (req.isDevPreview) {
+      return res.json({ entries: [], page: 1, limit: 25 });
+    }
     const category = typeof req.query.category === 'string' ? req.query.category : '';
     const search = typeof req.query.search === 'string' ? req.query.search.trim() : '';
     const from = typeof req.query.from === 'string' ? req.query.from : '';
@@ -391,6 +444,9 @@ traderRouter.get('/wallet/ledger', requireUserAuth, async (req: AuthenticatedReq
 
 traderRouter.get('/wallet/cashback-history', requireUserAuth, async (req: AuthenticatedRequest, res, next) => {
   try {
+    if (req.isDevPreview) {
+      return res.json({ transactions: [] });
+    }
     const txs = await db
       .select()
       .from(cashbackTransactions)
@@ -420,6 +476,9 @@ traderRouter.get('/payment-methods', requireUserAuth, async (_req, res, next) =>
 
 traderRouter.get('/payout-accounts', requireUserAuth, async (req: AuthenticatedRequest, res, next) => {
   try {
+    if (req.isDevPreview) {
+      return res.json({ accounts: [] });
+    }
     const accounts = await db
       .select()
       .from(userPaymentAccounts)
@@ -440,6 +499,9 @@ const payoutAccountSchema = z.object({
 
 traderRouter.post('/payout-accounts', requireUserAuth, async (req: AuthenticatedRequest, res, next) => {
   try {
+    if (req.isDevPreview) {
+      return res.status(403).json({ error: 'Preview mode cannot modify payout accounts.' });
+    }
     const input = payoutAccountSchema.parse(req.body);
     const [method] = await db
       .select()
@@ -467,6 +529,9 @@ traderRouter.post('/payout-accounts', requireUserAuth, async (req: Authenticated
 
 traderRouter.delete('/payout-accounts/:id', requireUserAuth, async (req: AuthenticatedRequest, res, next) => {
   try {
+    if (req.isDevPreview) {
+      return res.status(403).json({ error: 'Preview mode cannot modify payout accounts.' });
+    }
     const id = Number(req.params.id);
     await db
       .delete(userPaymentAccounts)
@@ -479,6 +544,9 @@ traderRouter.delete('/payout-accounts/:id', requireUserAuth, async (req: Authent
 
 traderRouter.get('/withdrawals', requireUserAuth, async (req: AuthenticatedRequest, res, next) => {
   try {
+    if (req.isDevPreview) {
+      return res.json({ withdrawals: [] });
+    }
     const rows = await db
       .select()
       .from(withdrawals)
@@ -503,6 +571,11 @@ const submitWithdrawalSchema = z.object({
 
 traderRouter.post('/withdrawals', requireUserAuth, async (req: AuthenticatedRequest, res, next) => {
   try {
+    if (req.isDevPreview) {
+      return res.status(403).json({
+        error: 'Real withdrawal requests are disabled in AI Studio Development Preview Mode.',
+      });
+    }
     const input = submitWithdrawalSchema.parse(req.body);
     const rateInfo = await getLatestUsdToIdrRate();
 
@@ -554,6 +627,11 @@ traderRouter.post('/withdrawals', requireUserAuth, async (req: AuthenticatedRequ
 
 traderRouter.post('/withdrawals/:id/cancel', requireUserAuth, async (req: AuthenticatedRequest, res, next) => {
   try {
+    if (req.isDevPreview) {
+      return res.status(403).json({
+        error: 'Real withdrawal actions are disabled in AI Studio Development Preview Mode.',
+      });
+    }
     const id = Number(req.params.id);
     const updated = await transitionWithdrawalStatus({
       withdrawalId: id,
@@ -571,6 +649,31 @@ traderRouter.post('/withdrawals/:id/cancel', requireUserAuth, async (req: Authen
 traderRouter.get('/referrals', requireUserAuth, async (req: AuthenticatedRequest, res, next) => {
   try {
     const userId = req.user!.id;
+    const botUsername = process.env.TELEGRAM_BOT_USERNAME?.trim() || 'BOT_USERNAME';
+    const shortName = process.env.TELEGRAM_MINI_APP_SHORT_NAME?.trim() || 'APP_SHORT_NAME';
+    const referralUrl = `https://t.me/${botUsername}/${shortName}?startapp=ref_${req.user!.referralCode}`;
+    const qrDataUrl = await QRCode.toDataURL(referralUrl, {
+      color: { dark: '#D4AF37', light: '#080D15' },
+      margin: 2,
+      width: 240,
+    });
+
+    if (req.isDevPreview) {
+      return res.json({
+        referralCode: req.user!.referralCode,
+        referralUrl,
+        telegramConfigured: Boolean(process.env.TELEGRAM_BOT_USERNAME && process.env.TELEGRAM_MINI_APP_SHORT_NAME),
+        qrDataUrl,
+        stats: {
+          totalReferred: 0,
+          verifiedReferred: 0,
+          totalRewardUsd: '0.00',
+        },
+        referrals: [],
+        rewards: [],
+      });
+    }
+
     const refs = await db
       .select()
       .from(referrals)
@@ -582,15 +685,6 @@ traderRouter.get('/referrals', requireUserAuth, async (req: AuthenticatedRequest
       .from(referralRewards)
       .where(eq(referralRewards.referrerUserId, userId))
       .orderBy(desc(referralRewards.createdAt));
-
-    const botUsername = process.env.TELEGRAM_BOT_USERNAME?.trim() || 'BOT_USERNAME';
-    const shortName = process.env.TELEGRAM_MINI_APP_SHORT_NAME?.trim() || 'APP_SHORT_NAME';
-    const referralUrl = `https://t.me/${botUsername}/${shortName}?startapp=ref_${req.user!.referralCode}`;
-    const qrDataUrl = await QRCode.toDataURL(referralUrl, {
-      color: { dark: '#D4AF37', light: '#080D15' },
-      margin: 2,
-      width: 240,
-    });
 
     const totalRewardUsd = rewards.reduce(
       (sum, r) => (r.status === 'credited' ? sum + Number(r.rewardUsd) : sum),
@@ -796,8 +890,11 @@ traderRouter.get('/memberships', requireUserAuth, async (_req, res, next) => {
   }
 });
 
-traderRouter.get('/leaderboard', requireUserAuth, async (_req, res, next) => {
+traderRouter.get('/leaderboard', requireUserAuth, async (req: AuthenticatedRequest, res, next) => {
   try {
+    if (req.isDevPreview) {
+      return res.json({ leaderboard: [] });
+    }
     // Verified leaderboard aggregated strictly from real cashback_transactions
     const rows = await db
       .select({
@@ -1011,6 +1108,54 @@ traderRouter.patch('/profile/preferences', requireUserAuth, async (req: Authenti
   }
 });
 
+const contactSchema = z.object({
+  email: z.string().trim().email().max(160).optional().or(z.literal('')),
+  phone: z
+    .string()
+    .trim()
+    .regex(/^[+\d\s()-]{6,24}$/, 'Format nomor telepon tidak valid')
+    .optional()
+    .or(z.literal('')),
+});
+
+traderRouter.patch('/profile/contact', requireUserAuth, async (req: AuthenticatedRequest, res, next) => {
+  try {
+    if (req.isDevPreview) {
+      return res.status(403).json({ error: 'Preview mode cannot persist account contact changes.' });
+    }
+    const input = contactSchema.parse(req.body);
+    const nextEmail = input.email ? input.email.trim().toLowerCase() : null;
+    const nextPhone = input.phone ? input.phone.trim() : null;
+
+    if (nextEmail) {
+      const existing = await db.select().from(users).where(eq(users.email, nextEmail));
+      if (existing.some((u) => u.id !== req.user!.id)) {
+        return res.status(409).json({ error: 'Email sudah digunakan oleh akun lain' });
+      }
+    }
+
+    const [updated] = await db
+      .update(users)
+      .set({
+        email: nextEmail,
+        phone: nextPhone,
+        updatedAt: new Date(),
+      })
+      .where(eq(users.id, req.user!.id))
+      .returning();
+
+    res.json({
+      user: {
+        id: updated.id,
+        email: updated.email,
+        phone: updated.phone,
+      },
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
 traderRouter.post('/profile/deletion-request', requireUserAuth, async (req: AuthenticatedRequest, res, next) => {
   try {
     await db
@@ -1045,6 +1190,9 @@ traderRouter.get('/rewards', requireUserAuth, async (req: AuthenticatedRequest, 
 
 traderRouter.post('/rewards/checkin', requireUserAuth, async (req: AuthenticatedRequest, res, next) => {
   try {
+    if (req.isDevPreview) {
+      return res.status(403).json({ error: 'Preview mode cannot modify reward balances.' });
+    }
     const result = await performDailyCheckin(req.user!.id);
     res.status(201).json(result);
   } catch (err) {
@@ -1054,6 +1202,9 @@ traderRouter.post('/rewards/checkin', requireUserAuth, async (req: Authenticated
 
 traderRouter.post('/rewards/missions/:code/track-share', requireUserAuth, async (req: AuthenticatedRequest, res, next) => {
   try {
+    if (req.isDevPreview) {
+      return res.status(403).json({ error: 'Preview mode cannot modify mission progress.' });
+    }
     const overview = await trackShareMission(req.user!.id, String(req.params.code));
     res.json({ overview });
   } catch (err) {
@@ -1063,6 +1214,9 @@ traderRouter.post('/rewards/missions/:code/track-share', requireUserAuth, async 
 
 traderRouter.post('/rewards/missions/:code/claim', requireUserAuth, async (req: AuthenticatedRequest, res, next) => {
   try {
+    if (req.isDevPreview) {
+      return res.status(403).json({ error: 'Preview mode cannot claim rewards.' });
+    }
     const result = await claimMissionReward(req.user!.id, String(req.params.code));
     res.json(result);
   } catch (err) {
@@ -1072,6 +1226,9 @@ traderRouter.post('/rewards/missions/:code/claim', requireUserAuth, async (req: 
 
 traderRouter.post('/rewards/store/redeem', requireUserAuth, async (req: AuthenticatedRequest, res, next) => {
   try {
+    if (req.isDevPreview) {
+      return res.status(403).json({ error: 'Preview mode cannot redeem rewards or credit USD balance.' });
+    }
     const { itemId } = z.object({ itemId: z.number().int().positive() }).parse(req.body);
     const result = await redeemStoreItem(req.user!.id, itemId);
     res.status(201).json(result);

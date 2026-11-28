@@ -1,12 +1,9 @@
-import crypto from 'node:crypto';
 import { Router } from 'express';
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '../../db/index.ts';
 import {
-  appSettings,
-  notifications,
-  referrals,
+  memberships,
   userPreferences,
   userSessions,
   users,
@@ -14,22 +11,49 @@ import {
 import { AuthenticatedRequest, requireUserAuth } from '../middleware/auth.ts';
 import { ensureWalletTx } from '../services/ledger.ts';
 import { upsertTelegramUser, verifyTelegramInitData } from '../services/telegram.ts';
-import { hashPassword, hashToken, signSessionToken, verifyPassword } from '../utils/crypto.ts';
+import { hashToken, signSessionToken } from '../utils/crypto.ts';
 
 export const authRouter = Router();
 
-const telegramAuthSchema = z.object({
-  initData: z.string().min(10),
+function getPublicBotLinks() {
+  const botUsername = process.env.TELEGRAM_BOT_USERNAME?.trim() || '';
+  const shortName = process.env.TELEGRAM_MINI_APP_SHORT_NAME?.trim() || '';
+  const telegramBotUrl =
+    botUsername && shortName
+      ? `https://t.me/${botUsername}/${shortName}`
+      : botUsername
+      ? `https://t.me/${botUsername}`
+      : null;
+
+  return {
+    telegramBotUrl,
+    telegramBotUsername: botUsername || null,
+    telegramMiniAppShortName: shortName || null,
+    devPreviewEnabled: process.env.NODE_ENV !== 'production',
+  };
+}
+
+// Public non-secret auth discovery for Telegram Mini App client
+authRouter.get('/config', (_req, res) => {
+  res.json(getPublicBotLinks());
 });
 
-authRouter.post('/telegram', async (req, res, next) => {
+const telegramAuthSchema = z.object({
+  initData: z.string().min(10).max(8192),
+});
+
+authRouter.post('/telegram', async (req, res) => {
   try {
     const { initData } = telegramAuthSchema.parse(req.body);
     const botToken = process.env.TELEGRAM_BOT_TOKEN?.trim() || '';
     const verified = verifyTelegramInitData(initData, botToken);
     const { user, isNew } = await upsertTelegramUser(verified.user, verified.startParam);
 
-    const token = signSessionToken({ kind: 'user', userId: user.id });
+    if (user.isBanned) {
+      return res.status(403).json({ error: 'Account unavailable or suspended' });
+    }
+
+    const token = signSessionToken({ kind: 'user', userId: user.id, authSource: 'telegram' });
     await db.insert(userSessions).values({
       userId: user.id,
       tokenHash: hashToken(token),
@@ -42,6 +66,7 @@ authRouter.post('/telegram', async (req, res, next) => {
     res.json({
       token,
       isNew,
+      isDevPreview: false,
       user: {
         id: user.id,
         telegramId: user.telegramId,
@@ -49,6 +74,8 @@ authRouter.post('/telegram', async (req, res, next) => {
         firstName: user.firstName,
         lastName: user.lastName,
         photoUrl: user.photoUrl,
+        email: user.email,
+        phone: user.phone,
         referralCode: user.referralCode,
       },
     });
@@ -61,161 +88,81 @@ authRouter.post('/telegram', async (req, res, next) => {
   }
 });
 
-const browserRegisterSchema = z.object({
-  email: z.string().email(),
-  password: z.string().min(8).max(128),
-  firstName: z.string().min(1).max(60),
-  lastName: z.string().max(60).optional(),
-  referralCode: z.string().max(24).optional(),
-});
-
-authRouter.post('/browser/register', async (req, res, next) => {
+// Development-only sandbox preview session for Google AI Studio (strictly disabled in production)
+authRouter.post('/dev-preview', async (req, res, next) => {
   try {
-    const [setting] = await db
-      .select()
-      .from(appSettings)
-      .where(eq(appSettings.key, 'allow_browser_fallback_login'));
-    if (setting && setting.value === 'false') {
-      return res.status(403).json({ error: 'Browser registration is disabled by administrator' });
+    if (process.env.NODE_ENV === 'production') {
+      return res.status(403).json({
+        error: 'Development preview mode is strictly disabled in production. Please open Juragan FX via Telegram.',
+      });
     }
 
-    const input = browserRegisterSchema.parse(req.body);
-    const emailLower = input.email.trim().toLowerCase();
+    const sandboxUser = await db.transaction(async (tx) => {
+      const existing = await tx
+        .select()
+        .from(users)
+        .where(eq(users.telegramId, 'dev_preview_sandbox'));
 
-    const existing = await db.select().from(users).where(eq(users.email, emailLower));
-    if (existing.length > 0) {
-      return res.status(409).json({ error: 'An account with this email already exists' });
-    }
-
-    const passwordHash = hashPassword(input.password);
-    const refCode = `JFX${crypto.randomBytes(4).toString('hex').slice(0, 7).toUpperCase()}`;
-
-    const created = await db.transaction(async (tx) => {
-      let referredByUserId: number | null = null;
-      let normalizedRef = '';
-      if (input.referralCode) {
-        normalizedRef = input.referralCode.replace(/^ref_/i, '').trim().toUpperCase();
-        const [refUser] = await tx.select().from(users).where(eq(users.referralCode, normalizedRef));
-        if (refUser) {
-          referredByUserId = refUser.id;
-        }
+      if (existing[0]) {
+        await ensureWalletTx(tx, existing[0].id);
+        return existing[0];
       }
 
-      const [user] = await tx
+      const [bronzeTier] = await tx
+        .select()
+        .from(memberships)
+        .where(eq(memberships.tier, 'bronze'));
+
+      const [created] = await tx
         .insert(users)
         .values({
-          email: emailLower,
-          passwordHash,
-          firstName: input.firstName.trim(),
-          lastName: input.lastName?.trim() || null,
-          referralCode: refCode,
-          referredByUserId,
-          membershipId: 1,
+          telegramId: 'dev_preview_sandbox',
+          username: 'aistudio_preview',
+          firstName: 'Preview',
+          lastName: 'Trader',
+          referralCode: 'JFXPREVIEW',
+          membershipId: bronzeTier?.id ?? 1,
         })
         .returning();
 
       await tx.insert(userPreferences).values({
-        userId: user.id,
+        userId: created.id,
         language: 'id',
         currency: 'USD',
       });
 
-      await ensureWalletTx(tx, user.id);
-
-      if (referredByUserId) {
-        await tx
-          .insert(referrals)
-          .values({
-            referrerUserId: referredByUserId,
-            referredUserId: user.id,
-            referralCode: normalizedRef,
-            status: 'registered',
-          })
-          .onConflictDoNothing();
-      }
-
-      await tx.insert(notifications).values({
-        userId: user.id,
-        title: 'Selamat Datang di Juragan FX',
-        body: 'Akun web Anda berhasil dibuat. Hubungkan akun trading Exness atau HFM Anda untuk verifikasi.',
-        category: 'registration',
-      });
-
-      return user;
+      await ensureWalletTx(tx, created.id);
+      return created;
     });
 
-    const token = signSessionToken({ kind: 'user', userId: created.id });
+    const token = signSessionToken(
+      { kind: 'user', userId: sandboxUser.id, authSource: 'dev_preview', isDevPreview: true },
+      3600 * 12
+    );
+
     await db.insert(userSessions).values({
-      userId: created.id,
+      userId: sandboxUser.id,
       tokenHash: hashToken(token),
-      authSource: 'browser',
+      authSource: 'dev_preview',
       ipAddress: req.ip || null,
       userAgent: req.get('user-agent') || null,
-      expiresAt: new Date(Date.now() + 7 * 86400 * 1000),
-    });
-
-    res.status(201).json({
-      token,
-      user: {
-        id: created.id,
-        email: created.email,
-        firstName: created.firstName,
-        lastName: created.lastName,
-        referralCode: created.referralCode,
-      },
-    });
-  } catch (err) {
-    next(err);
-  }
-});
-
-const browserLoginSchema = z.object({
-  email: z.string().email(),
-  password: z.string().min(1),
-});
-
-authRouter.post('/browser/login', async (req, res, next) => {
-  try {
-    const [setting] = await db
-      .select()
-      .from(appSettings)
-      .where(eq(appSettings.key, 'allow_browser_fallback_login'));
-    if (setting && setting.value === 'false') {
-      return res.status(403).json({ error: 'Browser login is disabled by administrator' });
-    }
-
-    const input = browserLoginSchema.parse(req.body);
-    const emailLower = input.email.trim().toLowerCase();
-    const [user] = await db.select().from(users).where(eq(users.email, emailLower));
-
-    if (!user || !user.passwordHash || !verifyPassword(input.password, user.passwordHash)) {
-      return res.status(401).json({ error: 'Invalid email or password' });
-    }
-    if (user.isBanned) {
-      return res.status(403).json({ error: 'Account is suspended' });
-    }
-
-    const token = signSessionToken({ kind: 'user', userId: user.id });
-    await db.insert(userSessions).values({
-      userId: user.id,
-      tokenHash: hashToken(token),
-      authSource: 'browser',
-      ipAddress: req.ip || null,
-      userAgent: req.get('user-agent') || null,
-      expiresAt: new Date(Date.now() + 7 * 86400 * 1000),
+      expiresAt: new Date(Date.now() + 12 * 3600 * 1000),
     });
 
     res.json({
       token,
+      isNew: false,
+      isDevPreview: true,
       user: {
-        id: user.id,
-        email: user.email,
-        telegramId: user.telegramId,
-        username: user.username,
-        firstName: user.firstName,
-        lastName: user.lastName,
-        photoUrl: user.photoUrl,
-        referralCode: user.referralCode,
+        id: sandboxUser.id,
+        telegramId: sandboxUser.telegramId,
+        username: sandboxUser.username,
+        firstName: sandboxUser.firstName,
+        lastName: sandboxUser.lastName,
+        photoUrl: sandboxUser.photoUrl,
+        email: sandboxUser.email,
+        phone: sandboxUser.phone,
+        referralCode: sandboxUser.referralCode,
       },
     });
   } catch (err) {
@@ -231,9 +178,11 @@ authRouter.get('/me', requireUserAuth, async (req: AuthenticatedRequest, res, ne
       .from(userPreferences)
       .where(eq(userPreferences.userId, u.id));
     res.json({
+      isDevPreview: Boolean(req.isDevPreview),
       user: {
         id: u.id,
         email: u.email,
+        phone: u.phone,
         telegramId: u.telegramId,
         username: u.username,
         firstName: u.firstName,
@@ -261,3 +210,4 @@ authRouter.post('/logout', requireUserAuth, async (req: AuthenticatedRequest, re
     next(err);
   }
 });
+

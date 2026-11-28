@@ -62,12 +62,16 @@ export interface RewardRedemptionRecord {
 }
 
 export interface DashboardPayload {
+  isDevPreview?: boolean;
   user: {
     id: number;
+    telegramId?: string | null;
     firstName: string;
     lastName: string | null;
     username: string | null;
     photoUrl: string | null;
+    email?: string | null;
+    phone?: string | null;
     referralCode: string;
     membershipTier: string;
   };

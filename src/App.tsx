@@ -1,7 +1,7 @@
 import React, { Suspense, lazy, useEffect, useState } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { JfxLogo } from './components/BrandAssets.tsx';
-import { getTelegramWebApp } from './lib/telegram.ts';
+import { isInsideTelegramApp } from './lib/telegram.ts';
 
 const LandingPage = lazy(() =>
   import('./pages/LandingPage.tsx').then((m) => ({ default: m.LandingPage }))
@@ -29,8 +29,7 @@ function resolveInitialRoute(): AppRoute {
   const path = window.location.pathname;
   if (path.startsWith('/admin')) return 'admin';
   if (path.startsWith('/app')) return 'app';
-  const tg = getTelegramWebApp();
-  if (tg?.initData) return 'app';
+  if (isInsideTelegramApp()) return 'app';
   return 'landing';
 }
 

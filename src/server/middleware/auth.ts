@@ -8,6 +8,7 @@ import { LedgerError } from '../services/ledger.ts';
 export interface AuthenticatedRequest extends Request {
   user?: typeof users.$inferSelect;
   sessionTokenHash?: string;
+  isDevPreview?: boolean;
 }
 
 export interface AdminRequest extends Request {
@@ -26,7 +27,7 @@ export async function requireUserAuth(req: AuthenticatedRequest, res: Response, 
     if (!token) {
       return res.status(401).json({ error: 'Authentication required' });
     }
-    const payload = verifySessionToken<{ kind: string; userId: number }>(token);
+    const payload = verifySessionToken<{ kind: string; userId: number; isDevPreview?: boolean }>(token);
     if (!payload || payload.kind !== 'user' || !payload.userId) {
       return res.status(401).json({ error: 'Invalid or expired session' });
     }
@@ -41,6 +42,11 @@ export async function requireUserAuth(req: AuthenticatedRequest, res: Response, 
       return res.status(401).json({ error: 'Session expired' });
     }
 
+    const isDevPreview = session.authSource === 'dev_preview' || Boolean(payload.isDevPreview);
+    if (isDevPreview && process.env.NODE_ENV === 'production') {
+      return res.status(401).json({ error: 'Preview session is disabled in production' });
+    }
+
     const [user] = await db.select().from(users).where(eq(users.id, payload.userId));
     if (!user || user.isBanned) {
       return res.status(403).json({ error: 'Account unavailable or suspended' });
@@ -48,6 +54,7 @@ export async function requireUserAuth(req: AuthenticatedRequest, res: Response, 
 
     req.user = user;
     req.sessionTokenHash = tokenHash;
+    req.isDevPreview = isDevPreview;
     next();
   } catch (err) {
     next(err);

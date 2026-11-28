@@ -84,26 +84,45 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
     expect(() => verifyTelegramInitData(expiredRaw, token)).toThrow();
   });
 
-  it('registers Telegram users, enforces single-level referral attribution, and blocks self-referral', async () => {
-    const { user: referrer } = await upsertTelegramUser({
+  it('registers Telegram users with zero wallet, syncs profile updates, enforces single-level referral attribution, and blocks duplicate accounts/self-referral', async () => {
+    const { user: referrer, isNew: refIsNew } = await upsertTelegramUser({
       id: '100001',
       first_name: 'Referrer',
       username: 'ref_one',
     });
+    expect(refIsNew).toBe(true);
+    const [refWallet] = await db.select().from(wallets).where(eq(wallets.userId, referrer.id));
+    expect(Number(refWallet.availableBalance)).toBe(0);
 
-    // Self-referral ignored
-    const { user: selfAttempt } = await upsertTelegramUser(
-      { id: '100001', first_name: 'Referrer' },
+    // Self-referral ignored on existing user
+    const { user: selfAttempt, isNew: selfIsNew } = await upsertTelegramUser(
+      { id: '100001', first_name: 'Referrer Updated', last_name: 'Pro', username: 'ref_one_new', photo_url: 'https://t.me/i/userpic/320/ref.jpg' },
       `ref_${referrer.referralCode}`
     );
+    expect(selfIsNew).toBe(false);
+    expect(selfAttempt.id).toBe(referrer.id);
     expect(selfAttempt.referredByUserId).toBeNull();
+    expect(selfAttempt.firstName).toBe('Referrer Updated');
+    expect(selfAttempt.lastName).toBe('Pro');
+    expect(selfAttempt.username).toBe('ref_one_new');
+    expect(selfAttempt.photoUrl).toBe('https://t.me/i/userpic/320/ref.jpg');
 
-    // Valid referred user
-    const { user: invited } = await upsertTelegramUser(
+    // Valid referred user via start_param
+    const { user: invited, isNew: invIsNew } = await upsertTelegramUser(
       { id: '100002', first_name: 'Invited', username: 'invited_two' },
       `ref_${referrer.referralCode}`
     );
+    expect(invIsNew).toBe(true);
     expect(invited.referredByUserId).toBe(referrer.id);
+
+    // Re-login with different start_param must not overwrite original referral attribution
+    const { user: invitedAgain, isNew: invAgainIsNew } = await upsertTelegramUser(
+      { id: '100002', first_name: 'Invited Synced', username: 'invited_two' },
+      'ref_OTHERCODE'
+    );
+    expect(invAgainIsNew).toBe(false);
+    expect(invitedAgain.id).toBe(invited.id);
+    expect(invitedAgain.referredByUserId).toBe(referrer.id);
   });
 
   it('enforces exact BigInt fixed-point decimal math without floating point errors', () => {
@@ -262,7 +281,7 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
     expect(Number(walletAfter.reservedBalance)).toBeCloseTo(0.0, 4);
   });
 
-  it('rejects unauthenticated requests and authenticates valid Telegram initData over HTTP', async () => {
+  it('rejects unauthenticated requests, removes member email/password auth, supports Telegram auto-auth & optional contacts, and isolates dev preview', async () => {
     const app = createExpressApp();
     const server = await new Promise<import('node:http').Server>((resolve) => {
       const s = app.listen(0, '127.0.0.1', () => resolve(s));
@@ -274,6 +293,20 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
       const healthRes = await fetch(`${baseUrl}/api/health`);
       expect(healthRes.status).toBe(200);
 
+      // Public auth config must expose non-secret fields and never expose TELEGRAM_BOT_TOKEN
+      const cfgRes = await fetch(`${baseUrl}/api/auth/config`);
+      expect(cfgRes.status).toBe(200);
+      const cfgText = await cfgRes.text();
+      expect(cfgText).not.toContain(process.env.TELEGRAM_BOT_TOKEN!);
+      const cfgJson = JSON.parse(cfgText) as { devPreviewEnabled: boolean };
+      expect(cfgJson.devPreviewEnabled).toBe(true);
+
+      // Legacy manual browser auth endpoints must be removed
+      const legacyReg = await fetch(`${baseUrl}/api/auth/browser/register`, { method: 'POST' });
+      expect(legacyReg.status).toBe(404);
+      const legacyLogin = await fetch(`${baseUrl}/api/auth/browser/login`, { method: 'POST' });
+      expect(legacyLogin.status).toBe(404);
+
       const unauthWallet = await fetch(`${baseUrl}/api/wallet`);
       expect(unauthWallet.status).toBe(401);
 
@@ -282,7 +315,7 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
 
       const token = process.env.TELEGRAM_BOT_TOKEN!;
       const validRaw = buildSignedInitData(
-        { id: 77889900, first_name: 'ApiTrader', username: 'api_trader' },
+        { id: 77889900, first_name: 'ApiTrader', last_name: 'FX', username: 'api_trader' },
         token
       );
       const authRes = await fetch(`${baseUrl}/api/auth/telegram`, {
@@ -291,7 +324,7 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
         body: JSON.stringify({ initData: validRaw }),
       });
       expect(authRes.status).toBe(200);
-      const authData = (await authRes.json()) as { token: string; user: { telegramId: string } };
+      const authData = (await authRes.json()) as { token: string; user: { telegramId: string; email: string | null; phone: string | null } };
       expect(authData.token).toBeTruthy();
       expect(authData.user.telegramId).toBe('77889900');
 
@@ -299,6 +332,64 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
         headers: { Authorization: `Bearer ${authData.token}` },
       });
       expect(authedWallet.status).toBe(200);
+
+      // Optional email & phone can be updated later in Profile settings
+      const contactRes = await fetch(`${baseUrl}/api/profile/contact`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${authData.token}`,
+        },
+        body: JSON.stringify({ email: 'apitrader@example.com', phone: '+628123456789' }),
+      });
+      expect(contactRes.status).toBe(200);
+      const contactJson = (await contactRes.json()) as { user: { email: string; phone: string } };
+      expect(contactJson.user.email).toBe('apitrader@example.com');
+      expect(contactJson.user.phone).toBe('+628123456789');
+
+      // Development preview works in non-prod and blocks financial mutations
+      const previewRes = await fetch(`${baseUrl}/api/auth/dev-preview`, { method: 'POST' });
+      expect(previewRes.status).toBe(200);
+      const previewData = (await previewRes.json()) as { token: string; isDevPreview: boolean };
+      expect(previewData.isDevPreview).toBe(true);
+
+      const previewDash = await fetch(`${baseUrl}/api/dashboard`, {
+        headers: { Authorization: `Bearer ${previewData.token}` },
+      });
+      expect(previewDash.status).toBe(200);
+      const previewDashJson = (await previewDash.json()) as { isDevPreview: boolean; wallet: { availableBalance: string } };
+      expect(previewDashJson.isDevPreview).toBe(true);
+      expect(Number(previewDashJson.wallet.availableBalance)).toBe(0);
+
+      const previewWithdraw = await fetch(`${baseUrl}/api/withdrawals`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${previewData.token}`,
+        },
+        body: JSON.stringify({
+          paymentMethodId: 1,
+          accountHolderName: 'Preview',
+          accountNumber: '12345',
+          bankOrNetwork: 'BCA',
+          amountUsd: '10.00',
+        }),
+      });
+      expect(previewWithdraw.status).toBe(403);
+
+      // Dev preview must be strictly disabled when NODE_ENV === 'production'
+      const prevEnv = process.env.NODE_ENV;
+      process.env.NODE_ENV = 'production';
+      try {
+        const prodPreview = await fetch(`${baseUrl}/api/auth/dev-preview`, { method: 'POST' });
+        expect(prodPreview.status).toBe(403);
+        const prodDash = await fetch(`${baseUrl}/api/dashboard`, {
+          headers: { Authorization: `Bearer ${previewData.token}` },
+        });
+        expect(prodDash.status).toBe(401);
+      } finally {
+        process.env.NODE_ENV = prevEnv;
+      }
     } finally {
       await new Promise<void>((resolve, reject) => server.close((e) => (e ? reject(e) : resolve())));
     }

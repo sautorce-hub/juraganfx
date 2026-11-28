@@ -35,6 +35,7 @@ export const users = pgTable(
     id: serial('id').primaryKey(),
     telegramId: text('telegram_id').unique(),
     email: text('email').unique(),
+    phone: text('phone'),
     passwordHash: text('password_hash'),
     username: text('username'),
     firstName: text('first_name').notNull().default('Trader'),

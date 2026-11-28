@@ -34,6 +34,7 @@ CREATE TABLE IF NOT EXISTS users (
   id SERIAL PRIMARY KEY,
   telegram_id TEXT UNIQUE,
   email TEXT UNIQUE,
+  phone TEXT,
   password_hash TEXT,
   username TEXT,
   first_name TEXT NOT NULL DEFAULT 'Trader',
@@ -598,6 +599,7 @@ ALTER TABLE memberships ADD COLUMN IF NOT EXISTS withdrawal_priority TEXT NOT NU
 ALTER TABLE memberships ADD COLUMN IF NOT EXISTS birthday_bonus_points INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE memberships ADD COLUMN IF NOT EXISTS monthly_bonus_points INTEGER NOT NULL DEFAULT 0;
 
+ALTER TABLE users ADD COLUMN IF NOT EXISTS phone TEXT;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS vip_override_manual BOOLEAN NOT NULL DEFAULT false;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS reward_points_balance INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS reward_points_lifetime INTEGER NOT NULL DEFAULT 0;

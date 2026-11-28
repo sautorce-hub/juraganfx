@@ -21,6 +21,8 @@ export interface TelegramWebApp {
   viewportStableHeight?: number;
   isExpanded?: boolean;
   isVersionAtLeast?: (version: string) => boolean;
+  onEvent?: (eventType: string, cb: () => void) => void;
+  offEvent?: (eventType: string, cb: () => void) => void;
   ready: () => void;
   expand: () => void;
   requestFullscreen?: () => void;
@@ -62,7 +64,7 @@ export function getTelegramWebApp(): TelegramWebApp | null {
   return window.Telegram?.WebApp || null;
 }
 
-function isTgVersionAtLeast(tg: TelegramWebApp | null, minVersion: string): boolean {
+export function isTgVersionAtLeast(tg: TelegramWebApp | null, minVersion: string): boolean {
   if (!tg) return false;
   if (typeof tg.isVersionAtLeast === 'function') {
     return tg.isVersionAtLeast(minVersion);
@@ -79,6 +81,36 @@ function isTgVersionAtLeast(tg: TelegramWebApp | null, minVersion: string): bool
   return true;
 }
 
+/**
+ * Detects whether the app is genuinely running inside a Telegram Mini App WebView
+ * (Android, iOS, Desktop, macOS, WebA, WebK) rather than a standalone browser.
+ */
+export function isInsideTelegramApp(): boolean {
+  if (typeof window === 'undefined') return false;
+  const tg = getTelegramWebApp();
+  if (!tg) return false;
+  if (typeof tg.initData === 'string' && tg.initData.trim().length > 0) {
+    return true;
+  }
+  if (tg.platform && tg.platform !== 'unknown') {
+    return true;
+  }
+  if (typeof window.location?.hash === 'string' && window.location.hash.includes('tgWebAppData=')) {
+    return true;
+  }
+  return false;
+}
+
+let viewportListenerBound = false;
+
+function syncViewportCssVar(tg: TelegramWebApp) {
+  if (typeof document === 'undefined') return;
+  const h = tg.viewportStableHeight || tg.viewportHeight;
+  if (h && Number.isFinite(h)) {
+    document.documentElement.style.setProperty('--tg-viewport-stable-height', `${h}px`);
+  }
+}
+
 export function initTelegramWebApp() {
   const tg = getTelegramWebApp();
   if (!tg) return null;
@@ -92,23 +124,44 @@ export function initTelegramWebApp() {
     if (isTgVersionAtLeast(tg, '7.10')) {
       tg.setBottomBarColor?.('#0B111C');
     }
-    if (typeof document !== 'undefined' && tg.viewportStableHeight) {
-      document.documentElement.style.setProperty(
-        '--tg-viewport-stable-height',
-        `${tg.viewportStableHeight}px`
-      );
+    syncViewportCssVar(tg);
+    if (!viewportListenerBound && typeof tg.onEvent === 'function') {
+      viewportListenerBound = true;
+      tg.onEvent('viewportChanged', () => syncViewportCssVar(tg));
     }
     if (isTgVersionAtLeast(tg, '8.0') && typeof tg.requestFullscreen === 'function') {
       try {
         tg.requestFullscreen();
       } catch {
-        // Ignore on unsupported Telegram versions
+        // Ignore on unsupported Telegram desktop/web clients
       }
     }
   } catch {
     // Safe fallback outside Telegram WebView
   }
   return tg;
+}
+
+export function showTelegramBackButton(onClick: () => void) {
+  const tg = getTelegramWebApp();
+  if (!tg?.BackButton || !isTgVersionAtLeast(tg, '6.1')) return;
+  try {
+    tg.BackButton.show();
+    tg.BackButton.onClick(onClick);
+  } catch {
+    // Ignore unsupported clients
+  }
+}
+
+export function hideTelegramBackButton(onClick?: () => void) {
+  const tg = getTelegramWebApp();
+  if (!tg?.BackButton || !isTgVersionAtLeast(tg, '6.1')) return;
+  try {
+    if (onClick) tg.BackButton.offClick(onClick);
+    tg.BackButton.hide();
+  } catch {
+    // Ignore unsupported clients
+  }
 }
 
 export function hapticTap(style: 'light' | 'medium' | 'heavy' = 'light') {
@@ -133,12 +186,25 @@ export function hapticResult(type: 'success' | 'error' | 'warning') {
   }
 }
 
-export function shareOnTelegram(url: string, text: string) {
+export function openTelegramUrl(url: string) {
   const tg = getTelegramWebApp();
-  const shareUrl = `https://t.me/share/url?url=${encodeURIComponent(url)}&text=${encodeURIComponent(text)}`;
-  if (tg?.openTelegramLink) {
-    tg.openTelegramLink(shareUrl);
-  } else {
-    window.open(shareUrl, '_blank', 'noopener,noreferrer');
+  if (tg?.openTelegramLink && isInsideTelegramApp()) {
+    tg.openTelegramLink(url);
+  } else if (typeof window !== 'undefined') {
+    window.open(url, '_blank', 'noopener,noreferrer');
   }
+}
+
+export function openExternalUrl(url: string) {
+  const tg = getTelegramWebApp();
+  if (tg?.openLink && isInsideTelegramApp()) {
+    tg.openLink(url);
+  } else if (typeof window !== 'undefined') {
+    window.open(url, '_blank', 'noopener,noreferrer');
+  }
+}
+
+export function shareOnTelegram(url: string, text: string) {
+  const shareUrl = `https://t.me/share/url?url=${encodeURIComponent(url)}&text=${encodeURIComponent(text)}`;
+  openTelegramUrl(shareUrl);
 }

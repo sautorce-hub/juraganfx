@@ -1,0 +1,6 @@
+{
+  "name": "Juragan FX",
+  "description": "Multi-broker Forex Introducing Broker (IB) Telegram Mini App supporting Exness and HFM with cashback ledger, withdrawals, referrals, market tools, and admin operations.",
+  "requestFramePermissions": [],
+  "majorCapabilities": []
+}

@@ -1,0 +1,1290 @@
+MASTER PROMPT — JURAGAN FX TELEGRAM MINI APP
+
+1. ROLE & PROJECT OBJECTIVE
+
+Act as a Senior Full-Stack Developer, Software Architect, FinTech Engineer, Telegram Mini App Specialist, Database Architect, Cybersecurity Engineer, and UI/UX Designer.
+
+Build a complete, production-ready Telegram Mini App named Juragan FX, a professional multi-broker Forex Introducing Broker (IB) platform supporting Exness and HFM.
+
+Brand name: Juragan FX
+
+Tagline: Trade Smart. Earn More.
+
+The application must provide a complete ecosystem for traders, including broker registration, trading account verification, rebate cashback, referral management, market analysis, trading tools, financial education, withdrawal management, and administrative operations.
+
+Build a real, functional full-stack application, not a static prototype or UI demonstration.
+
+2. TECHNOLOGY STACK
+
+Use:
+
+- React.
+- TypeScript with strict mode.
+- Vite.
+- Tailwind CSS.
+- Lucide React icons.
+- Node.js.
+- Express.js.
+- PostgreSQL.
+- Drizzle ORM.
+- Zod validation.
+- TanStack Query.
+- Telegram Mini App SDK.
+- Telegram Bot API.
+- Grammy or Telegraf.
+- TradingView Lightweight Charts.
+- Recharts for dashboard analytics.
+
+The application must support deployment to a standard Ubuntu VPS using PM2 and Nginx.
+
+Do not require Firebase, Supabase, Gemini API, or paid AI services for core application functionality.
+
+Use modular architecture, reusable components, proper service layers, and centralized error handling.
+
+3. BRANDING AND UI/UX DESIGN
+
+Create a premium financial technology interface inspired by professional trading platforms and modern digital banking applications.
+
+Brand identity:
+
+- Application name: Juragan FX.
+- Primary color: Metallic Gold #D4AF37.
+- Background: #080D15.
+- Secondary background: #111827.
+- Card background: #17212F.
+- Primary text: #F8FAFC.
+- Secondary text: #94A3B8.
+- Positive color: #10B981.
+- Negative color: #EF4444.
+
+Design requirements:
+
+- Premium Black & Gold visual identity.
+- Create an original Juragan FX logo with JFX monogram.
+- Professional typography using Inter or Plus Jakarta Sans.
+- Modern financial dashboard.
+- Responsive mobile-first layout.
+- Smooth transitions and micro-interactions.
+- Skeleton loading states.
+- Premium gradient balance cards.
+- Clean financial charts.
+- Consistent spacing and typography.
+- Professional empty states.
+- Toast notifications.
+- Bottom sheets and confirmation dialogs.
+- Real broker logos from authorized brand assets.
+- Real payment provider logos from authorized assets.
+- Avoid excessive gradients, oversized cards, and unnecessary animations.
+- Avoid generic AI-generated dashboard styling.
+- Support Indonesian and English.
+- Default language: Indonesian.
+- Default currency: USD.
+- Support IDR currency display using verified exchange rates.
+
+Optimize the entire interface for Telegram WebView, including safe areas, mobile keyboards, dynamic viewport height, touch interactions, and bottom navigation.
+
+4. TELEGRAM MINI APP INTEGRATION
+
+Implement official Telegram Mini App integration.
+
+Features:
+
+- Automatic authentication using Telegram initData.
+- Server-side verification of Telegram initData signatures.
+- Validate authentication timestamp and reject expired authentication requests.
+- Automatically register new Telegram users.
+- Retrieve Telegram user ID, username, first name, last name, and available profile photo.
+- Telegram theme integration.
+- Telegram haptic feedback.
+- Telegram BackButton integration.
+- Telegram MainButton integration where appropriate.
+- Fullscreen support where available.
+- Telegram deep linking.
+- Telegram share functionality.
+- Referral tracking through startapp parameters.
+- Support Android, iOS, Telegram Desktop, and Telegram Web.
+- Provide secure authentication for regular browser access if enabled.
+
+Never trust initDataUnsafe for backend authentication.
+
+Never expose Telegram bot tokens to the frontend.
+
+Implement Telegram Bot commands:
+
+- /start
+- /app
+- /balance
+- /rebate
+- /brokers
+- /referral
+- /support
+- /help
+
+Create a professional welcome message with an inline button to launch Juragan FX.
+
+Send Telegram notifications for:
+
+- Successful account registration.
+- Trading account verification.
+- Rebate credited.
+- Withdrawal submitted.
+- Withdrawal approved.
+- Withdrawal completed.
+- Withdrawal rejected.
+- Referral rewards.
+- New announcements.
+- New trading analysis.
+
+Allow users to configure optional notification preferences.
+
+5. MAIN NAVIGATION
+
+Create five primary bottom navigation items:
+
+1. Home.
+2. Brokers.
+3. Wallet.
+4. Referral.
+5. Profile.
+
+Provide additional modules through the home dashboard and secondary navigation:
+
+- Trading Accounts.
+- Cashback Center.
+- Trading Signals.
+- Market Overview.
+- Economic Calendar.
+- Trading Calculator.
+- Trading Academy.
+- Leaderboard.
+- Notifications.
+- Customer Support.
+- Promotions.
+- Terms and Conditions.
+
+Every navigation item, button, form, filter, and modal must be functional.
+
+6. HOME DASHBOARD
+
+Build a professional personalized trader dashboard.
+
+Display:
+
+- Telegram profile photo.
+- Personalized welcome message.
+- Notification indicator.
+- Total available cashback.
+- Pending cashback.
+- Lifetime cashback.
+- Total verified trading volume.
+- Total linked trading accounts.
+- Total referrals.
+- Withdraw button.
+- Transaction history button.
+- Cashback earnings chart.
+- Partner broker cards.
+- Latest market overview.
+- Latest trading analysis.
+- Upcoming economic events.
+- Announcements.
+- Quick access menu.
+
+Allow users to hide or show their financial balances.
+
+All financial statistics must come from the backend database.
+
+Do not generate random financial data.
+
+7. MULTI-BROKER MANAGEMENT
+
+Initially support two brokers:
+
+Exness
+
+- Broker logo.
+- Broker description.
+- Official website.
+- Configurable IB registration link.
+- Supported account types.
+- Configurable rebate rates.
+- Trading account registration instructions.
+- Existing account linking instructions.
+- Broker-specific terms.
+- Open account button.
+- Link trading account button.
+- Cashback information.
+
+HFM
+
+Implement the same complete broker management functionality for HFM.
+
+Create a scalable broker adapter architecture so additional brokers can be added without rewriting the application.
+
+All broker information, registration links, account types, cashback rates, and availability must be editable from the admin dashboard.
+
+Do not hardcode IB referral links.
+
+Display broker licensing information only when verified.
+
+Restrict broker availability based on applicable jurisdiction and legal requirements.
+
+8. EXNESS PARTNER API INTEGRATION
+
+Implement a dedicated Exness integration service using the official Exness Partner API documentation.
+
+The administrator already has access to Exness API Key and Secret Key.
+
+Use backend-only environment variables:
+
+EXNESS_API_KEY=
+EXNESS_SECRET_KEY=
+EXNESS_API_BASE_URL=
+EXNESS_IB_LINK=
+
+Verify the official authentication mechanism, signature requirements, available endpoints, request parameters, pagination, and rate limits before implementing API calls.
+
+Do not invent Exness API endpoints, authentication signatures, response structures, or unsupported capabilities.
+
+Implement supported capabilities where officially available:
+
+- Partner account information.
+- Client list synchronization.
+- Client ownership verification.
+- Trading account verification.
+- Trading volume synchronization.
+- Partner commission synchronization.
+- Transaction history.
+- Rebate-related reporting.
+- Partner transfer functionality.
+- Internal transfer functionality.
+
+Create synchronization jobs with:
+
+- Configurable synchronization intervals.
+- Pagination support.
+- Incremental synchronization.
+- Retry with exponential backoff.
+- Rate-limit handling.
+- API timeout handling.
+- Duplicate prevention.
+- Synchronization logs.
+- Last successful synchronization timestamp.
+- Manual synchronization from the admin dashboard.
+- Automatic recovery after temporary API failures.
+- API credential expiration monitoring.
+
+Create an integration status dashboard showing:
+
+- Connected.
+- Not configured.
+- Authentication failed.
+- API unavailable.
+- Credential expired.
+- Last successful synchronization.
+
+Start with read-only synchronization wherever possible.
+
+Keep all money transfer functionality disabled by default until the relevant endpoints, permissions, account ownership, and financial controls are verified.
+
+If official documentation is unavailable, implement the integration interface and clearly identify the missing requirements. Never simulate successful production API responses.
+
+9. HFM PARTNER API INTEGRATION
+
+Implement a separate HFM broker adapter.
+
+Environment variables:
+
+HFM_API_KEY=
+HFM_API_SECRET=
+HFM_API_BASE_URL=
+HFM_IB_LINK=
+
+Use only officially documented HFM Partner API capabilities.
+
+Support:
+
+- Client synchronization.
+- Trading account verification.
+- Trading volume reporting.
+- Partner commission reporting.
+- Cashback reconciliation.
+
+If HFM API access is unavailable, implement a functional manual CSV/XLSX report import system.
+
+The import system must include:
+
+- File validation.
+- Column mapping.
+- Data preview.
+- Duplicate detection.
+- Account ownership validation.
+- Commission reconciliation.
+- Import confirmation.
+- Import history.
+- Error reporting.
+- Administrative audit trail.
+
+Do not display HFM as connected until a real connection is successfully verified.
+
+10. TRADING ACCOUNT MANAGEMENT
+
+Allow users to register multiple trading accounts.
+
+Required information:
+
+- Broker.
+- Trading account number.
+- Trading platform: MT4 or MT5.
+- Account type.
+- Account currency.
+- Registration date.
+- Verification status.
+
+Account statuses:
+
+- Pending.
+- Verified.
+- Rejected.
+- Suspended.
+- Disconnected.
+
+Verify that each account belongs to the Juragan FX partner network before approving cashback eligibility.
+
+Prevent one trading account from being claimed by multiple users.
+
+Provide administrative verification and dispute resolution.
+
+Never request or store MT4/MT5 trading passwords or investor passwords unless a separately authorized integration genuinely requires them.
+
+11. AUTOMATIC REBATE CASHBACK SYSTEM
+
+Build a complete and accurate cashback calculation engine.
+
+Support configurable cashback models:
+
+- Fixed cashback per eligible lot.
+- Percentage of confirmed IB commission.
+- Broker-specific cashback.
+- Account-type-specific cashback.
+- Instrument-specific cashback.
+- Membership-based cashback.
+
+For commission-sharing models:
+
+User Cashback = Confirmed IB Commission × Cashback Percentage.
+
+Juragan FX Revenue = Confirmed IB Commission − User Cashback − Applicable Referral Rewards − Applicable Costs.
+
+For fixed-per-lot models:
+
+User Cashback = Eligible Trading Volume × Configured Rebate Rate.
+
+Only calculate cashback from verified and eligible broker records.
+
+Support:
+
+- Pending cashback.
+- Confirmed cashback.
+- Available cashback.
+- Reversed cashback.
+- Paid cashback.
+- Daily, weekly, and monthly reports.
+- Broker-specific cashback history.
+- Trading account-specific cashback history.
+
+Prevent:
+
+- Duplicate cashback.
+- Double crediting.
+- Cashback from unverified accounts.
+- Cashback from invalid or ineligible transactions.
+- Negative balance manipulation.
+- Client-side financial calculation manipulation.
+- Race conditions.
+- Unauthorized adjustments.
+
+Use PostgreSQL transactions, database constraints, unique external transaction identifiers, idempotency keys, and precise decimal arithmetic.
+
+Never use JavaScript floating-point arithmetic for financial balances.
+
+Version cashback rules and preserve the historical rate applied to each transaction.
+
+Support commission reversals and broker reconciliation.
+
+Do not advertise guaranteed profits or encourage excessive trading to obtain cashback.
+
+12. WALLET AND FINANCIAL LEDGER
+
+Create a secure financial wallet backed by an auditable ledger.
+
+Display:
+
+- Available balance.
+- Pending balance.
+- Reserved withdrawal balance.
+- Lifetime cashback.
+- Total withdrawn.
+- Transaction history.
+
+Transaction categories:
+
+- Cashback credit.
+- Referral reward.
+- Withdrawal reservation.
+- Withdrawal completion.
+- Withdrawal reversal.
+- Cashback reversal.
+- Administrative adjustment.
+
+Every balance change must have a corresponding immutable ledger entry.
+
+Use a double-entry ledger or an equivalent auditable accounting architecture.
+
+Do not allow direct balance modifications without a recorded financial transaction.
+
+Implement transaction filters, pagination, search, date ranges, and downloadable statements.
+
+13. WITHDRAWAL SYSTEM
+
+Create a complete withdrawal management system.
+
+Configurable payout methods:
+
+Indonesian Banks
+
+- BCA.
+- BRI.
+- BNI.
+- Mandiri.
+- CIMB Niaga.
+- Bank Syariah Indonesia.
+- Other supported banks.
+
+E-Wallets
+
+- DANA.
+- OVO.
+- GoPay.
+- ShopeePay.
+- LinkAja.
+
+International Payment Methods
+
+- PayPal.
+- USDT TRC20.
+- USDT BEP20.
+- Broker partner transfer where officially supported.
+
+Only enable payout methods that have been operationally and legally approved.
+
+Use authorized payment provider logos.
+
+Allow users to save verified payout accounts.
+
+Withdrawal features:
+
+- Minimum withdrawal.
+- Maximum withdrawal.
+- Configurable fees.
+- Currency conversion.
+- Exchange rate preview.
+- Net amount received.
+- Account verification.
+- Withdrawal confirmation.
+- Transaction reference.
+- Withdrawal history.
+
+Withdrawal statuses:
+
+- Pending.
+- Under Review.
+- Approved.
+- Processing.
+- Completed.
+- Rejected.
+- Failed.
+- Cancelled.
+
+Reserve funds atomically when a withdrawal is submitted.
+
+Release reserved funds exactly once if the withdrawal is rejected or cancelled.
+
+Never mark withdrawals as completed without verified payment confirmation or authorized administrative evidence.
+
+Use manual administrative payout processing by default.
+
+Automated payout integrations must remain disabled until real provider APIs and financial controls are configured and tested.
+
+Require strong authentication and additional approval for high-risk withdrawals.
+
+Implement applicable KYC, AML, sanctions screening, and transaction monitoring requirements.
+
+14. REFERRAL SYSTEM
+
+Create a complete referral system using Telegram deep links.
+
+Referral URL format:
+
+https://t.me/BOT_USERNAME/APP_SHORT_NAME?startapp=ref_REFERRAL_CODE
+
+Use the actual configured Telegram bot username and Mini App short name.
+
+Features:
+
+- Unique referral code.
+- Copy referral link.
+- Telegram share button.
+- QR code referral.
+- Total referred users.
+- Verified referred users.
+- Eligible referral rewards.
+- Referral history.
+- Referral analytics.
+
+Use a single-level referral system by default.
+
+Referral rewards must be configurable, legally compliant, and funded from verified eligible revenue.
+
+Prevent:
+
+- Self-referral.
+- Circular referral relationships.
+- Duplicate accounts.
+- Referral abuse.
+- Fake referral rewards.
+
+Do not implement pyramid schemes or guaranteed investment returns.
+
+15. MARKET OVERVIEW
+
+Create a professional market dashboard supporting:
+
+- XAU/USD.
+- XAG/USD.
+- EUR/USD.
+- GBP/USD.
+- USD/JPY.
+- AUD/USD.
+- USD/CAD.
+- USD/CHF.
+- NZD/USD.
+- BTC/USD.
+- ETH/USD.
+- Major indices where supported.
+
+Display:
+
+- Current price.
+- Percentage change.
+- Daily high and low.
+- Market status.
+- Data timestamp.
+- Interactive charts.
+- Favorite instruments.
+
+Use TradingView Lightweight Charts or authorized market widgets.
+
+Use a legitimate market data provider.
+
+Clearly label delayed data.
+
+Never generate random prices or present demonstration prices as live market data.
+
+If market data is unavailable, show a clear unavailable state.
+
+16. TRADING SIGNALS AND ANALYSIS
+
+Create an administrative publishing system for trading analysis.
+
+Signal fields:
+
+- Trading instrument.
+- Buy or Sell direction.
+- Entry range.
+- Stop Loss.
+- Take Profit 1.
+- Take Profit 2.
+- Take Profit 3.
+- Risk-to-reward ratio.
+- Timeframe.
+- Technical analysis.
+- Supporting chart image.
+- Publication timestamp.
+- Signal status.
+
+Signal statuses:
+
+- Active.
+- Pending.
+- TP1 Reached.
+- TP2 Reached.
+- TP3 Reached.
+- Stop Loss Reached.
+- Cancelled.
+- Closed.
+
+Provide signal history and performance reporting based on verifiable market data.
+
+Allow administrators to publish, edit, and close signals.
+
+Maintain historical records of edits.
+
+Do not fabricate win rates, historical performance, or guaranteed returns.
+
+Include clear financial risk disclosures.
+
+Do not execute trades automatically.
+
+17. ECONOMIC CALENDAR
+
+Implement an economic calendar using an authorized data provider.
+
+Features:
+
+- Upcoming economic events.
+- Country and currency.
+- Event time.
+- Impact level.
+- Previous value.
+- Forecast value.
+- Actual value.
+- Timezone conversion.
+- Event filters.
+- Optional Telegram reminders.
+
+Support high-impact events such as:
+
+- Non-Farm Payrolls.
+- CPI.
+- FOMC.
+- Interest rate decisions.
+- GDP.
+- Unemployment reports.
+- PMI.
+
+Do not fabricate economic event data.
+
+18. TRADING CALCULATORS
+
+Create fully functional calculators:
+
+- Position size calculator.
+- Lot size calculator.
+- Pip value calculator.
+- Margin calculator.
+- Profit and loss calculator.
+- Risk-to-reward calculator.
+- Rebate estimator.
+- Currency converter.
+- Compounding scenario calculator.
+
+Use correct instrument specifications, account currencies, contract sizes, pip sizes, leverage, and exchange rates.
+
+Do not assume all Forex and CFD instruments use identical contract specifications.
+
+Clearly label calculated results as estimates.
+
+Compounding calculations must be presented as hypothetical scenarios, not guaranteed returns.
+
+19. TRADING ACADEMY
+
+Create an educational content management system.
+
+Categories:
+
+- Forex basics.
+- MT4 and MT5 tutorials.
+- Technical analysis.
+- Fundamental analysis.
+- Risk management.
+- Trading psychology.
+- Broker registration tutorials.
+- Cashback tutorials.
+- Economic news education.
+
+Support:
+
+- Articles.
+- Video links.
+- Cover images.
+- Categories.
+- Search.
+- Reading progress.
+- Bookmarks.
+- Featured content.
+
+Allow administrators to create, edit, publish, and archive content.
+
+Use original or properly licensed educational materials.
+
+20. PROMOTIONS AND MEMBERSHIP
+
+Create configurable promotions and membership tiers:
+
+- Bronze.
+- Silver.
+- Gold.
+- Platinum.
+- VIP.
+
+Membership benefits may include educational resources, analytical content, support priority, and approved cashback rates.
+
+Allow administrators to configure eligibility requirements and benefits.
+
+Do not create mandatory trading-volume targets that encourage irresponsible or excessive trading.
+
+Provide promotion banners, expiration dates, eligibility rules, and terms and conditions.
+
+21. CUSTOMER SUPPORT
+
+Implement a complete support ticket system.
+
+Features:
+
+- Create support ticket.
+- Ticket categories.
+- Message threads.
+- Image attachments.
+- Ticket status.
+- Admin replies.
+- Telegram notifications.
+- FAQ center.
+- Configurable Telegram support contact.
+
+Ticket statuses:
+
+- Open.
+- In Progress.
+- Waiting for User.
+- Resolved.
+- Closed.
+
+Validate uploaded files and enforce access permissions.
+
+22. USER PROFILE
+
+Create a complete profile page containing:
+
+- Telegram profile information.
+- Account registration date.
+- Membership status.
+- Linked trading accounts.
+- Saved payout methods.
+- Referral information.
+- Language preferences.
+- Currency preferences.
+- Notification settings.
+- Security settings.
+- Privacy policy.
+- Terms and conditions.
+- Risk disclosure.
+- Account deletion request.
+
+Protect personal information and implement appropriate data retention policies.
+
+23. ADMIN DASHBOARD
+
+Build a separate responsive administrative web dashboard.
+
+Use role-based access control.
+
+Roles:
+
+- Super Admin.
+- Finance Admin.
+- Support Admin.
+- Content Admin.
+- Read-only Auditor.
+
+Admin dashboard statistics:
+
+- Total registered users.
+- Active users.
+- Verified trading accounts.
+- Exness clients.
+- HFM clients.
+- Confirmed trading volume.
+- Total IB commission.
+- Total cashback distributed.
+- Pending cashback.
+- Pending withdrawals.
+- Completed withdrawals.
+- Referral expenses.
+- Juragan FX net revenue.
+- Broker API status.
+- Synchronization status.
+
+Admin modules:
+
+- User management.
+- Broker management.
+- Trading account management.
+- Cashback management.
+- Financial ledger.
+- Withdrawal management.
+- Referral management.
+- Membership management.
+- Trading signals.
+- Economic calendar configuration.
+- Academy content.
+- Promotions.
+- Notifications.
+- Support tickets.
+- API integration settings.
+- Payment method configuration.
+- Application settings.
+- Audit logs.
+- Financial reports.
+
+Include advanced filters, search, pagination, date ranges, CSV export, and Excel export.
+
+Require secure administrator authentication, MFA, session management, and permission checks.
+
+Never grant administrative privileges based on Telegram username alone.
+
+All sensitive financial actions must be logged.
+
+24. DATABASE ARCHITECTURE
+
+Use PostgreSQL as the single source of truth.
+
+Create normalized database schemas covering:
+
+- users
+- user_sessions
+- user_preferences
+- admin_users
+- roles
+- permissions
+- brokers
+- broker_account_types
+- broker_integrations
+- trading_accounts
+- broker_clients
+- trading_records
+- broker_commissions
+- cashback_rules
+- cashback_transactions
+- wallets
+- ledger_accounts
+- ledger_entries
+- withdrawals
+- withdrawal_status_history
+- payment_methods
+- user_payment_accounts
+- referrals
+- referral_rewards
+- memberships
+- trading_signals
+- signal_history
+- market_watchlists
+- economic_events
+- articles
+- article_categories
+- bookmarks
+- promotions
+- notifications
+- support_tickets
+- support_messages
+- synchronization_jobs
+- synchronization_logs
+- import_jobs
+- audit_logs
+- app_settings
+- exchange_rates
+
+Add:
+
+- Primary keys.
+- Foreign keys.
+- Unique constraints.
+- Database indexes.
+- Appropriate decimal precision.
+- Transaction integrity.
+- UTC timestamps.
+- Database migrations.
+- Financial reconciliation queries.
+- Backup and recovery documentation.
+
+Use appropriate types for Telegram user IDs and external broker identifiers.
+
+Do not store critical application data exclusively in localStorage.
+
+Do not expose private financial records across user accounts.
+
+25. BACKGROUND JOBS AND SYNCHRONIZATION
+
+Implement persistent background jobs for:
+
+- Exness synchronization.
+- HFM synchronization where supported.
+- Commission reconciliation.
+- Cashback processing.
+- Notification delivery.
+- Withdrawal reconciliation.
+- Exchange rate updates.
+- Economic calendar updates.
+- Expired promotion cleanup.
+- API credential expiration alerts.
+
+Prevent duplicate job execution across multiple server instances.
+
+Use database-backed job locking or a reliable persistent queue.
+
+All jobs must support retries, failure logging, recovery, and administrative monitoring.
+
+Do not depend on users opening the application to trigger financial synchronization.
+
+26. API ARCHITECTURE
+
+Create a properly structured REST API with separate modules for:
+
+- Authentication.
+- Users.
+- Brokers.
+- Trading accounts.
+- Cashback.
+- Wallet.
+- Withdrawals.
+- Referrals.
+- Market data.
+- Trading signals.
+- Economic calendar.
+- Academy.
+- Support.
+- Notifications.
+- Administration.
+- Broker integrations.
+- Telegram webhooks.
+
+Implement:
+
+- Request validation.
+- Authentication middleware.
+- Authorization middleware.
+- Consistent response structures.
+- Pagination.
+- Rate limiting.
+- Error handling.
+- Request logging.
+- API documentation.
+- Idempotency for financial operations.
+
+Use real backend API calls throughout the frontend.
+
+Never create buttons that only display fake success messages.
+
+27. SECURITY REQUIREMENTS
+
+Implement production-grade security.
+
+Mandatory:
+
+- Telegram initData signature validation.
+- Secure administrator authentication.
+- Password hashing using Argon2id or bcrypt.
+- Secure session cookies where applicable.
+- Role-based authorization.
+- CSRF protection where applicable.
+- XSS prevention.
+- SQL injection prevention.
+- SSRF prevention.
+- Rate limiting.
+- Secure HTTP headers.
+- Strict input validation.
+- Secure file upload handling.
+- Webhook authentication.
+- Secret redaction in logs.
+- Encrypted sensitive data where appropriate.
+- Financial transaction idempotency.
+- Audit logging.
+- Anti-fraud controls.
+- Database transaction locking.
+- Account ownership validation.
+- HTTPS enforcement.
+
+Never expose API credentials, database credentials, bot tokens, payment secrets, or administrator credentials in frontend bundles.
+
+Never prefix server secrets with VITE_.
+
+Never commit secrets to GitHub.
+
+Create a complete .env.example containing placeholders only.
+
+Implement least-privilege API permissions.
+
+Keep broker transfer permissions disabled by default.
+
+28. ENVIRONMENT VARIABLES
+
+Create a complete .env.example:
+
+NODE_ENV=development
+PORT=3000
+APP_NAME=Juragan FX
+APP_URL=
+DATABASE_URL=
+SESSION_SECRET=
+ENCRYPTION_KEY=
+
+TELEGRAM_BOT_TOKEN=
+TELEGRAM_BOT_USERNAME=
+TELEGRAM_MINI_APP_SHORT_NAME=
+TELEGRAM_WEBHOOK_SECRET=
+
+EXNESS_API_KEY=
+EXNESS_SECRET_KEY=
+EXNESS_API_BASE_URL=
+EXNESS_IB_LINK=
+
+HFM_API_KEY=
+HFM_API_SECRET=
+HFM_API_BASE_URL=
+HFM_IB_LINK=
+
+MARKET_DATA_API_KEY=
+MARKET_DATA_API_BASE_URL=
+ECONOMIC_CALENDAR_API_KEY=
+EXCHANGE_RATE_API_KEY=
+
+ENABLE_EXNESS_TRANSFERS=false
+ENABLE_HFM_TRANSFERS=false
+ENABLE_AUTOMATIC_PAYOUTS=false
+
+These variables represent application configuration, not claims about official broker authentication requirements.
+
+Validate environment variables on server startup.
+
+Disable unconfigured integrations gracefully.
+
+29. PERFORMANCE OPTIMIZATION
+
+Optimize for low-end Android devices and Telegram WebView.
+
+Implement:
+
+- Route-based code splitting.
+- Lazy loading.
+- Optimized image assets.
+- API caching.
+- Database indexing.
+- Query optimization.
+- Pagination.
+- Request deduplication.
+- Efficient chart rendering.
+- Minimal JavaScript bundle size.
+- Stable loading states.
+- Automatic reconnection where appropriate.
+
+Do not cache sensitive financial responses in public caches.
+
+Do not use stale balances for withdrawal authorization.
+
+30. SEO AND PUBLIC LANDING PAGE
+
+Create a separate public landing page for Juragan FX.
+
+Include:
+
+- Brand introduction.
+- Broker information.
+- Cashback explanation.
+- Trading education.
+- Frequently asked questions.
+- Contact information.
+- Telegram Mini App launch button.
+- Risk disclosure.
+- Privacy policy.
+- Terms and conditions.
+
+Implement:
+
+- SEO metadata.
+- Open Graph.
+- Twitter cards.
+- Canonical URLs.
+- robots.txt.
+- XML sitemap.
+- Organization structured data.
+- Relevant FAQ structured data where appropriate.
+
+Do not index private dashboards, wallet pages, administrator pages, or authenticated API responses.
+
+31. DEPLOYMENT
+
+Prepare the application for Ubuntu VPS deployment.
+
+Provide:
+
+- Complete package.json.
+- Development command.
+- Production build command.
+- Production start command.
+- Database migration command.
+- PM2 ecosystem configuration.
+- Nginx reverse proxy configuration example.
+- HTTPS setup documentation.
+- Telegram webhook setup documentation.
+- BotFather Mini App setup instructions.
+- Database backup and restore instructions.
+- Environment variable configuration guide.
+- Health check endpoint.
+- Graceful server shutdown.
+- Persistent background worker configuration.
+
+Ensure production startup does not depend on Google AI Studio preview infrastructure.
+
+Do not hardcode localhost in production frontend requests.
+
+Support deployment using GitHub repository updates.
+
+32. TESTING AND QUALITY ASSURANCE
+
+Implement automated tests for critical workflows.
+
+Test:
+
+- Telegram authentication.
+- Unauthorized access.
+- Role-based permissions.
+- Trading account registration.
+- Duplicate account prevention.
+- Broker API authentication.
+- Broker synchronization.
+- CSV report import.
+- Duplicate commission prevention.
+- Cashback calculations.
+- Cashback reversals.
+- Wallet reconciliation.
+- Concurrent withdrawal requests.
+- Insufficient balance.
+- Withdrawal approval.
+- Withdrawal rejection.
+- Failed payout recovery.
+- Referral attribution.
+- Self-referral prevention.
+- Telegram notifications.
+- Database persistence.
+- Mobile responsiveness.
+- Production build.
+
+Use mocked external broker responses only inside clearly identified test environments.
+
+Verify TypeScript compilation and production build.
+
+Fix all discovered errors before claiming completion.
+
+33. LEGAL AND FINANCIAL COMPLIANCE
+
+Include:
+
+- Forex and CFD risk disclosure.
+- Privacy policy.
+- Terms and conditions.
+- Cashback eligibility terms.
+- Referral program terms.
+- Withdrawal terms.
+- Broker relationship disclosure.
+- Jurisdiction restrictions.
+- Applicable KYC and AML requirements.
+
+Disclose that Juragan FX is an Introducing Broker platform, not the executing broker.
+
+Do not claim that Juragan FX holds regulatory licenses unless verified.
+
+Do not claim official broker partnership status without verification.
+
+Do not accept trading deposits or execute trades through Juragan FX.
+
+Do not promise guaranteed profits, guaranteed signal accuracy, or risk-free trading.
+
+Keep public broker onboarding and payout functionality restricted until applicable legal and regulatory requirements are verified.
+
+34. STRICT DEVELOPMENT RULES
+
+Follow these rules throughout development:
+
+1. Build the actual full-stack application, not just a design.
+2. Every functional button must connect to a real implementation.
+3. All persistent application data must be stored in PostgreSQL.
+4. Never use fake financial data in production.
+5. Never invent external API endpoints.
+6. Never expose private credentials.
+7. Never silently ignore backend errors.
+8. Never display successful financial transactions without verification.
+9. Never duplicate cashback or referral rewards.
+10. Never allow unauthorized balance changes.
+11. Never overwrite working functionality during subsequent development.
+12. Keep frontend and backend logic properly separated.
+13. Use reusable components and modular architecture.
+14. Maintain strict TypeScript compatibility.
+15. Provide clear loading, empty, success, and error states.
+16. Preserve financial transaction integrity.
+17. Clearly distinguish implemented, tested, unconfigured, and unavailable features.
+18. Do not claim production readiness before security, integration, and financial tests pass.
+
+35. IMPLEMENTATION ORDER
+
+Implement the project in the following order while maintaining a functional application at every stage:
+
+Phase 1:
+
+- Project architecture.
+- Juragan FX branding.
+- PostgreSQL database.
+- Telegram authentication.
+- User dashboard.
+- Navigation.
+- Broker management.
+
+Phase 2:
+
+- Exness integration adapter.
+- HFM integration adapter.
+- Trading account management.
+- Broker synchronization.
+- Manual report import.
+
+Phase 3:
+
+- Cashback calculation engine.
+- Financial ledger.
+- Wallet.
+- Withdrawal management.
+- Referral system.
+
+Phase 4:
+
+- Market overview.
+- Trading signals.
+- Economic calendar.
+- Trading calculators.
+- Trading academy.
+- Membership.
+- Support.
+
+Phase 5:
+
+- Complete admin dashboard.
+- Background jobs.
+- Telegram notifications.
+- Financial reporting.
+- Security hardening.
+
+Phase 6:
+
+- Public landing page.
+- SEO.
+- Automated testing.
+- Production deployment configuration.
+- Final bug audit.
+
+Start implementing the project immediately.
+
+Do not respond with only an architecture explanation, feature list, or development plan.
+
+Create the actual project files, database schema, backend services, frontend components, authentication system, administrative dashboard, and deployment configuration.
+
+If external credentials or official broker documentation are missing, complete all independent functionality and clearly report the exact integration blockers.
+
+The final result must be a professional, scalable, secure, and functional Telegram Mini App named Juragan FX.

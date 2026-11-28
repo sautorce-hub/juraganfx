@@ -1,0 +1,1285 @@
+import crypto from 'node:crypto';
+import { Router } from 'express';
+import { count, desc, eq, ilike, sql } from 'drizzle-orm';
+import * as XLSX from 'xlsx';
+import { z } from 'zod';
+import { db } from '../../db/index.ts';
+import {
+  adminUsers,
+  appSettings,
+  articles,
+  auditLogs,
+  brokerAccountTypes,
+  brokerCommissions,
+  brokerIntegrations,
+  brokers,
+  cashbackRules,
+  cashbackTransactions,
+  economicEvents,
+  importJobs,
+  ledgerEntries,
+  memberships,
+  missions,
+  notifications,
+  paymentMethods,
+  promotions,
+  referralRewards,
+  rewardPointTransactions,
+  rewardRedemptions,
+  rewardStoreItems,
+  signalHistory,
+  supportMessages,
+  supportTickets,
+  synchronizationJobs,
+  synchronizationLogs,
+  tradingAccounts,
+  tradingSignals,
+  users,
+  withdrawals,
+} from '../../db/schema.ts';
+import { AdminRequest, requireAdminAuth, requireAdminRole } from '../middleware/auth.ts';
+import { commitPartnerReportImport, previewPartnerReport } from '../services/brokers/importService.ts';
+import { syncUserVipTier } from '../services/gamification.ts';
+import { runJobByKey } from '../services/jobs.ts';
+import { adminAdjustWalletBalance, transitionWithdrawalStatus } from '../services/ledger.ts';
+import { dispatchTelegramNotification } from '../services/telegram.ts';
+import {
+  generateTotpSecret,
+  hashPassword,
+  signSessionToken,
+  verifyPassword,
+  verifyTotpCode,
+} from '../utils/crypto.ts';
+import { formatDec, parseDec } from '../utils/decimal.ts';
+
+export const adminRouter = Router();
+
+// Admin auth status & first-run bootstrap claim
+adminRouter.get('/auth/status', async (_req, res, next) => {
+  try {
+    const [{ value }] = await db.select({ value: count() }).from(adminUsers);
+    res.json({
+      needsSetup: value === 0,
+      requiresBootstrapPasscode: Boolean(process.env.ADMIN_BOOTSTRAP_PASSCODE?.trim()),
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+const adminSetupSchema = z.object({
+  email: z.string().email(),
+  name: z.string().min(2).max(80),
+  password: z.string().min(10).max(128),
+  bootstrapPasscode: z.string().optional(),
+});
+
+adminRouter.post('/auth/setup', async (req, res, next) => {
+  try {
+    const [{ value }] = await db.select({ value: count() }).from(adminUsers);
+    if (value > 0) {
+      return res.status(403).json({ error: 'Initial administrator has already been claimed' });
+    }
+
+    const input = adminSetupSchema.parse(req.body);
+    const expectedPasscode = process.env.ADMIN_BOOTSTRAP_PASSCODE?.trim();
+    if (expectedPasscode && input.bootstrapPasscode !== expectedPasscode) {
+      return res.status(403).json({ error: 'Invalid bootstrap passcode' });
+    }
+
+    const mfaSecret = generateTotpSecret();
+    const [created] = await db
+      .insert(adminUsers)
+      .values({
+        email: input.email.trim().toLowerCase(),
+        name: input.name.trim(),
+        passwordHash: hashPassword(input.password),
+        mfaSecret,
+        mfaEnabled: false,
+        roleSlug: 'super_admin',
+        isActive: true,
+        lastLoginAt: new Date(),
+      })
+      .returning();
+
+    await db.insert(auditLogs).values({
+      actorType: 'admin',
+      actorId: String(created.id),
+      action: 'admin_bootstrap_claimed',
+      resourceType: 'admin_user',
+      resourceId: String(created.id),
+      ipAddress: req.ip || null,
+    });
+
+    const token = signSessionToken({ kind: 'admin', adminId: created.id, role: created.roleSlug }, 86400);
+    res.status(201).json({
+      token,
+      admin: {
+        id: created.id,
+        email: created.email,
+        name: created.name,
+        roleSlug: created.roleSlug,
+        mfaEnabled: created.mfaEnabled,
+      },
+      mfaProvisioningSecret: mfaSecret,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+const adminLoginSchema = z.object({
+  email: z.string().email(),
+  password: z.string().min(1),
+  mfaCode: z.string().optional(),
+});
+
+adminRouter.post('/auth/login', async (req, res, next) => {
+  try {
+    const input = adminLoginSchema.parse(req.body);
+    const [admin] = await db
+      .select()
+      .from(adminUsers)
+      .where(eq(adminUsers.email, input.email.trim().toLowerCase()));
+
+    if (!admin || !admin.isActive || !verifyPassword(input.password, admin.passwordHash)) {
+      return res.status(401).json({ error: 'Invalid administrator credentials' });
+    }
+
+    if (admin.mfaEnabled && admin.mfaSecret) {
+      if (!input.mfaCode) {
+        return res.status(200).json({ mfaRequired: true });
+      }
+      if (!verifyTotpCode(admin.mfaSecret, input.mfaCode)) {
+        return res.status(401).json({ error: 'Invalid MFA verification code' });
+      }
+    }
+
+    await db
+      .update(adminUsers)
+      .set({ lastLoginAt: new Date() })
+      .where(eq(adminUsers.id, admin.id));
+
+    await db.insert(auditLogs).values({
+      actorType: 'admin',
+      actorId: String(admin.id),
+      action: 'admin_login',
+      resourceType: 'admin_user',
+      resourceId: String(admin.id),
+      ipAddress: req.ip || null,
+    });
+
+    const token = signSessionToken({ kind: 'admin', adminId: admin.id, role: admin.roleSlug }, 86400);
+    res.json({
+      token,
+      admin: {
+        id: admin.id,
+        email: admin.email,
+        name: admin.name,
+        roleSlug: admin.roleSlug,
+        mfaEnabled: admin.mfaEnabled,
+      },
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+adminRouter.post('/auth/mfa/enable', requireAdminAuth, async (req: AdminRequest, res, next) => {
+  try {
+    const { code } = z.object({ code: z.string().length(6) }).parse(req.body);
+    const admin = req.admin!;
+    const secret = admin.mfaSecret || generateTotpSecret();
+    if (!verifyTotpCode(secret, code)) {
+      return res.status(400).json({ error: 'Invalid 6-digit TOTP verification code' });
+    }
+    await db
+      .update(adminUsers)
+      .set({ mfaSecret: secret, mfaEnabled: true })
+      .where(eq(adminUsers.id, admin.id));
+    res.json({ ok: true, mfaEnabled: true });
+  } catch (err) {
+    next(err);
+  }
+});
+
+adminRouter.get('/auth/me', requireAdminAuth, async (req: AdminRequest, res) => {
+  const a = req.admin!;
+  res.json({
+    admin: {
+      id: a.id,
+      email: a.email,
+      name: a.name,
+      roleSlug: a.roleSlug,
+      mfaEnabled: a.mfaEnabled,
+      mfaSecret: a.mfaEnabled ? undefined : a.mfaSecret,
+    },
+  });
+});
+
+// Admin Overview KPIs
+adminRouter.get('/overview', requireAdminAuth, async (_req, res, next) => {
+  try {
+    const [{ value: totalUsers }] = await db.select({ value: count() }).from(users);
+    const [{ value: verifiedAccounts }] = await db
+      .select({ value: count() })
+      .from(tradingAccounts)
+      .where(eq(tradingAccounts.status, 'verified'));
+
+    const allBrokers = await db.select().from(brokers);
+    const exness = allBrokers.find((b) => b.code === 'exness');
+    const hfm = allBrokers.find((b) => b.code === 'hfm');
+
+    const [{ value: exnessClients }] = exness
+      ? await db
+          .select({ value: count() })
+          .from(tradingAccounts)
+          .where(eq(tradingAccounts.brokerId, exness.id))
+      : [{ value: 0 }];
+
+    const [{ value: hfmClients }] = hfm
+      ? await db
+          .select({ value: count() })
+          .from(tradingAccounts)
+          .where(eq(tradingAccounts.brokerId, hfm.id))
+      : [{ value: 0 }];
+
+    const [cbAgg] = await db
+      .select({
+        totalLots: sql<string>`COALESCE(SUM(${cashbackTransactions.volumeLots}), 0)`,
+        totalCommission: sql<string>`COALESCE(SUM(${cashbackTransactions.commissionUsd}), 0)`,
+        totalCashback: sql<string>`COALESCE(SUM(${cashbackTransactions.cashbackUsd}), 0)`,
+        netRevenue: sql<string>`COALESCE(SUM(${cashbackTransactions.platformRevenueUsd}), 0)`,
+      })
+      .from(cashbackTransactions)
+      .where(eq(cashbackTransactions.status, 'available'));
+
+    const [pendingCbAgg] = await db
+      .select({ total: sql<string>`COALESCE(SUM(${cashbackTransactions.cashbackUsd}), 0)` })
+      .from(cashbackTransactions)
+      .where(eq(cashbackTransactions.status, 'pending'));
+
+    const [wdPendingAgg] = await db
+      .select({
+        cnt: count(),
+        total: sql<string>`COALESCE(SUM(${withdrawals.amountUsd}), 0)`,
+      })
+      .from(withdrawals)
+      .where(eq(withdrawals.status, 'pending'));
+
+    const [wdCompletedAgg] = await db
+      .select({
+        cnt: count(),
+        total: sql<string>`COALESCE(SUM(${withdrawals.amountUsd}), 0)`,
+      })
+      .from(withdrawals)
+      .where(eq(withdrawals.status, 'completed'));
+
+    const [refAgg] = await db
+      .select({ total: sql<string>`COALESCE(SUM(${referralRewards.rewardUsd}), 0)` })
+      .from(referralRewards)
+      .where(eq(referralRewards.status, 'credited'));
+
+    const integrations = await db.select().from(brokerIntegrations);
+    const jobs = await db.select().from(synchronizationJobs);
+
+    res.json({
+      kpis: {
+        totalUsers,
+        verifiedTradingAccounts: verifiedAccounts,
+        exnessClients,
+        hfmClients,
+        confirmedVolumeLots: Number(cbAgg?.totalLots || 0).toFixed(2),
+        totalIbCommissionUsd: Number(cbAgg?.totalCommission || 0).toFixed(2),
+        totalCashbackDistributedUsd: Number(cbAgg?.totalCashback || 0).toFixed(2),
+        pendingCashbackUsd: Number(pendingCbAgg?.total || 0).toFixed(2),
+        pendingWithdrawalsCount: wdPendingAgg?.cnt || 0,
+        pendingWithdrawalsUsd: Number(wdPendingAgg?.total || 0).toFixed(2),
+        completedWithdrawalsCount: wdCompletedAgg?.cnt || 0,
+        completedWithdrawalsUsd: Number(wdCompletedAgg?.total || 0).toFixed(2),
+        referralExpensesUsd: Number(refAgg?.total || 0).toFixed(2),
+        netRevenueUsd: Number(cbAgg?.netRevenue || 0).toFixed(2),
+      },
+      integrations,
+      jobs,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Users Management
+adminRouter.get('/users', requireAdminAuth, async (req, res, next) => {
+  try {
+    const search = typeof req.query.search === 'string' ? req.query.search.trim() : '';
+    const rows = search
+      ? await db
+          .select()
+          .from(users)
+          .where(ilike(users.firstName, `%${search}%`))
+          .orderBy(desc(users.createdAt))
+          .limit(100)
+      : await db.select().from(users).orderBy(desc(users.createdAt)).limit(100);
+    const activeTiers = await db
+      .select()
+      .from(memberships)
+      .where(eq(memberships.isActive, true))
+      .orderBy(memberships.rank);
+    res.json({
+      users: rows.map((u) => ({
+        ...u,
+        passwordHash: undefined,
+      })),
+      memberships: activeTiers,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+adminRouter.patch('/users/:id', requireAdminAuth, requireAdminRole(['support_admin', 'finance_admin']), async (req: AdminRequest, res, next) => {
+  try {
+    const id = Number(req.params.id);
+    const input = z
+      .object({
+        membershipId: z.number().int().positive().optional(),
+        vipOverrideManual: z.boolean().optional(),
+        kycStatus: z.enum(['unverified', 'pending', 'verified']).optional(),
+        isBanned: z.boolean().optional(),
+      })
+      .parse(req.body);
+
+    const patch: Partial<typeof users.$inferInsert> = {
+      ...input,
+      updatedAt: new Date(),
+    };
+    if (input.membershipId !== undefined && input.vipOverrideManual === undefined) {
+      patch.vipOverrideManual = true;
+    }
+
+    const [updated] = await db
+      .update(users)
+      .set(patch)
+      .where(eq(users.id, id))
+      .returning();
+
+    if (!updated) {
+      return res.status(404).json({ error: 'User not found' });
+    }
+
+    if (input.vipOverrideManual === false) {
+      await syncUserVipTier(db, id);
+    }
+
+    const [finalUser] = await db.select().from(users).where(eq(users.id, id));
+
+    await db.insert(auditLogs).values({
+      actorType: 'admin',
+      actorId: String(req.admin!.id),
+      action: 'admin_update_user',
+      resourceType: 'user',
+      resourceId: String(id),
+      detailsJson: input,
+    });
+
+    res.json({ user: { ...finalUser, passwordHash: undefined } });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Broker & Cashback Rules Management
+adminRouter.get('/brokers', requireAdminAuth, async (_req, res, next) => {
+  try {
+    const list = await db.select().from(brokers).orderBy(brokers.sortOrder);
+    const types = await db.select().from(brokerAccountTypes);
+    const rules = await db.select().from(cashbackRules).orderBy(desc(cashbackRules.version));
+    res.json({ brokers: list, accountTypes: types, cashbackRules: rules });
+  } catch (err) {
+    next(err);
+  }
+});
+
+adminRouter.patch('/brokers/:id', requireAdminAuth, requireAdminRole(['super_admin', 'finance_admin']), async (req: AdminRequest, res, next) => {
+  try {
+    const id = Number(req.params.id);
+    const input = z
+      .object({
+        ibLink: z.string().max(500).optional(),
+        officialUrl: z.string().url().optional(),
+        descriptionId: z.string().optional(),
+        descriptionEn: z.string().optional(),
+        licensingInfo: z.string().optional(),
+        termsText: z.string().optional(),
+        isActive: z.boolean().optional(),
+      })
+      .parse(req.body);
+
+    const [updated] = await db
+      .update(brokers)
+      .set({ ...input, updatedAt: new Date() })
+      .where(eq(brokers.id, id))
+      .returning();
+
+    await db.insert(auditLogs).values({
+      actorType: 'admin',
+      actorId: String(req.admin!.id),
+      action: 'admin_update_broker',
+      resourceType: 'broker',
+      resourceId: String(id),
+      detailsJson: input,
+    });
+
+    res.json({ broker: updated });
+  } catch (err) {
+    next(err);
+  }
+});
+
+adminRouter.post('/brokers/:id/rules', requireAdminAuth, requireAdminRole(['finance_admin']), async (req: AdminRequest, res, next) => {
+  try {
+    const brokerId = Number(req.params.id);
+    const input = z
+      .object({
+        accountTypeId: z.number().int().positive().nullable().optional(),
+        membershipTier: z.string().nullable().optional(),
+        instrument: z.string().nullable().optional(),
+        model: z.enum(['commission_percentage', 'fixed_per_lot']),
+        rateValue: z.string().regex(/^\d+(\.\d{1,6})?$/),
+      })
+      .parse(req.body);
+
+    const existing = await db
+      .select()
+      .from(cashbackRules)
+      .where(eq(cashbackRules.brokerId, brokerId))
+      .orderBy(desc(cashbackRules.version));
+    const nextVersion = (existing[0]?.version || 0) + 1;
+
+    const [created] = await db
+      .insert(cashbackRules)
+      .values({
+        brokerId,
+        accountTypeId: input.accountTypeId ?? null,
+        membershipTier: input.membershipTier ?? null,
+        instrument: input.instrument ?? null,
+        model: input.model,
+        rateValue: formatDec(parseDec(input.rateValue)),
+        version: nextVersion,
+        isActive: true,
+      })
+      .returning();
+
+    await db.insert(auditLogs).values({
+      actorType: 'admin',
+      actorId: String(req.admin!.id),
+      action: 'create_cashback_rule',
+      resourceType: 'cashback_rule',
+      resourceId: String(created.id),
+      detailsJson: input,
+    });
+
+    res.status(201).json({ rule: created });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Trading Accounts Verification
+adminRouter.get('/trading-accounts', requireAdminAuth, async (_req, res, next) => {
+  try {
+    const list = await db
+      .select()
+      .from(tradingAccounts)
+      .orderBy(desc(tradingAccounts.createdAt))
+      .limit(200);
+    const allBrokers = await db.select().from(brokers);
+    const brokerMap = new Map(allBrokers.map((b) => [b.id, b]));
+    res.json({
+      accounts: list.map((a) => ({
+        ...a,
+        brokerCode: brokerMap.get(a.brokerId)?.code || '',
+        brokerName: brokerMap.get(a.brokerId)?.name || '',
+      })),
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+adminRouter.patch(
+  '/trading-accounts/:id/verify',
+  requireAdminAuth,
+  requireAdminRole(['support_admin', 'finance_admin']),
+  async (req: AdminRequest, res, next) => {
+    try {
+      const id = Number(req.params.id);
+      const input = z
+        .object({
+          status: z.enum(['pending', 'verified', 'rejected', 'suspended', 'disconnected']),
+          partnerNetworkVerified: z.boolean(),
+          verificationNote: z.string().max(400).optional(),
+        })
+        .parse(req.body);
+
+      if (input.status === 'verified' && !input.partnerNetworkVerified) {
+        return res.status(400).json({
+          error: 'Trading account must be confirmed under Juragan FX partner network before marking verified',
+        });
+      }
+
+      const [updated] = await db
+        .update(tradingAccounts)
+        .set({
+          status: input.status,
+          partnerNetworkVerified: input.partnerNetworkVerified,
+          verificationNote: input.verificationNote ?? null,
+          verifiedByAdminId: req.admin!.id,
+          verifiedAt: input.status === 'verified' ? new Date() : null,
+          updatedAt: new Date(),
+        })
+        .where(eq(tradingAccounts.id, id))
+        .returning();
+
+      if (!updated) return res.status(404).json({ error: 'Trading account not found' });
+
+      await db.insert(auditLogs).values({
+        actorType: 'admin',
+        actorId: String(req.admin!.id),
+        action: 'verify_trading_account',
+        resourceType: 'trading_account',
+        resourceId: String(id),
+        detailsJson: input,
+      });
+
+      await dispatchTelegramNotification({
+        userId: updated.userId,
+        category: 'account_verified',
+        title: `Status Akun Trading: ${updated.status.toUpperCase()}`,
+        body: `Akun trading #${updated.accountNumber} kini berstatus ${updated.status}. ${input.verificationNote || ''}`,
+      });
+
+      res.json({ account: updated });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+// Integrations & Sync
+adminRouter.get('/integrations', requireAdminAuth, async (_req, res, next) => {
+  try {
+    const integrations = await db.select().from(brokerIntegrations);
+    const logs = await db
+      .select()
+      .from(synchronizationLogs)
+      .orderBy(desc(synchronizationLogs.startedAt))
+      .limit(50);
+    const jobs = await db.select().from(synchronizationJobs);
+    res.json({ integrations, logs, jobs });
+  } catch (err) {
+    next(err);
+  }
+});
+
+adminRouter.post('/integrations/:brokerCode/sync', requireAdminAuth, requireAdminRole(['finance_admin']), async (req: AdminRequest, res, next) => {
+  try {
+    const code = req.params.brokerCode;
+    const jobKey = code === 'exness' ? 'exness_sync' : code === 'hfm' ? 'hfm_sync' : '';
+    if (!jobKey) return res.status(404).json({ error: 'Unknown broker integration' });
+
+    const result = await runJobByKey(jobKey, true);
+    await db.insert(auditLogs).values({
+      actorType: 'admin',
+      actorId: String(req.admin!.id),
+      action: 'manual_broker_sync',
+      resourceType: 'broker_integration',
+      resourceId: code,
+      detailsJson: result as Record<string, unknown>,
+    });
+    res.json({ result });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// CSV / XLSX Partner Report Import Wizard
+const previewImportSchema = z.object({
+  fileName: z.string().min(3),
+  fileBase64: z.string().min(4),
+});
+
+adminRouter.post('/imports/preview', requireAdminAuth, requireAdminRole(['finance_admin']), async (req, res, next) => {
+  try {
+    const input = previewImportSchema.parse(req.body);
+    const buf = Buffer.from(input.fileBase64, 'base64');
+    const preview = await previewPartnerReport(buf, input.fileName);
+    res.json(preview);
+  } catch (err) {
+    next(err);
+  }
+});
+
+const commitImportSchema = z.object({
+  brokerCode: z.enum(['exness', 'hfm']),
+  fileName: z.string().min(3),
+  fileBase64: z.string().min(4),
+  mapping: z.object({
+    accountNumber: z.string().min(1),
+    externalTxId: z.string().min(1),
+    symbol: z.string().optional(),
+    volumeLots: z.string().min(1),
+    commissionUsd: z.string().min(1),
+    periodDate: z.string().optional(),
+    status: z.string().optional(),
+  }),
+});
+
+adminRouter.post('/imports/commit', requireAdminAuth, requireAdminRole(['finance_admin']), async (req: AdminRequest, res, next) => {
+  try {
+    const input = commitImportSchema.parse(req.body);
+    const buf = Buffer.from(input.fileBase64, 'base64');
+    const job = await commitPartnerReportImport({
+      brokerCode: input.brokerCode,
+      fileName: input.fileName,
+      buffer: buf,
+      mapping: input.mapping,
+      adminId: req.admin!.id,
+    });
+    res.status(201).json({ importJob: job });
+  } catch (err) {
+    next(err);
+  }
+});
+
+adminRouter.get('/imports', requireAdminAuth, async (_req, res, next) => {
+  try {
+    const jobs = await db.select().from(importJobs).orderBy(desc(importJobs.createdAt)).limit(50);
+    const commissions = await db
+      .select()
+      .from(brokerCommissions)
+      .orderBy(desc(brokerCommissions.createdAt))
+      .limit(100);
+    res.json({ importJobs: jobs, recentCommissions: commissions });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Withdrawals Management
+adminRouter.get('/withdrawals', requireAdminAuth, async (_req, res, next) => {
+  try {
+    const rows = await db
+      .select()
+      .from(withdrawals)
+      .orderBy(desc(withdrawals.createdAt))
+      .limit(200);
+    const methods = await db.select().from(paymentMethods);
+    res.json({ withdrawals: rows, paymentMethods: methods });
+  } catch (err) {
+    next(err);
+  }
+});
+
+adminRouter.post('/withdrawals/:id/transition', requireAdminAuth, requireAdminRole(['finance_admin']), async (req: AdminRequest, res, next) => {
+  try {
+    const id = Number(req.params.id);
+    const input = z
+      .object({
+        toStatus: z.enum(['under_review', 'approved', 'processing', 'completed', 'rejected', 'failed']),
+        txReference: z.string().max(160).optional(),
+        note: z.string().max(500).optional(),
+      })
+      .parse(req.body);
+
+    const updated = await transitionWithdrawalStatus({
+      withdrawalId: id,
+      toStatus: input.toStatus,
+      adminId: req.admin!.id,
+      txReference: input.txReference,
+      note: input.note,
+    });
+
+    await dispatchTelegramNotification({
+      userId: updated.userId,
+      category: 'withdrawal',
+      title: `Update Penarikan #${updated.id}: ${updated.status.toUpperCase()}`,
+      body: `Penarikan $${updated.amountUsd} kini berstatus ${updated.status}.${updated.txReference ? ` Ref: ${updated.txReference}` : ''}`,
+    });
+
+    res.json({ withdrawal: updated });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Financial Ledger & Export
+adminRouter.get('/ledger', requireAdminAuth, async (_req, res, next) => {
+  try {
+    const entries = await db
+      .select()
+      .from(ledgerEntries)
+      .orderBy(desc(ledgerEntries.createdAt))
+      .limit(200);
+    res.json({ entries });
+  } catch (err) {
+    next(err);
+  }
+});
+
+adminRouter.post('/ledger/adjust', requireAdminAuth, requireAdminRole(['finance_admin']), async (req: AdminRequest, res, next) => {
+  try {
+    const input = z
+      .object({
+        userId: z.number().int().positive(),
+        direction: z.enum(['credit', 'debit']),
+        amountUsd: z.string().regex(/^\d+(\.\d{1,6})?$/),
+        reason: z.string().min(5).max(300),
+      })
+      .parse(req.body);
+
+    const result = await adminAdjustWalletBalance({
+      userId: input.userId,
+      direction: input.direction,
+      amountUsd: formatDec(parseDec(input.amountUsd)),
+      reason: input.reason,
+      adminId: req.admin!.id,
+      idempotencyKey: `adm_adj_${req.admin!.id}_${crypto.randomUUID()}`,
+    });
+    res.status(201).json(result);
+  } catch (err) {
+    next(err);
+  }
+});
+
+adminRouter.get('/reports/export', requireAdminAuth, async (req, res, next) => {
+  try {
+    const format = req.query.format === 'xlsx' ? 'xlsx' : 'csv';
+    const entries = await db
+      .select()
+      .from(ledgerEntries)
+      .orderBy(desc(ledgerEntries.createdAt))
+      .limit(2000);
+
+    const rows = entries.map((e) => ({
+      ID: e.id,
+      DateUTC: e.createdAt.toISOString(),
+      UserID: e.userId,
+      Account: e.ledgerAccountCode,
+      Category: e.category,
+      Direction: e.direction,
+      AmountUSD: e.amountUsd,
+      BalanceBefore: e.balanceBefore,
+      BalanceAfter: e.balanceAfter,
+      ReferenceType: e.referenceType,
+      ReferenceID: e.referenceId,
+      Description: e.description,
+    }));
+
+    const ws = XLSX.utils.json_to_sheet(rows);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'FinancialLedger');
+
+    if (format === 'xlsx') {
+      const buf = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' });
+      res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+      res.setHeader('Content-Disposition', 'attachment; filename="juraganfx-ledger.xlsx"');
+      return res.send(buf);
+    }
+
+    const csv = XLSX.utils.sheet_to_csv(ws);
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', 'attachment; filename="juraganfx-ledger.csv"');
+    res.send(csv);
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Signals Publishing
+adminRouter.post('/signals', requireAdminAuth, requireAdminRole(['content_admin']), async (req: AdminRequest, res, next) => {
+  try {
+    const input = z
+      .object({
+        instrument: z.string().min(3).max(20),
+        direction: z.enum(['BUY', 'SELL']),
+        entryRange: z.string().min(1).max(60),
+        stopLoss: z.string().min(1).max(40),
+        tp1: z.string().min(1).max(40),
+        tp2: z.string().max(40).optional(),
+        tp3: z.string().max(40).optional(),
+        riskReward: z.string().max(20).default('1:2'),
+        timeframe: z.string().max(10).default('H1'),
+        analysis: z.string().min(5).max(4000),
+        vipOnly: z.boolean().default(false),
+      })
+      .parse(req.body);
+
+    const [created] = await db
+      .insert(tradingSignals)
+      .values({
+        ...input,
+        status: 'active',
+        createdByAdminId: req.admin!.id,
+      })
+      .returning();
+
+    await db.insert(signalHistory).values({
+      signalId: created.id,
+      changedByAdminId: req.admin!.id,
+      previousStatus: null,
+      newStatus: 'active',
+      changeNote: 'Initial signal publication',
+      snapshotJson: input,
+    });
+
+    res.status(201).json({ signal: created });
+  } catch (err) {
+    next(err);
+  }
+});
+
+adminRouter.patch('/signals/:id', requireAdminAuth, requireAdminRole(['content_admin']), async (req: AdminRequest, res, next) => {
+  try {
+    const id = Number(req.params.id);
+    const [existing] = await db.select().from(tradingSignals).where(eq(tradingSignals.id, id));
+    if (!existing) return res.status(404).json({ error: 'Signal not found' });
+
+    const input = z
+      .object({
+        status: z
+          .enum(['active', 'pending', 'tp1_reached', 'tp2_reached', 'tp3_reached', 'sl_reached', 'cancelled', 'closed'])
+          .optional(),
+        analysis: z.string().optional(),
+        changeNote: z.string().max(300).optional(),
+      })
+      .parse(req.body);
+
+    const [updated] = await db
+      .update(tradingSignals)
+      .set({
+        status: input.status ?? existing.status,
+        analysis: input.analysis ?? existing.analysis,
+        updatedAt: new Date(),
+      })
+      .where(eq(tradingSignals.id, id))
+      .returning();
+
+    await db.insert(signalHistory).values({
+      signalId: id,
+      changedByAdminId: req.admin!.id,
+      previousStatus: existing.status,
+      newStatus: updated.status,
+      changeNote: input.changeNote || 'Updated by administrator',
+      snapshotJson: updated as unknown as Record<string, unknown>,
+    });
+
+    res.json({ signal: updated });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Economic Events, Academy, Promotions, Announcements
+adminRouter.post('/economic-events', requireAdminAuth, requireAdminRole(['content_admin']), async (req, res, next) => {
+  try {
+    const input = z
+      .object({
+        title: z.string().min(3).max(160),
+        country: z.string().min(2).max(60),
+        currency: z.string().min(3).max(10),
+        impact: z.enum(['high', 'medium', 'low']),
+        eventTime: z.string(),
+        previousValue: z.string().optional(),
+        forecastValue: z.string().optional(),
+        actualValue: z.string().optional(),
+      })
+      .parse(req.body);
+
+    const [created] = await db
+      .insert(economicEvents)
+      .values({
+        ...input,
+        eventTime: new Date(input.eventTime),
+        source: 'admin',
+      })
+      .returning();
+    res.status(201).json({ event: created });
+  } catch (err) {
+    next(err);
+  }
+});
+
+adminRouter.post('/articles', requireAdminAuth, requireAdminRole(['content_admin']), async (req: AdminRequest, res, next) => {
+  try {
+    const input = z
+      .object({
+        categoryId: z.number().int().positive(),
+        slug: z.string().min(3).max(120),
+        titleId: z.string().min(3).max(200),
+        titleEn: z.string().min(3).max(200),
+        summaryId: z.string().min(5).max(500),
+        summaryEn: z.string().min(5).max(500),
+        contentId: z.string().min(10),
+        contentEn: z.string().min(10),
+        readMinutes: z.number().int().min(1).max(60).default(5),
+        isFeatured: z.boolean().default(false),
+        status: z.enum(['draft', 'published', 'archived']).default('published'),
+      })
+      .parse(req.body);
+
+    const [created] = await db
+      .insert(articles)
+      .values({ ...input, createdByAdminId: req.admin!.id })
+      .returning();
+    res.status(201).json({ article: created });
+  } catch (err) {
+    next(err);
+  }
+});
+
+adminRouter.post('/promotions', requireAdminAuth, requireAdminRole(['content_admin']), async (req, res, next) => {
+  try {
+    const input = z
+      .object({
+        titleId: z.string().min(3).max(180),
+        titleEn: z.string().min(3).max(180),
+        descriptionId: z.string().min(5),
+        descriptionEn: z.string().min(5),
+        eligibilityRules: z.string().min(5),
+        termsText: z.string().min(5),
+        expiresAt: z.string().optional(),
+      })
+      .parse(req.body);
+
+    const [created] = await db
+      .insert(promotions)
+      .values({
+        ...input,
+        expiresAt: input.expiresAt ? new Date(input.expiresAt) : null,
+        isActive: true,
+      })
+      .returning();
+    res.status(201).json({ promotion: created });
+  } catch (err) {
+    next(err);
+  }
+});
+
+adminRouter.post('/announcements', requireAdminAuth, requireAdminRole(['content_admin']), async (req, res, next) => {
+  try {
+    const input = z
+      .object({
+        title: z.string().min(3).max(160),
+        body: z.string().min(5).max(2000),
+      })
+      .parse(req.body);
+    const [created] = await db
+      .insert(notifications)
+      .values({
+        userId: null,
+        title: input.title,
+        body: input.body,
+        category: 'announcement',
+      })
+      .returning();
+    res.status(201).json({ announcement: created });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Support Tickets Management
+adminRouter.get('/support/tickets', requireAdminAuth, async (_req, res, next) => {
+  try {
+    const tickets = await db
+      .select()
+      .from(supportTickets)
+      .orderBy(desc(supportTickets.updatedAt))
+      .limit(100);
+    const messages = await db.select().from(supportMessages).orderBy(supportMessages.createdAt);
+    res.json({ tickets, messages });
+  } catch (err) {
+    next(err);
+  }
+});
+
+adminRouter.post('/support/tickets/:id/reply', requireAdminAuth, requireAdminRole(['support_admin']), async (req: AdminRequest, res, next) => {
+  try {
+    const id = Number(req.params.id);
+    const input = z
+      .object({
+        message: z.string().min(1).max(4000),
+        status: z.enum(['open', 'in_progress', 'waiting_for_user', 'resolved', 'closed']).default('waiting_for_user'),
+      })
+      .parse(req.body);
+
+    const [ticket] = await db.select().from(supportTickets).where(eq(supportTickets.id, id));
+    if (!ticket) return res.status(404).json({ error: 'Ticket not found' });
+
+    const [msg] = await db
+      .insert(supportMessages)
+      .values({
+        ticketId: id,
+        senderType: 'admin',
+        senderId: req.admin!.id,
+        message: input.message,
+      })
+      .returning();
+
+    await db
+      .update(supportTickets)
+      .set({ status: input.status, assignedAdminId: req.admin!.id, updatedAt: new Date() })
+      .where(eq(supportTickets.id, id));
+
+    await dispatchTelegramNotification({
+      userId: ticket.userId,
+      category: 'announcement',
+      title: `Balasan Tiket Support #${ticket.id}`,
+      body: input.message.slice(0, 200),
+    });
+
+    res.status(201).json({ message: msg });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Audit Logs & Settings & Memberships & Payment Methods
+adminRouter.get('/audit-logs', requireAdminAuth, async (_req, res, next) => {
+  try {
+    const logs = await db.select().from(auditLogs).orderBy(desc(auditLogs.createdAt)).limit(200);
+    res.json({ auditLogs: logs });
+  } catch (err) {
+    next(err);
+  }
+});
+
+adminRouter.get('/settings', requireAdminAuth, async (_req, res, next) => {
+  try {
+    const settings = await db.select().from(appSettings);
+    const methods = await db.select().from(paymentMethods).orderBy(paymentMethods.sortOrder);
+    const tiers = await db.select().from(memberships).orderBy(memberships.rank);
+    res.json({
+      settings: settings.filter((s) => !s.isSecret),
+      paymentMethods: methods,
+      memberships: tiers,
+      integrationFlags: {
+        telegramBotConfigured: Boolean(process.env.TELEGRAM_BOT_TOKEN?.trim()),
+        exnessApiConfigured: Boolean(process.env.EXNESS_API_KEY?.trim() && process.env.EXNESS_SECRET_KEY?.trim()),
+        hfmApiConfigured: Boolean(process.env.HFM_API_KEY?.trim() && process.env.HFM_API_SECRET?.trim()),
+        marketDataApiConfigured: Boolean(process.env.MARKET_DATA_API_KEY?.trim()),
+        economicCalendarApiConfigured: Boolean(process.env.ECONOMIC_CALENDAR_API_KEY?.trim()),
+        enableExnessTransfers: process.env.ENABLE_EXNESS_TRANSFERS === 'true',
+        enableHfmTransfers: process.env.ENABLE_HFM_TRANSFERS === 'true',
+        enableAutomaticPayouts: process.env.ENABLE_AUTOMATIC_PAYOUTS === 'true',
+      },
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+adminRouter.patch('/settings', requireAdminAuth, requireAdminRole(['super_admin']), async (req: AdminRequest, res, next) => {
+  try {
+    const input = z
+      .object({
+        key: z.string().min(2).max(80),
+        value: z.string().max(1000),
+      })
+      .parse(req.body);
+
+    await db
+      .insert(appSettings)
+      .values({ key: input.key, value: input.value, updatedByAdminId: req.admin!.id, updatedAt: new Date() })
+      .onConflictDoUpdate({
+        target: appSettings.key,
+        set: { value: input.value, updatedByAdminId: req.admin!.id, updatedAt: new Date() },
+      });
+
+    res.json({ ok: true });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// VIP Tiers, Missions, Reward Store & Claim Logs Management
+adminRouter.get('/gamification', requireAdminAuth, async (_req, res, next) => {
+  try {
+    const tiers = await db
+      .select()
+      .from(memberships)
+      .where(eq(memberships.isActive, true))
+      .orderBy(memberships.rank);
+    const missionRows = await db.select().from(missions).orderBy(missions.sortOrder);
+    const storeRows = await db.select().from(rewardStoreItems).orderBy(rewardStoreItems.sortOrder);
+    const redemptions = await db
+      .select()
+      .from(rewardRedemptions)
+      .orderBy(desc(rewardRedemptions.createdAt))
+      .limit(100);
+    const pointTxs = await db
+      .select()
+      .from(rewardPointTransactions)
+      .orderBy(desc(rewardPointTransactions.createdAt))
+      .limit(100);
+
+    res.json({
+      memberships: tiers,
+      missions: missionRows,
+      storeItems: storeRows,
+      redemptions,
+      pointTransactions: pointTxs,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+adminRouter.patch(
+  '/memberships/:id',
+  requireAdminAuth,
+  requireAdminRole(['super_admin', 'finance_admin']),
+  async (req: AdminRequest, res, next) => {
+    try {
+      const id = Number(req.params.id);
+      const input = z
+        .object({
+          cashbackBonusPct: z.string().regex(/^\d+(\.\d{1,4})?$/).optional(),
+          minVolumeLots: z.string().regex(/^\d+(\.\d{1,6})?$/).optional(),
+          minLifetimeCashbackUsd: z.string().regex(/^\d+(\.\d{1,6})?$/).optional(),
+          vipSignalsAccess: z.boolean().optional(),
+          withdrawalPriority: z.enum(['standard', 'fast', 'priority', 'instant_vip']).optional(),
+          birthdayBonusPoints: z.number().int().min(0).optional(),
+          monthlyBonusPoints: z.number().int().min(0).optional(),
+        })
+        .parse(req.body);
+
+      const [updated] = await db
+        .update(memberships)
+        .set(input)
+        .where(eq(memberships.id, id))
+        .returning();
+      if (!updated) return res.status(404).json({ error: 'VIP tier not found' });
+
+      await db.insert(auditLogs).values({
+        actorType: 'admin',
+        actorId: String(req.admin!.id),
+        action: 'admin_update_vip_tier',
+        resourceType: 'membership',
+        resourceId: String(id),
+        detailsJson: input,
+      });
+
+      res.json({ membership: updated });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+adminRouter.patch(
+  '/missions/:id',
+  requireAdminAuth,
+  requireAdminRole(['super_admin', 'content_admin']),
+  async (req: AdminRequest, res, next) => {
+    try {
+      const id = Number(req.params.id);
+      const input = z
+        .object({
+          titleId: z.string().min(3).max(160).optional(),
+          titleEn: z.string().min(3).max(160).optional(),
+          targetValue: z.string().regex(/^\d+(\.\d{1,6})?$/).optional(),
+          rewardPoints: z.number().int().min(1).optional(),
+          isActive: z.boolean().optional(),
+        })
+        .parse(req.body);
+
+      const [updated] = await db.update(missions).set(input).where(eq(missions.id, id)).returning();
+      if (!updated) return res.status(404).json({ error: 'Mission not found' });
+
+      await db.insert(auditLogs).values({
+        actorType: 'admin',
+        actorId: String(req.admin!.id),
+        action: 'admin_update_mission',
+        resourceType: 'mission',
+        resourceId: String(id),
+        detailsJson: input,
+      });
+
+      res.json({ mission: updated });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+adminRouter.post(
+  '/missions',
+  requireAdminAuth,
+  requireAdminRole(['super_admin', 'content_admin']),
+  async (req: AdminRequest, res, next) => {
+    try {
+      const input = z
+        .object({
+          code: z.string().min(3).max(60).regex(/^[a-z0-9_]+$/),
+          titleId: z.string().min(3).max(160),
+          titleEn: z.string().min(3).max(160),
+          descriptionId: z.string().min(5).max(500),
+          descriptionEn: z.string().min(5).max(500),
+          missionType: z.enum(['link_first_account', 'trading_volume', 'invite_referral', 'share_app']),
+          targetValue: z.string().regex(/^\d+(\.\d{1,6})?$/),
+          rewardPoints: z.number().int().min(1),
+          periodType: z.enum(['once', 'weekly', 'monthly']),
+        })
+        .parse(req.body);
+
+      const [created] = await db.insert(missions).values({ ...input, isActive: true, sortOrder: 10 }).returning();
+      res.status(201).json({ mission: created });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+adminRouter.patch(
+  '/reward-store/:id',
+  requireAdminAuth,
+  requireAdminRole(['super_admin', 'finance_admin']),
+  async (req: AdminRequest, res, next) => {
+    try {
+      const id = Number(req.params.id);
+      const input = z
+        .object({
+          titleId: z.string().min(3).max(160).optional(),
+          titleEn: z.string().min(3).max(160).optional(),
+          pointsCost: z.number().int().min(1).optional(),
+          valueNumeric: z.string().regex(/^\d+(\.\d{1,6})?$/).optional(),
+          durationDays: z.number().int().min(0).optional(),
+          isActive: z.boolean().optional(),
+        })
+        .parse(req.body);
+
+      const [updated] = await db
+        .update(rewardStoreItems)
+        .set(input)
+        .where(eq(rewardStoreItems.id, id))
+        .returning();
+      if (!updated) return res.status(404).json({ error: 'Reward store item not found' });
+
+      await db.insert(auditLogs).values({
+        actorType: 'admin',
+        actorId: String(req.admin!.id),
+        action: 'admin_update_reward_store_item',
+        resourceType: 'reward_store_item',
+        resourceId: String(id),
+        detailsJson: input,
+      });
+
+      res.json({ item: updated });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+

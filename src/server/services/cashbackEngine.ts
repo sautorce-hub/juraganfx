@@ -1,0 +1,300 @@
+import { and, desc, eq } from 'drizzle-orm';
+import { db } from '../../db/index.ts';
+import {
+  appSettings,
+  brokerCommissions,
+  cashbackRules,
+  cashbackTransactions,
+  memberships,
+  notifications,
+  referralRewards,
+  referrals,
+  tradingAccounts,
+  users,
+} from '../../db/schema.ts';
+import { addDec, cmpDec, mulDec, pctDec, subDec } from '../utils/decimal.ts';
+import {
+  creditWalletAvailableTx,
+  creditWalletPendingTx,
+  DbOrTx,
+  reverseAvailableCashbackTx,
+} from './ledger.ts';
+import { getActiveCashbackBoosterPct, syncUserVipTier } from './gamification.ts';
+
+export async function selectMatchingCashbackRule(
+  tx: DbOrTx,
+  params: {
+    brokerId: number;
+    accountTypeId: number | null;
+    membershipTier: string | null;
+    symbol: string;
+  }
+) {
+  const rules = await tx
+    .select()
+    .from(cashbackRules)
+    .where(and(eq(cashbackRules.brokerId, params.brokerId), eq(cashbackRules.isActive, true)))
+    .orderBy(desc(cashbackRules.version), desc(cashbackRules.id));
+
+  // Score specificity: instrument (+4), membershipTier (+2), accountTypeId (+1)
+  let best = rules[0] ?? null;
+  let bestScore = -1;
+
+  for (const r of rules) {
+    if (r.instrument && r.instrument.toUpperCase() !== params.symbol.toUpperCase()) continue;
+    if (r.membershipTier && r.membershipTier !== params.membershipTier) continue;
+    if (r.accountTypeId && r.accountTypeId !== params.accountTypeId) continue;
+
+    const score = (r.instrument ? 4 : 0) + (r.membershipTier ? 2 : 0) + (r.accountTypeId ? 1 : 0);
+    if (score > bestScore) {
+      bestScore = score;
+      best = r;
+    }
+  }
+
+  return best;
+}
+
+export async function processVerifiedBrokerCommission(commissionId: number) {
+  return db.transaction(async (tx) => {
+    const [commission] = await tx
+      .select()
+      .from(brokerCommissions)
+      .where(eq(brokerCommissions.id, commissionId))
+      .for('update');
+
+    if (!commission) {
+      return { processed: false, reason: 'commission_not_found' };
+    }
+
+    // Handle commission reversal
+    if (commission.status === 'reversed') {
+      const existingTx = await tx
+        .select()
+        .from(cashbackTransactions)
+        .where(eq(cashbackTransactions.brokerCommissionId, commission.id));
+      if (existingTx.length === 0 || existingTx[0].status === 'reversed') {
+        return { processed: false, reason: 'already_reversed_or_uncredited' };
+      }
+      const cb = existingTx[0];
+      await reverseAvailableCashbackTx(tx, {
+        userId: cb.userId,
+        amountUsd: cb.cashbackUsd,
+        referenceType: 'cashback_transaction',
+        referenceId: String(cb.id),
+        idempotencyKey: `cb_rev:${cb.id}`,
+        description: `Cashback reversed for broker commission #${commission.externalTxId}`,
+      });
+      await tx
+        .update(cashbackTransactions)
+        .set({ status: 'reversed', reversedReason: 'Broker commission reversed' })
+        .where(eq(cashbackTransactions.id, cb.id));
+      return { processed: true, reversed: true, cashbackTransactionId: cb.id };
+    }
+
+    // Prevent duplicate cashback
+    const idempotencyKey = `cb_comm:${commission.id}`;
+    const existingCb = await tx
+      .select()
+      .from(cashbackTransactions)
+      .where(eq(cashbackTransactions.idempotencyKey, idempotencyKey));
+    if (existingCb.length > 0) {
+      return { processed: false, reason: 'duplicate_cashback', cashbackTransaction: existingCb[0] };
+    }
+
+    if (cmpDec(commission.commissionUsd, '0') <= 0) {
+      return { processed: false, reason: 'non_positive_commission' };
+    }
+
+    // Find verified trading account belonging to partner network
+    const acctRows = await tx
+      .select()
+      .from(tradingAccounts)
+      .where(
+        and(
+          eq(tradingAccounts.brokerId, commission.brokerId),
+          eq(tradingAccounts.accountNumber, commission.accountNumber)
+        )
+      );
+    const account = acctRows[0];
+    if (!account || account.status !== 'verified' || !account.partnerNetworkVerified) {
+      return { processed: false, reason: 'unverified_or_ineligible_account' };
+    }
+
+    // Link tradingAccountId on commission if missing
+    if (!commission.tradingAccountId) {
+      await tx
+        .update(brokerCommissions)
+        .set({ tradingAccountId: account.id })
+        .where(eq(brokerCommissions.id, commission.id));
+    }
+
+    const [user] = await tx.select().from(users).where(eq(users.id, account.userId));
+    if (!user || user.isBanned) {
+      return { processed: false, reason: 'user_ineligible' };
+    }
+
+    let membershipTier: string | null = null;
+    let membershipBonusPct = '0.0000';
+    if (user.membershipId) {
+      const [mem] = await tx.select().from(memberships).where(eq(memberships.id, user.membershipId));
+      if (mem) {
+        membershipTier = mem.tier;
+        membershipBonusPct = mem.cashbackBonusPct;
+      }
+    }
+
+    const rule = await selectMatchingCashbackRule(tx, {
+      brokerId: commission.brokerId,
+      accountTypeId: account.accountTypeId,
+      membershipTier,
+      symbol: commission.symbol,
+    });
+
+    const modelApplied = rule?.model ?? 'commission_percentage';
+    const baseRate = rule?.rateValue ?? '70.000000';
+
+    let cashbackUsd = '0.000000';
+    let effectiveRate = baseRate;
+
+    const activeBoosterPct = await getActiveCashbackBoosterPct(tx, user.id);
+
+    if (modelApplied === 'fixed_per_lot') {
+      cashbackUsd = mulDec(commission.volumeLots, baseRate);
+      // Cap cashback at confirmed IB commission so platform revenue never goes negative
+      if (cmpDec(cashbackUsd, commission.commissionUsd) > 0) {
+        cashbackUsd = commission.commissionUsd;
+      }
+    } else {
+      effectiveRate = addDec(addDec(baseRate, membershipBonusPct), activeBoosterPct);
+      if (cmpDec(effectiveRate, '95.000000') > 0) {
+        effectiveRate = '95.000000';
+      }
+      cashbackUsd = pctDec(commission.commissionUsd, effectiveRate);
+    }
+
+    if (cmpDec(cashbackUsd, '0') <= 0) {
+      return { processed: false, reason: 'zero_cashback' };
+    }
+
+    let platformRevenueUsd = subDec(commission.commissionUsd, cashbackUsd);
+
+    // Single-level referral reward funded strictly from verified platform revenue
+    let referralRewardUsd = '0.000000';
+    let activeReferral: (typeof referrals.$inferSelect) | undefined;
+
+    if (user.referredByUserId && user.referredByUserId !== user.id) {
+      const [refRow] = await tx
+        .select()
+        .from(referrals)
+        .where(eq(referrals.referredUserId, user.id));
+      if (refRow && refRow.status !== 'flagged' && cmpDec(platformRevenueUsd, '0') > 0) {
+        const [refSetting] = await tx
+          .select()
+          .from(appSettings)
+          .where(eq(appSettings.key, 'referral_reward_pct_of_platform_rev'));
+        const refPct = refSetting?.value || '20';
+        const candidateReward = pctDec(platformRevenueUsd, refPct);
+        if (cmpDec(candidateReward, '0') > 0 && cmpDec(platformRevenueUsd, candidateReward) >= 0) {
+          referralRewardUsd = candidateReward;
+          platformRevenueUsd = subDec(platformRevenueUsd, referralRewardUsd);
+          activeReferral = refRow;
+        }
+      }
+    }
+
+    const cbStatus = commission.status === 'pending' ? 'pending' : 'available';
+
+    const [createdCb] = await tx
+      .insert(cashbackTransactions)
+      .values({
+        userId: user.id,
+        tradingAccountId: account.id,
+        brokerCommissionId: commission.id,
+        cashbackRuleId: rule?.id ?? null,
+        ruleVersion: rule?.version ?? 1,
+        modelApplied,
+        rateApplied: effectiveRate,
+        volumeLots: commission.volumeLots,
+        commissionUsd: commission.commissionUsd,
+        cashbackUsd,
+        platformRevenueUsd,
+        status: cbStatus,
+        idempotencyKey,
+        confirmedAt: cbStatus === 'available' ? new Date() : null,
+      })
+      .returning();
+
+    if (cbStatus === 'pending') {
+      await creditWalletPendingTx(tx, {
+        userId: user.id,
+        amountUsd: cashbackUsd,
+        referenceType: 'cashback_transaction',
+        referenceId: String(createdCb.id),
+        idempotencyKey: `ledger_cb_pend:${createdCb.id}`,
+        description: `Pending cashback for ${account.accountNumber} (${commission.symbol} ${commission.volumeLots} lots)`,
+      });
+    } else {
+      await creditWalletAvailableTx(tx, {
+        userId: user.id,
+        amountUsd: cashbackUsd,
+        category: 'cashback_credit',
+        referenceType: 'cashback_transaction',
+        referenceId: String(createdCb.id),
+        idempotencyKey: `ledger_cb_avail:${createdCb.id}`,
+        description: `Cashback credited for ${account.accountNumber} (${commission.symbol}, ${commission.volumeLots} lots)`,
+        countAsLifetime: true,
+      });
+
+      await tx.insert(notifications).values({
+        userId: user.id,
+        title: 'Rebate Cashback Credited',
+        body: `+$${cashbackUsd} credited from account ${account.accountNumber} (${commission.symbol}).`,
+        category: 'rebate',
+      });
+
+      if (activeReferral && cmpDec(referralRewardUsd, '0') > 0) {
+        const [refReward] = await tx
+          .insert(referralRewards)
+          .values({
+            referralId: activeReferral.id,
+            referrerUserId: activeReferral.referrerUserId,
+            referredUserId: user.id,
+            cashbackTransactionId: createdCb.id,
+            rewardUsd: referralRewardUsd,
+            status: 'credited',
+            idempotencyKey: `ref_reward:${createdCb.id}`,
+          })
+          .returning();
+
+        await creditWalletAvailableTx(tx, {
+          userId: activeReferral.referrerUserId,
+          amountUsd: referralRewardUsd,
+          category: 'referral_reward',
+          referenceType: 'referral_reward',
+          referenceId: String(refReward.id),
+          idempotencyKey: `ledger_ref:${refReward.id}`,
+          description: `Referral reward from partner trader #${user.id}`,
+          countAsLifetime: false,
+        });
+
+        await tx
+          .update(referrals)
+          .set({ status: 'verified' })
+          .where(eq(referrals.id, activeReferral.id));
+
+        await tx.insert(notifications).values({
+          userId: activeReferral.referrerUserId,
+          title: 'Referral Reward Credited',
+          body: `+$${referralRewardUsd} referral reward earned from verified partner trading activity.`,
+          category: 'referral',
+        });
+      }
+
+      // Automatically evaluate & upgrade VIP tier based on updated verified volume / lifetime cashback
+      await syncUserVipTier(tx, user.id);
+    }
+
+    return { processed: true, cashbackTransaction: createdCb };
+  });
+}

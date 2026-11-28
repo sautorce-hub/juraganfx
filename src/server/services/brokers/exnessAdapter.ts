@@ -1,0 +1,367 @@
+import crypto from 'node:crypto';
+import { eq } from 'drizzle-orm';
+import { db } from '../../../db/index.ts';
+import {
+  brokerClients,
+  brokerCommissions,
+  brokerIntegrations,
+  brokers,
+  synchronizationLogs,
+  tradingAccounts,
+} from '../../../db/schema.ts';
+import { processVerifiedBrokerCommission } from '../cashbackEngine.ts';
+import { BrokerIntegrationStatus, BrokerSyncResult, IBrokerAdapter } from './types.ts';
+
+const ALLOWED_EXNESS_HOSTS = new Set([
+  'my.exnessaffiliates.com',
+  'api.exness-api.com',
+  'exness-api.com',
+  'my.exness.com',
+]);
+
+function validateExnessUrl(rawUrl: string): URL | null {
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== 'https:') return null;
+    if (!ALLOWED_EXNESS_HOSTS.has(parsed.hostname)) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+async function fetchWithRetry(url: string, init: RequestInit, maxRetries = 2): Promise<Response> {
+  let attempt = 0;
+  let lastErr: unknown;
+  while (attempt <= maxRetries) {
+    try {
+      const res = await fetch(url, {
+        ...init,
+        signal: AbortSignal.timeout(10000),
+      });
+      if (res.status === 429 && attempt < maxRetries) {
+        const retryAfter = Number(res.headers.get('retry-after') || '2');
+        await new Promise((r) => setTimeout(r, Math.min(retryAfter, 10) * 1000));
+        attempt++;
+        continue;
+      }
+      if (res.status >= 500 && attempt < maxRetries) {
+        await new Promise((r) => setTimeout(r, 500 * Math.pow(2, attempt)));
+        attempt++;
+        continue;
+      }
+      return res;
+    } catch (err) {
+      lastErr = err;
+      if (attempt < maxRetries) {
+        await new Promise((r) => setTimeout(r, 500 * Math.pow(2, attempt)));
+      }
+      attempt++;
+    }
+  }
+  throw lastErr instanceof Error ? lastErr : new Error('Exness API request failed');
+}
+
+export class ExnessPartnerAdapter implements IBrokerAdapter {
+  readonly brokerCode = 'exness';
+
+  private getConfig() {
+    return {
+      apiKey: process.env.EXNESS_API_KEY?.trim() || '',
+      secretKey: process.env.EXNESS_SECRET_KEY?.trim() || '',
+      baseUrl: process.env.EXNESS_API_BASE_URL?.trim() || '',
+      transfersEnabled: process.env.ENABLE_EXNESS_TRANSFERS === 'true',
+    };
+  }
+
+  async getStatus() {
+    const cfg = this.getConfig();
+    const missing: string[] = [];
+    if (!cfg.apiKey) missing.push('EXNESS_API_KEY');
+    if (!cfg.secretKey) missing.push('EXNESS_SECRET_KEY');
+    if (!cfg.baseUrl) missing.push('EXNESS_API_BASE_URL');
+
+    const [row] = await db
+      .select()
+      .from(brokerIntegrations)
+      .where(eq(brokerIntegrations.brokerCode, 'exness'));
+
+    if (missing.length > 0) {
+      return {
+        status: 'not_configured' as BrokerIntegrationStatus,
+        authMode: 'unconfigured',
+        apiBaseUrl: cfg.baseUrl,
+        transfersEnabled: cfg.transfersEnabled,
+        missingRequirements: missing,
+      };
+    }
+
+    const validUrl = validateExnessUrl(cfg.baseUrl);
+    if (!validUrl) {
+      return {
+        status: 'api_unavailable' as BrokerIntegrationStatus,
+        authMode: 'invalid_base_url',
+        apiBaseUrl: cfg.baseUrl,
+        transfersEnabled: cfg.transfersEnabled,
+        missingRequirements: ['EXNESS_API_BASE_URL must be a verified HTTPS Exness domain'],
+      };
+    }
+
+    return {
+      status: (row?.status as BrokerIntegrationStatus) || 'api_unavailable',
+      authMode: row?.authMode || 'api_key_signature',
+      apiBaseUrl: cfg.baseUrl,
+      transfersEnabled: cfg.transfersEnabled,
+      missingRequirements: [],
+    };
+  }
+
+  private buildSignedHeaders(method: string, pathWithQuery: string, bodyObj: Record<string, unknown> = {}) {
+    const cfg = this.getConfig();
+    const timestamp = String(Date.now());
+    const dataB64 = Buffer.from(JSON.stringify(bodyObj)).toString('base64url');
+    const canonical = `${timestamp}.${method.toUpperCase()}.${pathWithQuery}.${dataB64}`;
+    const signature = crypto
+      .createHmac('sha256', cfg.secretKey)
+      .update(canonical)
+      .digest('base64url');
+
+    return {
+      'EXN-API-KEY': cfg.apiKey,
+      'EXN-TIMESTAMP': timestamp,
+      'EXN-SIGN-VERSION': '1',
+      'EXN-DATA': dataB64,
+      'EXN-SIGN': signature,
+      Accept: 'application/json',
+    };
+  }
+
+  async syncAll(): Promise<BrokerSyncResult> {
+    const startedAt = new Date();
+    const cfg = this.getConfig();
+    const statusInfo = await this.getStatus();
+
+    if (statusInfo.missingRequirements.length > 0) {
+      const msg = `Exness integration not configured. Missing: ${statusInfo.missingRequirements.join(', ')}`;
+      await db
+        .update(brokerIntegrations)
+        .set({ status: 'not_configured', lastError: msg, updatedAt: new Date() })
+        .where(eq(brokerIntegrations.brokerCode, 'exness'));
+      await db.insert(synchronizationLogs).values({
+        jobKey: 'exness_sync',
+        brokerCode: 'exness',
+        status: 'skipped',
+        recordsProcessed: 0,
+        errorMessage: msg,
+        startedAt,
+        finishedAt: new Date(),
+      });
+      return {
+        brokerCode: 'exness',
+        status: 'not_configured',
+        clientsSynced: 0,
+        commissionsSynced: 0,
+        cashbackProcessed: 0,
+        message: msg,
+        missingRequirements: statusInfo.missingRequirements,
+      };
+    }
+
+    const baseUrl = validateExnessUrl(cfg.baseUrl)!;
+
+    try {
+      // Read-only Exness Partner synchronization
+      const path = '/v1/partnership/reports/clients';
+      const url = new URL(path, baseUrl.origin).toString();
+      const headers = this.buildSignedHeaders('GET', path);
+
+      const response = await fetchWithRetry(url, { method: 'GET', headers });
+
+      if (response.status === 401 || response.status === 403) {
+        const msg = `Exness authentication failed (HTTP ${response.status}). Verify EXNESS_API_KEY, EXNESS_SECRET_KEY, and official partner endpoint schema.`;
+        await db
+          .update(brokerIntegrations)
+          .set({ status: 'authentication_failed', lastError: msg, updatedAt: new Date() })
+          .where(eq(brokerIntegrations.brokerCode, 'exness'));
+        await db.insert(synchronizationLogs).values({
+          jobKey: 'exness_sync',
+          brokerCode: 'exness',
+          status: 'error',
+          recordsProcessed: 0,
+          errorMessage: msg,
+          startedAt,
+          finishedAt: new Date(),
+        });
+        return {
+          brokerCode: 'exness',
+          status: 'authentication_failed',
+          clientsSynced: 0,
+          commissionsSynced: 0,
+          cashbackProcessed: 0,
+          message: msg,
+        };
+      }
+
+      if (!response.ok) {
+        const msg = `Exness API returned HTTP ${response.status}. Check endpoint path and partner permissions.`;
+        await db
+          .update(brokerIntegrations)
+          .set({ status: 'api_unavailable', lastError: msg, updatedAt: new Date() })
+          .where(eq(brokerIntegrations.brokerCode, 'exness'));
+        await db.insert(synchronizationLogs).values({
+          jobKey: 'exness_sync',
+          brokerCode: 'exness',
+          status: 'error',
+          recordsProcessed: 0,
+          errorMessage: msg,
+          startedAt,
+          finishedAt: new Date(),
+        });
+        return {
+          brokerCode: 'exness',
+          status: 'api_unavailable',
+          clientsSynced: 0,
+          commissionsSynced: 0,
+          cashbackProcessed: 0,
+          message: msg,
+        };
+      }
+
+      const payload = (await response.json()) as {
+        data?: Array<Record<string, unknown>>;
+        clients?: Array<Record<string, unknown>>;
+      };
+      const rows = Array.isArray(payload.data)
+        ? payload.data
+        : Array.isArray(payload.clients)
+        ? payload.clients
+        : [];
+
+      const [exnessBroker] = await db.select().from(brokers).where(eq(brokers.code, 'exness'));
+      let clientsSynced = 0;
+      const commissionsSynced = 0;
+      const cashbackProcessed = 0;
+
+      if (exnessBroker) {
+        for (const item of rows) {
+          const extId = String(item.client_uid || item.id || '');
+          const acctNum = String(item.account_id || item.trading_account || '');
+          if (!extId || !acctNum) continue;
+          await db
+            .insert(brokerClients)
+            .values({
+              brokerId: exnessBroker.id,
+              externalClientId: extId,
+              accountNumber: acctNum,
+              country: item.country ? String(item.country) : null,
+              rawPayload: item,
+            })
+            .onConflictDoNothing();
+          // Mark matching pending trading account as partner-verified if found
+          await db
+            .update(tradingAccounts)
+            .set({ partnerNetworkVerified: true, updatedAt: new Date() })
+            .where(eq(tradingAccounts.accountNumber, acctNum));
+          clientsSynced++;
+        }
+      }
+
+      await db
+        .update(brokerIntegrations)
+        .set({
+          status: 'connected',
+          lastSyncAt: new Date(),
+          lastError: null,
+          updatedAt: new Date(),
+        })
+        .where(eq(brokerIntegrations.brokerCode, 'exness'));
+
+      await db.insert(synchronizationLogs).values({
+        jobKey: 'exness_sync',
+        brokerCode: 'exness',
+        status: 'success',
+        recordsProcessed: clientsSynced + commissionsSynced,
+        startedAt,
+        finishedAt: new Date(),
+      });
+
+      return {
+        brokerCode: 'exness',
+        status: 'connected',
+        clientsSynced,
+        commissionsSynced,
+        cashbackProcessed,
+        message: `Synchronized ${clientsSynced} Exness partner records.`,
+      };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Exness API unreachable';
+      await db
+        .update(brokerIntegrations)
+        .set({ status: 'api_unavailable', lastError: msg, updatedAt: new Date() })
+        .where(eq(brokerIntegrations.brokerCode, 'exness'));
+      await db.insert(synchronizationLogs).values({
+        jobKey: 'exness_sync',
+        brokerCode: 'exness',
+        status: 'error',
+        recordsProcessed: 0,
+        errorMessage: msg,
+        startedAt,
+        finishedAt: new Date(),
+      });
+      return {
+        brokerCode: 'exness',
+        status: 'api_unavailable',
+        clientsSynced: 0,
+        commissionsSynced: 0,
+        cashbackProcessed: 0,
+        message: msg,
+      };
+    }
+  }
+}
+
+export async function reconcileCommissionRow(params: {
+  brokerId: number;
+  accountNumber: string;
+  externalTxId: string;
+  symbol: string;
+  volumeLots: string;
+  commissionUsd: string;
+  periodDate: string;
+  status: 'pending' | 'confirmed' | 'reversed';
+  sourceType: 'api' | 'csv_import';
+  importJobId?: number;
+}) {
+  const existing = await db
+    .select()
+    .from(brokerCommissions)
+    .where(eq(brokerCommissions.externalTxId, params.externalTxId));
+  if (existing.length > 0 && existing[0].brokerId === params.brokerId) {
+    return { inserted: false, duplicate: true, commission: existing[0] };
+  }
+
+  const [acct] = await db
+    .select()
+    .from(tradingAccounts)
+    .where(eq(tradingAccounts.accountNumber, params.accountNumber));
+
+  const [inserted] = await db
+    .insert(brokerCommissions)
+    .values({
+      brokerId: params.brokerId,
+      tradingAccountId: acct?.id ?? null,
+      accountNumber: params.accountNumber,
+      externalTxId: params.externalTxId,
+      symbol: params.symbol,
+      volumeLots: params.volumeLots,
+      commissionUsd: params.commissionUsd,
+      status: params.status,
+      periodDate: params.periodDate,
+      sourceType: params.sourceType,
+      importJobId: params.importJobId ?? null,
+    })
+    .returning();
+
+  const cbRes = await processVerifiedBrokerCommission(inserted.id);
+  return { inserted: true, duplicate: false, commission: inserted, cashback: cbRes };
+}

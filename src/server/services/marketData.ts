@@ -1,0 +1,377 @@
+import { desc, eq } from 'drizzle-orm';
+import { db } from '../../db/index.ts';
+import { exchangeRates } from '../../db/schema.ts';
+
+export interface MarketQuote {
+  symbol: string;
+  name: string;
+  category: 'metals' | 'forex' | 'crypto';
+  price: string | null;
+  changePct24h: string | null;
+  high24h: string | null;
+  low24h: string | null;
+  status: 'delayed' | 'live' | 'unavailable';
+  source: string;
+  timestamp: string;
+}
+
+const TRACKED_SYMBOLS: Array<{ symbol: string; name: string; category: 'metals' | 'forex' | 'crypto' }> = [
+  { symbol: 'XAU/USD', name: 'Gold Spot', category: 'metals' },
+  { symbol: 'XAG/USD', name: 'Silver Spot', category: 'metals' },
+  { symbol: 'EUR/USD', name: 'Euro / US Dollar', category: 'forex' },
+  { symbol: 'GBP/USD', name: 'British Pound / USD', category: 'forex' },
+  { symbol: 'USD/JPY', name: 'US Dollar / Japanese Yen', category: 'forex' },
+  { symbol: 'AUD/USD', name: 'Australian Dollar / USD', category: 'forex' },
+  { symbol: 'USD/CAD', name: 'US Dollar / Canadian Dollar', category: 'forex' },
+  { symbol: 'USD/CHF', name: 'US Dollar / Swiss Franc', category: 'forex' },
+  { symbol: 'NZD/USD', name: 'New Zealand Dollar / USD', category: 'forex' },
+  { symbol: 'BTC/USD', name: 'Bitcoin / USD', category: 'crypto' },
+  { symbol: 'ETH/USD', name: 'Ethereum / USD', category: 'crypto' },
+];
+
+export async function refreshUsdToIdrRate(): Promise<{
+  rate: string | null;
+  source: string;
+  fetchedAt: string | null;
+  available: boolean;
+}> {
+  // Try configured ExchangeRate-API if key present, else public ECB Frankfurter API
+  try {
+    const apiKey = process.env.EXCHANGE_RATE_API_KEY?.trim();
+    if (apiKey) {
+      const res = await fetch(`https://v6.exchangerate-api.com/v6/${encodeURIComponent(apiKey)}/pair/USD/IDR`, {
+        signal: AbortSignal.timeout(8000),
+      });
+      if (res.ok) {
+        const json = (await res.json()) as { conversion_rate?: number };
+        if (json.conversion_rate && json.conversion_rate > 0) {
+          const rateStr = json.conversion_rate.toFixed(6);
+          const [saved] = await db
+            .insert(exchangeRates)
+            .values({ baseCurrency: 'USD', quoteCurrency: 'IDR', rate: rateStr, source: 'exchangerate-api.com' })
+            .returning();
+          return { rate: saved.rate, source: saved.source, fetchedAt: saved.fetchedAt.toISOString(), available: true };
+        }
+      }
+    }
+
+    const frankRes = await fetch('https://api.frankfurter.dev/v1/latest?base=USD&symbols=IDR', {
+      signal: AbortSignal.timeout(8000),
+    });
+    if (frankRes.ok) {
+      const data = (await frankRes.json()) as { rates?: { IDR?: number } };
+      if (data.rates?.IDR && data.rates.IDR > 0) {
+        const rateStr = data.rates.IDR.toFixed(6);
+        const [saved] = await db
+          .insert(exchangeRates)
+          .values({ baseCurrency: 'USD', quoteCurrency: 'IDR', rate: rateStr, source: 'frankfurter.dev (ECB Reference)' })
+          .returning();
+        return { rate: saved.rate, source: saved.source, fetchedAt: saved.fetchedAt.toISOString(), available: true };
+      }
+    }
+  } catch {
+    // Fall through to cached verified DB entry if any
+  }
+
+  const [cached] = await db
+    .select()
+    .from(exchangeRates)
+    .where(eq(exchangeRates.quoteCurrency, 'IDR'))
+    .orderBy(desc(exchangeRates.fetchedAt))
+    .limit(1);
+
+  if (cached) {
+    return {
+      rate: cached.rate,
+      source: `${cached.source} (cached)`,
+      fetchedAt: cached.fetchedAt.toISOString(),
+      available: true,
+    };
+  }
+
+  return { rate: null, source: 'unavailable', fetchedAt: null, available: false };
+}
+
+export async function getLatestUsdToIdrRate(): Promise<{
+  rate: string | null;
+  source: string;
+  fetchedAt: string | null;
+  available: boolean;
+}> {
+  const [cached] = await db
+    .select()
+    .from(exchangeRates)
+    .where(eq(exchangeRates.quoteCurrency, 'IDR'))
+    .orderBy(desc(exchangeRates.fetchedAt))
+    .limit(1);
+
+  if (cached && Date.now() - cached.fetchedAt.getTime() < 30 * 60 * 1000) {
+    return {
+      rate: cached.rate,
+      source: cached.source,
+      fetchedAt: cached.fetchedAt.toISOString(),
+      available: true,
+    };
+  }
+  return refreshUsdToIdrRate();
+}
+
+export async function getMarketOverviewQuotes(): Promise<{
+  quotes: MarketQuote[];
+  providerConfigured: boolean;
+  notice: string;
+}> {
+  const nowIso = new Date().toISOString();
+  const providerKey = process.env.MARKET_DATA_API_KEY?.trim();
+
+  // Fetch public ECB delayed FX rates (Frankfurter) & CoinGecko spot where reachable
+  let fxRates: Record<string, number> = {};
+  let fxTimestamp = nowIso;
+  let fxAvailable = false;
+
+  try {
+    const fxRes = await fetch(
+      'https://api.frankfurter.dev/v1/latest?base=USD&symbols=EUR,GBP,JPY,AUD,CAD,CHF,NZD',
+      { signal: AbortSignal.timeout(7000) }
+    );
+    if (fxRes.ok) {
+      const json = (await fxRes.json()) as { rates?: Record<string, number>; date?: string };
+      if (json.rates) {
+        fxRates = json.rates;
+        fxTimestamp = json.date ? `${json.date}T16:00:00Z` : nowIso;
+        fxAvailable = true;
+      }
+    }
+  } catch {
+    fxAvailable = false;
+  }
+
+  let cryptoRates: Record<string, { usd?: number; usd_24h_change?: number }> = {};
+  let cryptoAvailable = false;
+  try {
+    const cgRes = await fetch(
+      'https://api.coingecko.com/api/v3/simple/price?ids=bitcoin,ethereum&vs_currencies=usd&include_24hr_change=true',
+      { signal: AbortSignal.timeout(7000) }
+    );
+    if (cgRes.ok) {
+      cryptoRates = (await cgRes.json()) as Record<string, { usd?: number; usd_24h_change?: number }>;
+      cryptoAvailable = true;
+    }
+  } catch {
+    cryptoAvailable = false;
+  }
+
+  const quotes: MarketQuote[] = TRACKED_SYMBOLS.map((item) => {
+    if (item.category === 'forex' && fxAvailable) {
+      if (item.symbol === 'EUR/USD' && fxRates.EUR) {
+        return {
+          ...item,
+          price: (1 / fxRates.EUR).toFixed(5),
+          changePct24h: null,
+          high24h: null,
+          low24h: null,
+          status: 'delayed',
+          source: 'ECB Reference (Frankfurter)',
+          timestamp: fxTimestamp,
+        };
+      }
+      if (item.symbol === 'GBP/USD' && fxRates.GBP) {
+        return {
+          ...item,
+          price: (1 / fxRates.GBP).toFixed(5),
+          changePct24h: null,
+          high24h: null,
+          low24h: null,
+          status: 'delayed',
+          source: 'ECB Reference (Frankfurter)',
+          timestamp: fxTimestamp,
+        };
+      }
+      if (item.symbol === 'AUD/USD' && fxRates.AUD) {
+        return {
+          ...item,
+          price: (1 / fxRates.AUD).toFixed(5),
+          changePct24h: null,
+          high24h: null,
+          low24h: null,
+          status: 'delayed',
+          source: 'ECB Reference (Frankfurter)',
+          timestamp: fxTimestamp,
+        };
+      }
+      if (item.symbol === 'NZD/USD' && fxRates.NZD) {
+        return {
+          ...item,
+          price: (1 / fxRates.NZD).toFixed(5),
+          changePct24h: null,
+          high24h: null,
+          low24h: null,
+          status: 'delayed',
+          source: 'ECB Reference (Frankfurter)',
+          timestamp: fxTimestamp,
+        };
+      }
+      if (item.symbol === 'USD/JPY' && fxRates.JPY) {
+        return {
+          ...item,
+          price: fxRates.JPY.toFixed(3),
+          changePct24h: null,
+          high24h: null,
+          low24h: null,
+          status: 'delayed',
+          source: 'ECB Reference (Frankfurter)',
+          timestamp: fxTimestamp,
+        };
+      }
+      if (item.symbol === 'USD/CAD' && fxRates.CAD) {
+        return {
+          ...item,
+          price: fxRates.CAD.toFixed(5),
+          changePct24h: null,
+          high24h: null,
+          low24h: null,
+          status: 'delayed',
+          source: 'ECB Reference (Frankfurter)',
+          timestamp: fxTimestamp,
+        };
+      }
+      if (item.symbol === 'USD/CHF' && fxRates.CHF) {
+        return {
+          ...item,
+          price: fxRates.CHF.toFixed(5),
+          changePct24h: null,
+          high24h: null,
+          low24h: null,
+          status: 'delayed',
+          source: 'ECB Reference (Frankfurter)',
+          timestamp: fxTimestamp,
+        };
+      }
+    }
+
+    if (item.category === 'crypto' && cryptoAvailable) {
+      const key = item.symbol === 'BTC/USD' ? 'bitcoin' : 'ethereum';
+      const entry = cryptoRates[key];
+      if (entry?.usd) {
+        return {
+          ...item,
+          price: entry.usd.toFixed(2),
+          changePct24h: entry.usd_24h_change !== undefined ? entry.usd_24h_change.toFixed(2) : null,
+          high24h: null,
+          low24h: null,
+          status: 'delayed',
+          source: 'CoinGecko Public Spot',
+          timestamp: nowIso,
+        };
+      }
+    }
+
+    // Metals (XAU/USD, XAG/USD) or fallback when provider not configured: never invent prices
+    return {
+      ...item,
+      price: null,
+      changePct24h: null,
+      high24h: null,
+      low24h: null,
+      status: 'unavailable',
+      source: providerKey ? 'Configured provider unreachable' : 'Requires MARKET_DATA_API_KEY',
+      timestamp: nowIso,
+    };
+  });
+
+  return {
+    quotes,
+    providerConfigured: Boolean(providerKey),
+    notice: providerKey
+      ? 'Market quotes reflect configured provider or delayed reference feeds.'
+      : 'FX reference rates (ECB delayed) and public crypto spot are shown when reachable; XAU/USD & XAG/USD live feeds require MARKET_DATA_API_KEY.',
+  };
+}
+
+export async function getMarketChartHistory(symbol: string): Promise<{
+  symbol: string;
+  available: boolean;
+  isDelayed: boolean;
+  source: string;
+  series: Array<{ time: string; value: number }>;
+  reason?: string;
+}> {
+  // Use legitimate historical daily FX from Frankfurter or crypto 30d chart from CoinGecko
+  try {
+    if (symbol === 'BTC/USD' || symbol === 'ETH/USD') {
+      const id = symbol === 'BTC/USD' ? 'bitcoin' : 'ethereum';
+      const res = await fetch(
+        `https://api.coingecko.com/api/v3/coins/${id}/market_chart?vs_currency=usd&days=30&interval=daily`,
+        { signal: AbortSignal.timeout(8000) }
+      );
+      if (res.ok) {
+        const json = (await res.json()) as { prices?: Array<[number, number]> };
+        if (Array.isArray(json.prices) && json.prices.length > 0) {
+          const series = json.prices.map(([ts, price]) => ({
+            time: new Date(ts).toISOString().slice(0, 10),
+            value: Number(price.toFixed(2)),
+          }));
+          return {
+            symbol,
+            available: true,
+            isDelayed: true,
+            source: 'CoinGecko Daily Spot (Delayed)',
+            series,
+          };
+        }
+      }
+    }
+
+    const fxMap: Record<string, { base: string; quote: string; invert: boolean }> = {
+      'EUR/USD': { base: 'USD', quote: 'EUR', invert: true },
+      'GBP/USD': { base: 'USD', quote: 'GBP', invert: true },
+      'AUD/USD': { base: 'USD', quote: 'AUD', invert: true },
+      'NZD/USD': { base: 'USD', quote: 'NZD', invert: true },
+      'USD/JPY': { base: 'USD', quote: 'JPY', invert: false },
+      'USD/CAD': { base: 'USD', quote: 'CAD', invert: false },
+      'USD/CHF': { base: 'USD', quote: 'CHF', invert: false },
+    };
+
+    const fxCfg = fxMap[symbol];
+    if (fxCfg) {
+      const end = new Date().toISOString().slice(0, 10);
+      const start = new Date(Date.now() - 45 * 86400 * 1000).toISOString().slice(0, 10);
+      const res = await fetch(
+        `https://api.frankfurter.dev/v1/${start}..${end}?base=${fxCfg.base}&symbols=${fxCfg.quote}`,
+        { signal: AbortSignal.timeout(8000) }
+      );
+      if (res.ok) {
+        const json = (await res.json()) as { rates?: Record<string, Record<string, number>> };
+        if (json.rates) {
+          const series = Object.entries(json.rates)
+            .sort(([a], [b]) => a.localeCompare(b))
+            .map(([date, obj]) => {
+              const raw = obj[fxCfg.quote];
+              const val = fxCfg.invert && raw ? 1 / raw : raw;
+              return { time: date, value: Number(val.toFixed(5)) };
+            });
+          if (series.length > 0) {
+            return {
+              symbol,
+              available: true,
+              isDelayed: true,
+              source: 'ECB Reference Daily Series (Delayed)',
+              series,
+            };
+          }
+        }
+      }
+    }
+  } catch {
+    // Fall through to unavailable
+  }
+
+  return {
+    symbol,
+    available: false,
+    isDelayed: true,
+    source: 'Unavailable',
+    series: [],
+    reason: `Historical chart feed for ${symbol} requires MARKET_DATA_API_KEY configuration or reachable provider.`,
+  };
+}

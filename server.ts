@@ -1,0 +1,60 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import dotenv from 'dotenv';
+import express from 'express';
+import { createServer as createViteServer } from 'vite';
+import { bootstrapDatabase } from './src/db/bootstrap.ts';
+import { closeDatabase } from './src/db/index.ts';
+import { createExpressApp } from './src/server/app.ts';
+import { startBackgroundJobScheduler, stopBackgroundJobScheduler } from './src/server/services/jobs.ts';
+
+dotenv.config();
+
+const PORT = Number(process.env.PORT || 3000);
+const IS_PROD = process.env.NODE_ENV === 'production';
+
+async function startServer() {
+  await bootstrapDatabase();
+
+  const app = createExpressApp();
+
+  if (!IS_PROD) {
+    const vite = await createViteServer({
+      server: { middlewareMode: true },
+      appType: 'spa',
+    });
+    app.use(vite.middlewares);
+  } else {
+    const distDir = path.resolve(process.cwd(), 'dist');
+    if (fs.existsSync(distDir)) {
+      app.use(express.static(distDir));
+      app.get('*', (req, res, next) => {
+        if (req.path.startsWith('/api/')) return next();
+        res.sendFile(path.join(distDir, 'index.html'));
+      });
+    }
+  }
+
+  const server = app.listen(PORT, '0.0.0.0', () => {
+    console.log(`Juragan FX server running on port ${PORT} (${IS_PROD ? 'production' : 'development'})`);
+  });
+
+  startBackgroundJobScheduler();
+
+  const shutdown = async (signal: string) => {
+    console.log(`Received ${signal}, shutting down gracefully...`);
+    stopBackgroundJobScheduler();
+    server.close(async () => {
+      await closeDatabase();
+      process.exit(0);
+    });
+  };
+
+  process.on('SIGINT', () => shutdown('SIGINT'));
+  process.on('SIGTERM', () => shutdown('SIGTERM'));
+}
+
+startServer().catch((err) => {
+  console.error('Failed to start Juragan FX server:', err);
+  process.exit(1);
+});

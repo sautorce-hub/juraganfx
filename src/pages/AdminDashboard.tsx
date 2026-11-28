@@ -1,0 +1,1689 @@
+import React, { useEffect, useState } from 'react';
+import {
+  Activity,
+  Award,
+  BookOpen,
+  Briefcase,
+  CheckCircle2,
+  Crown,
+  Download,
+  FileSpreadsheet,
+  Gift,
+  LayoutDashboard,
+  LifeBuoy,
+  LogOut,
+  Menu,
+  RefreshCw,
+  Settings,
+  ShieldCheck,
+  Sparkles,
+  TrendingUp,
+  Users,
+  Wallet,
+  X,
+} from 'lucide-react';
+import { JfxLogo } from '../components/BrandAssets.tsx';
+import { apiRequest, getAdminSessionToken, setAdminSessionToken } from '../lib/api.ts';
+
+type AdminSection =
+  | 'overview'
+  | 'users'
+  | 'gamification'
+  | 'brokers'
+  | 'accounts'
+  | 'integrations'
+  | 'withdrawals'
+  | 'ledger'
+  | 'content'
+  | 'support'
+  | 'audit';
+
+interface AdminInfo {
+  id: number;
+  email: string;
+  name: string;
+  roleSlug: string;
+  mfaEnabled: boolean;
+  mfaSecret?: string;
+}
+
+export function AdminDashboard({ onExitToLanding }: { onExitToLanding: () => void }) {
+  const [needsSetup, setNeedsSetup] = useState<boolean | null>(null);
+  const [requiresPasscode, setRequiresPasscode] = useState(false);
+  const [admin, setAdmin] = useState<AdminInfo | null>(null);
+  const [mfaProvisioningSecret, setMfaProvisioningSecret] = useState<string | null>(null);
+
+  // Auth form state
+  const [email, setEmail] = useState('');
+  const [name, setName] = useState('');
+  const [password, setPassword] = useState('');
+  const [bootstrapPasscode, setBootstrapPasscode] = useState('');
+  const [mfaCode, setMfaCode] = useState('');
+  const [mfaRequired, setMfaRequired] = useState(false);
+  const [authError, setAuthError] = useState('');
+
+  const [section, setSection] = useState<AdminSection>('overview');
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  // Section data states
+  const [overview, setOverview] = useState<{
+    kpis: Record<string, string | number>;
+    integrations: Array<{ brokerCode: string; status: string; authMode: string; lastSyncAt: string | null; lastError: string | null }>;
+    jobs: Array<{ jobKey: string; lastStatus: string; lastRunAt: string | null; lastMessage: string | null }>;
+  } | null>(null);
+  const [usersList, setUsersList] = useState<
+    Array<{
+      id: number;
+      firstName: string;
+      email: string | null;
+      telegramId: string | null;
+      kycStatus: string;
+      isBanned: boolean;
+      membershipId: number | null;
+      vipOverrideManual: boolean;
+      rewardPointsBalance: number;
+    }>
+  >([]);
+  const [adminMemberships, setAdminMemberships] = useState<
+    Array<{
+      id: number;
+      tier: string;
+      name: string;
+      rank: number;
+      cashbackBonusPct: string;
+      minVolumeLots: string;
+      minLifetimeCashbackUsd: string;
+      vipSignalsAccess: boolean;
+      withdrawalPriority: 'standard' | 'fast' | 'priority' | 'instant_vip';
+      birthdayBonusPoints: number;
+      monthlyBonusPoints: number;
+    }>
+  >([]);
+  const [gamificationData, setGamificationData] = useState<{
+    memberships: Array<{
+      id: number;
+      tier: string;
+      name: string;
+      rank: number;
+      cashbackBonusPct: string;
+      minVolumeLots: string;
+      minLifetimeCashbackUsd: string;
+      vipSignalsAccess: boolean;
+      withdrawalPriority: 'standard' | 'fast' | 'priority' | 'instant_vip';
+      birthdayBonusPoints: number;
+      monthlyBonusPoints: number;
+    }>;
+    missions: Array<{
+      id: number;
+      code: string;
+      titleId: string;
+      titleEn: string;
+      missionType: string;
+      targetValue: string;
+      rewardPoints: number;
+      periodType: string;
+      isActive: boolean;
+    }>;
+    storeItems: Array<{
+      id: number;
+      code: string;
+      titleId: string;
+      titleEn: string;
+      rewardType: string;
+      pointsCost: number;
+      valueNumeric: string;
+      durationDays: number;
+      isActive: boolean;
+    }>;
+    redemptions: Array<{
+      id: number;
+      userId: number;
+      pointsSpent: number;
+      rewardType: string;
+      valueNumeric: string;
+      status: string;
+      createdAt: string;
+    }>;
+    pointTransactions: Array<{
+      id: number;
+      userId: number;
+      direction: string;
+      points: number;
+      category: string;
+      description: string;
+      createdAt: string;
+    }>;
+  } | null>(null);
+  const [brokersData, setBrokersData] = useState<{
+    brokers: Array<{ id: number; code: string; name: string; ibLink: string; officialUrl: string; isActive: boolean }>;
+    cashbackRules: Array<{ id: number; brokerId: number; model: string; rateValue: string; version: number; isActive: boolean }>;
+  } | null>(null);
+  const [accountsList, setAccountsList] = useState<Array<{ id: number; userId: number; brokerName: string; accountNumber: string; platform: string; accountTypeName: string; status: string; partnerNetworkVerified: boolean }>>([]);
+  const [integrationsData, setIntegrationsData] = useState<{
+    integrations: Array<{ brokerCode: string; status: string; authMode: string; lastSyncAt: string | null; lastError: string | null }>;
+    logs: Array<{ id: number; jobKey: string; brokerCode: string | null; status: string; recordsProcessed: number; errorMessage: string | null; startedAt: string }>;
+  } | null>(null);
+  const [withdrawalsList, setWithdrawalsList] = useState<Array<{ id: number; userId: number; amountUsd: string; netTargetAmount: string; targetCurrency: string; status: string; txReference: string | null; riskFlag: boolean; payoutAccountSnapshot: Record<string, string> }>>([]);
+  const [ledgerList, setLedgerList] = useState<Array<{ id: number; userId: number; category: string; direction: string; amountUsd: string; balanceAfter: string; description: string; createdAt: string }>>([]);
+  const [auditList, setAuditList] = useState<Array<{ id: number; actorType: string; actorId: string; action: string; resourceType: string; resourceId: string; createdAt: string }>>([]);
+  const [ticketsData, setTicketsData] = useState<{
+    tickets: Array<{ id: number; userId: number; category: string; subject: string; status: string }>;
+  } | null>(null);
+  const [settingsData, setSettingsData] = useState<{
+    settings: Array<{ key: string; value: string }>;
+    integrationFlags: Record<string, boolean>;
+  } | null>(null);
+
+  // CSV/XLSX Import Wizard State
+  const [importBroker, setImportBroker] = useState<'hfm' | 'exness'>('hfm');
+  const [importFileName, setImportFileName] = useState('');
+  const [importBase64, setImportBase64] = useState('');
+  const [importPreview, setImportPreview] = useState<{
+    headers: string[];
+    totalRows: number;
+    previewRows: Record<string, string>[];
+  } | null>(null);
+  const [mapping, setMapping] = useState({
+    accountNumber: '',
+    externalTxId: '',
+    symbol: '',
+    volumeLots: '',
+    commissionUsd: '',
+    periodDate: '',
+  });
+  const [importResult, setImportResult] = useState<{
+    status: string;
+    processedRows: number;
+    skippedRows: number;
+    failedRows: number;
+    errorReportJson: Array<{ row: number; error: string }>;
+  } | null>(null);
+
+  // Quick publish forms
+  const [sigInstrument, setSigInstrument] = useState('XAU/USD');
+  const [sigDir, setSigDir] = useState<'BUY' | 'SELL'>('BUY');
+  const [sigEntry, setSigEntry] = useState('');
+  const [sigSl, setSigSl] = useState('');
+  const [sigTp1, setSigTp1] = useState('');
+  const [sigAnalysis, setSigAnalysis] = useState('');
+  const [sigVipOnly, setSigVipOnly] = useState(false);
+
+  const [newMissionCode, setNewMissionCode] = useState('');
+  const [newMissionTitleId, setNewMissionTitleId] = useState('');
+  const [newMissionTitleEn, setNewMissionTitleEn] = useState('');
+  const [newMissionDesc, setNewMissionDesc] = useState('');
+  const [newMissionType, setNewMissionType] = useState<'trading_volume' | 'invite_referral' | 'share_app'>('trading_volume');
+  const [newMissionTarget, setNewMissionTarget] = useState('10');
+  const [newMissionPoints, setNewMissionPoints] = useState('150');
+  const [newMissionPeriod, setNewMissionPeriod] = useState<'once' | 'weekly' | 'monthly'>('weekly');
+
+  const [annTitle, setAnnTitle] = useState('');
+  const [annBody, setAnnBody] = useState('');
+
+  const [adjUserId, setAdjUserId] = useState('');
+  const [adjDir, setAdjDir] = useState<'credit' | 'debit'>('credit');
+  const [adjAmount, setAdjAmount] = useState('');
+  const [adjReason, setAdjReason] = useState('');
+
+  const [actionMsg, setActionMsg] = useState('');
+
+  useEffect(() => {
+    const token = getAdminSessionToken();
+    if (token) {
+      apiRequest<{ admin: AdminInfo }>('/api/admin/auth/me', { authMode: 'admin' })
+        .then((r) => setAdmin(r.admin))
+        .catch(() => setAdminSessionToken(null));
+    }
+    apiRequest<{ needsSetup: boolean; requiresBootstrapPasscode: boolean }>('/api/admin/auth/status', {
+      authMode: 'none',
+    }).then((r) => {
+      setNeedsSetup(r.needsSetup);
+      setRequiresPasscode(r.requiresBootstrapPasscode);
+    });
+  }, []);
+
+  const loadSectionData = async (sec: AdminSection) => {
+    if (!admin) return;
+    if (sec === 'overview') {
+      setOverview(await apiRequest('/api/admin/overview', { authMode: 'admin' }));
+    } else if (sec === 'users') {
+      const r = await apiRequest<{ users: typeof usersList; memberships: typeof adminMemberships }>('/api/admin/users', { authMode: 'admin' });
+      setUsersList(r.users);
+      setAdminMemberships(r.memberships || []);
+    } else if (sec === 'gamification') {
+      setGamificationData(await apiRequest('/api/admin/gamification', { authMode: 'admin' }));
+    } else if (sec === 'brokers') {
+      setBrokersData(await apiRequest('/api/admin/brokers', { authMode: 'admin' }));
+    } else if (sec === 'accounts') {
+      const r = await apiRequest<{ accounts: typeof accountsList }>('/api/admin/trading-accounts', { authMode: 'admin' });
+      setAccountsList(r.accounts);
+    } else if (sec === 'integrations') {
+      setIntegrationsData(await apiRequest('/api/admin/integrations', { authMode: 'admin' }));
+    } else if (sec === 'withdrawals') {
+      const r = await apiRequest<{ withdrawals: typeof withdrawalsList }>('/api/admin/withdrawals', { authMode: 'admin' });
+      setWithdrawalsList(r.withdrawals);
+    } else if (sec === 'ledger') {
+      const r = await apiRequest<{ entries: typeof ledgerList }>('/api/admin/ledger', { authMode: 'admin' });
+      setLedgerList(r.entries);
+    } else if (sec === 'support') {
+      setTicketsData(await apiRequest('/api/admin/support/tickets', { authMode: 'admin' }));
+    } else if (sec === 'audit') {
+      const [a, s] = await Promise.all([
+        apiRequest<{ auditLogs: typeof auditList }>('/api/admin/audit-logs', { authMode: 'admin' }),
+        apiRequest<typeof settingsData>('/api/admin/settings', { authMode: 'admin' }),
+      ]);
+      setAuditList(a.auditLogs);
+      setSettingsData(s);
+    }
+  };
+
+  useEffect(() => {
+    if (admin) {
+      loadSectionData(section).catch((e) => setActionMsg(e.message));
+    }
+  }, [admin, section]);
+
+  const handleSetup = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAuthError('');
+    try {
+      const res = await apiRequest<{ token: string; admin: AdminInfo; mfaProvisioningSecret: string }>(
+        '/api/admin/auth/setup',
+        {
+          method: 'POST',
+          authMode: 'none',
+          body: JSON.stringify({ email, name, password, bootstrapPasscode: bootstrapPasscode || undefined }),
+        }
+      );
+      setAdminSessionToken(res.token);
+      setAdmin(res.admin);
+      setMfaProvisioningSecret(res.mfaProvisioningSecret);
+      setNeedsSetup(false);
+    } catch (err) {
+      setAuthError(err instanceof Error ? err.message : 'Admin setup failed');
+    }
+  };
+
+  const handleLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAuthError('');
+    try {
+      const res = await apiRequest<{ token?: string; admin?: AdminInfo; mfaRequired?: boolean }>(
+        '/api/admin/auth/login',
+        {
+          method: 'POST',
+          authMode: 'none',
+          body: JSON.stringify({ email, password, mfaCode: mfaRequired ? mfaCode : undefined }),
+        }
+      );
+      if (res.mfaRequired) {
+        setMfaRequired(true);
+        return;
+      }
+      if (res.token && res.admin) {
+        setAdminSessionToken(res.token);
+        setAdmin(res.admin);
+      }
+    } catch (err) {
+      setAuthError(err instanceof Error ? err.message : 'Login failed');
+    }
+  };
+
+  const handleImportFile = async (file?: File) => {
+    if (!file) return;
+    setImportFileName(file.name);
+    const reader = new FileReader();
+    reader.onload = async () => {
+      const dataUrl = String(reader.result || '');
+      const base64 = dataUrl.split(',')[1] || '';
+      setImportBase64(base64);
+      const preview = await apiRequest<NonNullable<typeof importPreview>>('/api/admin/imports/preview', {
+        method: 'POST',
+        authMode: 'admin',
+        body: JSON.stringify({ fileName: file.name, fileBase64: base64 }),
+      });
+      setImportPreview(preview);
+      const lower = new Map(preview.headers.map((h) => [h.toLowerCase(), h]));
+      setMapping({
+        accountNumber: lower.get('account') || lower.get('account_number') || lower.get('login') || preview.headers[0] || '',
+        externalTxId: lower.get('tx_id') || lower.get('order') || lower.get('ticket') || preview.headers[1] || '',
+        symbol: lower.get('symbol') || lower.get('instrument') || '',
+        volumeLots: lower.get('lots') || lower.get('volume') || preview.headers[2] || '',
+        commissionUsd: lower.get('commission') || lower.get('rebate') || lower.get('amount') || preview.headers[3] || '',
+        periodDate: lower.get('date') || lower.get('period') || '',
+      });
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleCommitImport = async () => {
+    if (!importBase64 || !importFileName) return;
+    const res = await apiRequest<{ importJob: NonNullable<typeof importResult> }>('/api/admin/imports/commit', {
+      method: 'POST',
+      authMode: 'admin',
+      body: JSON.stringify({
+        brokerCode: importBroker,
+        fileName: importFileName,
+        fileBase64: importBase64,
+        mapping,
+      }),
+    });
+    setImportResult(res.importJob);
+  };
+
+  const handleExportReport = async (format: 'csv' | 'xlsx') => {
+    const token = getAdminSessionToken();
+    const res = await fetch(`/api/admin/reports/export?format=${format}`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `juraganfx-ledger.${format}`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  if (needsSetup === null) {
+    return (
+      <div className="min-h-screen bg-[#080D15] flex items-center justify-center">
+        <JfxLogo size={40} />
+      </div>
+    );
+  }
+
+  // First-Run Setup or Admin Login
+  if (!admin) {
+    return (
+      <div className="min-h-screen bg-[#080D15] flex items-center justify-center p-4">
+        <div className="w-full max-w-md rounded-2xl bg-[#17212F] border border-slate-800 p-6 space-y-5">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-3">
+              <JfxLogo size={36} />
+              <div>
+                <h1 className="text-base font-bold text-[#F8FAFC]">Juragan FX Admin</h1>
+                <p className="text-xs text-[#94A3B8]">
+                  {needsSetup ? 'Initial Super Admin Claim' : 'Operations & Finance Console'}
+                </p>
+              </div>
+            </div>
+            <button onClick={onExitToLanding} className="text-xs text-[#94A3B8] hover:text-[#F8FAFC]">
+              Public Site
+            </button>
+          </div>
+
+          {needsSetup ? (
+            <form onSubmit={handleSetup} className="space-y-3">
+              <div className="rounded-xl bg-[#080D15] border border-[#D4AF37]/40 p-3 text-xs text-[#94A3B8]">
+                No administrator exists yet. Claim the initial Super Admin credential stored via scrypt hashing in PostgreSQL.
+              </div>
+              <input
+                type="text"
+                required
+                placeholder="Full Name"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                className="w-full rounded-xl bg-[#080D15] border border-slate-700 px-3 py-2.5 text-sm text-[#F8FAFC]"
+              />
+              <input
+                type="email"
+                required
+                placeholder="Admin Email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                className="w-full rounded-xl bg-[#080D15] border border-slate-700 px-3 py-2.5 text-sm text-[#F8FAFC]"
+              />
+              <input
+                type="password"
+                required
+                minLength={10}
+                placeholder="Strong Password (min. 10 chars)"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                className="w-full rounded-xl bg-[#080D15] border border-slate-700 px-3 py-2.5 text-sm text-[#F8FAFC]"
+              />
+              {requiresPasscode && (
+                <input
+                  type="password"
+                  required
+                  placeholder="ADMIN_BOOTSTRAP_PASSCODE"
+                  value={bootstrapPasscode}
+                  onChange={(e) => setBootstrapPasscode(e.target.value)}
+                  className="w-full rounded-xl bg-[#080D15] border border-slate-700 px-3 py-2.5 text-sm text-[#F8FAFC]"
+                />
+              )}
+              {authError && <p className="text-xs text-[#EF4444]">{authError}</p>}
+              <button type="submit" className="w-full h-11 rounded-xl bg-[#D4AF37] text-[#080D15] text-sm font-bold">
+                Claim Super Admin Access
+              </button>
+            </form>
+          ) : (
+            <form onSubmit={handleLogin} className="space-y-3">
+              <input
+                type="email"
+                required
+                placeholder="Admin Email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                className="w-full rounded-xl bg-[#080D15] border border-slate-700 px-3 py-2.5 text-sm text-[#F8FAFC]"
+              />
+              <input
+                type="password"
+                required
+                placeholder="Password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                className="w-full rounded-xl bg-[#080D15] border border-slate-700 px-3 py-2.5 text-sm text-[#F8FAFC]"
+              />
+              {mfaRequired && (
+                <input
+                  type="text"
+                  required
+                  placeholder="6-Digit TOTP MFA Code"
+                  value={mfaCode}
+                  onChange={(e) => setMfaCode(e.target.value)}
+                  className="w-full rounded-xl bg-[#080D15] border border-[#D4AF37] px-3 py-2.5 text-sm font-mono-num text-[#F8FAFC]"
+                />
+              )}
+              {authError && <p className="text-xs text-[#EF4444]">{authError}</p>}
+              <button type="submit" className="w-full h-11 rounded-xl bg-[#D4AF37] text-[#080D15] text-sm font-bold">
+                Sign In to Admin Console
+              </button>
+            </form>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  const navItems: Array<{ id: AdminSection; label: string; icon: React.ReactNode }> = [
+    { id: 'overview', label: 'Overview', icon: <LayoutDashboard className="w-4 h-4" /> },
+    { id: 'users', label: 'Users & VIP', icon: <Users className="w-4 h-4" /> },
+    { id: 'gamification', label: 'VIP & Reward Center', icon: <Crown className="w-4 h-4" /> },
+    { id: 'brokers', label: 'Brokers & Rules', icon: <Briefcase className="w-4 h-4" /> },
+    { id: 'accounts', label: 'Trading Accounts', icon: <ShieldCheck className="w-4 h-4" /> },
+    { id: 'integrations', label: 'API & CSV Import', icon: <FileSpreadsheet className="w-4 h-4" /> },
+    { id: 'withdrawals', label: 'Withdrawals', icon: <Wallet className="w-4 h-4" /> },
+    { id: 'ledger', label: 'Ledger & Reports', icon: <Activity className="w-4 h-4" /> },
+    { id: 'content', label: 'Signals & CMS', icon: <TrendingUp className="w-4 h-4" /> },
+    { id: 'support', label: 'Support Desk', icon: <LifeBuoy className="w-4 h-4" /> },
+    { id: 'audit', label: 'Audit & Settings', icon: <Settings className="w-4 h-4" /> },
+  ];
+
+  return (
+    <div className="min-h-screen bg-[#080D15] text-[#F8FAFC] flex">
+      {/* Desktop Sidebar */}
+      <aside className="hidden lg:flex w-64 shrink-0 flex-col border-r border-slate-800 bg-[#111827] p-4 justify-between">
+        <div className="space-y-6">
+          <div className="flex items-center gap-2.5 px-2">
+            <JfxLogo size={32} />
+            <div>
+              <div className="text-sm font-bold text-[#F8FAFC]">Juragan FX</div>
+              <div className="text-[11px] text-[#D4AF37]">{admin.roleSlug}</div>
+            </div>
+          </div>
+
+          <nav className="space-y-1">
+            {navItems.map((item) => (
+              <button
+                key={item.id}
+                onClick={() => setSection(item.id)}
+                className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-medium transition-colors ${
+                  section === item.id
+                    ? 'bg-[#D4AF37] text-[#080D15] font-bold'
+                    : 'text-[#94A3B8] hover:text-[#F8FAFC] hover:bg-[#17212F]'
+                }`}
+              >
+                {item.icon}
+                <span>{item.label}</span>
+              </button>
+            ))}
+          </nav>
+        </div>
+
+        <div className="space-y-2 pt-4 border-t border-slate-800 text-xs">
+          <div className="px-2 text-[#94A3B8] truncate">{admin.email}</div>
+          <button
+            onClick={() => {
+              setAdminSessionToken(null);
+              setAdmin(null);
+            }}
+            className="w-full flex items-center gap-2 px-3 py-2 rounded-xl text-[#EF4444] hover:bg-[#17212F]"
+          >
+            <LogOut className="w-4 h-4" />
+            <span>Sign Out</span>
+          </button>
+        </div>
+      </aside>
+
+      {/* Main Content */}
+      <div className="flex-1 min-w-0 flex flex-col">
+        <header className="h-14 border-b border-slate-800 bg-[#111827]/70 px-4 sm:px-6 flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <button onClick={() => setMobileMenuOpen(true)} className="lg:hidden p-2 text-[#94A3B8]">
+              <Menu className="w-5 h-5" />
+            </button>
+            <span className="text-sm font-semibold text-[#F8FAFC]">
+              Admin / {navItems.find((n) => n.id === section)?.label}
+            </span>
+          </div>
+
+          <div className="flex items-center gap-3">
+            <button onClick={onExitToLanding} className="text-xs text-[#94A3B8] hover:text-[#F8FAFC]">
+              Public Landing
+            </button>
+          </div>
+        </header>
+
+        <main className="p-4 sm:p-6 max-w-6xl w-full mx-auto space-y-6">
+          {mfaProvisioningSecret && (
+            <div className="rounded-xl bg-[#17212F] border border-[#D4AF37] p-4 text-xs space-y-1">
+              <div className="font-bold text-[#D4AF37]">Save Your TOTP MFA Secret (One-Time Display)</div>
+              <div className="font-mono-num text-[#F8FAFC]">{mfaProvisioningSecret}</div>
+            </div>
+          )}
+
+          {actionMsg && (
+            <div className="rounded-xl bg-[#17212F] border border-slate-700 px-4 py-2.5 text-xs text-[#D4AF37] flex justify-between">
+              <span>{actionMsg}</span>
+              <button onClick={() => setActionMsg('')}>
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          )}
+
+          {/* OVERVIEW */}
+          {section === 'overview' && overview && (
+            <div className="space-y-6">
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
+                {Object.entries(overview.kpis).map(([k, v]) => (
+                  <div key={k} className="rounded-xl bg-[#17212F] border border-slate-800 p-4">
+                    <div className="text-[11px] text-[#94A3B8]">{k}</div>
+                    <div className="text-lg font-bold font-mono-num text-[#F8FAFC] mt-1">{String(v)}</div>
+                  </div>
+                ))}
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="rounded-xl bg-[#17212F] border border-slate-800 p-4 space-y-3">
+                  <h3 className="text-sm font-semibold">Broker API Status</h3>
+                  {overview.integrations.map((i) => (
+                    <div key={i.brokerCode} className="text-xs border-t border-slate-800 pt-2 flex justify-between">
+                      <span className="font-semibold uppercase">{i.brokerCode}</span>
+                      <span className="font-mono-num text-[#D4AF37]">{i.status}</span>
+                    </div>
+                  ))}
+                </div>
+                <div className="rounded-xl bg-[#17212F] border border-slate-800 p-4 space-y-3">
+                  <h3 className="text-sm font-semibold">Background Sync Jobs</h3>
+                  {overview.jobs.map((j) => (
+                    <div key={j.jobKey} className="text-xs border-t border-slate-800 pt-2 flex justify-between">
+                      <span className="font-mono-num">{j.jobKey}</span>
+                      <span className="text-[#94A3B8]">{j.lastStatus}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* USERS */}
+          {section === 'users' && (
+            <div className="rounded-xl bg-[#17212F] border border-slate-800 overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="border-b border-slate-800 text-[#94A3B8]">
+                  <tr>
+                    <th className="p-3">ID</th>
+                    <th className="p-3">Name</th>
+                    <th className="p-3">Contact</th>
+                    <th className="p-3">Points</th>
+                    <th className="p-3">VIP Tier (Auto / Manual)</th>
+                    <th className="p-3">KYC</th>
+                    <th className="p-3">Action</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-800">
+                  {usersList.map((u) => {
+                    const selectValue = u.vipOverrideManual && u.membershipId ? String(u.membershipId) : 'auto';
+                    return (
+                      <tr key={u.id}>
+                        <td className="p-3 font-mono-num">#{u.id}</td>
+                        <td className="p-3 font-semibold">{u.firstName}</td>
+                        <td className="p-3 text-[#94A3B8]">{u.telegramId || u.email || '—'}</td>
+                        <td className="p-3 font-mono-num text-[#D4AF37]">{u.rewardPointsBalance ?? 0} pts</td>
+                        <td className="p-3">
+                          <select
+                            value={selectValue}
+                            onChange={async (e) => {
+                              const val = e.target.value;
+                              if (val === 'auto') {
+                                await apiRequest(`/api/admin/users/${u.id}`, {
+                                  method: 'PATCH',
+                                  authMode: 'admin',
+                                  body: JSON.stringify({ vipOverrideManual: false }),
+                                });
+                                setActionMsg(`User #${u.id} set to Auto VIP Tier evaluation`);
+                              } else {
+                                await apiRequest(`/api/admin/users/${u.id}`, {
+                                  method: 'PATCH',
+                                  authMode: 'admin',
+                                  body: JSON.stringify({ membershipId: Number(val), vipOverrideManual: true }),
+                                });
+                                setActionMsg(`Manual VIP Tier updated for User #${u.id}`);
+                              }
+                              loadSectionData('users');
+                            }}
+                            className="rounded-lg bg-[#080D15] border border-slate-700 px-2.5 py-1.5 text-xs text-[#F8FAFC]"
+                          >
+                            <option value="auto">
+                              Auto ({adminMemberships.find((m) => m.id === u.membershipId)?.name || 'Bronze'})
+                            </option>
+                            {adminMemberships.map((m) => (
+                              <option key={m.id} value={String(m.id)}>
+                                Manual: {m.name} (+{Number(m.cashbackBonusPct).toFixed(1)}%)
+                              </option>
+                            ))}
+                          </select>
+                        </td>
+                        <td className="p-3 uppercase">{u.kycStatus}</td>
+                        <td className="p-3">
+                          <button
+                            onClick={async () => {
+                              await apiRequest(`/api/admin/users/${u.id}`, {
+                                method: 'PATCH',
+                                authMode: 'admin',
+                                body: JSON.stringify({ kycStatus: u.kycStatus === 'verified' ? 'pending' : 'verified' }),
+                              });
+                              loadSectionData('users');
+                            }}
+                            className="text-[#D4AF37] hover:underline"
+                          >
+                            Toggle KYC
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          {/* VIP & REWARD CENTER MANAGEMENT */}
+          {section === 'gamification' && gamificationData && (
+            <div className="space-y-6 text-xs">
+              {/* 4 VIP Tiers Config */}
+              <div className="rounded-xl bg-[#17212F] border border-slate-800 p-4 space-y-3">
+                <div className="flex items-center gap-2">
+                  <Crown className="w-4 h-4 text-[#D4AF37]" />
+                  <h3 className="text-sm font-bold text-[#F8FAFC]">VIP Membership Tiers (Auto Criteria & Benefits)</h3>
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  {gamificationData.memberships.map((tier) => (
+                    <div key={tier.id} className="rounded-xl bg-[#080D15] border border-slate-800 p-3.5 space-y-2.5">
+                      <div className="flex items-center justify-between">
+                        <span className="font-bold text-sm text-[#D4AF37]">
+                          #{tier.rank} · {tier.name}
+                        </span>
+                        <span className="font-mono-num text-[11px] text-[#94A3B8] uppercase">{tier.tier}</span>
+                      </div>
+                      <div className="grid grid-cols-2 gap-2">
+                        <div>
+                          <label className="text-[10px] text-[#94A3B8]">Extra Rebate (%)</label>
+                          <input
+                            id={`tier-bonus-${tier.id}`}
+                            defaultValue={tier.cashbackBonusPct}
+                            className="w-full mt-0.5 rounded-lg bg-[#111827] border border-slate-700 px-2.5 py-1.5 font-mono-num"
+                          />
+                        </div>
+                        <div>
+                          <label className="text-[10px] text-[#94A3B8]">Min Volume (Lots)</label>
+                          <input
+                            id={`tier-lots-${tier.id}`}
+                            defaultValue={tier.minVolumeLots}
+                            className="w-full mt-0.5 rounded-lg bg-[#111827] border border-slate-700 px-2.5 py-1.5 font-mono-num"
+                          />
+                        </div>
+                        <div>
+                          <label className="text-[10px] text-[#94A3B8]">Min Cashback ($)</label>
+                          <input
+                            id={`tier-cb-${tier.id}`}
+                            defaultValue={tier.minLifetimeCashbackUsd}
+                            className="w-full mt-0.5 rounded-lg bg-[#111827] border border-slate-700 px-2.5 py-1.5 font-mono-num"
+                          />
+                        </div>
+                        <div>
+                          <label className="text-[10px] text-[#94A3B8]">WD Priority</label>
+                          <select
+                            id={`tier-wd-${tier.id}`}
+                            defaultValue={tier.withdrawalPriority}
+                            className="w-full mt-0.5 rounded-lg bg-[#111827] border border-slate-700 px-2 py-1.5"
+                          >
+                            <option value="standard">standard</option>
+                            <option value="fast">fast</option>
+                            <option value="priority">priority</option>
+                            <option value="instant_vip">instant_vip</option>
+                          </select>
+                        </div>
+                        <div>
+                          <label className="text-[10px] text-[#94A3B8]">Monthly Bonus Pts</label>
+                          <input
+                            id={`tier-mpts-${tier.id}`}
+                            type="number"
+                            defaultValue={tier.monthlyBonusPoints}
+                            className="w-full mt-0.5 rounded-lg bg-[#111827] border border-slate-700 px-2.5 py-1.5 font-mono-num"
+                          />
+                        </div>
+                        <div>
+                          <label className="text-[10px] text-[#94A3B8]">Birthday Bonus Pts</label>
+                          <input
+                            id={`tier-bpts-${tier.id}`}
+                            type="number"
+                            defaultValue={tier.birthdayBonusPoints}
+                            className="w-full mt-0.5 rounded-lg bg-[#111827] border border-slate-700 px-2.5 py-1.5 font-mono-num"
+                          />
+                        </div>
+                      </div>
+                      <div className="flex items-center justify-between pt-1">
+                        <label className="inline-flex items-center gap-2 cursor-pointer">
+                          <input
+                            id={`tier-vipsig-${tier.id}`}
+                            type="checkbox"
+                            defaultChecked={tier.vipSignalsAccess}
+                            className="rounded border-slate-700 bg-[#111827] accent-[#D4AF37]"
+                          />
+                          <span>VIP AI Signals Access</span>
+                        </label>
+                        <button
+                          onClick={async () => {
+                            const cashbackBonusPct = (document.getElementById(`tier-bonus-${tier.id}`) as HTMLInputElement).value;
+                            const minVolumeLots = (document.getElementById(`tier-lots-${tier.id}`) as HTMLInputElement).value;
+                            const minLifetimeCashbackUsd = (document.getElementById(`tier-cb-${tier.id}`) as HTMLInputElement).value;
+                            const withdrawalPriority = (document.getElementById(`tier-wd-${tier.id}`) as HTMLSelectElement).value;
+                            const monthlyBonusPoints = Number((document.getElementById(`tier-mpts-${tier.id}`) as HTMLInputElement).value);
+                            const birthdayBonusPoints = Number((document.getElementById(`tier-bpts-${tier.id}`) as HTMLInputElement).value);
+                            const vipSignalsAccess = (document.getElementById(`tier-vipsig-${tier.id}`) as HTMLInputElement).checked;
+                            await apiRequest(`/api/admin/memberships/${tier.id}`, {
+                              method: 'PATCH',
+                              authMode: 'admin',
+                              body: JSON.stringify({
+                                cashbackBonusPct,
+                                minVolumeLots,
+                                minLifetimeCashbackUsd,
+                                withdrawalPriority,
+                                monthlyBonusPoints,
+                                birthdayBonusPoints,
+                                vipSignalsAccess,
+                              }),
+                            });
+                            setActionMsg(`Updated VIP tier ${tier.name}`);
+                            loadSectionData('gamification');
+                          }}
+                          className="px-3 py-1.5 rounded-lg bg-[#D4AF37] text-[#080D15] font-bold"
+                        >
+                          Save Tier
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Missions Config & Add */}
+              <div className="rounded-xl bg-[#17212F] border border-slate-800 p-4 space-y-4">
+                <div className="flex items-center gap-2">
+                  <Sparkles className="w-4 h-4 text-[#D4AF37]" />
+                  <h3 className="text-sm font-bold text-[#F8FAFC]">Interactive Missions</h3>
+                </div>
+                <div className="space-y-2">
+                  {gamificationData.missions.map((m) => (
+                    <div
+                      key={m.id}
+                      className="rounded-lg bg-[#080D15] border border-slate-800 p-3 flex flex-wrap items-center justify-between gap-2"
+                    >
+                      <div className="min-w-[200px] flex-1">
+                        <div className="font-bold text-[#F8FAFC]">{m.titleId}</div>
+                        <div className="text-[11px] text-[#94A3B8] font-mono-num">
+                          {m.code} · {m.missionType} · {m.periodType}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <input
+                          id={`mission-target-${m.id}`}
+                          defaultValue={m.targetValue}
+                          className="w-20 rounded bg-[#111827] border border-slate-700 px-2 py-1 font-mono-num"
+                          title="Target Value"
+                        />
+                        <input
+                          id={`mission-pts-${m.id}`}
+                          type="number"
+                          defaultValue={m.rewardPoints}
+                          className="w-20 rounded bg-[#111827] border border-slate-700 px-2 py-1 font-mono-num"
+                          title="Reward Points"
+                        />
+                        <label className="inline-flex items-center gap-1">
+                          <input id={`mission-active-${m.id}`} type="checkbox" defaultChecked={m.isActive} className="accent-[#D4AF37]" />
+                          <span>Active</span>
+                        </label>
+                        <button
+                          onClick={async () => {
+                            const targetValue = (document.getElementById(`mission-target-${m.id}`) as HTMLInputElement).value;
+                            const rewardPoints = Number((document.getElementById(`mission-pts-${m.id}`) as HTMLInputElement).value);
+                            const isActive = (document.getElementById(`mission-active-${m.id}`) as HTMLInputElement).checked;
+                            await apiRequest(`/api/admin/missions/${m.id}`, {
+                              method: 'PATCH',
+                              authMode: 'admin',
+                              body: JSON.stringify({ targetValue, rewardPoints, isActive }),
+                            });
+                            setActionMsg(`Mission ${m.code} updated`);
+                            loadSectionData('gamification');
+                          }}
+                          className="px-2.5 py-1 rounded bg-[#D4AF37] text-[#080D15] font-bold"
+                        >
+                          Save
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                <form
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    await apiRequest('/api/admin/missions', {
+                      method: 'POST',
+                      authMode: 'admin',
+                      body: JSON.stringify({
+                        code: newMissionCode.trim().toLowerCase(),
+                        titleId: newMissionTitleId,
+                        titleEn: newMissionTitleEn || newMissionTitleId,
+                        descriptionId: newMissionDesc,
+                        descriptionEn: newMissionDesc,
+                        missionType: newMissionType,
+                        targetValue: newMissionTarget,
+                        rewardPoints: Number(newMissionPoints),
+                        periodType: newMissionPeriod,
+                      }),
+                    });
+                    setActionMsg('New mission created');
+                    setNewMissionCode('');
+                    setNewMissionTitleId('');
+                    setNewMissionTitleEn('');
+                    setNewMissionDesc('');
+                    loadSectionData('gamification');
+                  }}
+                  className="rounded-lg bg-[#080D15] border border-slate-800 p-3 grid grid-cols-1 sm:grid-cols-4 gap-2"
+                >
+                  <input
+                    required
+                    placeholder="code (e.g. weekly_volume_15)"
+                    value={newMissionCode}
+                    onChange={(e) => setNewMissionCode(e.target.value)}
+                    className="rounded bg-[#111827] border border-slate-700 px-2.5 py-1.5"
+                  />
+                  <input
+                    required
+                    placeholder="Title (ID)"
+                    value={newMissionTitleId}
+                    onChange={(e) => setNewMissionTitleId(e.target.value)}
+                    className="rounded bg-[#111827] border border-slate-700 px-2.5 py-1.5"
+                  />
+                  <input
+                    required
+                    placeholder="Description"
+                    value={newMissionDesc}
+                    onChange={(e) => setNewMissionDesc(e.target.value)}
+                    className="rounded bg-[#111827] border border-slate-700 px-2.5 py-1.5"
+                  />
+                  <div className="flex gap-1.5">
+                    <select
+                      value={newMissionType}
+                      onChange={(e) => setNewMissionType(e.target.value as typeof newMissionType)}
+                      className="rounded bg-[#111827] border border-slate-700 px-2 py-1.5 flex-1"
+                    >
+                      <option value="trading_volume">trading_volume</option>
+                      <option value="invite_referral">invite_referral</option>
+                      <option value="share_app">share_app</option>
+                    </select>
+                    <select
+                      value={newMissionPeriod}
+                      onChange={(e) => setNewMissionPeriod(e.target.value as typeof newMissionPeriod)}
+                      className="rounded bg-[#111827] border border-slate-700 px-2 py-1.5"
+                    >
+                      <option value="weekly">weekly</option>
+                      <option value="monthly">monthly</option>
+                      <option value="once">once</option>
+                    </select>
+                  </div>
+                  <input
+                    required
+                    placeholder="Target"
+                    value={newMissionTarget}
+                    onChange={(e) => setNewMissionTarget(e.target.value)}
+                    className="rounded bg-[#111827] border border-slate-700 px-2.5 py-1.5 font-mono-num"
+                  />
+                  <input
+                    required
+                    type="number"
+                    placeholder="Points"
+                    value={newMissionPoints}
+                    onChange={(e) => setNewMissionPoints(e.target.value)}
+                    className="rounded bg-[#111827] border border-slate-700 px-2.5 py-1.5 font-mono-num"
+                  />
+                  <button type="submit" className="sm:col-span-2 rounded bg-[#D4AF37] text-[#080D15] font-bold py-1.5">
+                    + Add Mission
+                  </button>
+                </form>
+              </div>
+
+              {/* Reward Store Config */}
+              <div className="rounded-xl bg-[#17212F] border border-slate-800 p-4 space-y-3">
+                <div className="flex items-center gap-2">
+                  <Gift className="w-4 h-4 text-[#D4AF37]" />
+                  <h3 className="text-sm font-bold text-[#F8FAFC]">Reward Store Items</h3>
+                </div>
+                <div className="space-y-2">
+                  {gamificationData.storeItems.map((item) => (
+                    <div
+                      key={item.id}
+                      className="rounded-lg bg-[#080D15] border border-slate-800 p-3 flex flex-wrap items-center justify-between gap-2"
+                    >
+                      <div className="min-w-[200px] flex-1">
+                        <div className="font-bold text-[#F8FAFC]">{item.titleId}</div>
+                        <div className="text-[11px] text-[#94A3B8] font-mono-num">
+                          {item.code} · {item.rewardType}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <input
+                          id={`store-cost-${item.id}`}
+                          type="number"
+                          defaultValue={item.pointsCost}
+                          className="w-20 rounded bg-[#111827] border border-slate-700 px-2 py-1 font-mono-num"
+                          title="Points Cost"
+                        />
+                        <input
+                          id={`store-val-${item.id}`}
+                          defaultValue={item.valueNumeric}
+                          className="w-20 rounded bg-[#111827] border border-slate-700 px-2 py-1 font-mono-num"
+                          title="Value (% or USD)"
+                        />
+                        <input
+                          id={`store-days-${item.id}`}
+                          type="number"
+                          defaultValue={item.durationDays}
+                          className="w-16 rounded bg-[#111827] border border-slate-700 px-2 py-1 font-mono-num"
+                          title="Duration Days"
+                        />
+                        <label className="inline-flex items-center gap-1">
+                          <input id={`store-active-${item.id}`} type="checkbox" defaultChecked={item.isActive} className="accent-[#D4AF37]" />
+                          <span>Active</span>
+                        </label>
+                        <button
+                          onClick={async () => {
+                            const pointsCost = Number((document.getElementById(`store-cost-${item.id}`) as HTMLInputElement).value);
+                            const valueNumeric = (document.getElementById(`store-val-${item.id}`) as HTMLInputElement).value;
+                            const durationDays = Number((document.getElementById(`store-days-${item.id}`) as HTMLInputElement).value);
+                            const isActive = (document.getElementById(`store-active-${item.id}`) as HTMLInputElement).checked;
+                            await apiRequest(`/api/admin/reward-store/${item.id}`, {
+                              method: 'PATCH',
+                              authMode: 'admin',
+                              body: JSON.stringify({ pointsCost, valueNumeric, durationDays, isActive }),
+                            });
+                            setActionMsg(`Store item ${item.code} updated`);
+                            loadSectionData('gamification');
+                          }}
+                          className="px-2.5 py-1 rounded bg-[#D4AF37] text-[#080D15] font-bold"
+                        >
+                          Save
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Claim & Redemption Logs */}
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                <div className="rounded-xl bg-[#17212F] border border-slate-800 p-4 space-y-2">
+                  <h3 className="text-sm font-bold text-[#F8FAFC]">Recent Store Redemptions</h3>
+                  {gamificationData.redemptions.length === 0 ? (
+                    <p className="text-[#94A3B8]">No reward redemptions yet.</p>
+                  ) : (
+                    <div className="space-y-1.5 max-h-64 overflow-y-auto">
+                      {gamificationData.redemptions.map((r) => (
+                        <div key={r.id} className="flex justify-between border-t border-slate-800 pt-1.5 font-mono-num">
+                          <span>
+                            User #{r.userId} · {r.rewardType} ({r.valueNumeric})
+                          </span>
+                          <span className="text-[#D4AF37]">
+                            -{r.pointsSpent} pts · {r.status}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                <div className="rounded-xl bg-[#17212F] border border-slate-800 p-4 space-y-2">
+                  <h3 className="text-sm font-bold text-[#F8FAFC]">Reward Points Claim Log</h3>
+                  {gamificationData.pointTransactions.length === 0 ? (
+                    <p className="text-[#94A3B8]">No point transactions yet.</p>
+                  ) : (
+                    <div className="space-y-1.5 max-h-64 overflow-y-auto">
+                      {gamificationData.pointTransactions.map((tx) => (
+                        <div key={tx.id} className="flex justify-between border-t border-slate-800 pt-1.5 gap-2">
+                          <span className="truncate text-[#94A3B8]">
+                            #{tx.userId} · {tx.description}
+                          </span>
+                          <span className={`font-mono-num shrink-0 ${tx.direction === 'credit' ? 'text-[#10B981]' : 'text-[#EF4444]'}`}>
+                            {tx.direction === 'credit' ? '+' : '-'}
+                            {tx.points} pts
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* BROKERS */}
+          {section === 'brokers' && brokersData && (
+            <div className="space-y-4">
+              {brokersData.brokers.map((b) => (
+                <div key={b.id} className="rounded-xl bg-[#17212F] border border-slate-800 p-4 space-y-3 text-xs">
+                  <div className="flex items-center justify-between">
+                    <span className="text-sm font-bold">{b.name}</span>
+                    <span className="font-mono-num text-[#D4AF37]">{b.code}</span>
+                  </div>
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      defaultValue={b.ibLink}
+                      placeholder="Configure IB Registration Link..."
+                      id={`ib-link-${b.id}`}
+                      className="flex-1 rounded-lg bg-[#080D15] border border-slate-700 px-3 py-2 text-xs text-[#F8FAFC]"
+                    />
+                    <button
+                      onClick={async () => {
+                        const input = document.getElementById(`ib-link-${b.id}`) as HTMLInputElement;
+                        await apiRequest(`/api/admin/brokers/${b.id}`, {
+                          method: 'PATCH',
+                          authMode: 'admin',
+                          body: JSON.stringify({ ibLink: input.value }),
+                        });
+                        setActionMsg(`Updated IB link for ${b.name}`);
+                      }}
+                      className="px-4 py-2 rounded-lg bg-[#D4AF37] text-[#080D15] font-bold"
+                    >
+                      Save Link
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* TRADING ACCOUNTS */}
+          {section === 'accounts' && (
+            <div className="rounded-xl bg-[#17212F] border border-slate-800 overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="border-b border-slate-800 text-[#94A3B8]">
+                  <tr>
+                    <th className="p-3">Broker</th>
+                    <th className="p-3">Account #</th>
+                    <th className="p-3">Platform</th>
+                    <th className="p-3">Status</th>
+                    <th className="p-3">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-800">
+                  {accountsList.map((a) => (
+                    <tr key={a.id}>
+                      <td className="p-3 font-semibold">{a.brokerName}</td>
+                      <td className="p-3 font-mono-num">{a.accountNumber}</td>
+                      <td className="p-3">{a.platform} · {a.accountTypeName}</td>
+                      <td className="p-3 uppercase text-[#D4AF37]">{a.status}</td>
+                      <td className="p-3 flex gap-2">
+                        <button
+                          onClick={async () => {
+                            await apiRequest(`/api/admin/trading-accounts/${a.id}/verify`, {
+                              method: 'PATCH',
+                              authMode: 'admin',
+                              body: JSON.stringify({
+                                status: 'verified',
+                                partnerNetworkVerified: true,
+                                verificationNote: 'Confirmed under Juragan FX IB',
+                              }),
+                            });
+                            loadSectionData('accounts');
+                          }}
+                          className="px-2.5 py-1 rounded bg-[#10B981]/20 text-[#10B981] font-semibold"
+                        >
+                          Verify
+                        </button>
+                        <button
+                          onClick={async () => {
+                            await apiRequest(`/api/admin/trading-accounts/${a.id}/verify`, {
+                              method: 'PATCH',
+                              authMode: 'admin',
+                              body: JSON.stringify({
+                                status: 'rejected',
+                                partnerNetworkVerified: false,
+                                verificationNote: 'Account not found under partner network',
+                              }),
+                            });
+                            loadSectionData('accounts');
+                          }}
+                          className="px-2.5 py-1 rounded bg-[#EF4444]/20 text-[#EF4444] font-semibold"
+                        >
+                          Reject
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          {/* INTEGRATIONS & CSV/XLSX IMPORT WIZARD */}
+          {section === 'integrations' && (
+            <div className="space-y-6">
+              {integrationsData && (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {integrationsData.integrations.map((intg) => (
+                    <div key={intg.brokerCode} className="rounded-xl bg-[#17212F] border border-slate-800 p-4 space-y-2 text-xs">
+                      <div className="flex items-center justify-between">
+                        <span className="text-sm font-bold uppercase">{intg.brokerCode}</span>
+                        <span className="font-mono-num text-[#D4AF37]">{intg.status}</span>
+                      </div>
+                      <p className="text-[#94A3B8]">{intg.lastError || 'Ready'}</p>
+                      <button
+                        onClick={async () => {
+                          const r = await apiRequest<{ result: { message: string } }>(
+                            `/api/admin/integrations/${intg.brokerCode}/sync`,
+                            { method: 'POST', authMode: 'admin' }
+                          );
+                          setActionMsg(r.result.message);
+                          loadSectionData('integrations');
+                        }}
+                        className="px-3 py-1.5 rounded-lg bg-[#080D15] border border-slate-700 text-[#D4AF37] inline-flex items-center gap-1.5"
+                      >
+                        <RefreshCw className="w-3.5 h-3.5" />
+                        <span>Run Sync Check</span>
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {/* CSV / XLSX Report Import Wizard */}
+              <div className="rounded-xl bg-[#17212F] border border-slate-800 p-5 space-y-4 text-xs">
+                <h3 className="text-sm font-bold text-[#F8FAFC]">
+                  CSV / XLSX Partner Report Reconciliation Import
+                </h3>
+                <div className="flex flex-wrap items-center gap-3">
+                  <select
+                    value={importBroker}
+                    onChange={(e) => setImportBroker(e.target.value as 'hfm' | 'exness')}
+                    className="rounded-lg bg-[#080D15] border border-slate-700 px-3 py-2 text-xs"
+                  >
+                    <option value="hfm">HFM</option>
+                    <option value="exness">Exness</option>
+                  </select>
+                  <input
+                    type="file"
+                    accept=".csv,.xlsx,.xls"
+                    onChange={(e) => handleImportFile(e.target.files?.[0])}
+                    className="text-xs text-[#94A3B8]"
+                  />
+                </div>
+
+                {importPreview && (
+                  <div className="space-y-3 pt-2 border-t border-slate-800">
+                    <div className="text-[#94A3B8]">
+                      File: {importFileName} · {importPreview.totalRows} rows detected. Map columns:
+                    </div>
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                      {(
+                        [
+                          ['accountNumber', 'Account Number *'],
+                          ['externalTxId', 'External TX ID *'],
+                          ['volumeLots', 'Volume Lots *'],
+                          ['commissionUsd', 'IB Commission USD *'],
+                          ['symbol', 'Symbol'],
+                          ['periodDate', 'Period Date'],
+                        ] as const
+                      ).map(([field, label]) => (
+                        <div key={field}>
+                          <label className="block text-[11px] text-[#94A3B8] mb-1">{label}</label>
+                          <select
+                            value={mapping[field]}
+                            onChange={(e) => setMapping({ ...mapping, [field]: e.target.value })}
+                            className="w-full rounded-lg bg-[#080D15] border border-slate-700 px-2 py-1.5"
+                          >
+                            <option value="">-- Select --</option>
+                            {importPreview.headers.map((h) => (
+                              <option key={h} value={h}>
+                                {h}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      ))}
+                    </div>
+                    <button
+                      onClick={handleCommitImport}
+                      className="px-4 py-2 rounded-lg bg-[#D4AF37] text-[#080D15] font-bold"
+                    >
+                      Reconcile & Credit Cashback
+                    </button>
+                  </div>
+                )}
+
+                {importResult && (
+                  <div className="rounded-lg bg-[#080D15] border border-slate-800 p-3 space-y-1">
+                    <div className="font-bold text-[#D4AF37]">
+                      Import {importResult.status}: {importResult.processedRows} processed, {importResult.skippedRows} duplicates skipped, {importResult.failedRows} failed
+                    </div>
+                    {importResult.errorReportJson.slice(0, 5).map((er, i) => (
+                      <div key={i} className="text-[#EF4444]">
+                        Row {er.row}: {er.error}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* WITHDRAWALS */}
+          {section === 'withdrawals' && (
+            <div className="rounded-xl bg-[#17212F] border border-slate-800 overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="border-b border-slate-800 text-[#94A3B8]">
+                  <tr>
+                    <th className="p-3">ID</th>
+                    <th className="p-3">User</th>
+                    <th className="p-3">Amount</th>
+                    <th className="p-3">Destination</th>
+                    <th className="p-3">Status</th>
+                    <th className="p-3">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-800">
+                  {withdrawalsList.map((w) => (
+                    <tr key={w.id}>
+                      <td className="p-3 font-mono-num">#{w.id}</td>
+                      <td className="p-3">User #{w.userId}</td>
+                      <td className="p-3 font-mono-num">
+                        ${w.amountUsd} → {w.targetCurrency} {w.netTargetAmount}
+                      </td>
+                      <td className="p-3">
+                        {w.payoutAccountSnapshot.paymentMethodName} · {w.payoutAccountSnapshot.accountNumber}
+                      </td>
+                      <td className="p-3 uppercase text-[#D4AF37]">{w.status}</td>
+                      <td className="p-3 flex gap-2">
+                        {!['completed', 'rejected', 'cancelled', 'failed'].includes(w.status) && (
+                          <>
+                            <button
+                              onClick={async () => {
+                                await apiRequest(`/api/admin/withdrawals/${w.id}/transition`, {
+                                  method: 'POST',
+                                  authMode: 'admin',
+                                  body: JSON.stringify({
+                                    toStatus: 'completed',
+                                    txReference: `PAYOUT-${w.id}-${Date.now()}`,
+                                    note: 'Completed by Finance Admin',
+                                  }),
+                                });
+                                loadSectionData('withdrawals');
+                              }}
+                              className="px-2.5 py-1 rounded bg-[#10B981]/20 text-[#10B981] font-semibold"
+                            >
+                              Complete
+                            </button>
+                            <button
+                              onClick={async () => {
+                                await apiRequest(`/api/admin/withdrawals/${w.id}/transition`, {
+                                  method: 'POST',
+                                  authMode: 'admin',
+                                  body: JSON.stringify({
+                                    toStatus: 'rejected',
+                                    note: 'Rejected by Finance review',
+                                  }),
+                                });
+                                loadSectionData('withdrawals');
+                              }}
+                              className="px-2.5 py-1 rounded bg-[#EF4444]/20 text-[#EF4444] font-semibold"
+                            >
+                              Reject
+                            </button>
+                          </>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          {/* LEDGER & EXPORTS */}
+          {section === 'ledger' && (
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex gap-2">
+                  <button
+                    onClick={() => handleExportReport('csv')}
+                    className="px-3.5 py-2 rounded-lg bg-[#17212F] border border-slate-700 text-xs text-[#D4AF37] flex items-center gap-1.5"
+                  >
+                    <Download className="w-3.5 h-3.5" /> Export CSV
+                  </button>
+                  <button
+                    onClick={() => handleExportReport('xlsx')}
+                    className="px-3.5 py-2 rounded-lg bg-[#17212F] border border-slate-700 text-xs text-[#D4AF37] flex items-center gap-1.5"
+                  >
+                    <Download className="w-3.5 h-3.5" /> Export Excel
+                  </button>
+                </div>
+              </div>
+
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  await apiRequest('/api/admin/ledger/adjust', {
+                    method: 'POST',
+                    authMode: 'admin',
+                    body: JSON.stringify({
+                      userId: Number(adjUserId),
+                      direction: adjDir,
+                      amountUsd: adjAmount,
+                      reason: adjReason,
+                    }),
+                  });
+                  setActionMsg('Audited ledger adjustment applied');
+                  setAdjAmount('');
+                  setAdjReason('');
+                  loadSectionData('ledger');
+                }}
+                className="rounded-xl bg-[#17212F] border border-slate-800 p-4 grid grid-cols-1 sm:grid-cols-5 gap-2.5 text-xs"
+              >
+                <input
+                  type="number"
+                  required
+                  placeholder="User ID"
+                  value={adjUserId}
+                  onChange={(e) => setAdjUserId(e.target.value)}
+                  className="rounded-lg bg-[#080D15] border border-slate-700 px-3 py-2"
+                />
+                <select
+                  value={adjDir}
+                  onChange={(e) => setAdjDir(e.target.value as 'credit' | 'debit')}
+                  className="rounded-lg bg-[#080D15] border border-slate-700 px-3 py-2"
+                >
+                  <option value="credit">Credit (+)</option>
+                  <option value="debit">Debit (-)</option>
+                </select>
+                <input
+                  type="number"
+                  step="0.01"
+                  required
+                  placeholder="Amount USD"
+                  value={adjAmount}
+                  onChange={(e) => setAdjAmount(e.target.value)}
+                  className="rounded-lg bg-[#080D15] border border-slate-700 px-3 py-2"
+                />
+                <input
+                  type="text"
+                  required
+                  placeholder="Audit Reason (min 5 chars)"
+                  value={adjReason}
+                  onChange={(e) => setAdjReason(e.target.value)}
+                  className="rounded-lg bg-[#080D15] border border-slate-700 px-3 py-2"
+                />
+                <button type="submit" className="rounded-lg bg-[#D4AF37] text-[#080D15] font-bold py-2">
+                  Apply Adjustment
+                </button>
+              </form>
+
+              <div className="rounded-xl bg-[#17212F] border border-slate-800 overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="border-b border-slate-800 text-[#94A3B8]">
+                    <tr>
+                      <th className="p-3">ID</th>
+                      <th className="p-3">User</th>
+                      <th className="p-3">Category</th>
+                      <th className="p-3">Amount</th>
+                      <th className="p-3">Description</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-800">
+                    {ledgerList.map((e) => (
+                      <tr key={e.id}>
+                        <td className="p-3 font-mono-num">#{e.id}</td>
+                        <td className="p-3">#{e.userId}</td>
+                        <td className="p-3">{e.category}</td>
+                        <td className={`p-3 font-mono-num ${e.direction === 'credit' ? 'text-[#10B981]' : 'text-[#EF4444]'}`}>
+                          {e.direction === 'credit' ? '+' : '-'}${e.amountUsd}
+                        </td>
+                        <td className="p-3 text-[#94A3B8]">{e.description}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {/* SIGNALS & CMS */}
+          {section === 'content' && (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  await apiRequest('/api/admin/signals', {
+                    method: 'POST',
+                    authMode: 'admin',
+                    body: JSON.stringify({
+                      instrument: sigInstrument,
+                      direction: sigDir,
+                      entryRange: sigEntry,
+                      stopLoss: sigSl,
+                      tp1: sigTp1,
+                      analysis: sigAnalysis,
+                      vipOnly: sigVipOnly,
+                    }),
+                  });
+                  setActionMsg('Trading signal published');
+                  setSigEntry('');
+                  setSigSl('');
+                  setSigTp1('');
+                  setSigAnalysis('');
+                  setSigVipOnly(false);
+                }}
+                className="rounded-xl bg-[#17212F] border border-slate-800 p-4 space-y-3"
+              >
+                <h3 className="text-sm font-bold text-[#F8FAFC]">Publish Trading Signal</h3>
+                <div className="grid grid-cols-2 gap-2">
+                  <input
+                    value={sigInstrument}
+                    onChange={(e) => setSigInstrument(e.target.value)}
+                    placeholder="Instrument"
+                    className="rounded-lg bg-[#080D15] border border-slate-700 px-3 py-2"
+                  />
+                  <select
+                    value={sigDir}
+                    onChange={(e) => setSigDir(e.target.value as 'BUY' | 'SELL')}
+                    className="rounded-lg bg-[#080D15] border border-slate-700 px-3 py-2"
+                  >
+                    <option value="BUY">BUY</option>
+                    <option value="SELL">SELL</option>
+                  </select>
+                </div>
+                <div className="grid grid-cols-3 gap-2">
+                  <input required value={sigEntry} onChange={(e) => setSigEntry(e.target.value)} placeholder="Entry Range" className="rounded-lg bg-[#080D15] border border-slate-700 px-3 py-2" />
+                  <input required value={sigSl} onChange={(e) => setSigSl(e.target.value)} placeholder="Stop Loss" className="rounded-lg bg-[#080D15] border border-slate-700 px-3 py-2" />
+                  <input required value={sigTp1} onChange={(e) => setSigTp1(e.target.value)} placeholder="TP 1" className="rounded-lg bg-[#080D15] border border-slate-700 px-3 py-2" />
+                </div>
+                <textarea required rows={3} value={sigAnalysis} onChange={(e) => setSigAnalysis(e.target.value)} placeholder="Technical Analysis..." className="w-full rounded-lg bg-[#080D15] border border-slate-700 px-3 py-2" />
+                <label className="flex items-center gap-2 text-xs text-[#D4AF37] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={sigVipOnly}
+                    onChange={(e) => setSigVipOnly(e.target.checked)}
+                    className="accent-[#D4AF37]"
+                  />
+                  <span>Sinyal AI VIP Eksklusif (Gold/Platinum atau Voucher VIP)</span>
+                </label>
+                <button type="submit" className="w-full py-2.5 rounded-lg bg-[#D4AF37] text-[#080D15] font-bold">
+                  Publish Analysis
+                </button>
+              </form>
+
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  await apiRequest('/api/admin/announcements', {
+                    method: 'POST',
+                    authMode: 'admin',
+                    body: JSON.stringify({ title: annTitle, body: annBody }),
+                  });
+                  setActionMsg('Announcement published to all users');
+                  setAnnTitle('');
+                  setAnnBody('');
+                }}
+                className="rounded-xl bg-[#17212F] border border-slate-800 p-4 space-y-3"
+              >
+                <h3 className="text-sm font-bold text-[#F8FAFC]">Broadcast Announcement</h3>
+                <input required value={annTitle} onChange={(e) => setAnnTitle(e.target.value)} placeholder="Announcement Title" className="w-full rounded-lg bg-[#080D15] border border-slate-700 px-3 py-2" />
+                <textarea required rows={5} value={annBody} onChange={(e) => setAnnBody(e.target.value)} placeholder="Message body..." className="w-full rounded-lg bg-[#080D15] border border-slate-700 px-3 py-2" />
+                <button type="submit" className="w-full py-2.5 rounded-lg bg-[#D4AF37] text-[#080D15] font-bold">
+                  Publish Announcement
+                </button>
+              </form>
+            </div>
+          )}
+
+          {/* SUPPORT DESK */}
+          {section === 'support' && ticketsData && (
+            <div className="space-y-3">
+              {ticketsData.tickets.length === 0 ? (
+                <div className="rounded-xl bg-[#17212F] border border-slate-800 p-8 text-center text-xs text-[#94A3B8]">
+                  No support tickets submitted yet.
+                </div>
+              ) : (
+                ticketsData.tickets.map((t) => (
+                  <div key={t.id} className="rounded-xl bg-[#17212F] border border-slate-800 p-4 space-y-2 text-xs">
+                    <div className="flex justify-between">
+                      <span className="font-bold">#{t.id} · {t.subject} (User #{t.userId})</span>
+                      <span className="uppercase text-[#D4AF37]">{t.status}</span>
+                    </div>
+                    <div className="flex gap-2">
+                      <input id={`reply-${t.id}`} placeholder="Reply to trader..." className="flex-1 rounded-lg bg-[#080D15] border border-slate-700 px-3 py-1.5" />
+                      <button
+                        onClick={async () => {
+                          const el = document.getElementById(`reply-${t.id}`) as HTMLInputElement;
+                          if (!el.value) return;
+                          await apiRequest(`/api/admin/support/tickets/${t.id}/reply`, {
+                            method: 'POST',
+                            authMode: 'admin',
+                            body: JSON.stringify({ message: el.value, status: 'waiting_for_user' }),
+                          });
+                          el.value = '';
+                          loadSectionData('support');
+                        }}
+                        className="px-3 py-1.5 rounded-lg bg-[#D4AF37] text-[#080D15] font-bold"
+                      >
+                        Send Reply
+                      </button>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          )}
+
+          {/* AUDIT & SETTINGS */}
+          {section === 'audit' && (
+            <div className="space-y-6">
+              {settingsData && (
+                <div className="rounded-xl bg-[#17212F] border border-slate-800 p-4 space-y-3 text-xs">
+                  <h3 className="text-sm font-bold">Environment Integration Flags</h3>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                    {Object.entries(settingsData.integrationFlags).map(([k, v]) => (
+                      <div key={k} className="p-2.5 rounded-lg bg-[#080D15] border border-slate-800">
+                        <div className="text-[#94A3B8] truncate">{k}</div>
+                        <div className={v ? 'text-[#10B981] font-bold' : 'text-[#D4AF37] font-bold'}>
+                          {v ? 'CONFIGURED' : 'DISABLED / UNSET'}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <div className="rounded-xl bg-[#17212F] border border-slate-800 overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="border-b border-slate-800 text-[#94A3B8]">
+                    <tr>
+                      <th className="p-3">Time</th>
+                      <th className="p-3">Actor</th>
+                      <th className="p-3">Action</th>
+                      <th className="p-3">Resource</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-800">
+                    {auditList.map((l) => (
+                      <tr key={l.id}>
+                        <td className="p-3 text-[#94A3B8]">{new Date(l.createdAt).toLocaleString()}</td>
+                        <td className="p-3 font-mono-num">{l.actorType}:{l.actorId}</td>
+                        <td className="p-3 font-semibold text-[#D4AF37]">{l.action}</td>
+                        <td className="p-3">{l.resourceType} #{l.resourceId}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+        </main>
+      </div>
+
+      {/* Mobile Drawer */}
+      {mobileMenuOpen && (
+        <div className="fixed inset-0 z-50 bg-black/75 flex lg:hidden">
+          <div className="w-64 bg-[#111827] h-full p-4 space-y-4">
+            <div className="flex items-center justify-between">
+              <span className="font-bold text-sm">Juragan FX Admin</span>
+              <button onClick={() => setMobileMenuOpen(false)}>
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="space-y-1">
+              {navItems.map((item) => (
+                <button
+                  key={item.id}
+                  onClick={() => {
+                    setSection(item.id);
+                    setMobileMenuOpen(false);
+                  }}
+                  className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-medium ${
+                    section === item.id ? 'bg-[#D4AF37] text-[#080D15] font-bold' : 'text-[#94A3B8]'
+                  }`}
+                >
+                  {item.icon}
+                  <span>{item.label}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

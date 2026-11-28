@@ -1,0 +1,1125 @@
+import React, { useEffect, useState } from 'react';
+import {
+  Bookmark,
+  Check,
+  ChevronRight,
+  Coins,
+  Crown,
+  Gift,
+  Lock,
+  LogOut,
+  MessageSquare,
+  Plus,
+  Search,
+  Star,
+  Trash2,
+  X,
+} from 'lucide-react';
+import { apiRequest } from '../../lib/api.ts';
+import { DisplayCurrency, Lang } from '../../lib/i18n.ts';
+import { hapticResult, hapticTap } from '../../lib/telegram.ts';
+import { TradingChart } from '../TradingChart.tsx';
+import { DashboardPayload, MiniAppView, VipTierRecord } from './types.ts';
+import { getVipBadgeStyle } from './VipClubView.tsx';
+
+// 1. Market Overview
+export function MarketOverviewView({ lang }: { lang: Lang }) {
+  const [quotes, setQuotes] = useState<
+    Array<{
+      symbol: string;
+      name: string;
+      category: string;
+      price: string | null;
+      changePct24h: string | null;
+      status: string;
+      source: string;
+      timestamp: string;
+    }>
+  >([]);
+  const [favorites, setFavorites] = useState<string[]>([]);
+  const [notice, setNotice] = useState('');
+  const [selectedSymbol, setSelectedSymbol] = useState('EUR/USD');
+  const [chartData, setChartData] = useState<{
+    symbol: string;
+    available: boolean;
+    source: string;
+    series: Array<{ time: string; value: number }>;
+    reason?: string;
+  } | null>(null);
+
+  const load = async () => {
+    const res = await apiRequest<{
+      quotes: typeof quotes;
+      favorites: string[];
+      notice: string;
+    }>('/api/market/overview');
+    setQuotes(res.quotes);
+    setFavorites(res.favorites);
+    setNotice(res.notice);
+  };
+
+  useEffect(() => {
+    load();
+  }, []);
+
+  useEffect(() => {
+    apiRequest<typeof chartData>(`/api/market/candles?symbol=${encodeURIComponent(selectedSymbol)}`)
+      .then(setChartData)
+      .catch(() => setChartData(null));
+  }, [selectedSymbol]);
+
+  const toggleFav = async (sym: string) => {
+    hapticTap();
+    await apiRequest('/api/market/watchlist/toggle', {
+      method: 'POST',
+      body: JSON.stringify({ symbol: sym }),
+    });
+    load();
+  };
+
+  return (
+    <div className="space-y-4">
+      <div className="rounded-xl bg-[#111827] border border-slate-800 p-3 text-xs text-[#94A3B8]">
+        {notice || (lang === 'id' ? 'Memuat data pasar...' : 'Loading market data...')}
+      </div>
+
+      {chartData && (
+        <TradingChart
+          symbol={chartData.symbol}
+          series={chartData.series}
+          available={chartData.available}
+          source={chartData.source}
+          reason={chartData.reason}
+        />
+      )}
+
+      <div className="divide-y divide-slate-800 rounded-2xl bg-[#17212F] border border-slate-800">
+        {quotes.map((q) => {
+          const isFav = favorites.includes(q.symbol);
+          return (
+            <div
+              key={q.symbol}
+              onClick={() => setSelectedSymbol(q.symbol)}
+              className={`cursor-pointer p-3.5 flex items-center justify-between gap-3 ${
+                selectedSymbol === q.symbol ? 'bg-[#080D15]/60' : ''
+              }`}
+            >
+              <div className="flex items-center gap-3">
+                <button
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    toggleFav(q.symbol);
+                  }}
+                  className="p-1 text-[#94A3B8] hover:text-[#D4AF37]"
+                >
+                  <Star className={`w-4 h-4 ${isFav ? 'fill-[#D4AF37] text-[#D4AF37]' : ''}`} />
+                </button>
+                <div>
+                  <div className="text-sm font-semibold text-[#F8FAFC]">{q.symbol}</div>
+                  <div className="text-[11px] text-[#94A3B8]">
+                    {q.name} · {q.status === 'delayed' ? 'Delayed' : q.status} · {q.source}
+                  </div>
+                </div>
+              </div>
+              <div className="text-right font-mono-num">
+                <div className="text-sm font-bold text-[#F8FAFC]">
+                  {q.price ?? (lang === 'id' ? 'Tidak tersedia' : 'Unavailable')}
+                </div>
+                {q.changePct24h !== null && (
+                  <div
+                    className={`text-[11px] ${
+                      Number(q.changePct24h) >= 0 ? 'text-[#10B981]' : 'text-[#EF4444]'
+                    }`}
+                  >
+                    {Number(q.changePct24h) >= 0 ? '+' : ''}
+                    {q.changePct24h}%
+                  </div>
+                )}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+// 2. Trading Signals
+export function TradingSignalsView({
+  lang,
+  onNavigate,
+}: {
+  lang: Lang;
+  onNavigate?: (view: MiniAppView) => void;
+}) {
+  const [signals, setSignals] = useState<DashboardPayload['latestSignals']>([]);
+  const [vipSignalAccess, setVipSignalAccess] = useState<boolean>(false);
+  const [filter, setFilter] = useState('all');
+  const [historyModal, setHistoryModal] = useState<Array<{ id: number; newStatus: string; changeNote: string; createdAt: string }> | null>(null);
+
+  useEffect(() => {
+    apiRequest<{ signals: DashboardPayload['latestSignals']; vipSignalAccess?: boolean }>('/api/signals').then((r) => {
+      setSignals(r.signals);
+      setVipSignalAccess(Boolean(r.vipSignalAccess));
+    });
+  }, []);
+
+  const filtered = signals.filter((s) => filter === 'all' || s.status === filter);
+
+  const openHistory = async (id: number) => {
+    const res = await apiRequest<{ history: NonNullable<typeof historyModal> }>(`/api/signals/${id}/history`);
+    setHistoryModal(res.history);
+  };
+
+  return (
+    <div className="space-y-4">
+      <div className="rounded-xl jfx-glass p-3 text-[11px] text-[#94A3B8] flex items-center justify-between gap-2">
+        <span>
+          {lang === 'id'
+            ? 'Disclaimer: Sinyal & analisis teknikal bersifat edukatif, bukan saran investasi. Juragan FX tidak mengeksekusi order otomatis.'
+            : 'Disclaimer: Signals are educational only, not investment advice. Juragan FX never executes automated orders.'}
+        </span>
+        <span
+          className={`px-2 py-1 rounded-lg text-[10px] font-bold shrink-0 ${
+            vipSignalAccess
+              ? 'bg-[#10B981]/20 text-[#10B981] border border-[#10B981]/40'
+              : 'bg-[#D4AF37]/15 text-[#F3D97E] border border-[#D4AF37]/40'
+          }`}
+        >
+          {vipSignalAccess ? 'VIP AI UNLOCKED' : 'STANDARD'}
+        </span>
+      </div>
+
+      <div className="flex items-center gap-2 overflow-x-auto pb-1">
+        {['all', 'active', 'pending', 'tp1_reached', 'closed'].map((st) => (
+          <button
+            key={st}
+            onClick={() => setFilter(st)}
+            className={`px-3 py-1.5 rounded-lg text-xs font-medium uppercase whitespace-nowrap ${
+              filter === st ? 'bg-[#D4AF37] text-[#080D15]' : 'bg-[#17212F] text-[#94A3B8]'
+            }`}
+          >
+            {st}
+          </button>
+        ))}
+      </div>
+
+      {filtered.length === 0 ? (
+        <div className="rounded-2xl jfx-glass p-8 text-center text-xs text-[#94A3B8]">
+          {lang === 'id' ? 'Belum ada sinyal analisis pada filter ini.' : 'No trading signals match this filter.'}
+        </div>
+      ) : (
+        <div className="space-y-3">
+          {filtered.map((s) => (
+            <div
+              key={s.id}
+              className={`rounded-2xl p-4 space-y-2.5 text-xs ${
+                s.vipOnly ? 'jfx-glass-gold' : 'jfx-glass'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div className="text-sm font-bold text-[#F8FAFC] flex items-center gap-2 flex-wrap">
+                  <span>
+                    {s.instrument} ·{' '}
+                    <span className={s.direction === 'BUY' ? 'text-[#10B981]' : 'text-[#EF4444]'}>
+                      {s.direction}
+                    </span>{' '}
+                    · {s.timeframe}
+                  </span>
+                  {s.vipOnly && (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#D4AF37]/20 border border-[#D4AF37]/50 text-[#F3D97E] text-[10px] font-bold">
+                      <Crown className="w-3 h-3" /> VIP AI
+                    </span>
+                  )}
+                </div>
+                <span className="font-mono-num uppercase text-[#D4AF37] tabular-nums">{s.status}</span>
+              </div>
+
+              {s.locked ? (
+                <div className="rounded-xl bg-[#080D15]/80 border border-[#D4AF37]/40 p-3.5 space-y-2.5">
+                  <div className="flex items-center gap-2 text-[#F3D97E] font-semibold">
+                    <Lock className="w-4 h-4 shrink-0" />
+                    <span>
+                      {lang === 'id'
+                        ? 'Sinyal AI VIP Eksklusif (Gold / Platinum / Voucher VIP)'
+                        : 'Exclusive VIP AI Signal (Gold / Platinum / VIP Pass)'}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-[#94A3B8]">{s.analysis}</p>
+                  {onNavigate && (
+                    <div className="flex gap-2">
+                      <button
+                        onClick={() => onNavigate('vip')}
+                        className="px-3 py-1.5 rounded-lg bg-[#D4AF37] text-[#080D15] text-[11px] font-bold"
+                      >
+                        {lang === 'id' ? 'Upgrade VIP Club' : 'Upgrade VIP Club'}
+                      </button>
+                      <button
+                        onClick={() => onNavigate('rewards')}
+                        className="px-3 py-1.5 rounded-lg bg-[#17212F] border border-[#D4AF37]/40 text-[#F3D97E] text-[11px] font-semibold"
+                      >
+                        {lang === 'id' ? 'Tukar Voucher VIP' : 'Redeem VIP Pass'}
+                      </button>
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1 font-mono-num tabular-nums">
+                    <div>
+                      <span className="text-[#94A3B8] block text-[10px]">Entry</span>
+                      <span className="text-[#F8FAFC]">{s.entryRange}</span>
+                    </div>
+                    <div>
+                      <span className="text-[#94A3B8] block text-[10px]">Stop Loss</span>
+                      <span className="text-[#EF4444]">{s.stopLoss}</span>
+                    </div>
+                    <div>
+                      <span className="text-[#94A3B8] block text-[10px]">TP 1 / TP 2</span>
+                      <span className="text-[#10B981]">
+                        {s.tp1} {s.tp2 ? `/ ${s.tp2}` : ''}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-[#94A3B8] block text-[10px]">R:R</span>
+                      <span className="text-[#D4AF37]">{s.riskReward}</span>
+                    </div>
+                  </div>
+                  <p className="text-[#94A3B8] leading-relaxed">{s.analysis}</p>
+                </>
+              )}
+
+              <div className="flex items-center justify-between pt-2 border-t border-slate-800/80 text-[11px] text-[#94A3B8]">
+                <span>{new Date(s.publishedAt).toLocaleString()}</span>
+                {!s.locked && (
+                  <button onClick={() => openHistory(s.id)} className="text-[#D4AF37] hover:underline">
+                    Edit History
+                  </button>
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {historyModal && (
+        <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
+          <div className="w-full max-w-md rounded-2xl bg-[#17212F] border border-slate-700 p-5 space-y-3">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-bold text-[#F8FAFC]">Signal Edit Audit History</h3>
+              <button onClick={() => setHistoryModal(null)} className="text-[#94A3B8]">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="space-y-2 text-xs max-h-72 overflow-y-auto">
+              {historyModal.map((h) => (
+                <div key={h.id} className="p-2.5 rounded-xl bg-[#080D15] border border-slate-800">
+                  <div className="font-semibold text-[#D4AF37] uppercase">{h.newStatus}</div>
+                  <div className="text-[#F8FAFC]">{h.changeNote}</div>
+                  <div className="text-[10px] text-[#94A3B8] mt-1">{new Date(h.createdAt).toLocaleString()}</div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// 3. Economic Calendar
+export function EconomicCalendarView({ lang }: { lang: Lang }) {
+  const [events, setEvents] = useState<DashboardPayload['upcomingEvents']>([]);
+  const [providerConfigured, setProviderConfigured] = useState(false);
+  const [impactFilter, setImpactFilter] = useState('all');
+
+  useEffect(() => {
+    apiRequest<{ events: typeof events; providerConfigured: boolean }>('/api/economic-calendar').then((r) => {
+      setEvents(r.events);
+      setProviderConfigured(r.providerConfigured);
+    });
+  }, []);
+
+  const filtered = events.filter((e) => impactFilter === 'all' || e.impact === impactFilter);
+
+  return (
+    <div className="space-y-4">
+      {!providerConfigured && (
+        <div className="rounded-xl bg-[#111827] border border-slate-800 p-3 text-xs text-[#94A3B8]">
+          {lang === 'id'
+            ? 'Penyedia feed kalender otomatis memerlukan ECONOMIC_CALENDAR_API_KEY. Menampilkan jadwal ekonomi terkurasi admin.'
+            : 'Automated economic feed requires ECONOMIC_CALENDAR_API_KEY. Showing admin-curated macroeconomic schedule.'}
+        </div>
+      )}
+
+      <div className="flex items-center gap-2">
+        {['all', 'high', 'medium', 'low'].map((imp) => (
+          <button
+            key={imp}
+            onClick={() => setImpactFilter(imp)}
+            className={`px-3 py-1.5 rounded-lg text-xs font-medium capitalize ${
+              impactFilter === imp ? 'bg-[#D4AF37] text-[#080D15]' : 'bg-[#17212F] text-[#94A3B8]'
+            }`}
+          >
+            {imp}
+          </button>
+        ))}
+      </div>
+
+      {filtered.length === 0 ? (
+        <div className="rounded-2xl bg-[#17212F] border border-slate-800 p-8 text-center text-xs text-[#94A3B8]">
+          {lang === 'id' ? 'Belum ada jadwal rilis ekonomi tersedia.' : 'No economic events scheduled.'}
+        </div>
+      ) : (
+        <div className="divide-y divide-slate-800 rounded-2xl bg-[#17212F] border border-slate-800">
+          {filtered.map((ev) => (
+            <div key={ev.id} className="p-4 space-y-1.5 text-xs">
+              <div className="flex items-center justify-between">
+                <span className="font-semibold text-[#F8FAFC]">
+                  {ev.currency} · {ev.title}
+                </span>
+                <span
+                  className={`font-semibold uppercase ${
+                    ev.impact === 'high' ? 'text-[#EF4444]' : ev.impact === 'medium' ? 'text-[#D4AF37]' : 'text-[#94A3B8]'
+                  }`}
+                >
+                  {ev.impact}
+                </span>
+              </div>
+              <div className="text-[#94A3B8] flex items-center justify-between">
+                <span>{new Date(ev.eventTime).toLocaleString()}</span>
+                <span className="font-mono-num">
+                  Prev: {ev.previousValue || '—'} · Fcst: {ev.forecastValue || '—'} · Act: {ev.actualValue || '—'}
+                </span>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// 4. Trading Academy
+export function AcademyView({ lang }: { lang: Lang }) {
+  const [cats, setCats] = useState<Array<{ id: number; slug: string; nameId: string; nameEn: string }>>([]);
+  const [articles, setArticles] = useState<
+    Array<{
+      id: number;
+      categoryId: number;
+      titleId: string;
+      titleEn: string;
+      summaryId: string;
+      summaryEn: string;
+      contentId: string;
+      contentEn: string;
+      coverImageUrl: string | null;
+      readMinutes: number;
+    }>
+  >([]);
+  const [bookmarks, setBookmarks] = useState<Array<{ articleId: number; progressPct: number }>>([]);
+  const [catId, setCatId] = useState<number>(0);
+  const [search, setSearch] = useState('');
+  const [activeArticle, setActiveArticle] = useState<(typeof articles)[number] | null>(null);
+
+  const load = async () => {
+    const res = await apiRequest<{ categories: typeof cats; articles: typeof articles; bookmarks: typeof bookmarks }>(
+      '/api/academy'
+    );
+    setCats(res.categories);
+    setArticles(res.articles);
+    setBookmarks(res.bookmarks);
+  };
+
+  useEffect(() => {
+    load();
+  }, []);
+
+  const filtered = articles.filter((a) => {
+    const matchesCat = catId === 0 || a.categoryId === catId;
+    const title = lang === 'id' ? a.titleId : a.titleEn;
+    const matchesSearch = !search || title.toLowerCase().includes(search.toLowerCase());
+    return matchesCat && matchesSearch;
+  });
+
+  const toggleBookmark = async (articleId: number, progressPct?: number) => {
+    await apiRequest(`/api/academy/articles/${articleId}/bookmark`, {
+      method: 'POST',
+      body: JSON.stringify(progressPct !== undefined ? { progressPct } : {}),
+    });
+    load();
+  };
+
+  return (
+    <div className="space-y-4">
+      <div className="relative">
+        <Search className="w-4 h-4 text-[#94A3B8] absolute left-3 top-3" />
+        <input
+          type="text"
+          placeholder={lang === 'id' ? 'Cari materi edukasi...' : 'Search academy articles...'}
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          className="w-full rounded-xl bg-[#17212F] border border-slate-800 pl-9 pr-3 py-2.5 text-xs text-[#F8FAFC]"
+        />
+      </div>
+
+      <div className="flex items-center gap-2 overflow-x-auto pb-1">
+        <button
+          onClick={() => setCatId(0)}
+          className={`px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap ${
+            catId === 0 ? 'bg-[#D4AF37] text-[#080D15]' : 'bg-[#17212F] text-[#94A3B8]'
+          }`}
+        >
+          {lang === 'id' ? 'Semua' : 'All'}
+        </button>
+        {cats.map((c) => (
+          <button
+            key={c.id}
+            onClick={() => setCatId(c.id)}
+            className={`px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap ${
+              catId === c.id ? 'bg-[#D4AF37] text-[#080D15]' : 'bg-[#17212F] text-[#94A3B8]'
+            }`}
+          >
+            {lang === 'id' ? c.nameId : c.nameEn}
+          </button>
+        ))}
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        {filtered.map((a) => {
+          const bm = bookmarks.find((b) => b.articleId === a.id);
+          return (
+            <div
+              key={a.id}
+              onClick={() => setActiveArticle(a)}
+              className="cursor-pointer rounded-2xl bg-[#17212F] border border-slate-800 overflow-hidden hover:border-[#D4AF37]/50"
+            >
+              {a.coverImageUrl && (
+                <div className="aspect-[16/9] bg-[#080D15]">
+                  <img
+                    src={a.coverImageUrl}
+                    alt={lang === 'id' ? a.titleId : a.titleEn}
+                    referrerPolicy="no-referrer"
+                    className="w-full h-full object-cover"
+                  />
+                </div>
+              )}
+              <div className="p-4 space-y-2">
+                <div className="flex items-center justify-between text-[11px] text-[#94A3B8]">
+                  <span>{a.readMinutes} min read</span>
+                  <button
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      toggleBookmark(a.id);
+                    }}
+                    className="p-1 text-[#D4AF37]"
+                  >
+                    <Bookmark className={`w-4 h-4 ${bm ? 'fill-[#D4AF37]' : ''}`} />
+                  </button>
+                </div>
+                <h3 className="text-sm font-bold text-[#F8FAFC]">
+                  {lang === 'id' ? a.titleId : a.titleEn}
+                </h3>
+                <p className="text-xs text-[#94A3B8] line-clamp-2">
+                  {lang === 'id' ? a.summaryId : a.summaryEn}
+                </p>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      {activeArticle && (
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="w-full max-w-xl rounded-2xl bg-[#17212F] border border-slate-700 p-5 space-y-4 max-h-[88dvh] overflow-y-auto">
+            <div className="flex items-start justify-between gap-4">
+              <h3 className="text-base font-bold text-[#F8FAFC]">
+                {lang === 'id' ? activeArticle.titleId : activeArticle.titleEn}
+              </h3>
+              <button onClick={() => setActiveArticle(null)} className="text-[#94A3B8]">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="text-xs leading-relaxed text-[#F8FAFC]/90 whitespace-pre-line">
+              {lang === 'id' ? activeArticle.contentId : activeArticle.contentEn}
+            </div>
+            <button
+              onClick={() => {
+                toggleBookmark(activeArticle.id, 100);
+                setActiveArticle(null);
+              }}
+              className="w-full h-10 rounded-xl bg-[#D4AF37] text-[#080D15] text-xs font-bold flex items-center justify-center gap-2"
+            >
+              <Check className="w-4 h-4" />
+              <span>{lang === 'id' ? 'Tandai Selesai Dibaca' : 'Mark Completed'}</span>
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// 5. Promotions & Membership Tiers
+export function PromotionsAndMembershipView({ lang }: { lang: Lang }) {
+  const [tiers, setTiers] = useState<VipTierRecord[]>([]);
+  const [promos, setPromos] = useState<
+    Array<{
+      id: number;
+      titleId: string;
+      titleEn: string;
+      descriptionId: string;
+      descriptionEn: string;
+      eligibilityRules: string;
+      expiresAt: string | null;
+    }>
+  >([]);
+
+  useEffect(() => {
+    Promise.all([
+      apiRequest<{ memberships: VipTierRecord[] }>('/api/memberships'),
+      apiRequest<{ promotions: typeof promos }>('/api/promotions'),
+    ]).then(([m, p]) => {
+      setTiers(m.memberships);
+      setPromos(p.promotions);
+    });
+  }, []);
+
+  return (
+    <div className="space-y-5">
+      <div className="space-y-3">
+        <h2 className="text-base font-bold text-[#F8FAFC]">
+          {lang === 'id' ? 'Tingkatan VIP Membership' : 'VIP Membership Tiers'}
+        </h2>
+        <div className="space-y-2.5">
+          {tiers.map((t) => (
+            <div key={t.id} className="rounded-2xl jfx-glass p-4 space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-sm font-bold text-[#D4AF37]">{t.name}</span>
+                <span className="text-xs font-mono-num text-[#F8FAFC] tabular-nums">
+                  +{Number(t.cashbackBonusPct).toFixed(1)}% Cashback Tier
+                </span>
+              </div>
+              <div className="text-[11px] text-[#94A3B8] tabular-nums">
+                {lang === 'id' ? 'Syarat Otomatis:' : 'Auto Upgrade:'}{' '}
+                {Number(t.minVolumeLots || 0).toFixed(0)} Lots {lang === 'id' ? 'atau' : 'or'} $
+                {Number(t.minLifetimeCashbackUsd || 0).toFixed(0)} Cashback
+              </div>
+              <ul className="text-xs text-[#F8FAFC]/85 space-y-1 list-disc pl-4">
+                {t.benefitsJson.map((b, i) => (
+                  <li key={i}>{b}</li>
+                ))}
+              </ul>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      <div className="space-y-3">
+        <h2 className="text-base font-bold text-[#F8FAFC]">
+          {lang === 'id' ? 'Promosi Aktif' : 'Active Promotions'}
+        </h2>
+        {promos.length === 0 ? (
+          <div className="rounded-2xl bg-[#17212F] border border-slate-800 p-6 text-center text-xs text-[#94A3B8]">
+            {lang === 'id' ? 'Belum ada promosi aktif saat ini.' : 'No active promotions right now.'}
+          </div>
+        ) : (
+          promos.map((p) => (
+            <div key={p.id} className="rounded-2xl bg-[#17212F] border border-slate-800 p-4 space-y-2 text-xs">
+              <div className="font-bold text-[#F8FAFC] text-sm">
+                {lang === 'id' ? p.titleId : p.titleEn}
+              </div>
+              <p className="text-[#94A3B8]">{lang === 'id' ? p.descriptionId : p.descriptionEn}</p>
+              <div className="text-[11px] text-[#D4AF37]">
+                {p.eligibilityRules}
+                {p.expiresAt ? ` · Exp: ${new Date(p.expiresAt).toLocaleDateString()}` : ''}
+              </div>
+            </div>
+          ))
+        )}
+      </div>
+    </div>
+  );
+}
+
+// 6. Leaderboard
+export function LeaderboardView({ lang }: { lang: Lang }) {
+  const [rows, setRows] = useState<Array<{ rank: number; displayName: string; totalLots: string; totalCashbackUsd: string }>>([]);
+
+  useEffect(() => {
+    apiRequest<{ leaderboard: typeof rows }>('/api/leaderboard').then((r) => setRows(r.leaderboard));
+  }, []);
+
+  return (
+    <div className="space-y-3">
+      <div className="text-xs text-[#94A3B8]">
+        {lang === 'id'
+          ? 'Peringkat disusun berdasarkan total cashback terverifikasi di PostgreSQL (identitas disamarkan demi privasi).'
+          : 'Ranked strictly by verified cashback totals in PostgreSQL (trader identities anonymized).'}
+      </div>
+      {rows.length === 0 ? (
+        <div className="rounded-2xl bg-[#17212F] border border-slate-800 p-8 text-center text-xs text-[#94A3B8]">
+          {lang === 'id' ? 'Belum ada peringkat tercatat.' : 'No verified leaderboard entries yet.'}
+        </div>
+      ) : (
+        <div className="divide-y divide-slate-800 rounded-2xl bg-[#17212F] border border-slate-800">
+          {rows.map((r) => (
+            <div key={r.rank} className="p-3.5 flex items-center justify-between text-xs">
+              <div className="flex items-center gap-3">
+                <span className="w-6 h-6 rounded-full bg-[#080D15] text-[#D4AF37] font-mono-num font-bold flex items-center justify-center">
+                  {r.rank}
+                </span>
+                <span className="font-semibold text-[#F8FAFC]">{r.displayName}</span>
+              </div>
+              <div className="text-right font-mono-num">
+                <div className="text-[#D4AF37] font-bold">${r.totalCashbackUsd}</div>
+                <div className="text-[11px] text-[#94A3B8]">{r.totalLots} Lots</div>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// 7. Support Tickets
+export function SupportView({ lang }: { lang: Lang }) {
+  const [tickets, setTickets] = useState<Array<{ id: number; category: string; subject: string; status: string; updatedAt: string }>>([]);
+  const [tgHandle, setTgHandle] = useState('@JuraganFXSupport');
+  const [showNew, setShowNew] = useState(false);
+  const [category, setCategory] = useState('account_verification');
+  const [subject, setSubject] = useState('');
+  const [message, setMessage] = useState('');
+  const [attachmentDataUrl, setAttachmentDataUrl] = useState('');
+  const [activeTicket, setActiveTicket] = useState<{
+    ticket: (typeof tickets)[number];
+    messages: Array<{ id: number; senderType: string; message: string; attachmentUrl: string | null; createdAt: string }>;
+  } | null>(null);
+  const [replyText, setReplyText] = useState('');
+
+  const load = async () => {
+    const res = await apiRequest<{ tickets: typeof tickets; telegramSupportHandle: string }>('/api/support/tickets');
+    setTickets(res.tickets);
+    setTgHandle(res.telegramSupportHandle);
+  };
+
+  useEffect(() => {
+    load();
+  }, []);
+
+  const handleFile = (file?: File) => {
+    if (!file) return;
+    if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) return;
+    if (file.size > 1_000_000) return;
+    const reader = new FileReader();
+    reader.onload = () => setAttachmentDataUrl(String(reader.result || ''));
+    reader.readAsDataURL(file);
+  };
+
+  const submitTicket = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await apiRequest('/api/support/tickets', {
+      method: 'POST',
+      body: JSON.stringify({
+        category,
+        subject,
+        message,
+        attachmentUrl: attachmentDataUrl || undefined,
+      }),
+    });
+    hapticResult('success');
+    setShowNew(false);
+    setSubject('');
+    setMessage('');
+    setAttachmentDataUrl('');
+    load();
+  };
+
+  const openTicket = async (id: number) => {
+    const res = await apiRequest<NonNullable<typeof activeTicket>>(`/api/support/tickets/${id}`);
+    setActiveTicket(res);
+  };
+
+  const sendReply = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeTicket) return;
+    await apiRequest(`/api/support/tickets/${activeTicket.ticket.id}/messages`, {
+      method: 'POST',
+      body: JSON.stringify({ message: replyText }),
+    });
+    setReplyText('');
+    openTicket(activeTicket.ticket.id);
+  };
+
+  return (
+    <div className="space-y-4">
+      <div className="rounded-2xl bg-[#17212F] border border-slate-800 p-4 flex items-center justify-between gap-3">
+        <div className="text-xs">
+          <div className="font-semibold text-[#F8FAFC]">Telegram Support: {tgHandle}</div>
+          <div className="text-[#94A3B8]">
+            {lang === 'id' ? 'Atau buat tiket resmi di bawah ini.' : 'Or open an audited support ticket below.'}
+          </div>
+        </div>
+        <button
+          onClick={() => setShowNew(true)}
+          className="px-3.5 py-2 rounded-xl bg-[#D4AF37] text-[#080D15] text-xs font-bold flex items-center gap-1.5 shrink-0"
+        >
+          <Plus className="w-3.5 h-3.5" />
+          <span>{lang === 'id' ? 'Buat Tiket' : 'New Ticket'}</span>
+        </button>
+      </div>
+
+      {tickets.length === 0 ? (
+        <div className="rounded-2xl bg-[#17212F] border border-slate-800 p-8 text-center text-xs text-[#94A3B8]">
+          {lang === 'id' ? 'Belum ada tiket bantuan.' : 'No support tickets yet.'}
+        </div>
+      ) : (
+        <div className="space-y-2.5">
+          {tickets.map((t) => (
+            <div
+              key={t.id}
+              onClick={() => openTicket(t.id)}
+              className="cursor-pointer rounded-xl bg-[#17212F] border border-slate-800 p-3.5 flex items-center justify-between text-xs hover:border-[#D4AF37]/50"
+            >
+              <div>
+                <div className="font-semibold text-[#F8FAFC]">
+                  #{t.id} · {t.subject}
+                </div>
+                <div className="text-[#94A3B8] mt-0.5">
+                  {t.category} · {t.status}
+                </div>
+              </div>
+              <ChevronRight className="w-4 h-4 text-[#94A3B8]" />
+            </div>
+          ))}
+        </div>
+      )}
+
+      {showNew && (
+        <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
+          <form
+            onSubmit={submitTicket}
+            className="w-full max-w-md rounded-2xl bg-[#17212F] border border-slate-700 p-5 space-y-3"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-bold text-[#F8FAFC]">New Support Ticket</h3>
+              <button type="button" onClick={() => setShowNew(false)} className="text-[#94A3B8]">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <select
+              value={category}
+              onChange={(e) => setCategory(e.target.value)}
+              className="w-full rounded-xl bg-[#080D15] border border-slate-700 px-3 py-2 text-xs text-[#F8FAFC]"
+            >
+              <option value="account_verification">Account Verification</option>
+              <option value="cashback_dispute">Cashback Dispute</option>
+              <option value="withdrawal">Withdrawal Inquiry</option>
+              <option value="technical">Technical Issue</option>
+            </select>
+            <input
+              type="text"
+              required
+              placeholder="Subject"
+              value={subject}
+              onChange={(e) => setSubject(e.target.value)}
+              className="w-full rounded-xl bg-[#080D15] border border-slate-700 px-3 py-2 text-xs text-[#F8FAFC]"
+            />
+            <textarea
+              required
+              rows={4}
+              placeholder="Describe your issue..."
+              value={message}
+              onChange={(e) => setMessage(e.target.value)}
+              className="w-full rounded-xl bg-[#080D15] border border-slate-700 px-3 py-2 text-xs text-[#F8FAFC]"
+            />
+            <input
+              type="file"
+              accept="image/png,image/jpeg,image/webp"
+              onChange={(e) => handleFile(e.target.files?.[0])}
+              className="text-xs text-[#94A3B8]"
+            />
+            <button type="submit" className="w-full h-10 rounded-xl bg-[#D4AF37] text-[#080D15] text-xs font-bold">
+              Submit Ticket
+            </button>
+          </form>
+        </div>
+      )}
+
+      {activeTicket && (
+        <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
+          <div className="w-full max-w-md rounded-2xl bg-[#17212F] border border-slate-700 p-5 space-y-3 max-h-[88dvh] flex flex-col">
+            <div className="flex items-center justify-between">
+              <div className="text-sm font-bold text-[#F8FAFC]">
+                #{activeTicket.ticket.id} · {activeTicket.ticket.subject}
+              </div>
+              <button onClick={() => setActiveTicket(null)} className="text-[#94A3B8]">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="flex-1 overflow-y-auto space-y-2.5 text-xs">
+              {activeTicket.messages.map((m) => (
+                <div
+                  key={m.id}
+                  className={`p-3 rounded-xl ${
+                    m.senderType === 'admin'
+                      ? 'bg-[#D4AF37]/15 border border-[#D4AF37]/30'
+                      : 'bg-[#080D15] border border-slate-800'
+                  }`}
+                >
+                  <div className="font-semibold text-[#D4AF37] uppercase text-[10px]">{m.senderType}</div>
+                  <div className="text-[#F8FAFC] mt-1">{m.message}</div>
+                  {m.attachmentUrl && (
+                    <img src={m.attachmentUrl} alt="Ticket attachment" className="mt-2 rounded-lg max-h-40" />
+                  )}
+                </div>
+              ))}
+            </div>
+            <form onSubmit={sendReply} className="flex gap-2">
+              <input
+                type="text"
+                required
+                placeholder="Write a reply..."
+                value={replyText}
+                onChange={(e) => setReplyText(e.target.value)}
+                className="flex-1 rounded-xl bg-[#080D15] border border-slate-700 px-3 py-2 text-xs text-[#F8FAFC]"
+              />
+              <button type="submit" className="px-4 py-2 rounded-xl bg-[#D4AF37] text-[#080D15] text-xs font-bold">
+                <MessageSquare className="w-4 h-4" />
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// 8. Notifications & Terms & Profile
+export function NotificationsView({ lang, onRead }: { lang: Lang; onRead: () => void }) {
+  const [list, setList] = useState<Array<{ id: number; title: string; body: string; category: string; isRead: boolean; createdAt: string }>>([]);
+
+  const load = async () => {
+    const res = await apiRequest<{ notifications: typeof list }>('/api/notifications');
+    setList(res.notifications);
+  };
+
+  useEffect(() => {
+    load();
+  }, []);
+
+  return (
+    <div className="space-y-3">
+      {list.length === 0 ? (
+        <div className="rounded-2xl bg-[#17212F] border border-slate-800 p-8 text-center text-xs text-[#94A3B8]">
+          {lang === 'id' ? 'Tidak ada notifikasi.' : 'No notifications.'}
+        </div>
+      ) : (
+        list.map((n) => (
+          <div
+            key={n.id}
+            onClick={async () => {
+              if (!n.isRead) {
+                await apiRequest(`/api/notifications/${n.id}/read`, { method: 'POST' });
+                load();
+                onRead();
+              }
+            }}
+            className={`cursor-pointer rounded-2xl border p-4 space-y-1 text-xs ${
+              n.isRead ? 'bg-[#17212F]/60 border-slate-800' : 'bg-[#17212F] border-[#D4AF37]/40'
+            }`}
+          >
+            <div className="flex items-center justify-between">
+              <span className="font-semibold text-[#F8FAFC]">{n.title}</span>
+              <span className="text-[10px] text-[#94A3B8]">{new Date(n.createdAt).toLocaleDateString()}</span>
+            </div>
+            <p className="text-[#94A3B8]">{n.body}</p>
+          </div>
+        ))
+      )}
+    </div>
+  );
+}
+
+export function ProfileTab({
+  data,
+  lang,
+  currency,
+  onPrefChange,
+  onNavigate,
+  onLogout,
+}: {
+  data: DashboardPayload;
+  lang: Lang;
+  currency: DisplayCurrency;
+  onPrefChange: (patch: Record<string, unknown>) => Promise<void>;
+  onNavigate?: (view: MiniAppView) => void;
+  onLogout: () => void;
+}) {
+  const [delMsg, setDelMsg] = useState('');
+  const prefs = data.preferences;
+
+  const requestDeletion = async () => {
+    const res = await apiRequest<{ message: string }>('/api/profile/deletion-request', { method: 'POST' });
+    setDelMsg(res.message);
+  };
+
+  return (
+    <div className="space-y-4">
+      <div className="rounded-2xl jfx-glass-gold p-4 space-y-3">
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3.5 min-w-0">
+            <div className="w-12 h-12 rounded-full bg-[#080D15] border border-[#D4AF37]/60 flex items-center justify-center font-bold text-[#D4AF37] shrink-0">
+              {data.user.firstName.slice(0, 2).toUpperCase()}
+            </div>
+            <div className="min-w-0">
+              <div className="text-sm font-bold text-[#F8FAFC] truncate">
+                {data.user.firstName} {data.user.lastName || ''}
+              </div>
+              <div className="text-xs text-[#94A3B8] flex items-center gap-1.5 flex-wrap">
+                <span>{data.user.username ? `@${data.user.username}` : 'Web Account'}</span>
+                <span>·</span>
+                <span
+                  className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${getVipBadgeStyle(
+                    data.vip?.currentTier?.tier
+                  )}`}
+                >
+                  {data.user.membershipTier} VIP
+                </span>
+              </div>
+            </div>
+          </div>
+          {onNavigate && (
+            <button
+              onClick={() => {
+                hapticTap();
+                onNavigate('vip');
+              }}
+              className="px-3 py-1.5 rounded-xl bg-[#080D15]/80 border border-[#D4AF37]/40 text-[11px] font-bold text-[#F3D97E] shrink-0"
+            >
+              VIP Club
+            </button>
+          )}
+        </div>
+
+        {/* Reward Points Integrated Profile Strip */}
+        <div className="rounded-xl bg-[#080D15]/60 border border-white/10 p-3 flex items-center justify-between text-xs">
+          <div className="flex items-center gap-2">
+            <Coins className="w-4 h-4 text-[#D4AF37]" />
+            <div>
+              <div className="text-[11px] text-[#94A3B8]">
+                {lang === 'id' ? 'Poin Reward Aktif' : 'Active Reward Points'}
+              </div>
+              <div className="font-mono-num font-bold text-[#F3D97E] tabular-nums">
+                {(data.rewardPoints?.balance || 0).toLocaleString()} Pts
+              </div>
+            </div>
+          </div>
+          {onNavigate && (
+            <button
+              onClick={() => {
+                hapticTap();
+                onNavigate('rewards');
+              }}
+              className="px-3 py-1.5 rounded-lg bg-[#D4AF37] text-[#080D15] text-[11px] font-bold inline-flex items-center gap-1"
+            >
+              <Gift className="w-3.5 h-3.5" />
+              <span>{lang === 'id' ? 'Pusat Reward' : 'Rewards'}</span>
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Language & Currency */}
+      <div className="rounded-2xl bg-[#17212F] border border-slate-800 p-4 space-y-3 text-xs">
+        <div className="flex items-center justify-between">
+          <span className="text-[#F8FAFC] font-medium">{lang === 'id' ? 'Bahasa / Language' : 'Language'}</span>
+          <div className="flex gap-1.5">
+            {(['id', 'en'] as const).map((l) => (
+              <button
+                key={l}
+                onClick={() => onPrefChange({ language: l })}
+                className={`px-3 py-1.5 rounded-lg font-semibold uppercase ${
+                  lang === l ? 'bg-[#D4AF37] text-[#080D15]' : 'bg-[#080D15] text-[#94A3B8]'
+                }`}
+              >
+                {l}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="flex items-center justify-between pt-2 border-t border-slate-800">
+          <span className="text-[#F8FAFC] font-medium">{lang === 'id' ? 'Mata Uang Tampilan' : 'Display Currency'}</span>
+          <div className="flex gap-1.5">
+            {(['USD', 'IDR'] as const).map((c) => (
+              <button
+                key={c}
+                onClick={() => onPrefChange({ currency: c })}
+                className={`px-3 py-1.5 rounded-lg font-semibold ${
+                  currency === c ? 'bg-[#D4AF37] text-[#080D15]' : 'bg-[#080D15] text-[#94A3B8]'
+                }`}
+              >
+                {c}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {/* Telegram Notification Preferences */}
+      {prefs && (
+        <div className="rounded-2xl bg-[#17212F] border border-slate-800 p-4 space-y-2.5 text-xs">
+          <div className="font-semibold text-[#F8FAFC]">
+            {lang === 'id' ? 'Preferensi Notifikasi Telegram' : 'Telegram Notification Settings'}
+          </div>
+          {(
+            [
+              ['notifyRebate', lang === 'id' ? 'Cashback Masuk' : 'Rebate Credited'],
+              ['notifyWithdrawal', lang === 'id' ? 'Status Penarikan' : 'Withdrawal Updates'],
+              ['notifyReferral', lang === 'id' ? 'Reward Referral' : 'Referral Rewards'],
+              ['notifySignals', lang === 'id' ? 'Analisis Trading Baru' : 'New Trading Analysis'],
+              ['notifyAnnouncements', lang === 'id' ? 'Pengumuman Platform' : 'Platform Announcements'],
+            ] as const
+          ).map(([key, label]) => (
+            <label key={key} className="flex items-center justify-between py-1 text-[#94A3B8]">
+              <span>{label}</span>
+              <input
+                type="checkbox"
+                checked={Boolean(prefs[key])}
+                onChange={(e) => onPrefChange({ [key]: e.target.checked })}
+              />
+            </label>
+          ))}
+        </div>
+      )}
+
+      {/* Legal & Account Actions */}
+      <div className="rounded-2xl bg-[#17212F] border border-slate-800 p-4 space-y-2.5 text-xs">
+        <div className="font-semibold text-[#F8FAFC]">
+          {lang === 'id' ? 'Kepatuhan & Privasi' : 'Compliance & Privacy'}
+        </div>
+        <p className="text-[#94A3B8] leading-relaxed">
+          Juragan FX adalah platform Introducing Broker (IB) independen untuk Exness dan HFM, bukan broker eksekusi, dan tidak menerima deposit dana trading.
+        </p>
+        <button
+          onClick={requestDeletion}
+          className="inline-flex items-center gap-1.5 text-[#EF4444] hover:underline pt-1"
+        >
+          <Trash2 className="w-3.5 h-3.5" />
+          <span>{lang === 'id' ? 'Ajukan Penghapusan Akun' : 'Request Account Deletion'}</span>
+        </button>
+        {delMsg && <p className="text-[#D4AF37]">{delMsg}</p>}
+      </div>
+
+      <button
+        onClick={onLogout}
+        className="w-full h-11 rounded-xl bg-[#17212F] border border-slate-700 text-xs font-semibold text-[#F8FAFC] flex items-center justify-center gap-2"
+      >
+        <LogOut className="w-4 h-4 text-[#EF4444]" />
+        <span>{lang === 'id' ? 'Keluar Sesi' : 'Sign Out'}</span>
+      </button>
+    </div>
+  );
+}

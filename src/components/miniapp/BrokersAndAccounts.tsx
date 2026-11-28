@@ -1,0 +1,529 @@
+import React, { useEffect, useState } from 'react';
+import { Check, CheckCircle2, Clock, Copy, ExternalLink, Plus, ShieldAlert, X, XCircle } from 'lucide-react';
+import { apiRequest } from '../../lib/api.ts';
+import { Lang } from '../../lib/i18n.ts';
+import { hapticResult, hapticTap } from '../../lib/telegram.ts';
+import { BrokerLogo } from '../BrandAssets.tsx';
+import { DashboardPayload } from './types.ts';
+
+interface TradingAccountRow {
+  id: number;
+  brokerId: number;
+  brokerCode: string;
+  brokerName: string;
+  accountNumber: string;
+  platform: string;
+  accountTypeName: string;
+  accountCurrency: string;
+  status: 'pending' | 'verified' | 'rejected' | 'suspended' | 'disconnected';
+  partnerNetworkVerified: boolean;
+  verificationNote: string | null;
+  registeredAt: string;
+}
+
+export function LinkAccountSheet({
+  brokers,
+  defaultBrokerId,
+  lang,
+  onClose,
+  onSuccess,
+}: {
+  brokers: DashboardPayload['brokers'];
+  defaultBrokerId?: number;
+  lang: Lang;
+  onClose: () => void;
+  onSuccess: () => void;
+}) {
+  const [brokerId, setBrokerId] = useState<number>(defaultBrokerId || brokers[0]?.id || 1);
+  const [accountNumber, setAccountNumber] = useState('');
+  const [platform, setPlatform] = useState<'MT4' | 'MT5'>('MT5');
+  const [accountTypeName, setAccountTypeName] = useState('Standard');
+  const [accountCurrency, setAccountCurrency] = useState<'USD' | 'EUR' | 'USC' | 'IDR'>('USD');
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState('');
+
+  const selectedBroker = brokers.find((b) => b.id === brokerId) || brokers[0];
+
+  useEffect(() => {
+    if (selectedBroker?.accountTypes[0]) {
+      setAccountTypeName(selectedBroker.accountTypes[0].name);
+    }
+  }, [brokerId]);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError('');
+    setSubmitting(true);
+    try {
+      const matchedType = selectedBroker?.accountTypes.find((t) => t.name === accountTypeName);
+      await apiRequest('/api/trading-accounts', {
+        method: 'POST',
+        body: JSON.stringify({
+          brokerId,
+          accountNumber: accountNumber.trim(),
+          platform,
+          accountTypeId: matchedType?.id,
+          accountTypeName,
+          accountCurrency,
+        }),
+      });
+      hapticResult('success');
+      onSuccess();
+    } catch (err) {
+      hapticResult('error');
+      setError(err instanceof Error ? err.message : 'Failed to register trading account');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center">
+      <div className="w-full sm:max-w-md rounded-t-3xl sm:rounded-2xl bg-[#17212F] border-t sm:border border-slate-700 p-5 space-y-4 max-h-[90dvh] overflow-y-auto">
+        <div className="w-10 h-1 bg-slate-600 rounded-full mx-auto sm:hidden" />
+        <div className="flex items-center justify-between">
+          <h3 className="text-base font-bold text-[#F8FAFC]">
+            {lang === 'id' ? 'Tautkan Akun Trading' : 'Link Trading Account'}
+          </h3>
+          <button onClick={onClose} className="p-2 text-[#94A3B8] hover:text-[#F8FAFC]">
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <form onSubmit={handleSubmit} className="space-y-3">
+          <div>
+            <label className="block text-xs text-[#94A3B8] mb-1">Broker</label>
+            <select
+              value={brokerId}
+              onChange={(e) => setBrokerId(Number(e.target.value))}
+              className="w-full rounded-xl bg-[#080D15] border border-slate-700 px-3 py-2.5 text-sm text-[#F8FAFC]"
+            >
+              {brokers.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-xs text-[#94A3B8] mb-1">
+              {lang === 'id' ? 'Nomor Akun Trading (Login ID)' : 'Trading Account Number (Login ID)'}
+            </label>
+            <input
+              type="text"
+              required
+              placeholder="e.g. 123456789"
+              value={accountNumber}
+              onChange={(e) => setAccountNumber(e.target.value)}
+              className="w-full rounded-xl bg-[#080D15] border border-slate-700 px-3 py-2.5 text-sm font-mono-num text-[#F8FAFC]"
+            />
+          </div>
+
+          <div className="grid grid-cols-3 gap-2.5">
+            <div>
+              <label className="block text-xs text-[#94A3B8] mb-1">Platform</label>
+              <select
+                value={platform}
+                onChange={(e) => setPlatform(e.target.value as 'MT4' | 'MT5')}
+                className="w-full rounded-xl bg-[#080D15] border border-slate-700 px-3 py-2.5 text-sm text-[#F8FAFC]"
+              >
+                <option value="MT5">MT5</option>
+                <option value="MT4">MT4</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs text-[#94A3B8] mb-1">
+                {lang === 'id' ? 'Tipe Akun' : 'Account Type'}
+              </label>
+              <select
+                value={accountTypeName}
+                onChange={(e) => setAccountTypeName(e.target.value)}
+                className="w-full rounded-xl bg-[#080D15] border border-slate-700 px-3 py-2.5 text-sm text-[#F8FAFC]"
+              >
+                {(selectedBroker?.accountTypes || []).map((t) => (
+                  <option key={t.id} value={t.name}>
+                    {t.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs text-[#94A3B8] mb-1">Currency</label>
+              <select
+                value={accountCurrency}
+                onChange={(e) => setAccountCurrency(e.target.value as 'USD' | 'EUR' | 'USC' | 'IDR')}
+                className="w-full rounded-xl bg-[#080D15] border border-slate-700 px-3 py-2.5 text-sm text-[#F8FAFC]"
+              >
+                <option value="USD">USD</option>
+                <option value="USC">USC</option>
+                <option value="EUR">EUR</option>
+                <option value="IDR">IDR</option>
+              </select>
+            </div>
+          </div>
+
+          <div className="rounded-xl bg-[#080D15] border border-slate-800 p-3 text-[11px] text-[#94A3B8]">
+            {lang === 'id'
+              ? 'Keamanan: Juragan FX tidak pernah meminta password trading atau password investor MT4/MT5 Anda.'
+              : 'Security notice: Juragan FX never requests MT4/MT5 trading or investor passwords.'}
+          </div>
+
+          {error && <p className="text-xs text-[#EF4444]">{error}</p>}
+
+          <button
+            type="submit"
+            disabled={submitting}
+            className="w-full h-11 rounded-xl bg-[#D4AF37] text-[#080D15] text-sm font-bold disabled:opacity-50"
+          >
+            {submitting
+              ? lang === 'id'
+                ? 'Mengirim...'
+                : 'Submitting...'
+              : lang === 'id'
+              ? 'Ajukan Verifikasi Akun'
+              : 'Submit Account Verification'}
+          </button>
+        </form>
+      </div>
+    </div>
+  );
+}
+
+export function BrokersTab({
+  brokers,
+  lang,
+  onAccountLinked,
+}: {
+  brokers: DashboardPayload['brokers'];
+  lang: Lang;
+  onAccountLinked: () => void;
+}) {
+  const [selectedCode, setSelectedCode] = useState<string>(brokers[0]?.code || 'exness');
+  const [instructionMode, setInstructionMode] = useState<'new' | 'existing'>('new');
+  const [linkingBrokerId, setLinkingBrokerId] = useState<number | null>(null);
+  const [copiedIbLink, setCopiedIbLink] = useState(false);
+
+  const broker = brokers.find((b) => b.code === selectedCode) || brokers[0];
+  if (!broker) return null;
+
+  const copyIbLink = () => {
+    if (!broker.ibLink) return;
+    navigator.clipboard?.writeText(broker.ibLink).catch(() => {});
+    hapticTap();
+    setCopiedIbLink(true);
+    setTimeout(() => setCopiedIbLink(false), 1800);
+  };
+
+  const steps =
+    instructionMode === 'new'
+      ? lang === 'id'
+        ? broker.registrationStepsId
+        : broker.registrationStepsEn
+      : lang === 'id'
+      ? broker.linkingStepsId
+      : broker.linkingStepsEn;
+
+  return (
+    <div className="space-y-4">
+      <div className="flex items-center gap-2 p-1 rounded-xl bg-[#111827] border border-slate-800">
+        {brokers.map((b) => (
+          <button
+            key={b.id}
+            onClick={() => {
+              hapticTap();
+              setSelectedCode(b.code);
+            }}
+            className={`flex-1 py-2.5 px-3 rounded-lg text-xs font-semibold transition-colors ${
+              b.code === broker.code
+                ? 'bg-[#D4AF37] text-[#080D15]'
+                : 'text-[#94A3B8] hover:text-[#F8FAFC]'
+            }`}
+          >
+            {b.name}
+          </button>
+        ))}
+      </div>
+
+      <div className="rounded-2xl bg-[#17212F] border border-slate-800 p-5 space-y-4">
+        <div className="flex items-start justify-between gap-4">
+          <BrokerLogo code={broker.code} />
+          <a
+            href={broker.officialUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1 text-xs text-[#94A3B8] hover:text-[#F8FAFC]"
+          >
+            <span>Website</span>
+            <ExternalLink className="w-3.5 h-3.5" />
+          </a>
+        </div>
+
+        <p className="text-sm text-[#94A3B8] leading-relaxed">
+          {lang === 'id' ? broker.descriptionId : broker.descriptionEn}
+        </p>
+
+        <div className="grid grid-cols-2 gap-3">
+          {broker.ibLink ? (
+            <a
+              href={broker.ibLink}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="h-11 rounded-xl bg-[#D4AF37] text-[#080D15] text-xs font-bold flex items-center justify-center gap-1.5"
+            >
+              <span>{lang === 'id' ? 'Buka Akun Baru' : 'Open Account'}</span>
+              <ExternalLink className="w-3.5 h-3.5" />
+            </a>
+          ) : (
+            <div className="h-11 rounded-xl bg-[#080D15] border border-slate-700 text-[#94A3B8] text-[11px] flex items-center justify-center px-2 text-center">
+              {lang === 'id' ? 'Link IB belum dikonfigurasi admin' : 'IB link pending admin setup'}
+            </div>
+          )}
+          <button
+            onClick={() => {
+              hapticTap();
+              setLinkingBrokerId(broker.id);
+            }}
+            className="h-11 rounded-xl bg-[#080D15] border border-[#D4AF37]/60 text-[#D4AF37] text-xs font-bold flex items-center justify-center gap-1.5"
+          >
+            <Plus className="w-4 h-4" />
+            <span>{lang === 'id' ? 'Tautkan Akun' : 'Link Account'}</span>
+          </button>
+        </div>
+
+        {broker.ibLink && (
+          <div className="rounded-xl bg-[#080D15] border border-slate-800 px-3 py-2.5 flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <div className="text-[10px] uppercase tracking-wide text-[#94A3B8]">
+                {lang === 'id' ? 'Link Referral Partner Resmi' : 'Official Partner Referral Link'}
+              </div>
+              <div className="text-xs font-mono-num text-[#F8FAFC] truncate mt-0.5">{broker.ibLink}</div>
+            </div>
+            <button
+              onClick={copyIbLink}
+              className="px-2.5 py-1.5 rounded-lg bg-[#17212F] border border-slate-700 text-[11px] font-medium text-[#D4AF37] flex items-center gap-1 shrink-0"
+            >
+              {copiedIbLink ? <Check className="w-3.5 h-3.5 text-[#10B981]" /> : <Copy className="w-3.5 h-3.5" />}
+              <span>{copiedIbLink ? (lang === 'id' ? 'Disalin' : 'Copied') : (lang === 'id' ? 'Salin' : 'Copy')}</span>
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* Account Types & Rebate Rates */}
+      <div className="rounded-2xl bg-[#17212F] border border-slate-800 p-4 space-y-3">
+        <h3 className="text-sm font-semibold text-[#F8FAFC]">
+          {lang === 'id' ? 'Tipe Akun & Rate Cashback' : 'Account Types & Cashback Rates'}
+        </h3>
+        <div className="divide-y divide-slate-800">
+          {broker.accountTypes.map((t) => (
+            <div key={t.id} className="py-3 flex items-center justify-between gap-3 text-xs">
+              <div>
+                <div className="font-semibold text-[#F8FAFC]">{t.name}</div>
+                <div className="text-[#94A3B8] mt-0.5">
+                  {t.platform} · Min {t.minDeposit} · {t.spreadInfo} · {t.commissionInfo}
+                </div>
+              </div>
+              <div className="text-right font-mono-num font-bold text-[#D4AF37] shrink-0">
+                {t.rebateModel === 'commission_percentage'
+                  ? `${Number(t.rebateRate).toFixed(0)}% IB`
+                  : `$${Number(t.rebateRate).toFixed(2)}/lot`}
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* Step-by-step instructions */}
+      <div className="rounded-2xl bg-[#17212F] border border-slate-800 p-4 space-y-3">
+        <div className="flex items-center gap-2">
+          <button
+            onClick={() => setInstructionMode('new')}
+            className={`px-3 py-1.5 rounded-lg text-xs font-medium ${
+              instructionMode === 'new' ? 'bg-[#D4AF37]/20 text-[#D4AF37]' : 'text-[#94A3B8]'
+            }`}
+          >
+            {lang === 'id' ? 'Daftar Akun Baru' : 'New Account'}
+          </button>
+          <button
+            onClick={() => setInstructionMode('existing')}
+            className={`px-3 py-1.5 rounded-lg text-xs font-medium ${
+              instructionMode === 'existing' ? 'bg-[#D4AF37]/20 text-[#D4AF37]' : 'text-[#94A3B8]'
+            }`}
+          >
+            {lang === 'id' ? 'Tautkan Akun Lama' : 'Link Existing'}
+          </button>
+        </div>
+
+        <ol className="space-y-2.5 text-xs text-[#94A3B8]">
+          {steps.map((s, idx) => (
+            <li key={idx} className="flex items-start gap-2.5">
+              <span className="w-5 h-5 rounded-full bg-[#080D15] border border-slate-700 text-[#D4AF37] font-mono-num text-[11px] flex items-center justify-center shrink-0">
+                {idx + 1}
+              </span>
+              <span className="leading-relaxed text-[#F8FAFC]/90">{s}</span>
+            </li>
+          ))}
+        </ol>
+
+        <div className="pt-3 border-t border-slate-800 text-[11px] text-[#94A3B8] space-y-1">
+          <div>{broker.termsText}</div>
+          <div>{broker.licensingInfo}</div>
+        </div>
+      </div>
+
+      {linkingBrokerId !== null && (
+        <LinkAccountSheet
+          brokers={brokers}
+          defaultBrokerId={linkingBrokerId}
+          lang={lang}
+          onClose={() => setLinkingBrokerId(null)}
+          onSuccess={() => {
+            setLinkingBrokerId(null);
+            onAccountLinked();
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+export function TradingAccountsView({
+  brokers,
+  lang,
+  onChanged,
+}: {
+  brokers: DashboardPayload['brokers'];
+  lang: Lang;
+  onChanged: () => void;
+}) {
+  const [accounts, setAccounts] = useState<TradingAccountRow[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [showAdd, setShowAdd] = useState(false);
+
+  const load = async () => {
+    setLoading(true);
+    try {
+      const res = await apiRequest<{ accounts: TradingAccountRow[] }>('/api/trading-accounts');
+      setAccounts(res.accounts);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    load();
+  }, []);
+
+  const renderStatus = (status: TradingAccountRow['status']) => {
+    if (status === 'verified') {
+      return (
+        <span className="inline-flex items-center gap-1 text-xs font-medium text-[#10B981]">
+          <CheckCircle2 className="w-3.5 h-3.5" /> Verified
+        </span>
+      );
+    }
+    if (status === 'pending') {
+      return (
+        <span className="inline-flex items-center gap-1 text-xs font-medium text-[#D4AF37]">
+          <Clock className="w-3.5 h-3.5" /> Pending
+        </span>
+      );
+    }
+    if (status === 'rejected') {
+      return (
+        <span className="inline-flex items-center gap-1 text-xs font-medium text-[#EF4444]">
+          <XCircle className="w-3.5 h-3.5" /> Rejected
+        </span>
+      );
+    }
+    return (
+      <span className="inline-flex items-center gap-1 text-xs font-medium text-[#94A3B8]">
+        <ShieldAlert className="w-3.5 h-3.5" /> {status}
+      </span>
+    );
+  };
+
+  return (
+    <div className="space-y-4">
+      <div className="flex items-center justify-between">
+        <h2 className="text-base font-bold text-[#F8FAFC]">
+          {lang === 'id' ? 'Akun Trading Terdaftar' : 'Trading Accounts'}
+        </h2>
+        <button
+          onClick={() => setShowAdd(true)}
+          className="px-3.5 py-2 rounded-xl bg-[#D4AF37] text-[#080D15] text-xs font-bold flex items-center gap-1.5"
+        >
+          <Plus className="w-3.5 h-3.5" />
+          <span>{lang === 'id' ? 'Tambah Akun' : 'Add Account'}</span>
+        </button>
+      </div>
+
+      {loading ? (
+        <div className="space-y-3">
+          {[1, 2].map((i) => (
+            <div key={i} className="h-20 rounded-2xl bg-[#17212F] animate-pulse" />
+          ))}
+        </div>
+      ) : accounts.length === 0 ? (
+        <div className="rounded-2xl bg-[#17212F] border border-slate-800 p-8 text-center space-y-3">
+          <p className="text-sm font-semibold text-[#F8FAFC]">
+            {lang === 'id' ? 'Belum ada akun trading tertaut' : 'No linked trading accounts yet'}
+          </p>
+          <p className="text-xs text-[#94A3B8]">
+            {lang === 'id'
+              ? 'Daftarkan nomor akun MT4/MT5 Exness atau HFM Anda untuk verifikasi cashback.'
+              : 'Submit your Exness or HFM MT4/MT5 account number for partner verification.'}
+          </p>
+          <button
+            onClick={() => setShowAdd(true)}
+            className="px-4 py-2 rounded-xl bg-[#D4AF37] text-[#080D15] text-xs font-bold"
+          >
+            {lang === 'id' ? 'Tautkan Akun Pertama' : 'Link First Account'}
+          </button>
+        </div>
+      ) : (
+        <div className="space-y-3">
+          {accounts.map((a) => (
+            <div key={a.id} className="rounded-2xl bg-[#17212F] border border-slate-800 p-4 space-y-2">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5">
+                  <BrokerLogo code={a.brokerCode} />
+                  <span className="font-mono-num text-sm font-bold text-[#F8FAFC]">#{a.accountNumber}</span>
+                </div>
+                {renderStatus(a.status)}
+              </div>
+              <div className="text-xs text-[#94A3B8] flex flex-wrap items-center gap-2">
+                <span>{a.platform}</span>
+                <span>·</span>
+                <span>{a.accountTypeName}</span>
+                <span>·</span>
+                <span>{a.accountCurrency}</span>
+                <span>·</span>
+                <span>{new Date(a.registeredAt).toLocaleDateString()}</span>
+              </div>
+              {a.verificationNote && (
+                <div className="text-xs text-[#94A3B8] pt-1 border-t border-slate-800">
+                  {a.verificationNote}
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+
+      {showAdd && (
+        <LinkAccountSheet
+          brokers={brokers}
+          lang={lang}
+          onClose={() => setShowAdd(false)}
+          onSuccess={() => {
+            setShowAdd(false);
+            load();
+            onChanged();
+          }}
+        />
+      )}
+    </div>
+  );
+}

@@ -1348,7 +1348,9 @@ traderRouter.get('/economic-calendar', requireUserAuth, requireVerifiedIb({ allo
       .limit(100);
     res.json({
       events,
-      providerConfigured: Boolean(process.env.ECONOMIC_CALENDAR_API_KEY?.trim()),
+      providerConfigured: true,
+      widgetProvider: 'tradingview',
+      requiresApiKey: false,
     });
   } catch (err) {
     next(err);

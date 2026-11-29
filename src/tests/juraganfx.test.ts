@@ -98,6 +98,7 @@ import {
   findAccountCommissionRule,
   getDefaultPartnerRateUsdPerLot,
 } from '../lib/rebateCatalog.ts';
+import { buildTradingViewCalendarUrl } from '../components/miniapp/EconomicCalendarView.tsx';
 import { getRebateSystemConfig, saveRebateSystemConfig } from '../server/services/rebateConfig.ts';
 import { hashPassword, signSessionToken } from '../server/utils/crypto.ts';
 import { addDec, cmpDec, pctDec, subDec } from '../server/utils/decimal.ts';
@@ -3191,6 +3192,93 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
     expect(sigViewSrc).toContain('grid-cols-3 gap-2');
     expect(sigViewSrc).toContain('Active Signal(s) Pending Settlement');
     expect(activeTp1Sig.id).toBeGreaterThan(0);
+  }, 20_000);
+
+  it('embeds free TradingView Economic Calendar over HTTPS in WIB timezone without paid API keys or horizontal overflow', async () => {
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+
+    const primaryUrl = new URL(
+      buildTradingViewCalendarUrl({
+        baseIndex: 0,
+        lang: 'id',
+        importanceFilter: '1',
+        currencyFilter: 'USD,EUR',
+        countryFilter: 'us,eu',
+      })
+    );
+    expect(primaryUrl.protocol).toBe('https:');
+    expect(primaryUrl.hostname).toBe('www.tradingview-widget.com');
+    expect(primaryUrl.searchParams.get('locale')).toBe('id');
+    const primaryHash = JSON.parse(decodeURIComponent(primaryUrl.hash.slice(1))) as Record<string, unknown>;
+    expect(primaryHash.colorTheme).toBe('dark');
+    expect(primaryHash.isTransparent).toBe(true);
+    expect(primaryHash.timezone).toBe('Asia/Jakarta');
+    expect(primaryHash.importanceFilter).toBe('1');
+    expect(primaryHash.currencyFilter).toBe('USD,EUR');
+    expect(primaryHash.countryFilter).toBe('us,eu');
+
+    const fallbackUrl = new URL(
+      buildTradingViewCalendarUrl({
+        baseIndex: 1,
+        lang: 'en',
+        importanceFilter: '-1,0,1',
+        currencyFilter: 'USD',
+        countryFilter: 'us',
+      })
+    );
+    expect(fallbackUrl.protocol).toBe('https:');
+    expect(fallbackUrl.hostname).toBe('s.tradingview.com');
+
+    const calSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/components/miniapp/EconomicCalendarView.tsx'),
+      'utf8'
+    );
+    expect(calSrc).toContain('Economic Calendar');
+    expect(calSrc).toContain('Pantau event ekonomi global dan pergerakan pasar');
+    expect(calSrc).toContain('loading="lazy"');
+    expect(calSrc).toContain('overflow-x-hidden');
+    expect(calSrc).toContain('Coba Lagi');
+    expect(calSrc).not.toContain('ECONOMIC_CALENDAR_API_KEY');
+
+    // Verify /api/economic-calendar returns key-free TradingView status for verified Diamond user
+    const prevKenzId = process.env.TELEGRAM_ADMIN_KENZ_SAA_ID;
+    process.env.TELEGRAM_ADMIN_KENZ_SAA_ID = '5336448628';
+    const app = createExpressApp();
+    const server = await new Promise<import('node:http').Server>((resolve) => {
+      const s = app.listen(0, '127.0.0.1', () => resolve(s));
+    });
+    try {
+      const addr = server.address() as { port: number };
+      const baseHttp = `http://127.0.0.1:${addr.port}`;
+      const kenzAuth = await fetch(`${baseHttp}/api/auth/telegram`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          initData: buildSignedInitData(
+            { id: 5336448628, first_name: 'Kenz', username: 'kenz_saa' },
+            process.env.TELEGRAM_BOT_TOKEN!
+          ),
+        }),
+      }).then((r) => r.json() as Promise<{ token: string }>);
+
+      const calRes = await fetch(`${baseHttp}/api/economic-calendar`, {
+        headers: { Authorization: `Bearer ${kenzAuth.token}` },
+      });
+      expect(calRes.status).toBe(200);
+      const calJson = (await calRes.json()) as {
+        providerConfigured: boolean;
+        widgetProvider: string;
+        requiresApiKey: boolean;
+      };
+      expect(calJson.providerConfigured).toBe(true);
+      expect(calJson.widgetProvider).toBe('tradingview');
+      expect(calJson.requiresApiKey).toBe(false);
+    } finally {
+      if (prevKenzId === undefined) delete process.env.TELEGRAM_ADMIN_KENZ_SAA_ID;
+      else process.env.TELEGRAM_ADMIN_KENZ_SAA_ID = prevKenzId;
+      await new Promise<void>((resolve, reject) => server.close((e) => (e ? reject(e) : resolve())));
+    }
   }, 20_000);
 
   afterAll(async () => {

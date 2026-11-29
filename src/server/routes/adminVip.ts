@@ -626,7 +626,6 @@ adminVipRouter.get('/monitoring', requireAdminAuth, async (_req, res, next) => {
       health: {
         telegramBotConfigured: Boolean(process.env.TELEGRAM_BOT_TOKEN?.trim()),
         marketDataApiConfigured: Boolean(process.env.MARKET_DATA_API_KEY?.trim()),
-        economicCalendarConfigured: Boolean(process.env.ECONOMIC_CALENDAR_API_KEY?.trim()),
         geminiConfigured: Boolean(process.env.GEMINI_API_KEY?.trim()),
         openaiConfigured: Boolean(process.env.OPENAI_API_KEY?.trim()),
       },

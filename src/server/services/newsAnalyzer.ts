@@ -8,86 +8,12 @@ export async function syncAuthorizedEconomicCalendar(): Promise<{
   source: string;
   message: string;
 }> {
-  const apiKey = process.env.ECONOMIC_CALENDAR_API_KEY?.trim();
-  if (!apiKey) {
-    return {
-      synced: 0,
-      source: 'admin_manual',
-      message: 'ECONOMIC_CALENDAR_API_KEY not configured; using admin-curated economic events.',
-    };
-  }
-
-  try {
-    // Finnhub / TradingEconomics compatible economic calendar endpoint if configured
-    const from = new Date().toISOString().slice(0, 10);
-    const to = new Date(Date.now() + 7 * 86400 * 1000).toISOString().slice(0, 10);
-    const url = `https://finnhub.io/api/v1/calendar/economic?from=${from}&to=${to}&token=${encodeURIComponent(apiKey)}`;
-    const res = await fetch(url, { signal: AbortSignal.timeout(8000) });
-    if (!res.ok) {
-      return { synced: 0, source: 'finnhub', message: `Calendar provider returned HTTP ${res.status}` };
-    }
-    const data = (await res.json()) as {
-      economicCalendar?: Array<{
-        country?: string;
-        event?: string;
-        impact?: string;
-        time?: string;
-        actual?: number | string | null;
-        estimate?: number | string | null;
-        prev?: number | string | null;
-        unit?: string;
-      }>;
-    };
-
-    const rows = data.economicCalendar || [];
-    let synced = 0;
-    for (const ev of rows.slice(0, 40)) {
-      if (!ev.event || !ev.time) continue;
-      const extId = `fh:${ev.country || 'US'}:${ev.event}:${ev.time}`.slice(0, 140);
-      const impact = (ev.impact || 'medium').toLowerCase();
-      const normalizedImpact = impact === 'high' ? 'high' : impact === 'low' ? 'low' : 'medium';
-      const currency =
-        ev.country === 'EU'
-          ? 'EUR'
-          : ev.country === 'GB'
-          ? 'GBP'
-          : ev.country === 'JP'
-          ? 'JPY'
-          : ev.country === 'AU'
-          ? 'AUD'
-          : 'USD';
-
-      await db
-        .insert(economicEvents)
-        .values({
-          externalEventId: extId,
-          title: ev.event,
-          country: ev.country || 'US',
-          currency,
-          impact: normalizedImpact,
-          eventTime: new Date(ev.time),
-          previousValue: ev.prev !== null && ev.prev !== undefined ? String(ev.prev) : null,
-          forecastValue: ev.estimate !== null && ev.estimate !== undefined ? String(ev.estimate) : null,
-          actualValue: ev.actual !== null && ev.actual !== undefined ? String(ev.actual) : null,
-          source: 'finnhub',
-        })
-        .onConflictDoUpdate({
-          target: economicEvents.externalEventId,
-          set: {
-            actualValue: ev.actual !== null && ev.actual !== undefined ? String(ev.actual) : null,
-            forecastValue: ev.estimate !== null && ev.estimate !== undefined ? String(ev.estimate) : null,
-          },
-        });
-      synced++;
-    }
-    return { synced, source: 'finnhub', message: `Synced ${synced} macro events` };
-  } catch (err) {
-    return {
-      synced: 0,
-      source: 'finnhub',
-      message: err instanceof Error ? err.message : 'Economic calendar fetch failed',
-    };
-  }
+  const existing = await db.select().from(economicEvents);
+  return {
+    synced: existing.length,
+    source: 'tradingview_widget',
+    message: `Economic Calendar uses TradingView embedded widget (no API key required); ${existing.length} stored risk-window events available.`,
+  };
 }
 
 export async function getNewsAnalyzerOverview(userId: number, language: 'id' | 'en') {

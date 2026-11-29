@@ -673,9 +673,20 @@ export function HomeTab({
               </span>
             </div>
           ) : data.upcomingEvents.length === 0 ? (
-            <p className="text-xs text-[#94A3B8] py-3">
-              {lang === 'id' ? 'Tidak ada jadwal rilis ekonomi mendatang.' : 'No upcoming economic events scheduled.'}
-            </p>
+            <div className="py-3 flex items-center justify-between gap-2 text-xs text-[#94A3B8]">
+              <span>
+                {lang === 'id'
+                  ? 'Lihat jadwal rilis global di Economic Calendar.'
+                  : 'View global releases in Economic Calendar.'}
+              </span>
+              <button
+                type="button"
+                onClick={() => handleQuickItemClick('calendar')}
+                className="text-xs font-semibold text-[#D4AF37] whitespace-nowrap shrink-0"
+              >
+                {lang === 'id' ? 'Buka Kalender' : 'Open Calendar'}
+              </button>
+            </div>
           ) : (
             <div className="divide-y divide-slate-800/80">
               {data.upcomingEvents.map((ev) => (

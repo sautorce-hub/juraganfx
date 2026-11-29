@@ -482,9 +482,9 @@ export function AiOutlookAndNewsView({
                         {lang === 'id' ? 'Ringkasan Makro & Skenario Volatilitas' : 'Macro Briefing & Scenarios'}
                       </h3>
                       <p className="text-[11px] text-[#94A3B8]">
-                        {newsData.providerConfigured
-                          ? 'Authorized economic feed connected'
-                          : 'ECONOMIC_CALENDAR_API_KEY not configured · Using stored macroeconomic schedule'}
+                        {lang === 'id'
+                          ? 'Jadwal makro terpadu · Gunakan menu Economic Calendar untuk kalender TradingView penuh'
+                          : 'Macro schedule integrated · Open Economic Calendar for the full TradingView schedule'}
                       </p>
                     </div>
                     <button

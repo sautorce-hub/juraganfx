@@ -327,7 +327,7 @@ vipIntelligenceRouter.get(
         return true;
       });
       res.json({
-        providerConfigured: Boolean(process.env.ECONOMIC_CALENDAR_API_KEY?.trim()),
+        providerConfigured: true,
         events: filteredEvents,
         latestBriefing: overview.briefing,
         disclaimer: overview.disclaimer,

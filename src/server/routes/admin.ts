@@ -1299,7 +1299,6 @@ adminRouter.get('/settings', requireAdminAuth, async (_req, res, next) => {
         exnessApiConfigured: Boolean(process.env.EXNESS_API_KEY?.trim() && process.env.EXNESS_SECRET_KEY?.trim()),
         hfmApiConfigured: Boolean(process.env.HFM_API_KEY?.trim() && process.env.HFM_API_SECRET?.trim()),
         marketDataApiConfigured: Boolean(process.env.MARKET_DATA_API_KEY?.trim()),
-        economicCalendarApiConfigured: Boolean(process.env.ECONOMIC_CALENDAR_API_KEY?.trim()),
         geminiApiConfigured: Boolean(process.env.GEMINI_API_KEY?.trim()),
         openaiApiConfigured: Boolean(process.env.OPENAI_API_KEY?.trim()),
         enableExnessTransfers: process.env.ENABLE_EXNESS_TRANSFERS === 'true',

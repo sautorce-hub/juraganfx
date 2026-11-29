@@ -1,7 +1,6 @@
 import crypto from 'node:crypto';
 import { Router } from 'express';
 import { count, desc, eq, ilike, sql } from 'drizzle-orm';
-import * as XLSX from 'xlsx';
 import { z } from 'zod';
 import { db } from '../../db/index.ts';
 import {
@@ -60,6 +59,7 @@ import {
   verifyTotpCode,
 } from '../utils/crypto.ts';
 import { formatDec, parseDec } from '../utils/decimal.ts';
+import { buildSpreadsheetExportBuffer } from '../utils/spreadsheet.ts';
 import {
   getEffectivePayoutBounds,
   getRebateSystemConfig,
@@ -987,21 +987,37 @@ adminRouter.get('/reports/export', requireAdminAuth, async (req, res, next) => {
       Description: e.description,
     }));
 
-    const ws = XLSX.utils.json_to_sheet(rows);
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, 'FinancialLedger');
+    const headers = [
+      'ID',
+      'DateUTC',
+      'UserID',
+      'Account',
+      'Category',
+      'Direction',
+      'AmountUSD',
+      'BalanceBefore',
+      'BalanceAfter',
+      'ReferenceType',
+      'ReferenceID',
+      'Description',
+    ];
+
+    const buf = await buildSpreadsheetExportBuffer({
+      sheetName: 'FinancialLedger',
+      headers,
+      rows,
+      format,
+    });
 
     if (format === 'xlsx') {
-      const buf = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' });
       res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
       res.setHeader('Content-Disposition', 'attachment; filename="juraganfx-ledger.xlsx"');
       return res.send(buf);
     }
 
-    const csv = XLSX.utils.sheet_to_csv(ws);
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader('Content-Disposition', 'attachment; filename="juraganfx-ledger.csv"');
-    res.send(csv);
+    res.send(buf.toString('utf8'));
   } catch (err) {
     next(err);
   }

@@ -1,5 +1,4 @@
 import { and, eq } from 'drizzle-orm';
-import * as XLSX from 'xlsx';
 import { db } from '../../../db/index.ts';
 import {
   auditLogs,
@@ -9,6 +8,7 @@ import {
   tradingAccounts,
 } from '../../../db/schema.ts';
 import { parseDec, formatDec } from '../../utils/decimal.ts';
+import { parseSpreadsheetBuffer } from '../../utils/spreadsheet.ts';
 import { processVerifiedBrokerCommission } from '../cashbackEngine.ts';
 
 export interface ImportColumnMapping {
@@ -27,41 +27,10 @@ export interface ParsedImportPreview {
   previewRows: Record<string, string>[];
 }
 
-export function parseSpreadsheetBuffer(buffer: Buffer, fileName: string): {
-  headers: string[];
-  rows: Record<string, string>[];
-} {
-  const ext = fileName.toLowerCase().split('.').pop() || '';
-  if (!['csv', 'xlsx', 'xls'].includes(ext)) {
-    throw new Error('Unsupported file format. Only CSV, XLSX, and XLS partner reports are permitted.');
-  }
-
-  const workbook = XLSX.read(buffer, { type: 'buffer' });
-  const firstSheetName = workbook.SheetNames[0];
-  if (!firstSheetName) {
-    throw new Error('Uploaded report contains no worksheets.');
-  }
-
-  const sheet = workbook.Sheets[firstSheetName];
-  const rawRows = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet, { defval: '' });
-  if (rawRows.length === 0) {
-    throw new Error('Uploaded report contains no data rows.');
-  }
-
-  const headers = Object.keys(rawRows[0]).map((h) => h.trim());
-  const rows = rawRows.map((row) => {
-    const out: Record<string, string> = {};
-    for (const [k, v] of Object.entries(row)) {
-      out[k.trim()] = String(v ?? '').trim();
-    }
-    return out;
-  });
-
-  return { headers, rows };
-}
+export { parseSpreadsheetBuffer };
 
 export async function previewPartnerReport(buffer: Buffer, fileName: string): Promise<ParsedImportPreview> {
-  const { headers, rows } = parseSpreadsheetBuffer(buffer, fileName);
+  const { headers, rows } = await parseSpreadsheetBuffer(buffer, fileName);
   return {
     headers,
     totalRows: rows.length,
@@ -81,7 +50,7 @@ export async function commitPartnerReportImport(params: {
     throw new Error(`Unknown broker code: ${params.brokerCode}`);
   }
 
-  const { rows } = parseSpreadsheetBuffer(params.buffer, params.fileName);
+  const { rows } = await parseSpreadsheetBuffer(params.buffer, params.fileName);
 
   const [job] = await db
     .insert(importJobs)

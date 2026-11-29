@@ -1,6 +1,6 @@
 import { and, desc, eq, gte } from 'drizzle-orm';
-import * as XLSX from 'xlsx';
 import { db } from '../../db/index.ts';
+import { parseSpreadsheetBuffer } from '../utils/spreadsheet.ts';
 import {
   economicEvents,
   riskAlerts,
@@ -294,10 +294,16 @@ export async function parseAndImportJournalFile(
       }
     }
   } else {
-    const wb = XLSX.read(buffer, { type: 'buffer' });
-    const sheet = wb.Sheets[wb.SheetNames[0]];
-    if (!sheet) throw new LedgerError('Uploaded file contains no readable worksheet', 400);
-    const jsonRows = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet, { defval: '' });
+    let jsonRows: Record<string, string>[];
+    try {
+      const parsed = await parseSpreadsheetBuffer(buffer, fileName);
+      jsonRows = parsed.rows;
+    } catch (err) {
+      throw new LedgerError(
+        err instanceof Error ? err.message : 'Uploaded file contains no readable worksheet',
+        400
+      );
+    }
 
     for (const row of jsonRows) {
       const keys = Object.keys(row);

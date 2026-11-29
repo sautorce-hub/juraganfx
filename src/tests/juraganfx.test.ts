@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import * as XLSX from 'xlsx';
+import ExcelJS from 'exceljs';
 import { WebSocket } from 'ws';
 
 process.env.NODE_ENV = 'test';
@@ -39,6 +39,7 @@ import { createExpressApp } from '../server/app.ts';
 import { generateMarketOutlook, generateNewsBriefingAnalysis } from '../server/services/aiAnalysis.ts';
 import { simulateStrategyBacktest } from '../server/services/backtester.ts';
 import { commitPartnerReportImport } from '../server/services/brokers/importService.ts';
+import { buildSpreadsheetExportBuffer, parseSpreadsheetBuffer } from '../server/utils/spreadsheet.ts';
 import { processVerifiedBrokerCommission } from '../server/services/cashbackEngine.ts';
 import { getCommunitiesForUser } from '../server/services/community.ts';
 import {
@@ -270,12 +271,16 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
     ).rejects.toThrow();
 
     // Build CSV report with 1 valid row, 1 duplicate row, 1 unverified account row
-    const ws = XLSX.utils.json_to_sheet([
-      { Account: 'HFM88001234', Ticket: 'TX-HFM-1001', Symbol: 'XAU/USD', Lots: '2.00', Commission: '20.00', Date: '2026-11-28' },
-      { Account: 'HFM88001234', Ticket: 'TX-HFM-1001', Symbol: 'XAU/USD', Lots: '2.00', Commission: '20.00', Date: '2026-11-28' },
-      { Account: 'UNVERIFIED999', Ticket: 'TX-HFM-1002', Symbol: 'EUR/USD', Lots: '1.00', Commission: '10.00', Date: '2026-11-28' },
-    ]);
-    const csvBuf = Buffer.from(XLSX.utils.sheet_to_csv(ws), 'utf8');
+    const csvBuf = await buildSpreadsheetExportBuffer({
+      sheetName: 'PartnerReport',
+      headers: ['Account', 'Ticket', 'Symbol', 'Lots', 'Commission', 'Date'],
+      rows: [
+        { Account: 'HFM88001234', Ticket: 'TX-HFM-1001', Symbol: 'XAU/USD', Lots: '2.00', Commission: '20.00', Date: '2026-11-28' },
+        { Account: 'HFM88001234', Ticket: 'TX-HFM-1001', Symbol: 'XAU/USD', Lots: '2.00', Commission: '20.00', Date: '2026-11-28' },
+        { Account: 'UNVERIFIED999', Ticket: 'TX-HFM-1002', Symbol: 'EUR/USD', Lots: '1.00', Commission: '10.00', Date: '2026-11-28' },
+      ],
+      format: 'csv',
+    });
 
     const job = await commitPartnerReportImport({
       brokerCode: 'hfm',
@@ -2197,6 +2202,48 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
       await new Promise<void>((resolve, reject) => server.close((e) => (e ? reject(e) : resolve())));
     }
   }, 25_000);
+
+  it('supports ExcelJS .xlsx/.csv round-trip import/export, blocks prototype-pollution keys, and neutralizes formula injection', async () => {
+    const wb = new ExcelJS.Workbook();
+    const ws = wb.addWorksheet('Sheet1');
+    ws.addRow(['Account', 'Ticket', 'Symbol', 'Lots', 'Commission', '__proto__', 'constructor']);
+    ws.addRow(['HFM88001234', 'TX-XLSX-9001', 'XAU/USD', 1.5, 15.25, 'polluted', 'bad']);
+    const xlsxBuf = Buffer.from(await wb.xlsx.writeBuffer());
+
+    const parsed = await parseSpreadsheetBuffer(xlsxBuf, 'partner-report.xlsx');
+    expect(parsed.headers).toEqual(['Account', 'Ticket', 'Symbol', 'Lots', 'Commission']);
+    expect(parsed.rows).toHaveLength(1);
+    expect(parsed.rows[0].Account).toBe('HFM88001234');
+    expect(parsed.rows[0].Commission).toBe('15.25');
+    expect(Object.prototype.hasOwnProperty.call(parsed.rows[0], 'constructor')).toBe(false);
+
+    // Export sanitization: formula injection neutralized, negative numeric strings preserved
+    const exportCsv = await buildSpreadsheetExportBuffer({
+      sheetName: 'FinancialLedger',
+      headers: ['ID', 'AmountUSD', 'Description'],
+      rows: [
+        { ID: 1, AmountUSD: '-25.500000', Description: "=CMD|'/C calc'!A0" },
+        { ID: 2, AmountUSD: '10.000000', Description: '+SUM(A1:A2)' },
+      ],
+      format: 'csv',
+    });
+    const csvText = exportCsv.toString('utf8');
+    expect(csvText).toContain('-25.500000');
+    expect(csvText).toContain("'=CMD");
+    expect(csvText).toContain("'+SUM(A1:A2)");
+
+    const exportXlsx = await buildSpreadsheetExportBuffer({
+      sheetName: 'FinancialLedger',
+      headers: ['ID', 'AmountUSD', 'Description'],
+      rows: [{ ID: 1, AmountUSD: '10.000000', Description: 'Safe row' }],
+      format: 'xlsx',
+    });
+    expect(exportXlsx.subarray(0, 2).toString('utf8')).toBe('PK');
+
+    // Legacy binary OLE2 .xls signature must be rejected safely
+    const ole2Fake = Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1, 0x00, 0x00]);
+    await expect(parseSpreadsheetBuffer(ole2Fake, 'legacy.xls')).rejects.toThrow(/Legacy binary \.xls/i);
+  });
 
   afterAll(async () => {
     await closeDatabase();

@@ -9,6 +9,12 @@ export type MiniAppView =
   | 'accounts'
   | 'cashback'
   | 'signals'
+  | 'scanner'
+  | 'ai_outlook'
+  | 'journal'
+  | 'risk_guardian'
+  | 'community'
+  | 'badges'
   | 'market'
   | 'calendar'
   | 'calculators'
@@ -24,6 +30,13 @@ export interface VipTierRecord {
   tier: string;
   name: string;
   rank: number;
+  icon?: string;
+  color?: string;
+  badgeStyle?: string;
+  descriptionId?: string;
+  descriptionEn?: string;
+  durationDays?: number | null;
+  isSubscriptionRequired?: boolean;
   cashbackBonusPct: string;
   minVerifiedAccounts: number;
   minVolumeLots: string;
@@ -32,14 +45,23 @@ export interface VipTierRecord {
   withdrawalPriority: string;
   birthdayBonusPoints: number;
   monthlyBonusPoints: number;
+  featuresJson?: Record<string, boolean>;
+  eligibilityRulesJson?: Record<string, unknown>;
   benefitsJson: string[];
 }
 
 export interface VipSummaryPayload {
   currentTier: VipTierRecord;
+  effectiveTier?: VipTierRecord;
   nextTier: VipTierRecord | null;
   allTiers: VipTierRecord[];
   vipOverrideManual: boolean;
+  activationDate?: string | null;
+  expirationDate?: string | null;
+  isExpired?: boolean;
+  features?: Record<string, boolean>;
+  verifiedAccountsCount?: number;
+  accountAgeDays?: number;
   verifiedLots: string;
   lifetimeCashbackUsd: string;
   lotsProgressPct: number;
@@ -48,6 +70,14 @@ export interface VipSummaryPayload {
   cashbackRemainingToNext: string;
   overallProgressPct: number;
   vipSignalAccess?: boolean;
+  history?: Array<{
+    id: number;
+    previousTier: string | null;
+    newTier: string;
+    changeType: string;
+    reason: string | null;
+    createdAt: string;
+  }>;
 }
 
 export interface RewardRedemptionRecord {
@@ -59,6 +89,44 @@ export interface RewardRedemptionRecord {
   status: string;
   expiresAt: string | null;
   createdAt: string;
+}
+
+export interface TradingSignalItem {
+  id: number;
+  instrument: string;
+  direction: string;
+  entryRange: string;
+  entryMin?: string | null;
+  entryMax?: string | null;
+  stopLoss: string;
+  stopLossNum?: string | null;
+  tp1: string;
+  tp1Num?: string | null;
+  tp2: string | null;
+  tp2Num?: string | null;
+  tp3: string | null;
+  tp3Num?: string | null;
+  riskReward: string;
+  timeframe: string;
+  strategyCode?: string | null;
+  confluenceScore?: number;
+  marketTrend?: string | null;
+  indicatorsJson?: Record<string, unknown> | null;
+  marketStructureJson?: Record<string, unknown> | null;
+  supportingLevelsJson?: Record<string, number[]> | null;
+  invalidationConditions?: string | null;
+  minMembershipTier?: string;
+  mfeR?: string | null;
+  maeR?: string | null;
+  realizedR?: string | null;
+  durationMinutes?: number | null;
+  closedAt?: string | null;
+  expiresAt?: string | null;
+  analysis: string;
+  vipOnly?: boolean;
+  locked?: boolean;
+  status: string;
+  publishedAt: string;
 }
 
 export interface DashboardPayload {
@@ -108,6 +176,7 @@ export interface DashboardPayload {
     todayCheckinClaimed: boolean;
     streakDay: number;
     activeBoosters: RewardRedemptionRecord[];
+    unlockedBadgesCount?: number;
   };
   cashbackSeries: Array<{ date: string; amount: number }>;
   brokers: Array<{
@@ -135,23 +204,7 @@ export interface DashboardPayload {
       rebateModel: string;
     }>;
   }>;
-  latestSignals: Array<{
-    id: number;
-    instrument: string;
-    direction: string;
-    entryRange: string;
-    stopLoss: string;
-    tp1: string;
-    tp2: string | null;
-    tp3: string | null;
-    riskReward: string;
-    timeframe: string;
-    analysis: string;
-    vipOnly?: boolean;
-    locked?: boolean;
-    status: string;
-    publishedAt: string;
-  }>;
+  latestSignals: TradingSignalItem[];
   upcomingEvents: Array<{
     id: number;
     title: string;

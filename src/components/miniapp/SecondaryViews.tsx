@@ -421,6 +421,7 @@ export function AcademyView({ lang }: { lang: Lang }) {
   const [catId, setCatId] = useState<number>(0);
   const [search, setSearch] = useState('');
   const [activeArticle, setActiveArticle] = useState<(typeof articles)[number] | null>(null);
+  const [academyNotice, setAcademyNotice] = useState<string | null>(null);
 
   const load = async () => {
     const res = await apiRequest<{ categories: typeof cats; articles: typeof articles; bookmarks: typeof bookmarks }>(
@@ -447,11 +448,37 @@ export function AcademyView({ lang }: { lang: Lang }) {
       method: 'POST',
       body: JSON.stringify(progressPct !== undefined ? { progressPct } : {}),
     });
+    if (progressPct === 100) {
+      try {
+        const res = await apiRequest<{ pointsAwarded: number; alreadyClaimed?: boolean }>(
+          `/api/rewards/articles/${articleId}/complete`,
+          { method: 'POST' }
+        );
+        hapticResult('success');
+        setAcademyNotice(
+          res.alreadyClaimed
+            ? lang === 'id'
+              ? 'Artikel selesai dibaca.'
+              : 'Article marked completed.'
+            : lang === 'id'
+            ? `Artikel selesai! +${res.pointsAwarded} JFX Poin dikreditkan.`
+            : `Article completed! +${res.pointsAwarded} JFX Points credited.`
+        );
+        setTimeout(() => setAcademyNotice(null), 4000);
+      } catch {
+        // Preview sandbox or non-fatal read notice
+      }
+    }
     load();
   };
 
   return (
     <div className="space-y-4">
+      {academyNotice && (
+        <div className="rounded-xl bg-[#10B981]/15 border border-[#10B981]/40 px-4 py-2.5 text-xs font-semibold text-[#10B981]">
+          {academyNotice}
+        </div>
+      )}
       <div className="relative">
         <Search className="w-4 h-4 text-[#94A3B8] absolute left-3 top-3" />
         <input
@@ -544,14 +571,14 @@ export function AcademyView({ lang }: { lang: Lang }) {
               {lang === 'id' ? activeArticle.contentId : activeArticle.contentEn}
             </div>
             <button
-              onClick={() => {
-                toggleBookmark(activeArticle.id, 100);
+              onClick={async () => {
+                await toggleBookmark(activeArticle.id, 100);
                 setActiveArticle(null);
               }}
               className="w-full h-10 rounded-xl bg-[#D4AF37] text-[#080D15] text-xs font-bold flex items-center justify-center gap-2"
             >
               <Check className="w-4 h-4" />
-              <span>{lang === 'id' ? 'Tandai Selesai Dibaca' : 'Mark Completed'}</span>
+              <span>{lang === 'id' ? 'Selesaikan Artikel & Klaim Poin' : 'Complete Article & Claim Points'}</span>
             </button>
           </div>
         </div>

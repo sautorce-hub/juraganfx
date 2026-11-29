@@ -1,16 +1,22 @@
 import React, { useEffect, useState } from 'react';
 import {
   Award,
+  BookOpen,
+  Calendar,
   CheckCircle2,
   Coins,
   Crown,
   Flame,
   Gift,
+  HelpCircle,
   History,
+  Info,
+  RotateCcw,
   Share2,
   Sparkles,
   Store,
   Target,
+  X,
   Zap,
 } from 'lucide-react';
 import { apiRequest } from '../../lib/api.ts';
@@ -21,9 +27,11 @@ import { MiniAppView, RewardRedemptionRecord } from './types.ts';
 interface RewardsOverviewPayload {
   pointsBalance: number;
   pointsLifetime: number;
+  cashConversionEnabled?: boolean;
   claimableCount: number;
   checkin: {
     todayDate: string;
+    monthKey?: string;
     todayClaimed: boolean;
     currentStreakDay: number;
     nextClaimDay: number;
@@ -32,6 +40,13 @@ interface RewardsOverviewPayload {
       points: number;
       isMegaBonus: boolean;
       status: 'claimed' | 'available' | 'locked';
+    }>;
+    monthlyCalendar?: Array<{
+      day: number;
+      date: string;
+      claimed: boolean;
+      isToday: boolean;
+      pointsAwarded: number;
     }>;
   };
   missions: Array<{
@@ -53,6 +68,7 @@ interface RewardsOverviewPayload {
   storeItems: Array<{
     id: number;
     code: string;
+    category?: string;
     titleId: string;
     titleEn: string;
     descriptionId: string;
@@ -61,8 +77,17 @@ interface RewardsOverviewPayload {
     pointsCost: number;
     valueNumeric: string;
     durationDays: number;
+    stockRemaining?: number | null;
+    minMembershipTier?: string;
   }>;
   activeBoosters: RewardRedemptionRecord[];
+  recentRedemptions?: Array<
+    RewardRedemptionRecord & {
+      notes?: string | null;
+      refundedPoints?: number;
+      createdAt?: string;
+    }
+  >;
   pointHistory: Array<{
     id: number;
     direction: 'credit' | 'debit';
@@ -71,6 +96,33 @@ interface RewardsOverviewPayload {
     category: string;
     description: string;
     createdAt: string;
+  }>;
+  achievements?: Array<{
+    id: number;
+    code: string;
+    titleId: string;
+    titleEn: string;
+    badgeColor: string;
+    unlocked: boolean;
+  }>;
+  quizzes?: Array<{
+    id: number;
+    slug: string;
+    titleId: string;
+    titleEn: string;
+    passingScorePct: number;
+    rewardPoints: number;
+    minMembershipTier: string;
+    questionCount: number;
+    passed: boolean;
+    bestScore: number;
+    questions: Array<{
+      id: string;
+      questionId: string;
+      questionEn: string;
+      optionsId: string[];
+      optionsEn: string[];
+    }>;
   }>;
 }
 
@@ -86,7 +138,11 @@ export function RewardsCenterView({
   onUpdated: () => void;
 }) {
   const [data, setData] = useState<RewardsOverviewPayload | null>(null);
-  const [tab, setTab] = useState<'missions' | 'store' | 'history'>('missions');
+  const [tab, setTab] = useState<'missions' | 'quizzes' | 'store' | 'history'>('missions');
+  const [storeCategory, setStoreCategory] = useState<string>('all');
+  const [showCalendar, setShowCalendar] = useState(false);
+  const [activeQuiz, setActiveQuiz] = useState<NonNullable<RewardsOverviewPayload['quizzes']>[number] | null>(null);
+  const [quizAnswers, setQuizAnswers] = useState<Record<number, number>>({});
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [toast, setToast] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
@@ -101,7 +157,7 @@ export function RewardsCenterView({
 
   const showToast = (type: 'ok' | 'err', text: string) => {
     setToast({ type, text });
-    setTimeout(() => setToast(null), 3500);
+    setTimeout(() => setToast(null), 4000);
   };
 
   const handleCheckin = async () => {
@@ -208,6 +264,58 @@ export function RewardsCenterView({
     }
   };
 
+  const handleCancelRedemption = async (redemptionId: number) => {
+    if (busyKey) return;
+    setBusyKey(`cancel:${redemptionId}`);
+    try {
+      await apiRequest(`/api/rewards/redemptions/${redemptionId}/cancel`, { method: 'POST' });
+      hapticResult('success');
+      await load();
+      onUpdated();
+      showToast(
+        'ok',
+        lang === 'id' ? 'Penukaran dibatalkan & poin dikembalikan.' : 'Redemption cancelled & points refunded.'
+      );
+    } catch (err) {
+      hapticResult('error');
+      showToast('err', err instanceof Error ? err.message : 'Cancellation failed');
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const handleSubmitQuiz = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeQuiz || busyKey) return;
+    const ordered = activeQuiz.questions.map((_, i) => quizAnswers[i] ?? 0);
+    setBusyKey(`quiz:${activeQuiz.id}`);
+    try {
+      const res = await apiRequest<{ passed: boolean; scorePct: number; pointsAwarded: number }>(
+        `/api/rewards/quizzes/${activeQuiz.id}/submit`,
+        { method: 'POST', body: JSON.stringify({ answers: ordered }) }
+      );
+      hapticResult(res.passed ? 'success' : 'error');
+      setActiveQuiz(null);
+      setQuizAnswers({});
+      await load();
+      onUpdated();
+      showToast(
+        res.passed ? 'ok' : 'err',
+        res.passed
+          ? lang === 'id'
+            ? `Lulus Kuis (${res.scorePct}%)! +${res.pointsAwarded} JFX Poin.`
+            : `Quiz Passed (${res.scorePct}%)! +${res.pointsAwarded} JFX Pts.`
+          : lang === 'id'
+          ? `Skor ${res.scorePct}% (minimal ${activeQuiz.passingScorePct}%). Coba lagi!`
+          : `Score ${res.scorePct}% (min ${activeQuiz.passingScorePct}%). Try again!`
+      );
+    } catch (err) {
+      showToast('err', err instanceof Error ? err.message : 'Quiz submission failed');
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
   if (!data) {
     return (
       <div className="space-y-4">
@@ -217,6 +325,12 @@ export function RewardsCenterView({
       </div>
     );
   }
+
+  const storeCategories = ['all', ...Array.from(new Set(data.storeItems.map((s) => s.category || 'booster')))];
+  const filteredStore = data.storeItems.filter(
+    (item) => storeCategory === 'all' || (item.category || 'booster') === storeCategory
+  );
+  const unlockedBadgesCount = (data.achievements || []).filter((a) => a.unlocked).length;
 
   return (
     <div className="space-y-5">
@@ -238,14 +352,21 @@ export function RewardsCenterView({
           <div>
             <div className="inline-flex items-center gap-1.5 text-xs text-[#94A3B8]">
               <Coins className="w-4 h-4 text-[#D4AF37]" />
-              <span>{lang === 'id' ? 'Saldo Poin Reward' : 'Reward Points Balance'}</span>
+              <span>{lang === 'id' ? 'Saldo JFX Points' : 'JFX Points Balance'}</span>
             </div>
             <div className="text-3xl font-extrabold font-mono-num text-[#F8FAFC] mt-1 tabular-nums">
               {data.pointsBalance.toLocaleString()} <span className="text-sm text-[#D4AF37]">Pts</span>
             </div>
             <div className="text-[11px] text-[#94A3B8] mt-0.5 tabular-nums">
-              {lang === 'id' ? 'Total perolehan seumur hidup:' : 'Lifetime earned:'}{' '}
+              {lang === 'id' ? 'Total perolehan:' : 'Lifetime:'}{' '}
               <span className="font-mono-num text-[#F8FAFC]">{data.pointsLifetime.toLocaleString()} Pts</span>
+              {' · '}
+              <button
+                onClick={() => onNavigate('badges')}
+                className="text-[#F3D97E] hover:underline font-semibold"
+              >
+                {unlockedBadgesCount}/{(data.achievements || []).length} {lang === 'id' ? 'Lencana' : 'Badges'}
+              </button>
             </div>
           </div>
 
@@ -273,6 +394,10 @@ export function RewardsCenterView({
                 <span>
                   {b.rewardType === 'cashback_booster'
                     ? `Cashback Booster +${Number(b.valueNumeric).toFixed(0)}%`
+                    : b.rewardType === 'temporary_vip'
+                    ? 'Temporary VIP Pass'
+                    : b.rewardType === 'journal_upgrade'
+                    ? 'Smart Journal Trial'
                     : 'VIP AI Signal Pass'}
                 </span>
                 {b.expiresAt && (
@@ -286,7 +411,7 @@ export function RewardsCenterView({
         )}
       </div>
 
-      {/* 7-Day Daily Check-In Streak */}
+      {/* 7-Day Streak + Monthly Attendance Calendar Toggle */}
       <div className="rounded-2xl jfx-glass p-4 space-y-3.5">
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-2">
@@ -299,30 +424,37 @@ export function RewardsCenterView({
               </h3>
               <p className="text-[11px] text-[#94A3B8] tabular-nums">
                 {lang === 'id'
-                  ? `Streak saat ini: Hari ke-${data.checkin.currentStreakDay || 0} · Bonus besar Hari ke-7!`
-                  : `Current streak: Day ${data.checkin.currentStreakDay || 0} · Mega bonus on Day 7!`}
+                  ? `Streak: Hari ke-${data.checkin.currentStreakDay || 0} · Bonus Hari ke-7`
+                  : `Streak: Day ${data.checkin.currentStreakDay || 0} · Mega bonus Day 7`}
               </p>
             </div>
           </div>
 
-          {!data.checkin.todayClaimed ? (
-            <button
-              onClick={handleCheckin}
-              disabled={busyKey === 'checkin'}
-              className="relative px-3.5 py-2 rounded-xl bg-[#D4AF37] text-[#080D15] text-xs font-bold shrink-0 jfx-badge-pulse disabled:opacity-50"
-            >
-              {busyKey === 'checkin'
-                ? '...'
-                : lang === 'id'
-                ? 'Klaim Hari Ini'
-                : 'Claim Today'}
-            </button>
-          ) : (
-            <span className="px-3 py-1.5 rounded-xl bg-[#10B981]/15 border border-[#10B981]/30 text-[#10B981] text-[11px] font-semibold inline-flex items-center gap-1 shrink-0">
-              <CheckCircle2 className="w-3.5 h-3.5" />
-              <span>{lang === 'id' ? 'Sudah Diklaim' : 'Claimed'}</span>
-            </span>
-          )}
+          <div className="flex items-center gap-2">
+            {data.checkin.monthlyCalendar && (
+              <button
+                onClick={() => setShowCalendar((s) => !s)}
+                className="p-2 rounded-xl bg-[#080D15] border border-slate-700 text-[#94A3B8] hover:text-[#F3D97E]"
+                title="Monthly Calendar"
+              >
+                <Calendar className="w-4 h-4" />
+              </button>
+            )}
+            {!data.checkin.todayClaimed ? (
+              <button
+                onClick={handleCheckin}
+                disabled={busyKey === 'checkin'}
+                className="relative px-3.5 py-2 rounded-xl bg-[#D4AF37] text-[#080D15] text-xs font-bold shrink-0 jfx-badge-pulse disabled:opacity-50"
+              >
+                {busyKey === 'checkin' ? '...' : lang === 'id' ? 'Klaim' : 'Claim'}
+              </button>
+            ) : (
+              <span className="px-3 py-1.5 rounded-xl bg-[#10B981]/15 border border-[#10B981]/30 text-[#10B981] text-[11px] font-semibold inline-flex items-center gap-1 shrink-0">
+                <CheckCircle2 className="w-3.5 h-3.5" />
+                <span>{lang === 'id' ? 'Diklaim' : 'Claimed'}</span>
+              </span>
+            )}
+          </div>
         </div>
 
         <div className="grid grid-cols-7 gap-1.5">
@@ -362,15 +494,44 @@ export function RewardsCenterView({
             );
           })}
         </div>
+
+        {showCalendar && data.checkin.monthlyCalendar && (
+          <div className="pt-3 border-t border-slate-800 space-y-2">
+            <div className="flex items-center justify-between text-[11px] text-[#94A3B8]">
+              <span>Kalender Kehadiran · {data.checkin.monthKey} (WIB)</span>
+              <span>
+                {data.checkin.monthlyCalendar.filter((d) => d.claimed).length} /{' '}
+                {data.checkin.monthlyCalendar.length} hari
+              </span>
+            </div>
+            <div className="grid grid-cols-7 gap-1">
+              {data.checkin.monthlyCalendar.map((d) => (
+                <div
+                  key={d.date}
+                  className={`rounded-lg py-1.5 text-center text-[10px] font-mono-num border ${
+                    d.claimed
+                      ? 'bg-[#10B981]/15 border-[#10B981]/40 text-[#10B981] font-bold'
+                      : d.isToday
+                      ? 'bg-[#D4AF37]/15 border-[#D4AF37] text-[#F3D97E]'
+                      : 'bg-[#080D15]/70 border-slate-800/80 text-[#94A3B8]'
+                  }`}
+                >
+                  {d.day}
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Sub-navigation Tabs */}
-      <div className="grid grid-cols-3 gap-1.5 p-1 rounded-xl bg-[#0B111C] border border-slate-800/80">
+      <div className="grid grid-cols-4 gap-1 p-1 rounded-xl bg-[#0B111C] border border-slate-800/80">
         {(
           [
-            ['missions', lang === 'id' ? 'Misi Harian' : 'Missions', <Target className="w-3.5 h-3.5" />],
-            ['store', lang === 'id' ? 'Reward Store' : 'Reward Store', <Store className="w-3.5 h-3.5" />],
-            ['history', lang === 'id' ? 'Riwayat Poin' : 'Points Log', <History className="w-3.5 h-3.5" />],
+            ['missions', lang === 'id' ? 'Misi' : 'Missions', <Target className="w-3.5 h-3.5" />],
+            ['quizzes', lang === 'id' ? 'Kuis' : 'Quizzes', <HelpCircle className="w-3.5 h-3.5" />],
+            ['store', lang === 'id' ? 'Store' : 'Store', <Store className="w-3.5 h-3.5" />],
+            ['history', lang === 'id' ? 'Riwayat' : 'Log', <History className="w-3.5 h-3.5" />],
           ] as const
         ).map(([id, label, icon]) => (
           <button
@@ -379,7 +540,7 @@ export function RewardsCenterView({
               hapticTap();
               setTab(id);
             }}
-            className={`py-2 px-2 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors ${
+            className={`py-2 px-1.5 rounded-lg text-[11px] font-semibold flex items-center justify-center gap-1 transition-colors ${
               tab === id ? 'bg-[#D4AF37] text-[#080D15]' : 'text-[#94A3B8] hover:text-[#F8FAFC]'
             }`}
           >
@@ -392,12 +553,27 @@ export function RewardsCenterView({
       {/* Interactive Missions List */}
       {tab === 'missions' && (
         <div className="space-y-3 jfx-tab-enter">
+          <div className="rounded-xl jfx-glass p-3 flex items-center justify-between gap-2 text-xs">
+            <div className="flex items-center gap-2 text-[#94A3B8]">
+              <BookOpen className="w-4 h-4 text-[#D4AF37] shrink-0" />
+              <span>
+                {lang === 'id'
+                  ? 'Baca artikel Trading Academy sampai selesai untuk bonus JFX Points!'
+                  : 'Complete Trading Academy articles to earn bonus JFX Points!'}
+              </span>
+            </div>
+            <button
+              onClick={() => onNavigate('academy')}
+              className="px-2.5 py-1 rounded-lg bg-[#D4AF37]/15 border border-[#D4AF37]/40 text-[#F3D97E] font-bold shrink-0"
+            >
+              Academy →
+            </button>
+          </div>
+
           {data.missions.map((m) => (
             <div
               key={m.id}
-              className={`rounded-2xl p-4 space-y-3 ${
-                m.canClaim ? 'jfx-glass-gold' : 'jfx-glass'
-              }`}
+              className={`rounded-2xl p-4 space-y-3 ${m.canClaim ? 'jfx-glass-gold' : 'jfx-glass'}`}
             >
               <div className="flex items-start justify-between gap-3">
                 <div className="space-y-1 min-w-0">
@@ -406,22 +582,10 @@ export function RewardsCenterView({
                       {lang === 'id' ? m.titleId : m.titleEn}
                     </h4>
                     <span className="px-2 py-0.5 rounded-md bg-[#080D15]/80 border border-slate-700 text-[10px] uppercase text-[#94A3B8]">
-                      {m.periodType === 'weekly'
-                        ? lang === 'id'
-                          ? 'Mingguan'
-                          : 'Weekly'
-                        : m.periodType === 'monthly'
-                        ? lang === 'id'
-                          ? 'Bulanan'
-                          : 'Monthly'
-                        : lang === 'id'
-                        ? 'Sekali'
-                        : 'One-Time'}
+                      {m.periodType}
                     </span>
                   </div>
-                  <p className="text-xs text-[#94A3B8]">
-                    {lang === 'id' ? m.descriptionId : m.descriptionEn}
-                  </p>
+                  <p className="text-xs text-[#94A3B8]">{lang === 'id' ? m.descriptionId : m.descriptionEn}</p>
                 </div>
 
                 <div className="px-2.5 py-1 rounded-lg bg-[#D4AF37]/15 border border-[#D4AF37]/40 text-xs font-mono-num font-bold text-[#F3D97E] shrink-0 tabular-nums">
@@ -475,20 +639,14 @@ export function RewardsCenterView({
                   </button>
                 ) : m.missionType === 'link_first_account' ? (
                   <button
-                    onClick={() => {
-                      hapticTap();
-                      onNavigate('accounts');
-                    }}
+                    onClick={() => onNavigate('accounts')}
                     className="px-3.5 py-2 rounded-xl bg-[#080D15]/80 border border-slate-700 text-[#F8FAFC] text-xs font-semibold"
                   >
                     {lang === 'id' ? 'Tautkan Akun →' : 'Link Account →'}
                   </button>
                 ) : m.missionType === 'invite_referral' ? (
                   <button
-                    onClick={() => {
-                      hapticTap();
-                      onNavigate('referral');
-                    }}
+                    onClick={() => onNavigate('referral')}
                     className="px-3.5 py-2 rounded-xl bg-[#080D15]/80 border border-slate-700 text-[#F8FAFC] text-xs font-semibold"
                   >
                     {lang === 'id' ? 'Undang Teman →' : 'Invite Friends →'}
@@ -504,11 +662,77 @@ export function RewardsCenterView({
         </div>
       )}
 
+      {/* Educational Quizzes */}
+      {tab === 'quizzes' && (
+        <div className="space-y-3 jfx-tab-enter">
+          {!data.quizzes || data.quizzes.length === 0 ? (
+            <div className="rounded-2xl jfx-glass p-6 text-center text-xs text-[#94A3B8]">
+              {lang === 'id' ? 'Belum ada kuis edukasi tersedia.' : 'No educational quizzes available yet.'}
+            </div>
+          ) : (
+            data.quizzes.map((q) => (
+              <div key={q.id} className="rounded-2xl jfx-glass p-4 flex items-center justify-between gap-3">
+                <div className="space-y-1">
+                  <div className="text-sm font-bold text-[#F8FAFC]">{lang === 'id' ? q.titleId : q.titleEn}</div>
+                  <div className="text-[11px] text-[#94A3B8]">
+                    {q.questionCount} soal · Lulus {q.passingScorePct}% · +{q.rewardPoints} JFX Pts
+                  </div>
+                  {q.bestScore > 0 && (
+                    <div className="text-[11px] font-mono-num text-[#10B981]">
+                      Best Score: {q.bestScore}% {q.passed ? '· PASSED' : ''}
+                    </div>
+                  )}
+                </div>
+                <button
+                  onClick={() => {
+                    setActiveQuiz(q);
+                    setQuizAnswers({});
+                  }}
+                  className={`px-3.5 py-2 rounded-xl text-xs font-bold shrink-0 ${
+                    q.passed
+                      ? 'bg-[#10B981]/15 border border-[#10B981]/40 text-[#10B981]'
+                      : 'bg-[#D4AF37] text-[#080D15]'
+                  }`}
+                >
+                  {q.passed ? (lang === 'id' ? 'Ulangi' : 'Retake') : lang === 'id' ? 'Mulai Kuis' : 'Start Quiz'}
+                </button>
+              </div>
+            ))
+          )}
+        </div>
+      )}
+
       {/* Reward Store */}
       {tab === 'store' && (
         <div className="space-y-3 jfx-tab-enter">
-          {data.storeItems.map((item) => {
+          {!data.cashConversionEnabled && (
+            <div className="rounded-xl jfx-glass p-3 flex items-start gap-2 text-[11px] text-[#94A3B8]">
+              <Info className="w-4 h-4 text-[#D4AF37] shrink-0 mt-0.5" />
+              <span>
+                {lang === 'id'
+                  ? 'JFX Points bersifat poin loyalitas non-tunai untuk voucher akses VIP, booster, edukasi, template jurnal & fitur platform.'
+                  : 'JFX Points are strictly non-cash loyalty points redeemable for VIP access, boosters, education, templates, and platform perks.'}
+              </span>
+            </div>
+          )}
+
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+            {storeCategories.map((cat) => (
+              <button
+                key={cat}
+                onClick={() => setStoreCategory(cat)}
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-medium capitalize whitespace-nowrap ${
+                  storeCategory === cat ? 'bg-[#D4AF37] text-[#080D15] font-bold' : 'bg-[#080D15] text-[#94A3B8]'
+                }`}
+              >
+                {cat.replace('_', ' ')}
+              </button>
+            ))}
+          </div>
+
+          {filteredStore.map((item) => {
             const affordable = data.pointsBalance >= item.pointsCost;
+            const outOfStock = item.stockRemaining !== null && item.stockRemaining !== undefined && item.stockRemaining <= 0;
             const title = lang === 'id' ? item.titleId : item.titleEn;
             return (
               <div key={item.id} className="rounded-2xl jfx-glass p-4 flex items-center justify-between gap-4">
@@ -516,33 +740,37 @@ export function RewardsCenterView({
                   <div className="flex items-center gap-2">
                     {item.rewardType === 'cashback_booster' ? (
                       <Zap className="w-4 h-4 text-[#D4AF37] shrink-0" />
-                    ) : item.rewardType === 'vip_signal_voucher' ? (
+                    ) : item.rewardType.includes('vip') ? (
                       <Crown className="w-4 h-4 text-[#F3D97E] shrink-0" />
                     ) : (
                       <Coins className="w-4 h-4 text-[#10B981] shrink-0" />
                     )}
                     <h4 className="text-sm font-bold text-[#F8FAFC] truncate">{title}</h4>
                   </div>
-                  <p className="text-xs text-[#94A3B8]">
-                    {lang === 'id' ? item.descriptionId : item.descriptionEn}
-                  </p>
+                  <p className="text-xs text-[#94A3B8]">{lang === 'id' ? item.descriptionId : item.descriptionEn}</p>
                   <div className="text-[11px] font-mono-num text-[#D4AF37] font-semibold tabular-nums">
                     {item.pointsCost.toLocaleString()} Pts
                     {item.durationDays > 0 && ` · ${item.durationDays} ${lang === 'id' ? 'Hari' : 'Days'}`}
+                    {item.minMembershipTier && item.minMembershipTier !== 'bronze' && ` · Min ${item.minMembershipTier.toUpperCase()}`}
+                    {item.stockRemaining !== null && item.stockRemaining !== undefined && ` · Stok ${item.stockRemaining}`}
                   </div>
                 </div>
 
                 <button
                   onClick={() => handleRedeem(item.id, title)}
-                  disabled={!affordable || busyKey === `redeem:${item.id}`}
+                  disabled={!affordable || outOfStock || busyKey === `redeem:${item.id}`}
                   className={`px-3.5 py-2 rounded-xl text-xs font-bold shrink-0 transition-colors ${
-                    affordable
+                    affordable && !outOfStock
                       ? 'bg-[#D4AF37] text-[#080D15] hover:bg-[#E5C76B]'
                       : 'bg-slate-800 text-[#94A3B8] opacity-60 cursor-not-allowed'
                   }`}
                 >
                   {busyKey === `redeem:${item.id}`
                     ? '...'
+                    : outOfStock
+                    ? lang === 'id'
+                      ? 'Habis'
+                      : 'Sold Out'
                     : affordable
                     ? lang === 'id'
                       ? 'Tukar'
@@ -554,6 +782,36 @@ export function RewardsCenterView({
               </div>
             );
           })}
+
+          {data.recentRedemptions && data.recentRedemptions.length > 0 && (
+            <div className="rounded-2xl jfx-glass p-4 space-y-2">
+              <h4 className="text-xs font-bold text-[#F8FAFC]">
+                {lang === 'id' ? 'Riwayat Penukaran Reward' : 'Recent Store Redemptions'}
+              </h4>
+              <div className="divide-y divide-slate-800 text-xs">
+                {data.recentRedemptions.map((r) => (
+                  <div key={r.id} className="py-2 flex items-center justify-between gap-2">
+                    <div>
+                      <div className="font-semibold text-[#F8FAFC]">{r.rewardType}</div>
+                      <div className="text-[11px] text-[#94A3B8] font-mono-num">
+                        -{r.pointsSpent} Pts · <span className="uppercase text-[#D4AF37]">{r.status}</span>
+                      </div>
+                    </div>
+                    {(r.status === 'active' || r.status === 'pending') && (
+                      <button
+                        onClick={() => handleCancelRedemption(r.id)}
+                        disabled={busyKey === `cancel:${r.id}`}
+                        className="px-2.5 py-1 rounded-lg bg-[#080D15] border border-slate-700 text-[11px] text-[#94A3B8] hover:text-[#EF4444] inline-flex items-center gap-1"
+                      >
+                        <RotateCcw className="w-3 h-3" />
+                        <span>{lang === 'id' ? 'Batalkan' : 'Refund'}</span>
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       )}
 
@@ -576,11 +834,7 @@ export function RewardsCenterView({
                   </div>
                 </div>
                 <div className="text-right font-mono-num shrink-0 tabular-nums">
-                  <div
-                    className={`font-bold ${
-                      tx.direction === 'credit' ? 'text-[#10B981]' : 'text-[#EF4444]'
-                    }`}
-                  >
+                  <div className={`font-bold ${tx.direction === 'credit' ? 'text-[#10B981]' : 'text-[#EF4444]'}`}>
                     {tx.direction === 'credit' ? '+' : '-'}
                     {tx.points} Pts
                   </div>
@@ -589,6 +843,72 @@ export function RewardsCenterView({
               </div>
             ))
           )}
+        </div>
+      )}
+
+      {/* Quiz Modal */}
+      {activeQuiz && (
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+          <form
+            onSubmit={handleSubmitQuiz}
+            className="w-full max-w-lg rounded-2xl bg-[#111827] border border-[#D4AF37]/40 p-5 space-y-4 max-h-[88dvh] overflow-y-auto text-xs"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h3 className="text-sm font-bold text-[#F8FAFC]">
+                  {lang === 'id' ? activeQuiz.titleId : activeQuiz.titleEn}
+                </h3>
+                <p className="text-[11px] text-[#D4AF37]">
+                  Passing {activeQuiz.passingScorePct}% · +{activeQuiz.rewardPoints} JFX Pts
+                </p>
+              </div>
+              <button type="button" onClick={() => setActiveQuiz(null)} className="text-[#94A3B8]">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-4">
+              {activeQuiz.questions.map((q, qi) => {
+                const opts = lang === 'id' ? q.optionsId : q.optionsEn;
+                return (
+                  <div key={q.id} className="space-y-2 rounded-xl bg-[#080D15] border border-slate-800 p-3">
+                    <div className="font-semibold text-[#F8FAFC]">
+                      {qi + 1}. {lang === 'id' ? q.questionId : q.questionEn}
+                    </div>
+                    <div className="space-y-1.5">
+                      {opts.map((opt, oi) => (
+                        <label
+                          key={oi}
+                          className={`flex items-center gap-2 p-2 rounded-lg border cursor-pointer ${
+                            (quizAnswers[qi] ?? 0) === oi
+                              ? 'border-[#D4AF37] bg-[#D4AF37]/10 text-[#F8FAFC]'
+                              : 'border-slate-800 text-[#94A3B8]'
+                          }`}
+                        >
+                          <input
+                            type="radio"
+                            name={`q-${qi}`}
+                            checked={(quizAnswers[qi] ?? 0) === oi}
+                            onChange={() => setQuizAnswers((prev) => ({ ...prev, [qi]: oi }))}
+                            className="accent-[#D4AF37]"
+                          />
+                          <span>{opt}</span>
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            <button
+              type="submit"
+              disabled={busyKey === `quiz:${activeQuiz.id}`}
+              className="w-full h-10 rounded-xl bg-[#D4AF37] text-[#080D15] font-bold"
+            >
+              {busyKey === `quiz:${activeQuiz.id}` ? '...' : lang === 'id' ? 'Kirim Jawaban Kuis' : 'Submit Quiz'}
+            </button>
+          </form>
         </div>
       )}
     </div>

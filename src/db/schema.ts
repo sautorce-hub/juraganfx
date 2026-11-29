@@ -12,19 +12,58 @@ import {
 } from 'drizzle-orm/pg-core';
 
 // 1. Users & Sessions & Preferences
+export interface MembershipFeatures {
+  basicCalculators?: boolean;
+  advancedCalculators?: boolean;
+  limitedAnalysis?: boolean;
+  dailyAnalysis?: boolean;
+  selectedSignals?: boolean;
+  premiumSignals?: boolean;
+  unlimitedSignals?: boolean;
+  marketScanner?: boolean;
+  aiAnalysis?: boolean;
+  smartJournal?: boolean;
+  riskMonitor?: boolean;
+  prioritySupport?: boolean;
+  priorityWithdrawal?: boolean;
+  vipCommunity?: boolean;
+  exclusiveCommunity?: boolean;
+  premiumEducation?: boolean;
+  exclusiveIndicators?: boolean;
+}
+
+export interface MembershipEligibilityRules {
+  requireVerifiedAccount?: boolean;
+  minVerifiedAccounts?: number;
+  minTenureDays?: number;
+  minVolumeLots?: number;
+  minLifetimeCashbackUsd?: number;
+  autoUpgrade?: boolean;
+  manualOnly?: boolean;
+}
+
 export const memberships = pgTable('memberships', {
   id: serial('id').primaryKey(),
-  tier: text('tier').notNull().unique(), // bronze, silver, gold, platinum
+  tier: text('tier').notNull().unique(), // bronze, silver, gold, platinum, diamond
   name: text('name').notNull(),
   rank: integer('rank').notNull().default(1),
+  icon: text('icon').notNull().default('shield'),
+  color: text('color').notNull().default('#CD7F32'),
+  badgeStyle: text('badge_style').notNull().default('bronze'),
+  descriptionId: text('description_id').notNull().default(''),
+  descriptionEn: text('description_en').notNull().default(''),
   cashbackBonusPct: numeric('cashback_bonus_pct', { precision: 8, scale: 4 }).notNull().default('0.0000'),
   minVerifiedAccounts: integer('min_verified_accounts').notNull().default(0),
   minVolumeLots: numeric('min_volume_lots', { precision: 18, scale: 6 }).notNull().default('0.000000'),
   minLifetimeCashbackUsd: numeric('min_lifetime_cashback_usd', { precision: 18, scale: 6 }).notNull().default('0.000000'),
   vipSignalsAccess: boolean('vip_signals_access').notNull().default(false),
-  withdrawalPriority: text('withdrawal_priority').notNull().default('standard'), // standard | fast | priority | instant_vip
+  withdrawalPriority: text('withdrawal_priority').notNull().default('standard'), // standard | fast | priority | instant_vip | priority_diamond
   birthdayBonusPoints: integer('birthday_bonus_points').notNull().default(0),
   monthlyBonusPoints: integer('monthly_bonus_points').notNull().default(0),
+  durationDays: integer('duration_days').notNull().default(0), // 0 = no automatic expiry
+  isSubscriptionRequired: boolean('is_subscription_required').notNull().default(false),
+  featuresJson: jsonb('features_json').$type<MembershipFeatures>().notNull().default({}),
+  eligibilityRulesJson: jsonb('eligibility_rules_json').$type<MembershipEligibilityRules>().notNull().default({}),
   benefitsJson: jsonb('benefits_json').$type<string[]>().notNull().default([]),
   isActive: boolean('is_active').notNull().default(true),
 });
@@ -44,12 +83,16 @@ export const users = pgTable(
     referralCode: text('referral_code').notNull().unique(),
     referredByUserId: integer('referred_by_user_id'),
     membershipId: integer('membership_id').references(() => memberships.id),
+    membershipActivatedAt: timestamp('membership_activated_at', { withTimezone: true }),
+    membershipExpiresAt: timestamp('membership_expires_at', { withTimezone: true }),
     vipOverrideManual: boolean('vip_override_manual').notNull().default(false),
+    birthDate: text('birth_date'), // MM-DD or YYYY-MM-DD optional
     rewardPointsBalance: integer('reward_points_balance').notNull().default(0),
     rewardPointsLifetime: integer('reward_points_lifetime').notNull().default(0),
     kycStatus: text('kyc_status').notNull().default('unverified'), // unverified, pending, verified
     isBanned: boolean('is_banned').notNull().default(false),
     deletionRequestedAt: timestamp('deletion_requested_at', { withTimezone: true }),
+    lastRiskCheckAt: timestamp('last_risk_check_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
@@ -57,6 +100,28 @@ export const users = pgTable(
     index('users_referral_code_idx').on(table.referralCode),
     index('users_referred_by_idx').on(table.referredByUserId),
   ]
+);
+
+export const membershipHistory = pgTable(
+  'membership_history',
+  {
+    id: serial('id').primaryKey(),
+    userId: integer('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    previousMembershipId: integer('previous_membership_id').references(() => memberships.id),
+    newMembershipId: integer('new_membership_id')
+      .notNull()
+      .references(() => memberships.id),
+    previousTier: text('previous_tier'),
+    newTier: text('new_tier').notNull(),
+    reason: text('reason').notNull(),
+    source: text('source').notNull().default('auto_rule'), // auto_rule | admin_manual | expiration | registration
+    changedByAdminId: integer('changed_by_admin_id'),
+    expiresAt: timestamp('expires_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index('membership_history_user_idx').on(table.userId)]
 );
 
 export const userSessions = pgTable(
@@ -510,25 +575,58 @@ export const referralRewards = pgTable(
 );
 
 // 9. Signals, Market, Economic Calendar
-export const tradingSignals = pgTable('trading_signals', {
-  id: serial('id').primaryKey(),
-  instrument: text('instrument').notNull(),
-  direction: text('direction').notNull(), // BUY | SELL
-  entryRange: text('entry_range').notNull(),
-  stopLoss: text('stop_loss').notNull(),
-  tp1: text('tp1').notNull(),
-  tp2: text('tp2'),
-  tp3: text('tp3'),
-  riskReward: text('risk_reward').notNull().default('1:2'),
-  timeframe: text('timeframe').notNull().default('H1'),
-  analysis: text('analysis').notNull(),
-  chartImageUrl: text('chart_image_url'),
-  vipOnly: boolean('vip_only').notNull().default(false),
-  status: text('status').notNull().default('active'), // active, pending, tp1_reached, tp2_reached, tp3_reached, sl_reached, cancelled, closed
-  createdByAdminId: integer('created_by_admin_id'),
-  publishedAt: timestamp('published_at', { withTimezone: true }).notNull().defaultNow(),
-  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
-});
+export const tradingSignals = pgTable(
+  'trading_signals',
+  {
+    id: serial('id').primaryKey(),
+    instrument: text('instrument').notNull(),
+    direction: text('direction').notNull(), // BUY | SELL
+    entryRange: text('entry_range').notNull(),
+    entryMin: numeric('entry_min', { precision: 18, scale: 6 }),
+    entryMax: numeric('entry_max', { precision: 18, scale: 6 }),
+    stopLoss: text('stop_loss').notNull(),
+    stopLossNum: numeric('stop_loss_num', { precision: 18, scale: 6 }),
+    tp1: text('tp1').notNull(),
+    tp1Num: numeric('tp1_num', { precision: 18, scale: 6 }),
+    tp2: text('tp2'),
+    tp2Num: numeric('tp2_num', { precision: 18, scale: 6 }),
+    tp3: text('tp3'),
+    tp3Num: numeric('tp3_num', { precision: 18, scale: 6 }),
+    riskReward: text('risk_reward').notNull().default('1:2'),
+    timeframe: text('timeframe').notNull().default('H1'),
+    strategyCode: text('strategy_code'),
+    confluenceScore: integer('confluence_score').notNull().default(0),
+    marketTrend: text('market_trend').notNull().default('neutral'),
+    indicatorsJson: jsonb('indicators_json').$type<Record<string, unknown>>().default({}),
+    marketStructureJson: jsonb('market_structure_json').$type<Record<string, unknown>>().default({}),
+    supportingLevelsJson: jsonb('supporting_levels_json').$type<{ supports?: number[]; resistances?: number[] }>().default({}),
+    marketDataAt: timestamp('market_data_at', { withTimezone: true }),
+    expiresAt: timestamp('expires_at', { withTimezone: true }),
+    invalidationConditions: text('invalidation_conditions'),
+    analysis: text('analysis').notNull(),
+    chartImageUrl: text('chart_image_url'),
+    vipOnly: boolean('vip_only').notNull().default(false),
+    minMembershipTier: text('min_membership_tier').notNull().default('silver'), // bronze, silver, gold, platinum, diamond
+    publicationMode: text('publication_mode').notNull().default('manual'), // manual | auto_approval | auto_publish
+    approvalStatus: text('approval_status').notNull().default('approved'), // pending_approval | approved | rejected
+    approvedByAdminId: integer('approved_by_admin_id'),
+    approvedAt: timestamp('approved_at', { withTimezone: true }),
+    status: text('status').notNull().default('active'), // pending_entry, active, tp1_reached, tp2_reached, tp3_reached, sl_reached, expired, invalidated, cancelled, closed, outcome_uncertain
+    mfeR: numeric('mfe_r', { precision: 10, scale: 4 }),
+    maeR: numeric('mae_r', { precision: 10, scale: 4 }),
+    realizedR: numeric('realized_r', { precision: 10, scale: 4 }),
+    durationMinutes: integer('duration_minutes'),
+    closedAt: timestamp('closed_at', { withTimezone: true }),
+    evaluationNotes: text('evaluation_notes'),
+    createdByAdminId: integer('created_by_admin_id'),
+    publishedAt: timestamp('published_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index('trading_signals_inst_tf_idx').on(table.instrument, table.timeframe),
+    index('trading_signals_status_idx').on(table.status),
+  ]
+);
 
 export const signalHistory = pgTable('signal_history', {
   id: serial('id').primaryKey(),
@@ -808,14 +906,20 @@ export const userMissionProgress = pgTable(
 export const rewardStoreItems = pgTable('reward_store_items', {
   id: serial('id').primaryKey(),
   code: text('code').notNull().unique(),
+  category: text('category').notNull().default('booster'), // booster | vip_access | education | journal_upgrade | indicator | template | merch | voucher | wallet_usd
   titleId: text('title_id').notNull(),
   titleEn: text('title_en').notNull(),
   descriptionId: text('description_id').notNull(),
   descriptionEn: text('description_en').notNull(),
-  rewardType: text('reward_type').notNull(), // cashback_booster | vip_signal_voucher | wallet_usd
+  imageUrl: text('image_url'),
+  rewardType: text('reward_type').notNull(), // cashback_booster | vip_signal_voucher | temporary_vip | educational_resource | journal_upgrade | indicator_access | template_pack | merch | voucher | wallet_usd
   pointsCost: integer('points_cost').notNull(),
   valueNumeric: numeric('value_numeric', { precision: 18, scale: 6 }).notNull(),
   durationDays: integer('duration_days').notNull().default(0),
+  stockTotal: integer('stock_total'), // null = unlimited
+  stockRemaining: integer('stock_remaining'), // null = unlimited
+  minMembershipTier: text('min_membership_tier').notNull().default('bronze'),
+  termsText: text('terms_text').notNull().default(''),
   isActive: boolean('is_active').notNull().default(true),
   sortOrder: integer('sort_order').notNull().default(1),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
@@ -834,10 +938,410 @@ export const rewardRedemptions = pgTable(
     pointsSpent: integer('points_spent').notNull(),
     rewardType: text('reward_type').notNull(),
     valueNumeric: numeric('value_numeric', { precision: 18, scale: 6 }).notNull(),
-    status: text('status').notNull().default('active'), // active | applied | expired
+    status: text('status').notNull().default('active'), // active | applied | expired | cancelled | refunded
     expiresAt: timestamp('expires_at', { withTimezone: true }),
+    cancelledAt: timestamp('cancelled_at', { withTimezone: true }),
+    refundedPoints: integer('refunded_points').notNull().default(0),
+    notes: text('notes'),
     ledgerEntryId: integer('ledger_entry_id'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [index('reward_redemptions_user_idx').on(table.userId)]
 );
+
+// 14. Market Data, Technical Strategies, Market Scanner & Alerts
+export const marketInstruments = pgTable('market_instruments', {
+  id: serial('id').primaryKey(),
+  symbol: text('symbol').notNull().unique(),
+  name: text('name').notNull(),
+  category: text('category').notNull(), // forex | metals | crypto | indices
+  contractSize: numeric('contract_size', { precision: 18, scale: 4 }).notNull().default('100000.0000'),
+  pipSize: numeric('pip_size', { precision: 12, scale: 6 }).notNull().default('0.000100'),
+  decimals: integer('decimals').notNull().default(5),
+  providerSymbol: text('provider_symbol'),
+  providerSupported: boolean('provider_supported').notNull().default(false),
+  isEnabled: boolean('is_enabled').notNull().default(true),
+  sessionRule: text('session_rule').notNull().default('24_5'), // 24_5 | 24_7 | us_indices
+  spreadTypicalPips: numeric('spread_typical_pips', { precision: 8, scale: 2 }).notNull().default('1.50'),
+  lastPrice: numeric('last_price', { precision: 18, scale: 6 }),
+  lastFetchedAt: timestamp('last_fetched_at', { withTimezone: true }),
+  source: text('source').notNull().default('unconfigured'),
+});
+
+export const marketCandles = pgTable(
+  'market_candles',
+  {
+    id: serial('id').primaryKey(),
+    symbol: text('symbol').notNull(),
+    timeframe: text('timeframe').notNull(), // M5 | M15 | M30 | H1 | H4 | D1
+    openTime: timestamp('open_time', { withTimezone: true }).notNull(),
+    open: numeric('open', { precision: 18, scale: 6 }).notNull(),
+    high: numeric('high', { precision: 18, scale: 6 }).notNull(),
+    low: numeric('low', { precision: 18, scale: 6 }).notNull(),
+    close: numeric('close', { precision: 18, scale: 6 }).notNull(),
+    volume: numeric('volume', { precision: 20, scale: 4 }),
+    isClosed: boolean('is_closed').notNull().default(true),
+    source: text('source').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex('market_candles_sym_tf_time_uniq').on(table.symbol, table.timeframe, table.openTime),
+    index('market_candles_sym_tf_idx').on(table.symbol, table.timeframe),
+  ]
+);
+
+export const signalStrategies = pgTable('signal_strategies', {
+  id: serial('id').primaryKey(),
+  code: text('code').notNull().unique(),
+  name: text('name').notNull(),
+  description: text('description').notNull(),
+  category: text('category').notNull(), // trend | breakout | pullback | reversal | momentum | mtf | volatility | range
+  isEnabled: boolean('is_enabled').notNull().default(true),
+  minConfluenceScore: integer('min_confluence_score').notNull().default(65),
+  minRiskReward: numeric('min_risk_reward', { precision: 6, scale: 2 }).notNull().default('1.50'),
+  maxVolatilityAtrPct: numeric('max_volatility_atr_pct', { precision: 6, scale: 2 }).notNull().default('3.50'),
+  configJson: jsonb('config_json').$type<Record<string, unknown>>().notNull().default({}),
+  backtestPassed: boolean('backtest_passed').notNull().default(false),
+  forwardTestPassed: boolean('forward_test_passed').notNull().default(false),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const marketScannerResults = pgTable(
+  'market_scanner_results',
+  {
+    id: serial('id').primaryKey(),
+    symbol: text('symbol').notNull(),
+    timeframe: text('timeframe').notNull(),
+    setupType: text('setup_type').notNull(), // ema_crossover | rsi_overbought | rsi_oversold | sr_breakout | volatility_expansion | volatility_compression | trend_reversal | mtf_alignment
+    direction: text('direction').notNull(), // BULLISH | BEARISH | NEUTRAL
+    strengthScore: integer('strength_score').notNull().default(50),
+    price: numeric('price', { precision: 18, scale: 6 }),
+    summary: text('summary').notNull(),
+    indicatorsJson: jsonb('indicators_json').$type<Record<string, unknown>>().notNull().default({}),
+    scannedAt: timestamp('scanned_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index('scanner_results_sym_tf_idx').on(table.symbol, table.timeframe)]
+);
+
+export const marketAlerts = pgTable(
+  'market_alerts',
+  {
+    id: serial('id').primaryKey(),
+    userId: integer('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    symbol: text('symbol').notNull(),
+    conditionType: text('condition_type').notNull(), // price_above | price_below | scanner_setup | rsi_extreme
+    targetValue: numeric('target_value', { precision: 18, scale: 6 }),
+    isActive: boolean('is_active').notNull().default(true),
+    triggeredAt: timestamp('triggered_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index('market_alerts_user_idx').on(table.userId)]
+);
+
+// 15. Strategy Backtesting
+export const backtestRuns = pgTable('backtest_runs', {
+  id: serial('id').primaryKey(),
+  strategyCode: text('strategy_code').notNull(),
+  symbol: text('symbol').notNull(),
+  timeframe: text('timeframe').notNull(),
+  startDate: text('start_date').notNull(),
+  endDate: text('end_date').notNull(),
+  initialCapital: numeric('initial_capital', { precision: 18, scale: 2 }).notNull().default('10000.00'),
+  riskPerTradePct: numeric('risk_per_trade_pct', { precision: 6, scale: 2 }).notNull().default('1.00'),
+  spreadPips: numeric('spread_pips', { precision: 8, scale: 2 }).notNull().default('1.50'),
+  commissionPerLot: numeric('commission_per_lot', { precision: 8, scale: 2 }).notNull().default('7.00'),
+  slippagePips: numeric('slippage_pips', { precision: 8, scale: 2 }).notNull().default('0.30'),
+  inSampleRatioPct: integer('in_sample_ratio_pct').notNull().default(70),
+  paramsJson: jsonb('params_json').$type<Record<string, unknown>>().notNull().default({}),
+  metricsJson: jsonb('metrics_json').$type<Record<string, unknown>>().notNull().default({}),
+  equityCurveJson: jsonb('equity_curve_json').$type<Array<{ time: string; balance: number; drawdownPct: number }>>().notNull().default([]),
+  createdByAdminId: integer('created_by_admin_id'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const backtestTrades = pgTable(
+  'backtest_trades',
+  {
+    id: serial('id').primaryKey(),
+    backtestRunId: integer('backtest_run_id')
+      .notNull()
+      .references(() => backtestRuns.id, { onDelete: 'cascade' }),
+    tradeIndex: integer('trade_index').notNull(),
+    direction: text('direction').notNull(),
+    entryTime: text('entry_time').notNull(),
+    exitTime: text('exit_time').notNull(),
+    entryPrice: numeric('entry_price', { precision: 18, scale: 6 }).notNull(),
+    stopLoss: numeric('stop_loss', { precision: 18, scale: 6 }).notNull(),
+    takeProfit: numeric('take_profit', { precision: 18, scale: 6 }).notNull(),
+    exitPrice: numeric('exit_price', { precision: 18, scale: 6 }).notNull(),
+    outcome: text('outcome').notNull(), // win | loss | expired
+    rMultiple: numeric('r_multiple', { precision: 10, scale: 4 }).notNull(),
+    pnlUsd: numeric('pnl_usd', { precision: 18, scale: 2 }).notNull(),
+    balanceAfter: numeric('balance_after', { precision: 18, scale: 2 }).notNull(),
+    sampleSplit: text('sample_split').notNull().default('in_sample'), // in_sample | out_of_sample
+  },
+  (table) => [index('backtest_trades_run_idx').on(table.backtestRunId)]
+);
+
+// 16. AI Analysis & News Intelligence
+export const aiAnalysisRecords = pgTable(
+  'ai_analysis_records',
+  {
+    id: serial('id').primaryKey(),
+    scope: text('scope').notNull(), // market_daily | market_weekly | signal | news | journal
+    referenceKey: text('reference_key').notNull(),
+    userId: integer('user_id').references(() => users.id, { onDelete: 'cascade' }),
+    language: text('language').notNull().default('id'),
+    provider: text('provider').notNull().default('rule_based'),
+    model: text('model').notNull().default('deterministic'),
+    isAiGenerated: boolean('is_ai_generated').notNull().default(false),
+    fallbackRuleBased: boolean('fallback_rule_based').notNull().default(true),
+    title: text('title').notNull(),
+    summary: text('summary').notNull(),
+    structuredJson: jsonb('structured_json').$type<Record<string, unknown>>().notNull().default({}),
+    riskDisclosure: text('risk_disclosure').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index('ai_analysis_scope_ref_idx').on(table.scope, table.referenceKey)]
+);
+
+export const aiUsageLogs = pgTable(
+  'ai_usage_logs',
+  {
+    id: serial('id').primaryKey(),
+    userId: integer('user_id').references(() => users.id, { onDelete: 'set null' }),
+    scope: text('scope').notNull(),
+    provider: text('provider').notNull(),
+    model: text('model').notNull(),
+    status: text('status').notNull(), // success | fallback | error | rate_limited
+    promptTokens: integer('prompt_tokens').notNull().default(0),
+    completionTokens: integer('completion_tokens').notNull().default(0),
+    latencyMs: integer('latency_ms').notNull().default(0),
+    errorMessage: text('error_message'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index('ai_usage_logs_created_idx').on(table.createdAt)]
+);
+
+// 17. Smart Trading Journal & Risk Guardian
+export const tradingJournalEntries = pgTable(
+  'trading_journal_entries',
+  {
+    id: serial('id').primaryKey(),
+    userId: integer('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    tradingAccountId: integer('trading_account_id').references(() => tradingAccounts.id, { onDelete: 'set null' }),
+    externalTicket: text('external_ticket'),
+    symbol: text('symbol').notNull(),
+    direction: text('direction').notNull(), // BUY | SELL
+    lotSize: numeric('lot_size', { precision: 12, scale: 4 }).notNull(),
+    entryPrice: numeric('entry_price', { precision: 18, scale: 6 }).notNull(),
+    exitPrice: numeric('exit_price', { precision: 18, scale: 6 }),
+    stopLoss: numeric('stop_loss', { precision: 18, scale: 6 }),
+    takeProfit: numeric('take_profit', { precision: 18, scale: 6 }),
+    openTime: timestamp('open_time', { withTimezone: true }).notNull().defaultNow(),
+    closeTime: timestamp('close_time', { withTimezone: true }),
+    commissionUsd: numeric('commission_usd', { precision: 14, scale: 4 }).notNull().default('0.0000'),
+    swapUsd: numeric('swap_usd', { precision: 14, scale: 4 }).notNull().default('0.0000'),
+    pnlUsd: numeric('pnl_usd', { precision: 14, scale: 4 }).notNull().default('0.0000'),
+    rMultiple: numeric('r_multiple', { precision: 10, scale: 4 }),
+    strategyTag: text('strategy_tag').notNull().default('Discretionary'),
+    sessionTag: text('session_tag').notNull().default('London'), // Asia | London | New York | Overlap
+    emotionsTag: text('emotions_tag').notNull().default('Calm'),
+    notes: text('notes').notNull().default(''),
+    lessonsLearned: text('lessons_learned').notNull().default(''),
+    mistakesTag: text('mistakes_tag'),
+    screenshotBase64: text('screenshot_base64'),
+    followedPlan: boolean('followed_plan').notNull().default(true),
+    aiReviewJson: jsonb('ai_review_json').$type<Record<string, unknown>>(),
+    source: text('source').notNull().default('manual'), // manual | mt_import
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index('journal_user_idx').on(table.userId),
+    index('journal_user_ticket_idx').on(table.userId, table.externalTicket),
+  ]
+);
+
+export const tradingJournalImports = pgTable(
+  'trading_journal_imports',
+  {
+    id: serial('id').primaryKey(),
+    userId: integer('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    fileName: text('file_name').notNull(),
+    format: text('format').notNull(), // csv | xlsx | mt_html
+    totalRows: integer('total_rows').notNull().default(0),
+    importedRows: integer('imported_rows').notNull().default(0),
+    skippedDuplicates: integer('skipped_duplicates').notNull().default(0),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index('journal_imports_user_idx').on(table.userId)]
+);
+
+export const userRiskSettings = pgTable('user_risk_settings', {
+  userId: integer('user_id')
+    .primaryKey()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  accountEquityUsd: numeric('account_equity_usd', { precision: 18, scale: 2 }).notNull().default('1000.00'),
+  maxRiskPerTradePct: numeric('max_risk_per_trade_pct', { precision: 6, scale: 2 }).notNull().default('2.00'),
+  maxDailyLossPct: numeric('max_daily_loss_pct', { precision: 6, scale: 2 }).notNull().default('5.00'),
+  maxWeeklyLossPct: numeric('max_weekly_loss_pct', { precision: 6, scale: 2 }).notNull().default('10.00'),
+  maxDailyTrades: integer('max_daily_trades').notNull().default(6),
+  pauseOnLossStreak: integer('pause_on_loss_streak').notNull().default(3),
+  avoidHighImpactNews: boolean('avoid_high_impact_news').notNull().default(true),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const riskAlerts = pgTable(
+  'risk_alerts',
+  {
+    id: serial('id').primaryKey(),
+    userId: integer('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    ruleCode: text('rule_code').notNull(),
+    severity: text('severity').notNull().default('warning'), // info | warning | critical
+    title: text('title').notNull(),
+    message: text('message').notNull(),
+    isAcknowledged: boolean('is_acknowledged').notNull().default(false),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index('risk_alerts_user_idx').on(table.userId)]
+);
+
+// 18. Achievements, Educational Quizzes, VIP Telegram Communities & Notification Queue
+export const achievements = pgTable('achievements', {
+  id: serial('id').primaryKey(),
+  code: text('code').notNull().unique(),
+  titleId: text('title_id').notNull(),
+  titleEn: text('title_en').notNull(),
+  descriptionId: text('description_id').notNull(),
+  descriptionEn: text('description_en').notNull(),
+  badgeIcon: text('badge_icon').notNull().default('award'),
+  badgeColor: text('badge_color').notNull().default('#D4AF37'),
+  category: text('category').notNull().default('milestone'),
+  criteriaJson: jsonb('criteria_json').$type<Record<string, unknown>>().notNull().default({}),
+  pointsReward: integer('points_reward').notNull().default(50),
+  isActive: boolean('is_active').notNull().default(true),
+  sortOrder: integer('sort_order').notNull().default(1),
+});
+
+export const userAchievements = pgTable(
+  'user_achievements',
+  {
+    id: serial('id').primaryKey(),
+    userId: integer('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    achievementId: integer('achievement_id')
+      .notNull()
+      .references(() => achievements.id, { onDelete: 'cascade' }),
+    unlockedAt: timestamp('unlocked_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [uniqueIndex('user_achievements_uniq').on(table.userId, table.achievementId)]
+);
+
+export interface QuizQuestion {
+  id: string;
+  questionId: string;
+  questionEn: string;
+  optionsId: string[];
+  optionsEn: string[];
+  correctIndex: number;
+}
+
+export const educationalQuizzes = pgTable('educational_quizzes', {
+  id: serial('id').primaryKey(),
+  articleId: integer('article_id').references(() => articles.id, { onDelete: 'set null' }),
+  slug: text('slug').notNull().unique(),
+  titleId: text('title_id').notNull(),
+  titleEn: text('title_en').notNull(),
+  questionsJson: jsonb('questions_json').$type<QuizQuestion[]>().notNull().default([]),
+  passingScorePct: integer('passing_score_pct').notNull().default(70),
+  rewardPoints: integer('reward_points').notNull().default(100),
+  minMembershipTier: text('min_membership_tier').notNull().default('bronze'),
+  isActive: boolean('is_active').notNull().default(true),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const userQuizAttempts = pgTable(
+  'user_quiz_attempts',
+  {
+    id: serial('id').primaryKey(),
+    userId: integer('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    quizId: integer('quiz_id')
+      .notNull()
+      .references(() => educationalQuizzes.id, { onDelete: 'cascade' }),
+    scorePct: integer('score_pct').notNull(),
+    passed: boolean('passed').notNull().default(false),
+    pointsAwarded: integer('points_awarded').notNull().default(0),
+    answersJson: jsonb('answers_json').$type<number[]>().notNull().default([]),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index('user_quiz_attempts_user_idx').on(table.userId, table.quizId)]
+);
+
+export const telegramCommunities = pgTable('telegram_communities', {
+  id: serial('id').primaryKey(),
+  code: text('code').notNull().unique(), // public | vip_signals | gold | platinum | diamond | education
+  name: text('name').notNull(),
+  communityType: text('community_type').notNull(),
+  chatId: text('chat_id').notNull().default(''),
+  minMembershipTier: text('min_membership_tier').notNull().default('bronze'),
+  inviteLinkCache: text('invite_link_cache'),
+  descriptionId: text('description_id').notNull().default(''),
+  descriptionEn: text('description_en').notNull().default(''),
+  isActive: boolean('is_active').notNull().default(true),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const communityAccessRecords = pgTable(
+  'community_access_records',
+  {
+    id: serial('id').primaryKey(),
+    userId: integer('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    communityId: integer('community_id')
+      .notNull()
+      .references(() => telegramCommunities.id, { onDelete: 'cascade' }),
+    inviteLink: text('invite_link'),
+    inviteExpiresAt: timestamp('invite_expires_at', { withTimezone: true }),
+    status: text('status').notNull().default('eligible'), // eligible | invited | approved | active | revoked | declined
+    lastCheckedAt: timestamp('last_checked_at', { withTimezone: true }).notNull().defaultNow(),
+    notes: text('notes'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [uniqueIndex('community_access_user_comm_uniq').on(table.userId, table.communityId)]
+);
+
+export const notificationQueue = pgTable(
+  'notification_queue',
+  {
+    id: serial('id').primaryKey(),
+    userId: integer('user_id').references(() => users.id, { onDelete: 'cascade' }),
+    chatId: text('chat_id'),
+    category: text('category').notNull(), // signal | news | check_in | membership | withdrawal | announcement | risk
+    title: text('title').notNull(),
+    body: text('body').notNull(),
+    payloadJson: jsonb('payload_json').$type<Record<string, unknown>>().default({}),
+    status: text('status').notNull().default('pending'), // pending | sent | failed | skipped
+    attempts: integer('attempts').notNull().default(0),
+    maxAttempts: integer('max_attempts').notNull().default(3),
+    nextRetryAt: timestamp('next_retry_at', { withTimezone: true }),
+    lastError: text('last_error'),
+    idempotencyKey: text('idempotency_key').notNull().unique(),
+    sentAt: timestamp('sent_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index('notification_queue_status_idx').on(table.status)]
+);
+

@@ -4,6 +4,7 @@ import { db } from '../../db/index.ts';
 import { adminUsers, userSessions, users } from '../../db/schema.ts';
 import { hashToken, verifySessionToken } from '../utils/crypto.ts';
 import { LedgerError } from '../services/ledger.ts';
+import { getTierRank, getUserEffectiveTier } from '../services/gamification.ts';
 
 export interface AuthenticatedRequest extends Request {
   user?: typeof users.$inferSelect;
@@ -100,6 +101,48 @@ export function requireAdminRole(allowedRoles: string[]) {
   };
 }
 
+export function requireMembershipTier(minTier: 'bronze' | 'silver' | 'gold' | 'platinum' | 'diamond') {
+  return async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      if (!req.user) {
+        return res.status(401).json({ error: 'Authentication required' });
+      }
+      const eff = await getUserEffectiveTier(db, req.user.id);
+      if (eff.rank < getTierRank(minTier)) {
+        return res.status(403).json({
+          error: `Feature requires ${minTier.toUpperCase()} VIP membership or higher`,
+          requiredTier: minTier,
+          currentTier: eff.tier,
+        });
+      }
+      next();
+    } catch (err) {
+      next(err);
+    }
+  };
+}
+
+export function requireMembershipFeature(featureKey: string) {
+  return async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      if (!req.user) {
+        return res.status(401).json({ error: 'Authentication required' });
+      }
+      const eff = await getUserEffectiveTier(db, req.user.id);
+      if (!eff.features[featureKey]) {
+        return res.status(403).json({
+          error: `Your current membership (${eff.tier.toUpperCase()}) does not include access to ${featureKey}`,
+          requiredFeature: featureKey,
+          currentTier: eff.tier,
+        });
+      }
+      next();
+    } catch (err) {
+      next(err);
+    }
+  };
+}
+
 export function apiErrorHandler(err: unknown, _req: Request, res: Response, _next: NextFunction) {
   if (err instanceof LedgerError) {
     return res.status(err.statusCode).json({ error: err.message });
@@ -107,6 +150,16 @@ export function apiErrorHandler(err: unknown, _req: Request, res: Response, _nex
   if (err && typeof err === 'object' && 'name' in err && err.name === 'ZodError') {
     return res.status(400).json({ error: 'Validation error', details: (err as { issues?: unknown }).issues });
   }
+  if (
+    err &&
+    typeof err === 'object' &&
+    'statusCode' in err &&
+    typeof (err as { statusCode?: unknown }).statusCode === 'number' &&
+    err instanceof Error
+  ) {
+    return res.status((err as { statusCode: number }).statusCode).json({ error: err.message });
+  }
   console.error('Unhandled API error:', err);
   return res.status(500).json({ error: 'Internal server error' });
 }
+

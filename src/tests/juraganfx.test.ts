@@ -10,10 +10,18 @@ process.env.TELEGRAM_BOT_TOKEN = '123456:TEST_BOT_TOKEN_FOR_VERIFICATION';
 import { bootstrapDatabase } from '../db/bootstrap.ts';
 import { closeDatabase, db } from '../db/index.ts';
 import {
+  aiUsageLogs,
+  appSettings,
+  articles,
   brokerCommissions,
   brokers,
+  educationalQuizzes,
+  marketCandles,
+  membershipHistory,
   memberships,
+  notificationQueue,
   rewardStoreItems,
+  telegramCommunities,
   tradingAccounts,
   tradingSignals,
   users,
@@ -21,21 +29,37 @@ import {
 } from '../db/schema.ts';
 import { eq } from 'drizzle-orm';
 import { createExpressApp } from '../server/app.ts';
+import { generateMarketOutlook, generateNewsBriefingAnalysis } from '../server/services/aiAnalysis.ts';
+import { simulateStrategyBacktest } from '../server/services/backtester.ts';
 import { commitPartnerReportImport } from '../server/services/brokers/importService.ts';
 import { processVerifiedBrokerCommission } from '../server/services/cashbackEngine.ts';
+import { getCommunitiesForUser } from '../server/services/community.ts';
 import {
+  cancelAndRefundRedemption,
   claimMissionReward,
+  completeArticleReading,
   getActiveCashbackBoosterPct,
   getRewardsOverview,
   getUserVipSummary,
   hasActiveVipSignalAccess,
   performDailyCheckin,
   redeemStoreItem,
+  runMembershipAndRewardLifecycle,
+  submitEducationalQuiz,
   syncUserVipTier,
   trackShareMission,
 } from '../server/services/gamification.ts';
+import { computeIndicatorSnapshot, OhlcvBar } from '../server/services/indicators.ts';
 import { submitWithdrawalRequest, transitionWithdrawalStatus } from '../server/services/ledger.ts';
-import { upsertTelegramUser, verifyTelegramInitData } from '../server/services/telegram.ts';
+import { evaluateStrategyModule, validateSignalCandidate } from '../server/services/signalEngine.ts';
+import { evaluateSignalLifecycleTick } from '../server/services/signalMonitor.ts';
+import { enqueueNotification, processNotificationQueue, upsertTelegramUser, verifyTelegramInitData } from '../server/services/telegram.ts';
+import {
+  createJournalEntry,
+  getAndEvaluateRiskGuardian,
+  getUserJournalDashboard,
+  parseAndImportJournalFile,
+} from '../server/services/tradingJournal.ts';
 import { addDec, cmpDec, pctDec, subDec } from '../server/utils/decimal.ts';
 
 function buildSignedInitData(userObj: Record<string, unknown>, botToken: string, authDateOffsetSec = 0, startParam?: string) {
@@ -395,9 +419,9 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
     }
   });
 
-  it('auto-upgrades VIP across 4 tiers (Bronze -> Silver -> Gold -> Platinum) and respects manual admin override', async () => {
+  it('auto-upgrades VIP across 5 tiers (Bronze -> Silver -> Gold -> Platinum -> Diamond) and respects manual admin override', async () => {
     const activeTiers = await db.select().from(memberships).where(eq(memberships.isActive, true));
-    expect(activeTiers.map((t) => t.tier).sort()).toEqual(['bronze', 'gold', 'platinum', 'silver']);
+    expect(activeTiers.map((t) => t.tier).sort()).toEqual(['bronze', 'diamond', 'gold', 'platinum', 'silver']);
 
     const { user: vipTrader } = await upsertTelegramUser({
       id: '200001',
@@ -602,14 +626,505 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
     const [walletAfterBoost] = await db.select().from(wallets).where(eq(wallets.userId, gamer.id));
     expect(Number(walletAfterBoost.availableBalance)).toBeCloseTo(78.0, 4);
 
-    // Redeem $2 USD wallet voucher -> $78 + $2 = $80.00
+    // Cash conversion item must be rejected by default when enable_points_cash_conversion is false
+    await expect(redeemStoreItem(gamer.id, usd2.id)).rejects.toThrow();
+
+    // Explicitly enable cash conversion setting & store item as administrator + meet minMembershipTier (Gold) -> redeems $2 to wallet
+    const [goldTier] = await db.select().from(memberships).where(eq(memberships.tier, 'gold'));
+    await db.update(users).set({ membershipId: goldTier.id, vipOverrideManual: true }).where(eq(users.id, gamer.id));
+    await db
+      .update(appSettings)
+      .set({ value: 'true' })
+      .where(eq(appSettings.key, 'enable_points_cash_conversion'));
+    await db
+      .update(rewardStoreItems)
+      .set({ isActive: true })
+      .where(eq(rewardStoreItems.id, usd2.id));
+
     await redeemStoreItem(gamer.id, usd2.id);
     const [walletAfterUsd] = await db.select().from(wallets).where(eq(wallets.userId, gamer.id));
     expect(Number(walletAfterUsd.availableBalance)).toBeCloseTo(80.0, 4);
 
+    // Restore non-cash default for subsequent tests
+    await db
+      .update(appSettings)
+      .set({ value: 'false' })
+      .where(eq(appSettings.key, 'enable_points_cash_conversion'));
+    await db
+      .update(rewardStoreItems)
+      .set({ isActive: false })
+      .where(eq(rewardStoreItems.id, usd2.id));
+
     const rewardsState = await getRewardsOverview(db, gamer.id);
     expect(rewardsState.activeBoosters.length).toBeGreaterThanOrEqual(2);
     expect(rewardsState.recentRedemptions.length).toBe(3);
+  });
+
+  it('enforces Diamond VIP rules, membership expiration downgrade, membership_history, and backend 403 permission gates', async () => {
+    const { user: bronzeUser } = await upsertTelegramUser({
+      id: '300001',
+      first_name: 'BronzeGate',
+      username: 'bronze_gate',
+    });
+    const { user: diamondUser } = await upsertTelegramUser({
+      id: '300002',
+      first_name: 'DiamondVip',
+      username: 'diamond_vip',
+    });
+
+    const [diamondTier] = await db.select().from(memberships).where(eq(memberships.tier, 'diamond'));
+    const [bronzeTier] = await db.select().from(memberships).where(eq(memberships.tier, 'bronze'));
+    expect(diamondTier).toBeTruthy();
+
+    // Grant expired temporary Diamond override -> runMembershipAndRewardLifecycle downgrades to Bronze & logs membership_history
+    await db
+      .update(users)
+      .set({
+        membershipId: diamondTier.id,
+        vipOverrideManual: true,
+        membershipExpiresAt: new Date(Date.now() - 60_000),
+      })
+      .where(eq(users.id, bronzeUser.id));
+
+    await runMembershipAndRewardLifecycle();
+    const [afterExp] = await db.select().from(users).where(eq(users.id, bronzeUser.id));
+    expect(afterExp.membershipId).toBe(bronzeTier.id);
+
+    const histRows = await db.select().from(membershipHistory).where(eq(membershipHistory.userId, bronzeUser.id));
+    expect(histRows.length).toBeGreaterThanOrEqual(1);
+
+    // Grant permanent Diamond override to diamondUser
+    await db
+      .update(users)
+      .set({
+        membershipId: diamondTier.id,
+        vipOverrideManual: true,
+        membershipExpiresAt: null,
+      })
+      .where(eq(users.id, diamondUser.id));
+
+    const app = createExpressApp();
+    const server = await new Promise<import('node:http').Server>((resolve) => {
+      const s = app.listen(0, '127.0.0.1', () => resolve(s));
+    });
+    try {
+      const addr = server.address() as { port: number };
+      const baseUrl = `http://127.0.0.1:${addr.port}`;
+
+      const bronzeAuth = await fetch(`${baseUrl}/api/auth/telegram`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          initData: buildSignedInitData(
+            { id: 300001, first_name: 'BronzeGate', username: 'bronze_gate' },
+            process.env.TELEGRAM_BOT_TOKEN!
+          ),
+        }),
+      }).then((r) => r.json() as Promise<{ token: string }>);
+
+      const diamondAuth = await fetch(`${baseUrl}/api/auth/telegram`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          initData: buildSignedInitData(
+            { id: 300002, first_name: 'DiamondVip', username: 'diamond_vip' },
+            process.env.TELEGRAM_BOT_TOKEN!
+          ),
+        }),
+      }).then((r) => r.json() as Promise<{ token: string }>);
+
+      // Bronze user must receive HTTP 403 on Gold+ scanner and Platinum+ Smart Journal
+      const bronzeScanner = await fetch(`${baseUrl}/api/scanner`, {
+        headers: { Authorization: `Bearer ${bronzeAuth.token}` },
+      });
+      expect(bronzeScanner.status).toBe(403);
+
+      const bronzeJournal = await fetch(`${baseUrl}/api/journal`, {
+        headers: { Authorization: `Bearer ${bronzeAuth.token}` },
+      });
+      expect(bronzeJournal.status).toBe(403);
+
+      // Diamond VIP user gets 200 on both scanner and Smart Journal
+      const diamondScanner = await fetch(`${baseUrl}/api/scanner`, {
+        headers: { Authorization: `Bearer ${diamondAuth.token}` },
+      });
+      expect(diamondScanner.status).toBe(200);
+
+      const diamondJournal = await fetch(`${baseUrl}/api/journal`, {
+        headers: { Authorization: `Bearer ${diamondAuth.token}` },
+      });
+      expect(diamondJournal.status).toBe(200);
+    } finally {
+      await new Promise<void>((resolve, reject) => server.close((e) => (e ? reject(e) : resolve())));
+    }
+  });
+
+  it('computes technical indicators, enforces NO_TRADE when invalid, evaluates lifecycle MFE/MAE & outcome_uncertain, and exports performance CSV', async () => {
+    // Insufficient bars -> null snapshot
+    expect(computeIndicatorSnapshot([])).toBeNull();
+
+    // Generate trending synthetic bars for mathematical validation
+    const baseTime = Math.floor(Date.now() / 1000) - 250 * 3600;
+    const trendingBars: OhlcvBar[] = Array.from({ length: 220 }, (_, i) => {
+      const open = 2000 + i * 1.4 + Math.sin(i * 0.25) * 0.8;
+      const close = open + 1.1;
+      return {
+        time: baseTime + i * 3600,
+        open,
+        high: close + 0.9,
+        low: open - 0.7,
+        close,
+        volume: 1000 + i * 5,
+      };
+    });
+
+    const snap = computeIndicatorSnapshot(trendingBars)!;
+    expect(snap).not.toBeNull();
+    expect(snap.ema9!).toBeGreaterThan(snap.ema20!);
+    expect(snap.ema20!).toBeGreaterThan(snap.ema50!);
+    expect(snap.rsi14!).toBeGreaterThan(50);
+    expect(snap.atr14!).toBeGreaterThan(0);
+
+    // Strict NO_TRADE when market is flat/ranging
+    const flatBars: OhlcvBar[] = Array.from({ length: 80 }, (_, i) => ({
+      time: baseTime + i * 3600,
+      open: 1.1,
+      high: 1.1002,
+      low: 1.0998,
+      close: 1.1,
+      volume: 100,
+    }));
+    const flatSnap = computeIndicatorSnapshot(flatBars)!;
+    const flatEval = evaluateStrategyModule('trend_following', flatBars, flatSnap, null, 5);
+    expect(flatEval.decision).toBe('NO_TRADE');
+
+    // Validation catches high-impact news blackout
+    const candidate = evaluateStrategyModule('trend_following', trendingBars, snap, 'bullish', 2);
+    const blocked = validateSignalCandidate({
+      candidate: candidate.decision === 'NO_TRADE' ? {
+        ...candidate,
+        decision: 'BUY',
+        entryMin: 2300,
+        entryMax: 2302,
+        stopLoss: 2290,
+        tp1: 2325,
+        tp2: 2340,
+        tp3: 2360,
+        riskReward: 2.5,
+        scoreBreakdown: { trendScore: 25, momentumScore: 20, structureScore: 20, volatilityScore: 10, candlestickScore: 5 },
+      } : candidate,
+      snap,
+      bars: trendingBars,
+      timeframe: 'H1',
+      sessionRule: '24_7',
+      spreadTypicalPips: 1.5,
+      pipSize: 0.01,
+      minRiskReward: 1.5,
+      minConfluenceScore: 60,
+      maxVolatilityAtrPct: 5,
+      hasActiveDuplicate: false,
+      upcomingHighImpactEventTitle: 'US Non-Farm Payrolls',
+      now: new Date(trendingBars[trendingBars.length - 1].time * 1000 + 60_000),
+    });
+    expect(blocked.passed).toBe(false);
+    expect(blocked.reasons.some((r) => r.includes('High-impact'))).toBe(true);
+
+    // Lifecycle monitor: outcome_uncertain when both SL & TP1 hit in a single OHLC bar
+    const sigTime = new Date(Date.now() - 3600_000);
+    const [ambigSignal] = await db
+      .insert(tradingSignals)
+      .values({
+        instrument: 'EUR/USD',
+        direction: 'BUY',
+        timeframe: 'M15',
+        entryRange: '1.10000 - 1.10050',
+        entryMin: '1.100000',
+        entryMax: '1.100500',
+        stopLoss: '1.09500',
+        stopLossNum: '1.095000',
+        tp1: '1.10500',
+        tp1Num: '1.105000',
+        analysis: 'Lifecycle ambiguity verification',
+        status: 'active',
+        approvalStatus: 'approved',
+        publishedAt: sigTime,
+      })
+      .returning();
+
+    await db.insert(marketCandles).values({
+      symbol: 'EUR/USD',
+      timeframe: 'M15',
+      openTime: new Date(sigTime.getTime() + 60_000),
+      open: '1.100200',
+      high: '1.107000',
+      low: '1.093000',
+      close: '1.101000',
+      isClosed: true,
+      source: 'test_fixture',
+    });
+
+    await evaluateSignalLifecycleTick();
+    const [updatedAmbig] = await db.select().from(tradingSignals).where(eq(tradingSignals.id, ambigSignal.id));
+    expect(updatedAmbig.status).toBe('outcome_uncertain');
+
+    // Verify CSV performance export endpoint
+    const app = createExpressApp();
+    const server = await new Promise<import('node:http').Server>((resolve) => {
+      const s = app.listen(0, '127.0.0.1', () => resolve(s));
+    });
+    try {
+      const addr = server.address() as { port: number };
+      const authRes = await fetch(`http://127.0.0.1:${addr.port}/api/auth/telegram`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          initData: buildSignedInitData(
+            { id: 300002, first_name: 'DiamondVip', username: 'diamond_vip' },
+            process.env.TELEGRAM_BOT_TOKEN!
+          ),
+        }),
+      }).then((r) => r.json() as Promise<{ token: string }>);
+
+      const csvRes = await fetch(`http://127.0.0.1:${addr.port}/api/signals/performance?format=csv`, {
+        headers: { Authorization: `Bearer ${authRes.token}` },
+      });
+      expect(csvRes.status).toBe(200);
+      expect(csvRes.headers.get('content-type')).toContain('text/csv');
+      const csvText = await csvRes.text();
+      expect(csvText).toContain('Instrument');
+    } finally {
+      await new Promise<void>((resolve, reject) => server.close((e) => (e ? reject(e) : resolve())));
+    }
+  });
+
+  it('runs zero-lookahead walk-forward backtester applying spread, commission, and slippage costs', () => {
+    const startSec = Math.floor(Date.now() / 1000) - 180 * 3600;
+    const bars: OhlcvBar[] = Array.from({ length: 160 }, (_, i) => {
+      const wave = i < 90 ? 1.1 + i * 0.0007 : 1.163 - (i - 90) * 0.0005;
+      return {
+        time: startSec + i * 3600,
+        open: wave,
+        high: wave + 0.0018,
+        low: wave - 0.0012,
+        close: wave + 0.0005,
+        volume: 500,
+      };
+    });
+
+    const res = simulateStrategyBacktest({
+      bars,
+      strategyCode: 'trend_following',
+      decimals: 5,
+      pipSize: 0.0001,
+      contractSize: 100000,
+      initialCapital: 10000,
+      riskPerTradePct: 1,
+      spreadPips: 1.5,
+      commissionPerLot: 7,
+      slippagePips: 0.3,
+      inSampleRatioPct: 70,
+    });
+
+    expect(res.metrics.initialCapital).toBe(10000);
+    expect(res.metrics.inSample).toBeDefined();
+    expect(res.metrics.outOfSample).toBeDefined();
+    expect(res.metrics.disclaimer).toContain('does not guarantee');
+    expect(res.equityCurve.length).toBeGreaterThanOrEqual(1);
+  });
+
+  it('falls back deterministically for AI analysis with risk disclosure and logs ai_usage_logs', async () => {
+    const prevGem = process.env.GEMINI_API_KEY;
+    const prevOpen = process.env.OPENAI_API_KEY;
+    delete process.env.GEMINI_API_KEY;
+    delete process.env.OPENAI_API_KEY;
+
+    try {
+      const outlook = await generateMarketOutlook({
+        userId: null,
+        language: 'en',
+        instrumentsSummary: [
+          { symbol: 'XAU/USD', price: '2650.00', trend: 'bullish', rsi14: 61.5 },
+        ],
+        upcomingEvents: [
+          { title: 'US CPI YoY', currency: 'USD', impact: 'high', eventTime: new Date().toISOString() },
+        ],
+      });
+
+      expect(outlook.isAiGenerated).toBe(false);
+      expect(outlook.fallbackRuleBased).toBe(true);
+      expect(outlook.provider).toBe('rule_based');
+      expect(outlook.riskDisclosure).toContain('Risk Disclosure');
+
+      const newsBrief = await generateNewsBriefingAnalysis({
+        userId: null,
+        language: 'id',
+        events: [
+          {
+            title: 'FOMC Rate Decision',
+            currency: 'USD',
+            impact: 'high',
+            eventTime: new Date().toISOString(),
+            forecastValue: '4.50%',
+            previousValue: '4.75%',
+            actualValue: null,
+          },
+        ],
+      });
+      expect(newsBrief.fallbackRuleBased).toBe(true);
+      expect(newsBrief.riskDisclosure).toContain('Catatan Kepatuhan');
+
+      const logs = await db.select().from(aiUsageLogs);
+      expect(logs.some((l) => l.status === 'fallback')).toBe(true);
+    } finally {
+      if (prevGem) process.env.GEMINI_API_KEY = prevGem;
+      if (prevOpen) process.env.OPENAI_API_KEY = prevOpen;
+    }
+  });
+
+  it('supports Smart Journal creation, CSV/MT4 import with ticket deduplication, and Risk Guardian breach warnings', async () => {
+    const { user: jTrader } = await upsertTelegramUser({
+      id: '300003',
+      first_name: 'JournalPro',
+      username: 'journal_pro',
+    });
+
+    await createJournalEntry(jTrader.id, {
+      symbol: 'XAU/USD',
+      direction: 'BUY',
+      lotSize: 0.2,
+      entryPrice: 2640,
+      exitPrice: 2630,
+      stopLoss: 2630,
+      takeProfit: 2660,
+      pnlUsd: -200,
+      sessionTag: 'New York',
+      emotionsTag: 'Revenge',
+      followedPlan: false,
+    });
+
+    const mtCsv = [
+      'Ticket,Symbol,Type,Volume,Open Price,Close Price,Profit,Commission,Swap',
+      'MT-9001,EUR/USD,buy,0.10,1.08000,1.08400,40.00,-0.70,0.00',
+      'MT-9002,GBP/USD,sell,0.10,1.26000,1.26500,-50.00,-0.70,0.00',
+    ].join('\n');
+
+    const imp1 = await parseAndImportJournalFile(jTrader.id, 'mt5-statement.csv', Buffer.from(mtCsv, 'utf8'));
+    expect(imp1.importedRows).toBe(2);
+    expect(imp1.skippedDuplicates).toBe(0);
+
+    // Re-importing same file deduplicates all rows by ticket
+    const imp2 = await parseAndImportJournalFile(jTrader.id, 'mt5-statement.csv', Buffer.from(mtCsv, 'utf8'));
+    expect(imp2.importedRows).toBe(0);
+    expect(imp2.skippedDuplicates).toBe(2);
+
+    const dash = await getUserJournalDashboard(jTrader.id);
+    expect(dash.entries.length).toBe(3);
+
+    // Equity is default $1000; net daily loss exceeds 5% ($210 lost today -> 21% drawdown)
+    const guardian = await getAndEvaluateRiskGuardian(jTrader.id);
+    expect(guardian.activeWarnings.some((w) => w.ruleCode === 'daily_loss_limit')).toBe(true);
+    expect(guardian.unavailableChecks.length).toBeGreaterThanOrEqual(1);
+  });
+
+  it('awards educational quiz & article points, decrements stock atomically, and enforces single-refund cancellation', async () => {
+    const { user: student } = await upsertTelegramUser({
+      id: '300004',
+      first_name: 'QuizLearner',
+      username: 'quiz_learner',
+    });
+
+    const [quiz] = await db.select().from(educationalQuizzes).limit(1);
+    expect(quiz).toBeTruthy();
+    const correctAnswers = quiz.questionsJson.map((q) => q.correctIndex);
+
+    const quizRes = await submitEducationalQuiz(student.id, quiz.id, correctAnswers);
+    expect(quizRes.attempt.passed).toBe(true);
+    expect(quizRes.attempt.pointsAwarded).toBe(quiz.rewardPoints);
+
+    // Re-submitting passed quiz does not double-award points
+    const retryRes = await submitEducationalQuiz(student.id, quiz.id, correctAnswers);
+    expect(retryRes.attempt.pointsAwarded).toBe(0);
+
+    const [art] = await db.select().from(articles).limit(1);
+    const artRes1 = await completeArticleReading(student.id, art.id);
+    expect(artRes1.pointsAwarded).toBe(20);
+    const artRes2 = await completeArticleReading(student.id, art.id);
+    expect(artRes2.alreadyCompleted).toBe(true);
+
+    // Create a limited-stock Bronze reward item and test redeem -> stock decrement -> single refund
+    const [limitedItem] = await db
+      .insert(rewardStoreItems)
+      .values({
+        code: 'test_limited_ebook',
+        category: 'education',
+        titleId: 'Ebook Terbatas Test',
+        titleEn: 'Limited Test Ebook',
+        descriptionId: 'Panduan terbatas',
+        descriptionEn: 'Limited guide',
+        rewardType: 'educational_resource',
+        pointsCost: 50,
+        valueNumeric: '1',
+        durationDays: 0,
+        stockTotal: 2,
+        stockRemaining: 2,
+        minMembershipTier: 'bronze',
+        isActive: true,
+        sortOrder: 99,
+      })
+      .returning();
+
+    await db
+      .update(users)
+      .set({ rewardPointsBalance: 300, rewardPointsLifetime: 300 })
+      .where(eq(users.id, student.id));
+
+    const red = await redeemStoreItem(student.id, limitedItem.id);
+    const [itemAfterRedeem] = await db.select().from(rewardStoreItems).where(eq(rewardStoreItems.id, limitedItem.id));
+    expect(itemAfterRedeem.stockRemaining).toBe(1);
+
+    // Admin refunds redemption -> points & stock restored; second refund attempt rejected
+    const refunded = await cancelAndRefundRedemption(red.redemption.id, 'Unit test cancellation', 1);
+    expect(refunded.status).toBe('refunded');
+
+    const [userAfterRefund] = await db.select().from(users).where(eq(users.id, student.id));
+    expect(userAfterRefund.rewardPointsBalance).toBe(300);
+
+    const [itemAfterRefund] = await db.select().from(rewardStoreItems).where(eq(rewardStoreItems.id, limitedItem.id));
+    expect(itemAfterRefund.stockRemaining).toBe(2);
+
+    await expect(cancelAndRefundRedemption(red.redemption.id, 'Duplicate refund')).rejects.toThrow();
+  });
+
+  it('evaluates Telegram community eligibility by tier and processes notification queue safely', async () => {
+    const { user: commUser } = await upsertTelegramUser({
+      id: '300005',
+      first_name: 'CommunityCheck',
+      username: 'comm_check',
+    });
+
+    const comms = await getCommunitiesForUser(commUser.id);
+    expect(comms.communities.length).toBeGreaterThanOrEqual(4);
+    const publicGroup = comms.communities.find((c) => c.minMembershipTier === 'bronze');
+    const diamondGroup = comms.communities.find((c) => c.minMembershipTier === 'diamond');
+    expect(publicGroup?.eligible).toBe(true);
+    expect(diamondGroup?.eligible).toBe(false);
+
+    // Enqueue in-app notification & verify queue delivery
+    const queued = await enqueueNotification({
+      userId: commUser.id,
+      channel: 'in_app',
+      category: 'announcement',
+      title: 'Test Queue Delivery',
+      body: 'Queued delivery verification',
+    });
+    expect(queued.status).toBe('pending');
+
+    const procRes = await processNotificationQueue(10);
+    expect(procRes.sent).toBeGreaterThanOrEqual(1);
+
+    const [doneRow] = await db.select().from(notificationQueue).where(eq(notificationQueue.id, queued.id));
+    expect(doneRow.status).toBe('sent');
+    expect(telegramCommunities).toBeDefined();
   });
 
   afterAll(async () => {

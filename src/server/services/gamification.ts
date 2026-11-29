@@ -1,10 +1,15 @@
 import crypto from 'node:crypto';
-import { and, asc, desc, eq, gt, gte, ne } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, gte, like, ne, sql } from 'drizzle-orm';
 import { db } from '../../db/index.ts';
 import {
+  achievements,
+  appSettings,
   auditLogs,
+  bookmarks,
   cashbackTransactions,
   dailyCheckins,
+  educationalQuizzes,
+  membershipHistory,
   memberships,
   missions,
   notifications,
@@ -13,7 +18,11 @@ import {
   rewardRedemptions,
   rewardStoreItems,
   tradingAccounts,
+  tradingJournalEntries,
+  userAchievements,
   userMissionProgress,
+  userQuizAttempts,
+  userRiskSettings,
   users,
   wallets,
 } from '../../db/schema.ts';
@@ -22,22 +31,34 @@ import { creditWalletAvailableTx, DbOrTx, ensureWalletTx, LedgerError } from './
 
 export const DAILY_CHECKIN_SCHEDULE = [15, 20, 25, 35, 50, 75, 200] as const;
 
-export function getWibTimeContext(now = new Date()) {
-  const wibMs = now.getTime() + 7 * 3600 * 1000;
-  const wib = new Date(wibMs);
-  const year = wib.getUTCFullYear();
-  const month = String(wib.getUTCMonth() + 1).padStart(2, '0');
-  const day = String(wib.getUTCDate()).padStart(2, '0');
+export const TIER_RANK_ORDER: Record<string, number> = {
+  bronze: 1,
+  silver: 2,
+  gold: 3,
+  platinum: 4,
+  diamond: 5,
+};
+
+export function getTierRank(tier: string | null | undefined): number {
+  if (!tier) return 1;
+  return TIER_RANK_ORDER[tier.toLowerCase()] ?? 1;
+}
+
+export function getWibTimeContext(now = new Date(), tzOffsetHours = 7) {
+  const localMs = now.getTime() + tzOffsetHours * 3600 * 1000;
+  const local = new Date(localMs);
+  const year = local.getUTCFullYear();
+  const month = String(local.getUTCMonth() + 1).padStart(2, '0');
+  const day = String(local.getUTCDate()).padStart(2, '0');
   const todayStr = `${year}-${month}-${day}`;
 
-  const yesterday = new Date(wibMs - 24 * 3600 * 1000);
+  const yesterday = new Date(localMs - 24 * 3600 * 1000);
   const yYear = yesterday.getUTCFullYear();
   const yMonth = String(yesterday.getUTCMonth() + 1).padStart(2, '0');
   const yDay = String(yesterday.getUTCDate()).padStart(2, '0');
   const yesterdayStr = `${yYear}-${yMonth}-${yDay}`;
 
-  // ISO week calculation in WIB
-  const tmp = new Date(Date.UTC(wib.getUTCFullYear(), wib.getUTCMonth(), wib.getUTCDate()));
+  const tmp = new Date(Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate()));
   const dayNum = tmp.getUTCDay() || 7;
   tmp.setUTCDate(tmp.getUTCDate() + 4 - dayNum);
   const yearStart = new Date(Date.UTC(tmp.getUTCFullYear(), 0, 1));
@@ -45,17 +66,21 @@ export function getWibTimeContext(now = new Date()) {
   const weekKey = `${tmp.getUTCFullYear()}-W${String(weekNo).padStart(2, '0')}`;
   const monthKey = `${year}-${month}`;
 
-  // Start of current Monday (00:00 WIB -> UTC)
-  const wibDay = wib.getUTCDay() || 7; // 1=Mon .. 7=Sun
-  const mondayWibUtcMs = Date.UTC(wib.getUTCFullYear(), wib.getUTCMonth(), wib.getUTCDate() - (wibDay - 1)) - 7 * 3600 * 1000;
-  const monthStartUtcMs = Date.UTC(wib.getUTCFullYear(), wib.getUTCMonth(), 1) - 7 * 3600 * 1000;
+  const localDay = local.getUTCDay() || 7;
+  const mondayLocalUtcMs =
+    Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate() - (localDay - 1)) -
+    tzOffsetHours * 3600 * 1000;
+  const monthStartUtcMs =
+    Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), 1) - tzOffsetHours * 3600 * 1000;
 
   return {
     todayStr,
     yesterdayStr,
     weekKey,
     monthKey,
-    weekStart: new Date(mondayWibUtcMs),
+    dayOfMonth: local.getUTCDate(),
+    daysInMonth: new Date(Date.UTC(year, local.getUTCMonth() + 1, 0)).getUTCDate(),
+    weekStart: new Date(mondayLocalUtcMs),
     monthStart: new Date(monthStartUtcMs),
   };
 }
@@ -75,11 +100,23 @@ export async function getUserTradingMetrics(tx: DbOrTx, userId: number) {
   const verifiedLotsNum = Number(formatDec(totalLotsUnits));
   const lifetimeCashbackNum = Number(wallet?.lifetimeCashback || '0');
 
+  const accts = await tx.select().from(tradingAccounts).where(eq(tradingAccounts.userId, userId));
+  const verifiedAccountsCount = accts.filter(
+    (a) => a.status === 'verified' && a.partnerNetworkVerified
+  ).length;
+
+  const [userRow] = await tx.select().from(users).where(eq(users.id, userId));
+  const tenureDays = userRow
+    ? Math.max(0, Math.floor((Date.now() - new Date(userRow.createdAt).getTime()) / 86400000))
+    : 0;
+
   return {
     verifiedLotsStr: verifiedLotsNum.toFixed(2),
     verifiedLotsNum,
     lifetimeCashbackStr: lifetimeCashbackNum.toFixed(2),
     lifetimeCashbackNum,
+    verifiedAccountsCount,
+    tenureDays,
   };
 }
 
@@ -96,19 +133,93 @@ export async function syncUserVipTier(tx: DbOrTx, userId: number) {
   if (activeTiers.length === 0) return null;
 
   const metrics = await getUserTradingMetrics(tx, userId);
+  const now = new Date();
 
+  // Check manual override or unexpired assignment
   if (user.vipOverrideManual && user.membershipId) {
-    const manualTier = activeTiers.find((t) => t.id === user.membershipId) || activeTiers[0];
-    return { tier: manualTier, upgraded: false, metrics, activeTiers };
+    if (!user.membershipExpiresAt || user.membershipExpiresAt > now) {
+      const manualTier = activeTiers.find((t) => t.id === user.membershipId) || activeTiers[0];
+      return { tier: manualTier, upgraded: false, metrics, activeTiers };
+    }
+    // Expired manual/temporary override -> turn off override and re-evaluate
+    await tx
+      .update(users)
+      .set({ vipOverrideManual: false, membershipExpiresAt: null, updatedAt: now })
+      .where(eq(users.id, userId));
   }
 
-  // Evaluate highest tier earned by EITHER verified lot volume OR lifetime cashback
+  // Evaluate highest qualified tier according to dynamic admin-configured rules
   let qualifiedTier = activeTiers[0];
   for (const tier of activeTiers) {
-    const minLots = Number(tier.minVolumeLots || 0);
-    const minCb = Number(tier.minLifetimeCashbackUsd || 0);
-    if (metrics.verifiedLotsNum >= minLots || metrics.lifetimeCashbackNum >= minCb) {
+    if (tier.rank === 1) {
       qualifiedTier = tier;
+      continue;
+    }
+
+    const rules = (tier.eligibilityRulesJson || {}) as {
+      requireVerifiedAccount?: boolean;
+      minVerifiedAccounts?: number;
+      minTenureDays?: number;
+      minVolumeLots?: number;
+      minLifetimeCashbackUsd?: number;
+      autoUpgrade?: boolean;
+      manualOnly?: boolean;
+    };
+
+    if (rules.manualOnly || rules.autoUpgrade === false) continue;
+
+    const minLots = Number(rules.minVolumeLots ?? tier.minVolumeLots ?? 0);
+    const minCb = Number(rules.minLifetimeCashbackUsd ?? tier.minLifetimeCashbackUsd ?? 0);
+    const minAccts = Number(rules.minVerifiedAccounts ?? tier.minVerifiedAccounts ?? 0);
+
+    // Silver (rank 2): qualifies via verified eligible broker account OR volume/cashback rule
+    if (tier.tier === 'silver') {
+      const hasVerifiedBroker = metrics.verifiedAccountsCount >= Math.max(1, minAccts);
+      const meetsActivity =
+        (minLots > 0 && metrics.verifiedLotsNum >= minLots) ||
+        (minCb > 0 && metrics.lifetimeCashbackNum >= minCb);
+      if (hasVerifiedBroker || meetsActivity) {
+        qualifiedTier = tier;
+      }
+      continue;
+    }
+
+    const requiresAcct = rules.requireVerifiedAccount ?? minAccts > 0;
+    if (requiresAcct && metrics.verifiedAccountsCount < Math.max(1, minAccts)) {
+      continue;
+    }
+
+    const meetsLotsOrCb =
+      (minLots <= 0 && minCb <= 0) ||
+      metrics.verifiedLotsNum >= minLots ||
+      metrics.lifetimeCashbackNum >= minCb;
+
+    const minTenure = Number(rules.minTenureDays ?? 0);
+    const meetsTenure = minTenure <= 0 || metrics.tenureDays >= minTenure;
+
+    // For Diamond or Platinum, allow either meeting lot/cashback rule (when tenure ok) OR long verified tenure if minLots=0
+    if (meetsLotsOrCb && meetsTenure) {
+      qualifiedTier = tier;
+    }
+  }
+
+  // Check temporary VIP voucher boost from Reward Store
+  const activeTempVouchers = await tx
+    .select()
+    .from(rewardRedemptions)
+    .where(
+      and(
+        eq(rewardRedemptions.userId, userId),
+        eq(rewardRedemptions.rewardType, 'temporary_vip'),
+        eq(rewardRedemptions.status, 'active'),
+        gt(rewardRedemptions.expiresAt, now)
+      )
+    );
+  for (const v of activeTempVouchers) {
+    const targetRank = Math.round(Number(v.valueNumeric || 3));
+    const voucherTier = activeTiers.find((t) => t.rank === targetRank);
+    if (voucherTier && voucherTier.rank > qualifiedTier.rank) {
+      qualifiedTier = voucherTier;
     }
   }
 
@@ -116,21 +227,53 @@ export async function syncUserVipTier(tx: DbOrTx, userId: number) {
   let upgraded = false;
 
   if (user.membershipId !== qualifiedTier.id) {
+    const expiresAt =
+      qualifiedTier.durationDays > 0
+        ? new Date(now.getTime() + qualifiedTier.durationDays * 86400000)
+        : null;
+
     await tx
       .update(users)
-      .set({ membershipId: qualifiedTier.id, updatedAt: new Date() })
+      .set({
+        membershipId: qualifiedTier.id,
+        membershipActivatedAt: now,
+        membershipExpiresAt: expiresAt,
+        updatedAt: now,
+      })
       .where(eq(users.id, userId));
+
+    await tx.insert(membershipHistory).values({
+      userId,
+      previousMembershipId: prevTier?.id ?? null,
+      newMembershipId: qualifiedTier.id,
+      previousTier: prevTier?.tier ?? null,
+      newTier: qualifiedTier.tier,
+      reason:
+        !prevTier || qualifiedTier.rank > prevTier.rank
+          ? `Eligible rules satisfied for ${qualifiedTier.name}`
+          : `Re-evaluated membership tier to ${qualifiedTier.name}`,
+      source: 'auto_rule',
+      expiresAt,
+    });
 
     if (!prevTier || qualifiedTier.rank > prevTier.rank) {
       upgraded = true;
       await tx.insert(notifications).values({
         userId,
         title: `Selamat! Naik Level VIP ${qualifiedTier.name}`,
-        body: `Anda resmi mencapai tier ${qualifiedTier.name} (+${Number(qualifiedTier.cashbackBonusPct).toFixed(1)}% ekstra rebate cashback).`,
+        body: `Anda resmi mencapai tier ${qualifiedTier.name} (+${Number(qualifiedTier.cashbackBonusPct).toFixed(1)}% ekstra rebate cashback & fitur VIP terbuka).`,
         category: 'announcement',
       });
     }
+  } else if (!user.membershipActivatedAt) {
+    await tx
+      .update(users)
+      .set({ membershipActivatedAt: user.createdAt || now })
+      .where(eq(users.id, userId));
   }
+
+  // Evaluate collectible VIP badges if earned
+  await evaluateUserAchievementsTx(tx, userId, qualifiedTier.tier);
 
   return { tier: qualifiedTier, upgraded, metrics, activeTiers };
 }
@@ -140,7 +283,9 @@ export async function getUserVipSummary(tx: DbOrTx, userId: number) {
   if (!user) throw new LedgerError('User not found', 404);
 
   const syncRes = await syncUserVipTier(tx, userId);
-  const activeTiers = syncRes?.activeTiers || (await tx.select().from(memberships).where(eq(memberships.isActive, true)).orderBy(asc(memberships.rank)));
+  const activeTiers =
+    syncRes?.activeTiers ||
+    (await tx.select().from(memberships).where(eq(memberships.isActive, true)).orderBy(asc(memberships.rank)));
   const currentTier = syncRes?.tier || activeTiers[0];
   const metrics = syncRes?.metrics || (await getUserTradingMetrics(tx, userId));
 
@@ -162,14 +307,32 @@ export async function getUserVipSummary(tx: DbOrTx, userId: number) {
     cashbackProgressPct = Math.min(100, Math.round((metrics.lifetimeCashbackNum / targetCb) * 100));
     cashbackRemainingToNext = Math.max(0, targetCb - metrics.lifetimeCashbackNum).toFixed(2);
 
-    overallProgressPct = Math.max(lotsProgressPct, cashbackProgressPct);
+    if (nextTier.tier === 'silver') {
+      const acctProgress = metrics.verifiedAccountsCount >= 1 ? 100 : 0;
+      overallProgressPct = Math.max(acctProgress, lotsProgressPct, cashbackProgressPct);
+    } else {
+      overallProgressPct = Math.max(lotsProgressPct, cashbackProgressPct);
+    }
   }
+
+  const history = await tx
+    .select()
+    .from(membershipHistory)
+    .where(eq(membershipHistory.userId, userId))
+    .orderBy(desc(membershipHistory.createdAt))
+    .limit(10);
+
+  const [freshUser] = await tx.select().from(users).where(eq(users.id, userId));
 
   return {
     currentTier,
     nextTier,
     allTiers: activeTiers,
-    vipOverrideManual: user.vipOverrideManual,
+    vipOverrideManual: freshUser?.vipOverrideManual ?? user.vipOverrideManual,
+    membershipActivatedAt: (freshUser?.membershipActivatedAt || user.createdAt).toISOString(),
+    membershipExpiresAt: freshUser?.membershipExpiresAt ? freshUser.membershipExpiresAt.toISOString() : null,
+    verifiedAccountsCount: metrics.verifiedAccountsCount,
+    tenureDays: metrics.tenureDays,
     verifiedLots: metrics.verifiedLotsStr,
     lifetimeCashbackUsd: metrics.lifetimeCashbackStr,
     lotsProgressPct,
@@ -177,6 +340,7 @@ export async function getUserVipSummary(tx: DbOrTx, userId: number) {
     cashbackProgressPct,
     cashbackRemainingToNext,
     overallProgressPct,
+    history,
   };
 }
 
@@ -223,7 +387,75 @@ export async function hasActiveVipSignalAccess(tx: DbOrTx, userId: number): Prom
       )
     );
 
-  return activeVouchers.length > 0;
+  if (activeVouchers.length > 0) return true;
+
+  const activeTempVip = await tx
+    .select()
+    .from(rewardRedemptions)
+    .where(
+      and(
+        eq(rewardRedemptions.userId, userId),
+        eq(rewardRedemptions.rewardType, 'temporary_vip'),
+        eq(rewardRedemptions.status, 'active'),
+        gt(rewardRedemptions.expiresAt, now)
+      )
+    );
+  return activeTempVip.some((v) => Number(v.valueNumeric) >= 3);
+}
+
+export async function getUserEffectiveTier(tx: DbOrTx, userId: number) {
+  const [user] = await tx.select().from(users).where(eq(users.id, userId));
+  if (!user) return { tier: 'bronze', rank: 1, features: {} as Record<string, boolean> };
+
+  const allTiers = await tx.select().from(memberships).where(eq(memberships.isActive, true)).orderBy(asc(memberships.rank));
+  let matched = allTiers.find((t) => t.id === user.membershipId) || allTiers[0];
+
+  const now = new Date();
+  const activeTempVouchers = await tx
+    .select()
+    .from(rewardRedemptions)
+    .where(
+      and(
+        eq(rewardRedemptions.userId, userId),
+        eq(rewardRedemptions.rewardType, 'temporary_vip'),
+        eq(rewardRedemptions.status, 'active'),
+        gt(rewardRedemptions.expiresAt, now)
+      )
+    );
+  for (const v of activeTempVouchers) {
+    const tRank = Math.round(Number(v.valueNumeric || 3));
+    const found = allTiers.find((t) => t.rank === tRank);
+    if (found && (!matched || found.rank > matched.rank)) {
+      matched = found;
+    }
+  }
+
+  const features = { ...((matched?.featuresJson || {}) as Record<string, boolean>) };
+  if (await hasActiveVipSignalAccess(tx, userId)) {
+    features.premiumSignals = true;
+  }
+
+  const journalVouchers = await tx
+    .select()
+    .from(rewardRedemptions)
+    .where(
+      and(
+        eq(rewardRedemptions.userId, userId),
+        eq(rewardRedemptions.rewardType, 'journal_upgrade'),
+        eq(rewardRedemptions.status, 'active'),
+        gt(rewardRedemptions.expiresAt, now)
+      )
+    );
+  if (journalVouchers.length > 0) {
+    features.smartJournal = true;
+  }
+
+  return {
+    tier: matched?.tier || 'bronze',
+    rank: matched?.rank || 1,
+    membership: matched,
+    features,
+  };
 }
 
 export async function awardRewardPointsTx(
@@ -231,7 +463,17 @@ export async function awardRewardPointsTx(
   params: {
     userId: number;
     points: number;
-    category: 'daily_checkin' | 'mission_claim' | 'vip_bonus' | 'admin_adjustment';
+    category:
+      | 'daily_checkin'
+      | 'mission_claim'
+      | 'vip_bonus'
+      | 'admin_adjustment'
+      | 'quiz_pass'
+      | 'article_read'
+      | 'achievement'
+      | 'birthday_bonus'
+      | 'anniversary_bonus'
+      | 'refund';
     referenceType: string;
     referenceId: string;
     idempotencyKey: string;
@@ -265,7 +507,10 @@ export async function awardRewardPointsTx(
     .update(users)
     .set({
       rewardPointsBalance: after,
-      rewardPointsLifetime: lockedUser.rewardPointsLifetime + params.points,
+      rewardPointsLifetime:
+        params.category === 'refund'
+          ? lockedUser.rewardPointsLifetime
+          : lockedUser.rewardPointsLifetime + params.points,
       updatedAt: new Date(),
     })
     .where(eq(users.id, lockedUser.id))
@@ -356,6 +601,99 @@ export async function spendRewardPointsTx(
   return { user: updatedUser, entry, duplicate: false };
 }
 
+export async function evaluateUserAchievementsTx(tx: DbOrTx, userId: number, currentTier?: string) {
+  const activeAch = await tx
+    .select()
+    .from(achievements)
+    .where(eq(achievements.isActive, true))
+    .orderBy(asc(achievements.sortOrder));
+
+  const existing = await tx
+    .select()
+    .from(userAchievements)
+    .where(eq(userAchievements.userId, userId));
+  const unlockedIds = new Set(existing.map((e) => e.achievementId));
+
+  const metrics = await getUserTradingMetrics(tx, userId);
+  const passedQuizzes = await tx
+    .select()
+    .from(userQuizAttempts)
+    .where(and(eq(userQuizAttempts.userId, userId), eq(userQuizAttempts.passed, true)));
+  const journalRows = await tx
+    .select()
+    .from(tradingJournalEntries)
+    .where(eq(tradingJournalEntries.userId, userId));
+  const checkins = await tx
+    .select()
+    .from(dailyCheckins)
+    .where(eq(dailyCheckins.userId, userId))
+    .orderBy(desc(dailyCheckins.streakDay))
+    .limit(5);
+  const refs = await tx.select().from(referrals).where(eq(referrals.referrerUserId, userId));
+  const [riskCfg] = await tx.select().from(userRiskSettings).where(eq(userRiskSettings.userId, userId));
+
+  let tierSlug = currentTier;
+  if (!tierSlug) {
+    const eff = await getUserEffectiveTier(tx, userId);
+    tierSlug = eff.tier;
+  }
+  const userRank = getTierRank(tierSlug);
+
+  const newlyUnlocked: Array<typeof achievements.$inferSelect> = [];
+
+  for (const ach of activeAch) {
+    if (unlockedIds.has(ach.id)) continue;
+    const crit = (ach.criteriaJson || {}) as Record<string, unknown>;
+    let earned = false;
+
+    if (typeof crit.minVerifiedAccounts === 'number' && metrics.verifiedAccountsCount >= crit.minVerifiedAccounts) {
+      earned = true;
+    } else if (typeof crit.minQuizzesPassed === 'number' && passedQuizzes.length >= crit.minQuizzesPassed) {
+      earned = true;
+    } else if (crit.riskConfigured && riskCfg && passedQuizzes.length >= 1) {
+      earned = true;
+    } else if (typeof crit.minJournalEntries === 'number' && journalRows.length >= crit.minJournalEntries) {
+      earned = true;
+    } else if (
+      typeof crit.minCheckinStreak === 'number' &&
+      checkins.some((c) => c.streakDay >= Number(crit.minCheckinStreak))
+    ) {
+      earned = true;
+    } else if (typeof crit.minReferrals === 'number' && refs.length >= crit.minReferrals) {
+      earned = true;
+    } else if (typeof crit.tier === 'string' && userRank >= getTierRank(crit.tier)) {
+      earned = true;
+    }
+
+    if (earned) {
+      await tx
+        .insert(userAchievements)
+        .values({ userId, achievementId: ach.id })
+        .onConflictDoNothing();
+      if (ach.pointsReward > 0) {
+        await awardRewardPointsTx(tx, {
+          userId,
+          points: ach.pointsReward,
+          category: 'achievement',
+          referenceType: 'achievement',
+          referenceId: ach.code,
+          idempotencyKey: `ach:${userId}:${ach.id}`,
+          description: `Badge Terbuka: ${ach.titleId}`,
+        });
+      }
+      await tx.insert(notifications).values({
+        userId,
+        title: `Badge Baru Terbuka: ${ach.titleId}`,
+        body: `${ach.descriptionId} (+${ach.pointsReward} JFX Points)`,
+        category: 'announcement',
+      });
+      newlyUnlocked.push(ach);
+    }
+  }
+
+  return newlyUnlocked;
+}
+
 function getPeriodKeyForMission(periodType: string, ctx: ReturnType<typeof getWibTimeContext>) {
   if (periodType === 'weekly') return ctx.weekKey;
   if (periodType === 'monthly') return ctx.monthKey;
@@ -373,8 +711,28 @@ async function computeMissionProgress(
   if (mission.missionType === 'link_first_account') {
     const accts = await tx.select().from(tradingAccounts).where(eq(tradingAccounts.userId, userId));
     current = accts.length;
+  } else if (mission.missionType === 'complete_profile') {
+    const [u] = await tx.select().from(users).where(eq(users.id, userId));
+    current = u && (u.email || u.phone) ? 1 : 0;
+  } else if (mission.missionType === 'complete_quiz') {
+    const attempts = await tx
+      .select()
+      .from(userQuizAttempts)
+      .where(and(eq(userQuizAttempts.userId, userId), eq(userQuizAttempts.passed, true)));
+    current = attempts.length;
+  } else if (mission.missionType === 'journal_entries') {
+    const entries = await tx
+      .select()
+      .from(tradingJournalEntries)
+      .where(eq(tradingJournalEntries.userId, userId));
+    current = entries.length;
   } else if (mission.missionType === 'trading_volume') {
-    const since = mission.periodType === 'weekly' ? ctx.weekStart : mission.periodType === 'monthly' ? ctx.monthStart : null;
+    const since =
+      mission.periodType === 'weekly'
+        ? ctx.weekStart
+        : mission.periodType === 'monthly'
+        ? ctx.monthStart
+        : null;
     const cbRows = await tx
       .select()
       .from(cashbackTransactions)
@@ -423,7 +781,12 @@ export async function getRewardsOverview(tx: DbOrTx, userId: number) {
     .from(dailyCheckins)
     .where(eq(dailyCheckins.userId, userId))
     .orderBy(desc(dailyCheckins.checkinDate))
-    .limit(10);
+    .limit(35);
+
+  const monthlyCheckins = await tx
+    .select()
+    .from(dailyCheckins)
+    .where(and(eq(dailyCheckins.userId, userId), like(dailyCheckins.checkinDate, `${ctx.monthKey}-%`)));
 
   const todayRow = checkins.find((c) => c.checkinDate === ctx.todayStr);
   const yesterdayRow = checkins.find((c) => c.checkinDate === ctx.yesterdayStr);
@@ -453,6 +816,20 @@ export async function getRewardsOverview(tx: DbOrTx, userId: number) {
       points,
       isMegaBonus: day === 7,
       status,
+    };
+  });
+
+  const claimedDateSet = new Set(monthlyCheckins.map((c) => c.checkinDate));
+  const monthlyCalendar = Array.from({ length: ctx.daysInMonth }, (_, i) => {
+    const dayNum = i + 1;
+    const dateStr = `${ctx.monthKey}-${String(dayNum).padStart(2, '0')}`;
+    const row = monthlyCheckins.find((c) => c.checkinDate === dateStr);
+    return {
+      day: dayNum,
+      date: dateStr,
+      claimed: claimedDateSet.has(dateStr),
+      isToday: dateStr === ctx.todayStr,
+      pointsAwarded: row?.pointsAwarded ?? 0,
     };
   });
 
@@ -491,11 +868,21 @@ export async function getRewardsOverview(tx: DbOrTx, userId: number) {
     });
   }
 
-  const storeItems = await tx
+  const [cashConvSetting] = await tx
+    .select()
+    .from(appSettings)
+    .where(eq(appSettings.key, 'enable_points_cash_conversion'));
+  const cashConversionEnabled = cashConvSetting?.value === 'true';
+
+  const allStoreItems = await tx
     .select()
     .from(rewardStoreItems)
     .where(eq(rewardStoreItems.isActive, true))
     .orderBy(asc(rewardStoreItems.sortOrder));
+
+  const storeItems = allStoreItems.filter(
+    (item) => item.rewardType !== 'wallet_usd' || cashConversionEnabled
+  );
 
   const now = new Date();
   const redemptions = await tx
@@ -503,14 +890,17 @@ export async function getRewardsOverview(tx: DbOrTx, userId: number) {
     .from(rewardRedemptions)
     .where(eq(rewardRedemptions.userId, userId))
     .orderBy(desc(rewardRedemptions.createdAt))
-    .limit(20);
+    .limit(25);
 
   const activeBoosters = redemptions.filter(
     (r) =>
       r.status === 'active' &&
       r.expiresAt &&
       r.expiresAt > now &&
-      (r.rewardType === 'cashback_booster' || r.rewardType === 'vip_signal_voucher')
+      (r.rewardType === 'cashback_booster' ||
+        r.rewardType === 'vip_signal_voucher' ||
+        r.rewardType === 'temporary_vip' ||
+        r.rewardType === 'journal_upgrade')
   );
 
   const pointHistory = await tx
@@ -520,25 +910,82 @@ export async function getRewardsOverview(tx: DbOrTx, userId: number) {
     .orderBy(desc(rewardPointTransactions.createdAt))
     .limit(30);
 
+  const allAch = await tx
+    .select()
+    .from(achievements)
+    .where(eq(achievements.isActive, true))
+    .orderBy(asc(achievements.sortOrder));
+  const userAch = await tx
+    .select()
+    .from(userAchievements)
+    .where(eq(userAchievements.userId, userId));
+  const achMap = new Map(userAch.map((u) => [u.achievementId, u.unlockedAt]));
+
+  const achievementBadges = allAch.map((a) => ({
+    ...a,
+    unlocked: achMap.has(a.id),
+    unlockedAt: achMap.get(a.id)?.toISOString() ?? null,
+  }));
+
+  const quizzesList = await tx
+    .select()
+    .from(educationalQuizzes)
+    .where(eq(educationalQuizzes.isActive, true));
+  const quizAttempts = await tx
+    .select()
+    .from(userQuizAttempts)
+    .where(eq(userQuizAttempts.userId, userId))
+    .orderBy(desc(userQuizAttempts.createdAt));
+
+  const quizzes = quizzesList.map((q) => {
+    const attemptsForQuiz = quizAttempts.filter((a) => a.quizId === q.id);
+    const passed = attemptsForQuiz.some((a) => a.passed);
+    const bestScore = attemptsForQuiz.reduce((max, a) => Math.max(max, a.scorePct), 0);
+    return {
+      id: q.id,
+      slug: q.slug,
+      titleId: q.titleId,
+      titleEn: q.titleEn,
+      passingScorePct: q.passingScorePct,
+      rewardPoints: q.rewardPoints,
+      minMembershipTier: q.minMembershipTier,
+      questionCount: q.questionsJson.length,
+      questions: q.questionsJson.map((qq) => ({
+        id: qq.id,
+        questionId: qq.questionId,
+        questionEn: qq.questionEn,
+        optionsId: qq.optionsId,
+        optionsEn: qq.optionsEn,
+      })),
+      passed,
+      bestScore,
+    };
+  });
+
   const claimableMissionsCount = missionCards.filter((m) => m.canClaim).length;
   const claimableCount = (!todayRow ? 1 : 0) + claimableMissionsCount;
 
   return {
     pointsBalance: user.rewardPointsBalance,
     pointsLifetime: user.rewardPointsLifetime,
+    cashConversionEnabled,
     claimableCount,
     checkin: {
       todayDate: ctx.todayStr,
+      monthKey: ctx.monthKey,
       todayClaimed: Boolean(todayRow),
       currentStreakDay,
       nextClaimDay,
       schedule: streakSchedule,
+      monthlyCalendar,
     },
     missions: missionCards,
     storeItems,
     activeBoosters,
     recentRedemptions: redemptions,
     pointHistory,
+    achievements: achievementBadges,
+    quizzes,
   };
 }
 
@@ -583,6 +1030,8 @@ export async function performDailyCheckin(userId: number) {
       idempotencyKey: `checkin:${userId}:${ctx.todayStr}`,
       description: `Daily Check-In Streak Hari ke-${streakDay} (${ctx.todayStr})`,
     });
+
+    await evaluateUserAchievementsTx(tx, userId);
 
     return {
       checkin,
@@ -699,10 +1148,119 @@ export async function claimMissionReward(userId: number, code: string) {
       description: `Klaim Misi: ${mission.titleId}`,
     });
 
+    await evaluateUserAchievementsTx(tx, userId);
+
     return {
       claimedPoints: mission.rewardPoints,
       overview: await getRewardsOverview(tx, userId),
     };
+  });
+}
+
+export async function submitEducationalQuiz(userId: number, quizId: number, answers: number[]) {
+  return db.transaction(async (tx) => {
+    const [lockedUser] = await tx.select().from(users).where(eq(users.id, userId)).for('update');
+    if (!lockedUser) throw new LedgerError('User not found', 404);
+
+    const [quiz] = await tx
+      .select()
+      .from(educationalQuizzes)
+      .where(and(eq(educationalQuizzes.id, quizId), eq(educationalQuizzes.isActive, true)));
+    if (!quiz) throw new LedgerError('Quiz not found', 404);
+
+    const questions = quiz.questionsJson || [];
+    if (questions.length === 0) throw new LedgerError('Quiz has no questions configured', 400);
+
+    let correctCount = 0;
+    for (let i = 0; i < questions.length; i++) {
+      if (answers[i] === questions[i].correctIndex) correctCount++;
+    }
+    const scorePct = Math.round((correctCount / questions.length) * 100);
+    const passed = scorePct >= quiz.passingScorePct;
+
+    const priorPassed = await tx
+      .select()
+      .from(userQuizAttempts)
+      .where(
+        and(
+          eq(userQuizAttempts.userId, userId),
+          eq(userQuizAttempts.quizId, quizId),
+          eq(userQuizAttempts.passed, true)
+        )
+      );
+
+    let pointsAwarded = 0;
+    if (passed && priorPassed.length === 0) {
+      pointsAwarded = quiz.rewardPoints;
+      await awardRewardPointsTx(tx, {
+        userId,
+        points: pointsAwarded,
+        category: 'quiz_pass',
+        referenceType: 'quiz',
+        referenceId: quiz.slug,
+        idempotencyKey: `quiz_pass:${userId}:${quiz.id}`,
+        description: `Lulus Kuis Edukasi: ${quiz.titleId}`,
+      });
+    }
+
+    const [attempt] = await tx
+      .insert(userQuizAttempts)
+      .values({
+        userId,
+        quizId,
+        scorePct,
+        passed,
+        pointsAwarded,
+        answersJson: answers,
+      })
+      .returning();
+
+    await evaluateUserAchievementsTx(tx, userId);
+
+    return {
+      attempt,
+      correctCount,
+      totalQuestions: questions.length,
+      overview: await getRewardsOverview(tx, userId),
+    };
+  });
+}
+
+export async function completeArticleReading(userId: number, articleId: number) {
+  return db.transaction(async (tx) => {
+    const existing = await tx
+      .select()
+      .from(bookmarks)
+      .where(and(eq(bookmarks.userId, userId), eq(bookmarks.articleId, articleId)));
+
+    if (existing.length > 0 && existing[0].progressPct >= 100) {
+      return { alreadyCompleted: true, pointsAwarded: 0 };
+    }
+
+    if (existing.length > 0) {
+      await tx
+        .update(bookmarks)
+        .set({ progressPct: 100, updatedAt: new Date() })
+        .where(eq(bookmarks.id, existing[0].id));
+    } else {
+      await tx.insert(bookmarks).values({
+        userId,
+        articleId,
+        progressPct: 100,
+      });
+    }
+
+    const res = await awardRewardPointsTx(tx, {
+      userId,
+      points: 20,
+      category: 'article_read',
+      referenceType: 'article',
+      referenceId: String(articleId),
+      idempotencyKey: `article_read:${userId}:${articleId}`,
+      description: `Menyelesaikan bacaan edukasi Akademi #${articleId}`,
+    });
+
+    return { alreadyCompleted: false, pointsAwarded: res.duplicate ? 0 : 20 };
   });
 }
 
@@ -711,13 +1269,52 @@ export async function redeemStoreItem(userId: number, itemId: number) {
     const [lockedUser] = await tx.select().from(users).where(eq(users.id, userId)).for('update');
     if (!lockedUser) throw new LedgerError('User not found', 404);
 
-    const [item] = await tx.select().from(rewardStoreItems).where(eq(rewardStoreItems.id, itemId));
+    const [item] = await tx
+      .select()
+      .from(rewardStoreItems)
+      .where(eq(rewardStoreItems.id, itemId))
+      .for('update');
+
     if (!item || !item.isActive) {
       throw new LedgerError('Item reward tidak tersedia', 404);
     }
 
+    if (item.rewardType === 'wallet_usd') {
+      const [cashSetting] = await tx
+        .select()
+        .from(appSettings)
+        .where(eq(appSettings.key, 'enable_points_cash_conversion'));
+      if (cashSetting?.value !== 'true') {
+        throw new LedgerError('Konversi JFX Points ke saldo tunai dinonaktifkan oleh administrator', 403);
+      }
+    }
+
+    const effTier = await getUserEffectiveTier(tx, userId);
+    if (effTier.rank < getTierRank(item.minMembershipTier)) {
+      throw new LedgerError(
+        `Reward ini memerlukan minimal membership tier ${item.minMembershipTier.toUpperCase()}`,
+        403
+      );
+    }
+
+    if (item.stockRemaining !== null && item.stockRemaining <= 0) {
+      throw new LedgerError('Stok item reward ini telah habis', 409);
+    }
+
     if (lockedUser.rewardPointsBalance < item.pointsCost) {
       throw new LedgerError(`Poin tidak cukup (butuh ${item.pointsCost} poin)`, 409);
+    }
+
+    // Atomic stock decrement when limited
+    if (item.stockRemaining !== null) {
+      const updatedStock = await tx
+        .update(rewardStoreItems)
+        .set({ stockRemaining: sql`${rewardStoreItems.stockRemaining} - 1` })
+        .where(and(eq(rewardStoreItems.id, item.id), gt(rewardStoreItems.stockRemaining, 0)))
+        .returning();
+      if (updatedStock.length === 0) {
+        throw new LedgerError('Stok item reward tidak mencukupi', 409);
+      }
     }
 
     const redeemUuid = crypto.randomUUID();
@@ -763,6 +1360,8 @@ export async function redeemStoreItem(userId: number, itemId: number) {
         .update(rewardRedemptions)
         .set({ ledgerEntryId: creditRes.entry.id })
         .where(eq(rewardRedemptions.id, redemption.id));
+    } else if (item.rewardType === 'temporary_vip') {
+      await syncUserVipTier(tx, userId);
     }
 
     await tx.insert(notifications).values({
@@ -791,4 +1390,158 @@ export async function redeemStoreItem(userId: number, itemId: number) {
       overview: await getRewardsOverview(tx, userId),
     };
   });
+}
+
+export async function cancelAndRefundRedemption(
+  redemptionId: number,
+  reason: string,
+  adminId?: number
+) {
+  return db.transaction(async (tx) => {
+    const [red] = await tx
+      .select()
+      .from(rewardRedemptions)
+      .where(eq(rewardRedemptions.id, redemptionId))
+      .for('update');
+
+    if (!red) throw new LedgerError('Redemption not found', 404);
+    if (red.status === 'cancelled' || red.status === 'refunded' || red.refundedPoints > 0) {
+      throw new LedgerError('Penukaran ini sudah dibatalkan/direfund sebelumnya', 409);
+    }
+    if (red.rewardType === 'wallet_usd') {
+      throw new LedgerError('Wallet USD credit conversions cannot be refunded automatically via points', 400);
+    }
+
+    await awardRewardPointsTx(tx, {
+      userId: red.userId,
+      points: red.pointsSpent,
+      category: 'refund',
+      referenceType: 'reward_redemption_refund',
+      referenceId: String(red.id),
+      idempotencyKey: `redeem_refund:${red.id}`,
+      description: `Pengembalian poin pembatalan reward #${red.id}: ${reason}`,
+    });
+
+    // Restore limited stock if applicable
+    await tx
+      .update(rewardStoreItems)
+      .set({ stockRemaining: sql`${rewardStoreItems.stockRemaining} + 1` })
+      .where(and(eq(rewardStoreItems.id, red.itemId), gt(rewardStoreItems.stockTotal, 0)));
+
+    const [updated] = await tx
+      .update(rewardRedemptions)
+      .set({
+        status: 'refunded',
+        cancelledAt: new Date(),
+        refundedPoints: red.pointsSpent,
+        notes: reason,
+      })
+      .where(eq(rewardRedemptions.id, red.id))
+      .returning();
+
+    await tx.insert(auditLogs).values({
+      actorType: adminId ? 'admin' : 'system',
+      actorId: String(adminId ?? 'system'),
+      action: 'reward_redemption_refunded',
+      resourceType: 'reward_redemption',
+      resourceId: String(red.id),
+      detailsJson: { reason, refundedPoints: red.pointsSpent },
+    });
+
+    return updated;
+  });
+}
+
+export async function runMembershipAndRewardLifecycle(): Promise<{
+  expiredOverrides: number;
+  expiredRedemptions: number;
+  anniversariesAwarded: number;
+}> {
+  const now = new Date();
+  let expiredOverrides = 0;
+  let expiredRedemptions = 0;
+  let anniversariesAwarded = 0;
+
+  // 1. Re-evaluate expired temporary/manual VIP memberships
+  const expiringUsers = await db
+    .select()
+    .from(users)
+    .where(and(gt(users.id, 0), sql`${users.membershipExpiresAt} IS NOT NULL AND ${users.membershipExpiresAt} <= ${now}`));
+
+  for (const u of expiringUsers) {
+    await db.transaction(async (tx) => {
+      await tx
+        .update(users)
+        .set({ vipOverrideManual: false, membershipExpiresAt: null, updatedAt: now })
+        .where(eq(users.id, u.id));
+      await syncUserVipTier(tx, u.id);
+      expiredOverrides++;
+    });
+  }
+
+  // 2. Expire reward store redemptions
+  const expiredReds = await db
+    .update(rewardRedemptions)
+    .set({ status: 'expired' })
+    .where(
+      and(
+        eq(rewardRedemptions.status, 'active'),
+        sql`${rewardRedemptions.expiresAt} IS NOT NULL AND ${rewardRedemptions.expiresAt} <= ${now}`
+      )
+    )
+    .returning();
+  expiredRedemptions = expiredReds.length;
+
+  // Re-sync users whose temporary_vip expired
+  const tempVipUsers = [...new Set(expiredReds.filter((r) => r.rewardType === 'temporary_vip').map((r) => r.userId))];
+  for (const uid of tempVipUsers) {
+    await db.transaction(async (tx) => {
+      await syncUserVipTier(tx, uid);
+    });
+  }
+
+  // 3. Anniversary & Birthday rewards check (idempotent per year)
+  const year = now.getUTCFullYear();
+  const mmdd = `${String(now.getUTCMonth() + 1).padStart(2, '0')}-${String(now.getUTCDate()).padStart(2, '0')}`;
+  const allUsers = await db.select().from(users).where(eq(users.isBanned, false)).limit(200);
+  const allTiers = await db.select().from(memberships);
+  const tierMap = new Map(allTiers.map((t) => [t.id, t]));
+
+  for (const u of allUsers) {
+    const created = new Date(u.createdAt);
+    const createdMmDd = `${String(created.getUTCMonth() + 1).padStart(2, '0')}-${String(created.getUTCDate()).padStart(2, '0')}`;
+    const tier = u.membershipId ? tierMap.get(u.membershipId) : undefined;
+    const bonusPts = Math.max(50, tier?.monthlyBonusPoints ?? 50);
+
+    if (created.getUTCFullYear() < year && createdMmDd === mmdd) {
+      await db.transaction(async (tx) => {
+        const res = await awardRewardPointsTx(tx, {
+          userId: u.id,
+          points: bonusPts,
+          category: 'anniversary_bonus',
+          referenceType: 'anniversary',
+          referenceId: String(year),
+          idempotencyKey: `anniversary:${u.id}:${year}`,
+          description: `Bonus Anniversary Juragan FX Tahun ${year}`,
+        });
+        if (!res.duplicate) anniversariesAwarded++;
+      });
+    }
+
+    if (u.birthDate && u.birthDate.endsWith(mmdd) && tier && tier.birthdayBonusPoints > 0) {
+      await db.transaction(async (tx) => {
+        await awardRewardPointsTx(tx, {
+          userId: u.id,
+          points: tier.birthdayBonusPoints,
+          category: 'birthday_bonus',
+          referenceType: 'birthday',
+          referenceId: String(year),
+          idempotencyKey: `birthday:${u.id}:${year}`,
+          description: `Hadiah Ulang Tahun VIP ${tier.name} (${year})`,
+        });
+      });
+    }
+  }
+
+  return { expiredOverrides, expiredRedemptions, anniversariesAwarded };
 }

@@ -1,10 +1,19 @@
 import crypto from 'node:crypto';
-import { and, eq, lt, lte, or, isNull } from 'drizzle-orm';
+import { desc, and, eq, gte, lt, lte, or, isNull } from 'drizzle-orm';
 import { db } from '../../db/index.ts';
-import { promotions, synchronizationJobs, synchronizationLogs } from '../../db/schema.ts';
+import { economicEvents, marketInstruments, promotions, synchronizationJobs, synchronizationLogs } from '../../db/schema.ts';
+import { generateMarketOutlook } from './aiAnalysis.ts';
 import { ExnessPartnerAdapter } from './brokers/exnessAdapter.ts';
 import { HfmPartnerAdapter } from './brokers/hfmAdapter.ts';
+import { syncAllCommunityAccess } from './community.ts';
+import { runMembershipAndRewardLifecycle } from './gamification.ts';
 import { refreshUsdToIdrRate } from './marketData.ts';
+import { runMarketScannerPass } from './marketScanner.ts';
+import { syncAuthorizedEconomicCalendar } from './newsAnalyzer.ts';
+import { syncSupportedInstrumentsCandles } from './ohlcvProvider.ts';
+import { runAutomatedSignalScan } from './signalEngine.ts';
+import { evaluateSignalLifecycleTick } from './signalMonitor.ts';
+import { processNotificationQueue } from './telegram.ts';
 
 const WORKER_ID = `worker-${crypto.randomBytes(4).toString('hex')}`;
 let jobTimer: NodeJS.Timeout | null = null;
@@ -43,6 +52,27 @@ async function releaseJobLock(jobKey: string, status: string, message: string, i
     .where(eq(synchronizationJobs.jobKey, jobKey));
 }
 
+async function recordJobRun(params: {
+  jobKey: string;
+  brokerCode?: string | null;
+  status: 'success' | 'error' | 'skipped';
+  recordsProcessed: number;
+  message: string;
+  startedAt: Date;
+  intervalSeconds: number;
+}) {
+  await db.insert(synchronizationLogs).values({
+    jobKey: params.jobKey,
+    brokerCode: params.brokerCode ?? null,
+    status: params.status,
+    recordsProcessed: params.recordsProcessed,
+    errorMessage: params.status === 'error' ? params.message : null,
+    startedAt: params.startedAt,
+    finishedAt: new Date(),
+  });
+  await releaseJobLock(params.jobKey, params.status, params.message, params.intervalSeconds);
+}
+
 export async function runJobByKey(jobKey: string, force = false) {
   const [job] = await db
     .select()
@@ -72,15 +102,14 @@ export async function runJobByKey(jobKey: string, force = false) {
     if (jobKey === 'exchange_rate_refresh') {
       const res = await refreshUsdToIdrRate();
       const msg = res.available ? `USD/IDR=${res.rate} (${res.source})` : 'Exchange rate provider unavailable';
-      await db.insert(synchronizationLogs).values({
+      await recordJobRun({
         jobKey,
         status: res.available ? 'success' : 'error',
         recordsProcessed: res.available ? 1 : 0,
-        errorMessage: res.available ? null : msg,
+        message: msg,
         startedAt,
-        finishedAt: new Date(),
+        intervalSeconds: job.intervalSeconds,
       });
-      await releaseJobLock(jobKey, res.available ? 'success' : 'error', msg, job.intervalSeconds);
       return res;
     }
 
@@ -91,15 +120,158 @@ export async function runJobByKey(jobKey: string, force = false) {
         .where(and(eq(promotions.isActive, true), lte(promotions.expiresAt, new Date())))
         .returning();
       const msg = `Deactivated ${expired.length} expired promotions.`;
-      await db.insert(synchronizationLogs).values({
+      await recordJobRun({
         jobKey,
         status: 'success',
         recordsProcessed: expired.length,
+        message: msg,
         startedAt,
-        finishedAt: new Date(),
+        intervalSeconds: job.intervalSeconds,
       });
-      await releaseJobLock(jobKey, 'success', msg, job.intervalSeconds);
       return { deactivated: expired.length };
+    }
+
+    if (jobKey === 'market_data_sync') {
+      const res = await syncSupportedInstrumentsCandles();
+      const msg = `Synced ${res.candlesStored} OHLCV bars across ${res.instrumentsSynced} instruments (${res.errors.length} errors).`;
+      await recordJobRun({
+        jobKey,
+        status: 'success',
+        recordsProcessed: res.candlesStored,
+        message: msg,
+        startedAt,
+        intervalSeconds: job.intervalSeconds,
+      });
+      return res;
+    }
+
+    if (jobKey === 'signal_engine_scan') {
+      const res = await runAutomatedSignalScan();
+      const msg = `Scanned ${res.scannedInstruments} instruments, generated ${res.signalsGenerated} signals, filtered ${res.rejectedReasons.length}.`;
+      await recordJobRun({
+        jobKey,
+        status: 'success',
+        recordsProcessed: res.signalsGenerated,
+        message: msg,
+        startedAt,
+        intervalSeconds: job.intervalSeconds,
+      });
+      return res;
+    }
+
+    if (jobKey === 'signal_monitor') {
+      const res = await evaluateSignalLifecycleTick();
+      const msg = `Monitored ${res.evaluated} active signals, transitioned ${res.updated}.`;
+      await recordJobRun({
+        jobKey,
+        status: 'success',
+        recordsProcessed: res.updated,
+        message: msg,
+        startedAt,
+        intervalSeconds: job.intervalSeconds,
+      });
+      return res;
+    }
+
+    if (jobKey === 'market_scanner') {
+      const res = await runMarketScannerPass();
+      const msg = `Scanner evaluated ${res.scanned} pairs, stored ${res.opportunitiesDetected} opportunities, triggered ${res.alertsTriggered} alerts.`;
+      await recordJobRun({
+        jobKey,
+        status: 'success',
+        recordsProcessed: res.opportunitiesDetected,
+        message: msg,
+        startedAt,
+        intervalSeconds: job.intervalSeconds,
+      });
+      return res;
+    }
+
+    if (jobKey === 'ai_analysis_daily') {
+      const insts = await db.select().from(marketInstruments).where(eq(marketInstruments.isEnabled, true));
+      const events = await db
+        .select()
+        .from(economicEvents)
+        .where(gte(economicEvents.eventTime, new Date()))
+        .orderBy(economicEvents.eventTime)
+        .limit(8);
+      const res = await generateMarketOutlook({
+        userId: null,
+        language: 'id',
+        instrumentsSummary: insts.map((i) => ({ symbol: i.symbol, price: i.lastPrice })),
+        upcomingEvents: events.map((e) => ({
+          title: e.title,
+          currency: e.currency,
+          impact: e.impact,
+          eventTime: e.eventTime.toISOString(),
+        })),
+      });
+      const msg = `Daily market outlook generated (${res.provider}/${res.model}).`;
+      await recordJobRun({
+        jobKey,
+        status: 'success',
+        recordsProcessed: 1,
+        message: msg,
+        startedAt,
+        intervalSeconds: job.intervalSeconds,
+      });
+      return res;
+    }
+
+    if (jobKey === 'economic_news_sync') {
+      const res = await syncAuthorizedEconomicCalendar();
+      const msg = res.message;
+      await recordJobRun({
+        jobKey,
+        status: res.synced > 0 ? 'success' : 'skipped',
+        recordsProcessed: res.synced,
+        message: msg,
+        startedAt,
+        intervalSeconds: job.intervalSeconds,
+      });
+      return res;
+    }
+
+    if (jobKey === 'membership_lifecycle' || jobKey === 'reward_expiration') {
+      const res = await runMembershipAndRewardLifecycle();
+      const msg = `Downgraded ${res.expiredOverrides} expired VIP overrides, expired ${res.expiredRedemptions} redemptions, awarded ${res.anniversariesAwarded} anniversary bonuses.`;
+      await recordJobRun({
+        jobKey,
+        status: 'success',
+        recordsProcessed: res.expiredOverrides + res.expiredRedemptions + res.anniversariesAwarded,
+        message: msg,
+        startedAt,
+        intervalSeconds: job.intervalSeconds,
+      });
+      return res;
+    }
+
+    if (jobKey === 'community_access_sync') {
+      const res = await syncAllCommunityAccess();
+      const msg = `Verified ${res.checkedUsers} community members, revoked ${res.revokedRecords} ineligible records.`;
+      await recordJobRun({
+        jobKey,
+        status: 'success',
+        recordsProcessed: res.revokedRecords,
+        message: msg,
+        startedAt,
+        intervalSeconds: job.intervalSeconds,
+      });
+      return res;
+    }
+
+    if (jobKey === 'notification_dispatcher') {
+      const res = await processNotificationQueue(25);
+      const msg = `Queue processed ${res.processed}: sent ${res.sent}, deferred ${res.deferred}, failed ${res.failed}.`;
+      await recordJobRun({
+        jobKey,
+        status: 'success',
+        recordsProcessed: res.sent,
+        message: msg,
+        startedAt,
+        intervalSeconds: job.intervalSeconds,
+      });
+      return res;
     }
 
     await releaseJobLock(jobKey, 'skipped', 'No handler', job.intervalSeconds);

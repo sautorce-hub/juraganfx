@@ -1,37 +1,60 @@
 import React from 'react';
 
 export function JfxLogo({ size = 36 }: { size?: number }) {
+  const [imgError, setImgError] = React.useState(false);
+
+  if (imgError) {
+    return (
+      <svg
+        width={size}
+        height={size}
+        viewBox="0 0 48 48"
+        fill="none"
+        xmlns="http://www.w3.org/2000/svg"
+        aria-label="Juragan FX JFX Monogram"
+        className="shrink-0"
+      >
+        <rect width="48" height="48" rx="12" fill="#07090C" stroke="#E5B95C" strokeWidth="1.5" />
+        <path
+          d="M14 14V27C14 31.4183 10.866 34 7.5 34"
+          stroke="#E5B95C"
+          strokeWidth="2.6"
+          strokeLinecap="round"
+        />
+        <path
+          d="M21 14H31M21 14V34M21 23.5H28.5"
+          stroke="#F8FAFC"
+          strokeWidth="2.5"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+        <path
+          d="M32 14L40 34M40 14L32 34"
+          stroke="#E5B95C"
+          strokeWidth="2.5"
+          strokeLinecap="round"
+        />
+      </svg>
+    );
+  }
+
   return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 48 48"
-      fill="none"
-      xmlns="http://www.w3.org/2000/svg"
-      aria-label="Juragan FX JFX Monogram"
-      className="shrink-0"
+    <div
+      style={{ width: size, height: size }}
+      className="relative shrink-0 overflow-hidden rounded-xl bg-[#07090C] border border-[#E5B95C]/45 shadow-[0_4px_14px_-4px_rgba(229,185,92,0.35)]"
     >
-      <rect width="48" height="48" rx="12" fill="#0D1420" stroke="#D4AF37" strokeWidth="1.5" />
-      <path
-        d="M14 14V27C14 31.4183 10.866 34 7.5 34"
-        stroke="#D4AF37"
-        strokeWidth="2.6"
-        strokeLinecap="round"
+      <img
+        src="/assets/aistudio/1795912618568_68806534.jpg"
+        alt="Juragan FX Logo"
+        referrerPolicy="no-referrer"
+        onError={() => setImgError(true)}
+        className="w-full h-full object-cover select-none"
+        style={{
+          transform: 'scale(1.65)',
+          transformOrigin: '50% 32%',
+        }}
       />
-      <path
-        d="M21 14H31M21 14V34M21 23.5H28.5"
-        stroke="#F8FAFC"
-        strokeWidth="2.5"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      <path
-        d="M32 14L40 34M40 14L32 34"
-        stroke="#D4AF37"
-        strokeWidth="2.5"
-        strokeLinecap="round"
-      />
-    </svg>
+    </div>
   );
 }
 

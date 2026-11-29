@@ -51,8 +51,10 @@ import {
   verifyTotpCode,
 } from '../utils/crypto.ts';
 import { formatDec, parseDec } from '../utils/decimal.ts';
+import { adminVipRouter } from './adminVip.ts';
 
 export const adminRouter = Router();
+adminRouter.use(adminVipRouter);
 
 // Admin auth status & first-run bootstrap claim
 adminRouter.get('/auth/status', async (_req, res, next) => {
@@ -1070,6 +1072,8 @@ adminRouter.get('/settings', requireAdminAuth, async (_req, res, next) => {
         hfmApiConfigured: Boolean(process.env.HFM_API_KEY?.trim() && process.env.HFM_API_SECRET?.trim()),
         marketDataApiConfigured: Boolean(process.env.MARKET_DATA_API_KEY?.trim()),
         economicCalendarApiConfigured: Boolean(process.env.ECONOMIC_CALENDAR_API_KEY?.trim()),
+        geminiApiConfigured: Boolean(process.env.GEMINI_API_KEY?.trim()),
+        openaiApiConfigured: Boolean(process.env.OPENAI_API_KEY?.trim()),
         enableExnessTransfers: process.env.ENABLE_EXNESS_TRANSFERS === 'true',
         enableHfmTransfers: process.env.ENABLE_HFM_TRANSFERS === 'true',
         enableAutomaticPayouts: process.env.ENABLE_AUTOMATIC_PAYOUTS === 'true',
@@ -1145,6 +1149,15 @@ adminRouter.patch(
       const id = Number(req.params.id);
       const input = z
         .object({
+          name: z.string().min(2).max(60).optional(),
+          icon: z.string().min(1).max(60).optional(),
+          color: z.string().min(3).max(40).optional(),
+          badgeStyle: z.string().min(2).max(40).optional(),
+          descriptionId: z.string().max(400).optional(),
+          descriptionEn: z.string().max(400).optional(),
+          durationDays: z.number().int().min(0).max(3650).optional(),
+          isSubscriptionRequired: z.boolean().optional(),
+          isActive: z.boolean().optional(),
           cashbackBonusPct: z.string().regex(/^\d+(\.\d{1,4})?$/).optional(),
           minVolumeLots: z.string().regex(/^\d+(\.\d{1,6})?$/).optional(),
           minLifetimeCashbackUsd: z.string().regex(/^\d+(\.\d{1,6})?$/).optional(),
@@ -1152,6 +1165,9 @@ adminRouter.patch(
           withdrawalPriority: z.enum(['standard', 'fast', 'priority', 'instant_vip']).optional(),
           birthdayBonusPoints: z.number().int().min(0).optional(),
           monthlyBonusPoints: z.number().int().min(0).optional(),
+          featuresJson: z.record(z.string(), z.unknown()).optional(),
+          eligibilityRulesJson: z.record(z.string(), z.unknown()).optional(),
+          benefitsJson: z.array(z.string()).optional(),
         })
         .parse(req.body);
 
@@ -1253,9 +1269,14 @@ adminRouter.patch(
         .object({
           titleId: z.string().min(3).max(160).optional(),
           titleEn: z.string().min(3).max(160).optional(),
+          category: z.string().min(2).max(40).optional(),
           pointsCost: z.number().int().min(1).optional(),
           valueNumeric: z.string().regex(/^\d+(\.\d{1,6})?$/).optional(),
           durationDays: z.number().int().min(0).optional(),
+          stockTotal: z.number().int().min(0).nullable().optional(),
+          stockRemaining: z.number().int().min(0).nullable().optional(),
+          minMembershipTier: z.enum(['bronze', 'silver', 'gold', 'platinum', 'diamond']).optional(),
+          termsText: z.string().max(400).optional(),
           isActive: z.boolean().optional(),
         })
         .parse(req.body);

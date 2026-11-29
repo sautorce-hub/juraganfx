@@ -3,8 +3,10 @@ import {
   Activity,
   Award,
   BookOpen,
+  Bot,
   Briefcase,
   CheckCircle2,
+  Cpu,
   Crown,
   Download,
   FileSpreadsheet,
@@ -14,6 +16,7 @@ import {
   LogOut,
   Menu,
   RefreshCw,
+  RotateCcw,
   Settings,
   ShieldCheck,
   Sparkles,
@@ -23,12 +26,16 @@ import {
   X,
 } from 'lucide-react';
 import { JfxLogo } from '../components/BrandAssets.tsx';
+import { AiCommunityMonitorAdmin } from '../components/admin/AiCommunityMonitorAdmin.tsx';
+import { SignalBacktestAdmin } from '../components/admin/SignalBacktestAdmin.tsx';
 import { apiRequest, getAdminSessionToken, setAdminSessionToken } from '../lib/api.ts';
 
 type AdminSection =
   | 'overview'
   | 'users'
   | 'gamification'
+  | 'signals_engine'
+  | 'ai_monitoring'
   | 'brokers'
   | 'accounts'
   | 'integrations'
@@ -105,6 +112,7 @@ export function AdminDashboard({ onExitToLanding }: { onExitToLanding: () => voi
       tier: string;
       name: string;
       rank: number;
+      durationDays: number | null;
       cashbackBonusPct: string;
       minVolumeLots: string;
       minLifetimeCashbackUsd: string;
@@ -112,6 +120,7 @@ export function AdminDashboard({ onExitToLanding }: { onExitToLanding: () => voi
       withdrawalPriority: 'standard' | 'fast' | 'priority' | 'instant_vip';
       birthdayBonusPoints: number;
       monthlyBonusPoints: number;
+      featuresJson?: Record<string, unknown>;
     }>;
     missions: Array<{
       id: number;
@@ -127,12 +136,15 @@ export function AdminDashboard({ onExitToLanding }: { onExitToLanding: () => voi
     storeItems: Array<{
       id: number;
       code: string;
+      category: string;
       titleId: string;
       titleEn: string;
       rewardType: string;
       pointsCost: number;
       valueNumeric: string;
       durationDays: number;
+      stockRemaining: number | null;
+      minMembershipTier: string;
       isActive: boolean;
     }>;
     redemptions: Array<{
@@ -154,6 +166,7 @@ export function AdminDashboard({ onExitToLanding }: { onExitToLanding: () => voi
       createdAt: string;
     }>;
   } | null>(null);
+  const [cashConversionEnabled, setCashConversionEnabled] = useState(false);
   const [brokersData, setBrokersData] = useState<{
     brokers: Array<{ id: number; code: string; name: string; ibLink: string; officialUrl: string; isActive: boolean }>;
     cashbackRules: Array<{ id: number; brokerId: number; model: string; rateValue: string; version: number; isActive: boolean }>;
@@ -251,7 +264,13 @@ export function AdminDashboard({ onExitToLanding }: { onExitToLanding: () => voi
       setUsersList(r.users);
       setAdminMemberships(r.memberships || []);
     } else if (sec === 'gamification') {
-      setGamificationData(await apiRequest('/api/admin/gamification', { authMode: 'admin' }));
+      const [gData, sData] = await Promise.all([
+        apiRequest<NonNullable<typeof gamificationData>>('/api/admin/gamification', { authMode: 'admin' }),
+        apiRequest<{ settings: Array<{ key: string; value: string }> }>('/api/admin/settings', { authMode: 'admin' }),
+      ]);
+      setGamificationData(gData);
+      const conv = sData.settings.find((s) => s.key === 'enable_points_cash_conversion')?.value === 'true';
+      setCashConversionEnabled(conv);
     } else if (sec === 'brokers') {
       setBrokersData(await apiRequest('/api/admin/brokers', { authMode: 'admin' }));
     } else if (sec === 'accounts') {
@@ -501,6 +520,8 @@ export function AdminDashboard({ onExitToLanding }: { onExitToLanding: () => voi
     { id: 'overview', label: 'Overview', icon: <LayoutDashboard className="w-4 h-4" /> },
     { id: 'users', label: 'Users & VIP', icon: <Users className="w-4 h-4" /> },
     { id: 'gamification', label: 'VIP & Reward Center', icon: <Crown className="w-4 h-4" /> },
+    { id: 'signals_engine', label: 'Signal Engine & Backtest', icon: <Cpu className="w-4 h-4" /> },
+    { id: 'ai_monitoring', label: 'AI, Community & Monitor', icon: <Bot className="w-4 h-4" /> },
     { id: 'brokers', label: 'Brokers & Rules', icon: <Briefcase className="w-4 h-4" /> },
     { id: 'accounts', label: 'Trading Accounts', icon: <ShieldCheck className="w-4 h-4" /> },
     { id: 'integrations', label: 'API & CSV Import', icon: <FileSpreadsheet className="w-4 h-4" /> },
@@ -713,120 +734,201 @@ export function AdminDashboard({ onExitToLanding }: { onExitToLanding: () => voi
           {/* VIP & REWARD CENTER MANAGEMENT */}
           {section === 'gamification' && gamificationData && (
             <div className="space-y-6 text-xs">
-              {/* 4 VIP Tiers Config */}
+              {/* 5 VIP Tiers Config */}
               <div className="rounded-xl bg-[#17212F] border border-slate-800 p-4 space-y-3">
-                <div className="flex items-center gap-2">
-                  <Crown className="w-4 h-4 text-[#D4AF37]" />
-                  <h3 className="text-sm font-bold text-[#F8FAFC]">VIP Membership Tiers (Auto Criteria & Benefits)</h3>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Crown className="w-4 h-4 text-[#D4AF37]" />
+                    <h3 className="text-sm font-bold text-[#F8FAFC]">5-Tier VIP Membership Config (Bronze to Diamond)</h3>
+                  </div>
+                  <label className="inline-flex items-center gap-2 rounded-lg bg-[#080D15] border border-slate-700 px-3 py-1.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={cashConversionEnabled}
+                      onChange={async (e) => {
+                        const nextVal = e.target.checked;
+                        await apiRequest('/api/admin/settings', {
+                          method: 'PATCH',
+                          authMode: 'admin',
+                          body: JSON.stringify({
+                            key: 'enable_points_cash_conversion',
+                            value: nextVal ? 'true' : 'false',
+                          }),
+                        });
+                        setCashConversionEnabled(nextVal);
+                        setActionMsg(
+                          nextVal
+                            ? 'Cash conversion enabled (not recommended unless budgeted)'
+                            : 'Cash conversion disabled — JFX Points remain strictly non-cash'
+                        );
+                      }}
+                      className="accent-[#D4AF37]"
+                    />
+                    <span className="text-[11px] font-semibold text-[#F8FAFC]">
+                      Allow Cash Conversion ({cashConversionEnabled ? 'ON' : 'OFF · Non-Cash Default'})
+                    </span>
+                  </label>
                 </div>
+
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                  {gamificationData.memberships.map((tier) => (
-                    <div key={tier.id} className="rounded-xl bg-[#080D15] border border-slate-800 p-3.5 space-y-2.5">
-                      <div className="flex items-center justify-between">
-                        <span className="font-bold text-sm text-[#D4AF37]">
-                          #{tier.rank} · {tier.name}
-                        </span>
-                        <span className="font-mono-num text-[11px] text-[#94A3B8] uppercase">{tier.tier}</span>
-                      </div>
-                      <div className="grid grid-cols-2 gap-2">
-                        <div>
-                          <label className="text-[10px] text-[#94A3B8]">Extra Rebate (%)</label>
+                  {gamificationData.memberships.map((tier) => {
+                    const features = (tier.featuresJson || {}) as Record<string, boolean>;
+                    return (
+                      <div key={tier.id} className="rounded-xl bg-[#080D15] border border-slate-800 p-3.5 space-y-2.5">
+                        <div className="flex items-center justify-between gap-2">
                           <input
-                            id={`tier-bonus-${tier.id}`}
-                            defaultValue={tier.cashbackBonusPct}
-                            className="w-full mt-0.5 rounded-lg bg-[#111827] border border-slate-700 px-2.5 py-1.5 font-mono-num"
+                            id={`tier-name-${tier.id}`}
+                            defaultValue={tier.name}
+                            className="font-bold text-sm text-[#D4AF37] bg-[#111827] border border-slate-700 rounded px-2 py-1 flex-1"
                           />
+                          <span className="font-mono-num text-[11px] text-[#94A3B8] uppercase">
+                            #{tier.rank} · {tier.tier}
+                          </span>
                         </div>
-                        <div>
-                          <label className="text-[10px] text-[#94A3B8]">Min Volume (Lots)</label>
-                          <input
-                            id={`tier-lots-${tier.id}`}
-                            defaultValue={tier.minVolumeLots}
-                            className="w-full mt-0.5 rounded-lg bg-[#111827] border border-slate-700 px-2.5 py-1.5 font-mono-num"
-                          />
+                        <div className="grid grid-cols-2 gap-2">
+                          <div>
+                            <label className="text-[10px] text-[#94A3B8]">Extra Rebate (%)</label>
+                            <input
+                              id={`tier-bonus-${tier.id}`}
+                              defaultValue={tier.cashbackBonusPct}
+                              className="w-full mt-0.5 rounded-lg bg-[#111827] border border-slate-700 px-2.5 py-1.5 font-mono-num"
+                            />
+                          </div>
+                          <div>
+                            <label className="text-[10px] text-[#94A3B8]">Min Volume (Lots)</label>
+                            <input
+                              id={`tier-lots-${tier.id}`}
+                              defaultValue={tier.minVolumeLots}
+                              className="w-full mt-0.5 rounded-lg bg-[#111827] border border-slate-700 px-2.5 py-1.5 font-mono-num"
+                            />
+                          </div>
+                          <div>
+                            <label className="text-[10px] text-[#94A3B8]">Min Cashback ($)</label>
+                            <input
+                              id={`tier-cb-${tier.id}`}
+                              defaultValue={tier.minLifetimeCashbackUsd}
+                              className="w-full mt-0.5 rounded-lg bg-[#111827] border border-slate-700 px-2.5 py-1.5 font-mono-num"
+                            />
+                          </div>
+                          <div>
+                            <label className="text-[10px] text-[#94A3B8]">Duration Days (0=Perm)</label>
+                            <input
+                              id={`tier-dur-${tier.id}`}
+                              type="number"
+                              defaultValue={tier.durationDays ?? 0}
+                              className="w-full mt-0.5 rounded-lg bg-[#111827] border border-slate-700 px-2.5 py-1.5 font-mono-num"
+                            />
+                          </div>
+                          <div>
+                            <label className="text-[10px] text-[#94A3B8]">WD Priority</label>
+                            <select
+                              id={`tier-wd-${tier.id}`}
+                              defaultValue={tier.withdrawalPriority}
+                              className="w-full mt-0.5 rounded-lg bg-[#111827] border border-slate-700 px-2 py-1.5"
+                            >
+                              <option value="standard">standard</option>
+                              <option value="fast">fast</option>
+                              <option value="priority">priority</option>
+                              <option value="instant_vip">instant_vip</option>
+                            </select>
+                          </div>
+                          <div className="grid grid-cols-2 gap-1.5">
+                            <div>
+                              <label className="text-[10px] text-[#94A3B8]">Monthly Pts</label>
+                              <input
+                                id={`tier-mpts-${tier.id}`}
+                                type="number"
+                                defaultValue={tier.monthlyBonusPoints}
+                                className="w-full mt-0.5 rounded-lg bg-[#111827] border border-slate-700 px-2 py-1.5 font-mono-num"
+                              />
+                            </div>
+                            <div>
+                              <label className="text-[10px] text-[#94A3B8]">Bday Pts</label>
+                              <input
+                                id={`tier-bpts-${tier.id}`}
+                                type="number"
+                                defaultValue={tier.birthdayBonusPoints}
+                                className="w-full mt-0.5 rounded-lg bg-[#111827] border border-slate-700 px-2 py-1.5 font-mono-num"
+                              />
+                            </div>
+                          </div>
                         </div>
-                        <div>
-                          <label className="text-[10px] text-[#94A3B8]">Min Cashback ($)</label>
-                          <input
-                            id={`tier-cb-${tier.id}`}
-                            defaultValue={tier.minLifetimeCashbackUsd}
-                            className="w-full mt-0.5 rounded-lg bg-[#111827] border border-slate-700 px-2.5 py-1.5 font-mono-num"
-                          />
+
+                        <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5 pt-1 text-[11px] text-[#CBD5E1]">
+                          <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                            <input id={`tier-vipsig-${tier.id}`} type="checkbox" defaultChecked={tier.vipSignalsAccess} className="accent-[#D4AF37]" />
+                            <span>VIP Signals</span>
+                          </label>
+                          {(
+                            [
+                              ['marketScanner', 'Scanner'],
+                              ['aiAnalysis', 'AI Briefs'],
+                              ['smartJournal', 'Journal'],
+                              ['riskGuardian', 'Risk Guard'],
+                              ['vipCommunity', 'VIP Group'],
+                              ['advancedCalculators', 'Adv Calc'],
+                            ] as const
+                          ).map(([fKey, fLabel]) => (
+                            <label key={fKey} className="inline-flex items-center gap-1.5 cursor-pointer">
+                              <input
+                                id={`tier-feat-${tier.id}-${fKey}`}
+                                type="checkbox"
+                                defaultChecked={Boolean(features[fKey])}
+                                className="accent-[#D4AF37]"
+                              />
+                              <span>{fLabel}</span>
+                            </label>
+                          ))}
                         </div>
-                        <div>
-                          <label className="text-[10px] text-[#94A3B8]">WD Priority</label>
-                          <select
-                            id={`tier-wd-${tier.id}`}
-                            defaultValue={tier.withdrawalPriority}
-                            className="w-full mt-0.5 rounded-lg bg-[#111827] border border-slate-700 px-2 py-1.5"
+
+                        <div className="flex justify-end pt-1">
+                          <button
+                            onClick={async () => {
+                              const name = (document.getElementById(`tier-name-${tier.id}`) as HTMLInputElement).value.trim();
+                              const cashbackBonusPct = (document.getElementById(`tier-bonus-${tier.id}`) as HTMLInputElement).value;
+                              const minVolumeLots = (document.getElementById(`tier-lots-${tier.id}`) as HTMLInputElement).value;
+                              const minLifetimeCashbackUsd = (document.getElementById(`tier-cb-${tier.id}`) as HTMLInputElement).value;
+                              const durationDaysNum = Number((document.getElementById(`tier-dur-${tier.id}`) as HTMLInputElement).value);
+                              const withdrawalPriority = (document.getElementById(`tier-wd-${tier.id}`) as HTMLSelectElement).value;
+                              const monthlyBonusPoints = Number((document.getElementById(`tier-mpts-${tier.id}`) as HTMLInputElement).value);
+                              const birthdayBonusPoints = Number((document.getElementById(`tier-bpts-${tier.id}`) as HTMLInputElement).value);
+                              const vipSignalsAccess = (document.getElementById(`tier-vipsig-${tier.id}`) as HTMLInputElement).checked;
+                              const updatedFeatures = {
+                                ...features,
+                                marketScanner: (document.getElementById(`tier-feat-${tier.id}-marketScanner`) as HTMLInputElement).checked,
+                                aiAnalysis: (document.getElementById(`tier-feat-${tier.id}-aiAnalysis`) as HTMLInputElement).checked,
+                                smartJournal: (document.getElementById(`tier-feat-${tier.id}-smartJournal`) as HTMLInputElement).checked,
+                                riskGuardian: (document.getElementById(`tier-feat-${tier.id}-riskGuardian`) as HTMLInputElement).checked,
+                                vipCommunity: (document.getElementById(`tier-feat-${tier.id}-vipCommunity`) as HTMLInputElement).checked,
+                                advancedCalculators: (document.getElementById(`tier-feat-${tier.id}-advancedCalculators`) as HTMLInputElement).checked,
+                              };
+                              await apiRequest(`/api/admin/memberships/${tier.id}`, {
+                                method: 'PATCH',
+                                authMode: 'admin',
+                                body: JSON.stringify({
+                                  name,
+                                  cashbackBonusPct,
+                                  minVolumeLots,
+                                  minLifetimeCashbackUsd,
+                                  durationDays: durationDaysNum > 0 ? durationDaysNum : 0,
+                                  withdrawalPriority,
+                                  monthlyBonusPoints,
+                                  birthdayBonusPoints,
+                                  vipSignalsAccess,
+                                  featuresJson: updatedFeatures,
+                                }),
+                              });
+                              setActionMsg(`Updated VIP tier ${name}`);
+                              loadSectionData('gamification');
+                            }}
+                            className="px-3 py-1.5 rounded-lg bg-[#D4AF37] text-[#080D15] font-bold"
                           >
-                            <option value="standard">standard</option>
-                            <option value="fast">fast</option>
-                            <option value="priority">priority</option>
-                            <option value="instant_vip">instant_vip</option>
-                          </select>
-                        </div>
-                        <div>
-                          <label className="text-[10px] text-[#94A3B8]">Monthly Bonus Pts</label>
-                          <input
-                            id={`tier-mpts-${tier.id}`}
-                            type="number"
-                            defaultValue={tier.monthlyBonusPoints}
-                            className="w-full mt-0.5 rounded-lg bg-[#111827] border border-slate-700 px-2.5 py-1.5 font-mono-num"
-                          />
-                        </div>
-                        <div>
-                          <label className="text-[10px] text-[#94A3B8]">Birthday Bonus Pts</label>
-                          <input
-                            id={`tier-bpts-${tier.id}`}
-                            type="number"
-                            defaultValue={tier.birthdayBonusPoints}
-                            className="w-full mt-0.5 rounded-lg bg-[#111827] border border-slate-700 px-2.5 py-1.5 font-mono-num"
-                          />
+                            Save Tier
+                          </button>
                         </div>
                       </div>
-                      <div className="flex items-center justify-between pt-1">
-                        <label className="inline-flex items-center gap-2 cursor-pointer">
-                          <input
-                            id={`tier-vipsig-${tier.id}`}
-                            type="checkbox"
-                            defaultChecked={tier.vipSignalsAccess}
-                            className="rounded border-slate-700 bg-[#111827] accent-[#D4AF37]"
-                          />
-                          <span>VIP AI Signals Access</span>
-                        </label>
-                        <button
-                          onClick={async () => {
-                            const cashbackBonusPct = (document.getElementById(`tier-bonus-${tier.id}`) as HTMLInputElement).value;
-                            const minVolumeLots = (document.getElementById(`tier-lots-${tier.id}`) as HTMLInputElement).value;
-                            const minLifetimeCashbackUsd = (document.getElementById(`tier-cb-${tier.id}`) as HTMLInputElement).value;
-                            const withdrawalPriority = (document.getElementById(`tier-wd-${tier.id}`) as HTMLSelectElement).value;
-                            const monthlyBonusPoints = Number((document.getElementById(`tier-mpts-${tier.id}`) as HTMLInputElement).value);
-                            const birthdayBonusPoints = Number((document.getElementById(`tier-bpts-${tier.id}`) as HTMLInputElement).value);
-                            const vipSignalsAccess = (document.getElementById(`tier-vipsig-${tier.id}`) as HTMLInputElement).checked;
-                            await apiRequest(`/api/admin/memberships/${tier.id}`, {
-                              method: 'PATCH',
-                              authMode: 'admin',
-                              body: JSON.stringify({
-                                cashbackBonusPct,
-                                minVolumeLots,
-                                minLifetimeCashbackUsd,
-                                withdrawalPriority,
-                                monthlyBonusPoints,
-                                birthdayBonusPoints,
-                                vipSignalsAccess,
-                              }),
-                            });
-                            setActionMsg(`Updated VIP tier ${tier.name}`);
-                            loadSectionData('gamification');
-                          }}
-                          className="px-3 py-1.5 rounded-lg bg-[#D4AF37] text-[#080D15] font-bold"
-                        >
-                          Save Tier
-                        </button>
-                      </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </div>
 
@@ -981,7 +1083,7 @@ export function AdminDashboard({ onExitToLanding }: { onExitToLanding: () => voi
               <div className="rounded-xl bg-[#17212F] border border-slate-800 p-4 space-y-3">
                 <div className="flex items-center gap-2">
                   <Gift className="w-4 h-4 text-[#D4AF37]" />
-                  <h3 className="text-sm font-bold text-[#F8FAFC]">Reward Store Items</h3>
+                  <h3 className="text-sm font-bold text-[#F8FAFC]">Reward Store Items (Stock & Tier Gate)</h3>
                 </div>
                 <div className="space-y-2">
                   {gamificationData.storeItems.map((item) => (
@@ -989,13 +1091,13 @@ export function AdminDashboard({ onExitToLanding }: { onExitToLanding: () => voi
                       key={item.id}
                       className="rounded-lg bg-[#080D15] border border-slate-800 p-3 flex flex-wrap items-center justify-between gap-2"
                     >
-                      <div className="min-w-[200px] flex-1">
+                      <div className="min-w-[180px] flex-1">
                         <div className="font-bold text-[#F8FAFC]">{item.titleId}</div>
                         <div className="text-[11px] text-[#94A3B8] font-mono-num">
-                          {item.code} · {item.rewardType}
+                          {item.code} · {item.rewardType} · {item.category}
                         </div>
                       </div>
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         <input
                           id={`store-cost-${item.id}`}
                           type="number"
@@ -1016,6 +1118,26 @@ export function AdminDashboard({ onExitToLanding }: { onExitToLanding: () => voi
                           className="w-16 rounded bg-[#111827] border border-slate-700 px-2 py-1 font-mono-num"
                           title="Duration Days"
                         />
+                        <input
+                          id={`store-stock-${item.id}`}
+                          type="number"
+                          placeholder="∞"
+                          defaultValue={item.stockRemaining ?? ''}
+                          className="w-16 rounded bg-[#111827] border border-slate-700 px-2 py-1 font-mono-num"
+                          title="Stock Remaining (blank = unlimited)"
+                        />
+                        <select
+                          id={`store-tier-${item.id}`}
+                          defaultValue={item.minMembershipTier || 'bronze'}
+                          className="rounded bg-[#111827] border border-slate-700 px-2 py-1"
+                          title="Min Tier"
+                        >
+                          <option value="bronze">bronze</option>
+                          <option value="silver">silver</option>
+                          <option value="gold">gold</option>
+                          <option value="platinum">platinum</option>
+                          <option value="diamond">diamond</option>
+                        </select>
                         <label className="inline-flex items-center gap-1">
                           <input id={`store-active-${item.id}`} type="checkbox" defaultChecked={item.isActive} className="accent-[#D4AF37]" />
                           <span>Active</span>
@@ -1025,11 +1147,21 @@ export function AdminDashboard({ onExitToLanding }: { onExitToLanding: () => voi
                             const pointsCost = Number((document.getElementById(`store-cost-${item.id}`) as HTMLInputElement).value);
                             const valueNumeric = (document.getElementById(`store-val-${item.id}`) as HTMLInputElement).value;
                             const durationDays = Number((document.getElementById(`store-days-${item.id}`) as HTMLInputElement).value);
+                            const stockRaw = (document.getElementById(`store-stock-${item.id}`) as HTMLInputElement).value.trim();
+                            const stockRemaining = stockRaw === '' ? null : Number(stockRaw);
+                            const minMembershipTier = (document.getElementById(`store-tier-${item.id}`) as HTMLSelectElement).value;
                             const isActive = (document.getElementById(`store-active-${item.id}`) as HTMLInputElement).checked;
                             await apiRequest(`/api/admin/reward-store/${item.id}`, {
                               method: 'PATCH',
                               authMode: 'admin',
-                              body: JSON.stringify({ pointsCost, valueNumeric, durationDays, isActive }),
+                              body: JSON.stringify({
+                                pointsCost,
+                                valueNumeric,
+                                durationDays,
+                                stockRemaining,
+                                minMembershipTier,
+                                isActive,
+                              }),
                             });
                             setActionMsg(`Store item ${item.code} updated`);
                             loadSectionData('gamification');
@@ -1047,19 +1179,37 @@ export function AdminDashboard({ onExitToLanding }: { onExitToLanding: () => voi
               {/* Claim & Redemption Logs */}
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
                 <div className="rounded-xl bg-[#17212F] border border-slate-800 p-4 space-y-2">
-                  <h3 className="text-sm font-bold text-[#F8FAFC]">Recent Store Redemptions</h3>
+                  <h3 className="text-sm font-bold text-[#F8FAFC]">Recent Store Redemptions & Refunds</h3>
                   {gamificationData.redemptions.length === 0 ? (
                     <p className="text-[#94A3B8]">No reward redemptions yet.</p>
                   ) : (
                     <div className="space-y-1.5 max-h-64 overflow-y-auto">
                       {gamificationData.redemptions.map((r) => (
-                        <div key={r.id} className="flex justify-between border-t border-slate-800 pt-1.5 font-mono-num">
-                          <span>
-                            User #{r.userId} · {r.rewardType} ({r.valueNumeric})
+                        <div key={r.id} className="flex items-center justify-between border-t border-slate-800 pt-1.5 font-mono-num gap-2">
+                          <span className="truncate">
+                            #{r.id} · U#{r.userId} · {r.rewardType} ({r.valueNumeric})
                           </span>
-                          <span className="text-[#D4AF37]">
-                            -{r.pointsSpent} pts · {r.status}
-                          </span>
+                          <div className="flex items-center gap-2 shrink-0">
+                            <span className="text-[#D4AF37]">
+                              -{r.pointsSpent} pts · {r.status}
+                            </span>
+                            {r.status !== 'refunded' && r.status !== 'cancelled' && (
+                              <button
+                                onClick={async () => {
+                                  await apiRequest(`/api/admin/reward-redemptions/${r.id}/refund`, {
+                                    method: 'POST',
+                                    authMode: 'admin',
+                                    body: JSON.stringify({ reason: 'Refunded by administrator' }),
+                                  });
+                                  setActionMsg(`Redemption #${r.id} refunded (${r.pointsSpent} pts restored)`);
+                                  loadSectionData('gamification');
+                                }}
+                                className="px-2 py-0.5 rounded bg-[#EF4444]/20 text-[#EF4444] inline-flex items-center gap-1"
+                              >
+                                <RotateCcw className="w-3 h-3" /> Refund
+                              </button>
+                            )}
+                          </div>
                         </div>
                       ))}
                     </div>
@@ -1089,6 +1239,12 @@ export function AdminDashboard({ onExitToLanding }: { onExitToLanding: () => voi
               </div>
             </div>
           )}
+
+          {/* QUANT SIGNAL ENGINE & BACKTESTER */}
+          {section === 'signals_engine' && <SignalBacktestAdmin onNotify={setActionMsg} />}
+
+          {/* AI ORCHESTRATION, TELEGRAM COMMUNITIES & SYSTEM MONITOR */}
+          {section === 'ai_monitoring' && <AiCommunityMonitorAdmin onNotify={setActionMsg} />}
 
           {/* BROKERS */}
           {section === 'brokers' && brokersData && (

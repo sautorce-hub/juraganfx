@@ -1,6 +1,7 @@
 import { count, eq } from 'drizzle-orm';
 import { db, ensureDatabaseReady, executeRawSql } from './index.ts';
 import {
+  achievements,
   appSettings,
   articleCategories,
   articles,
@@ -8,13 +9,17 @@ import {
   brokerIntegrations,
   brokers,
   cashbackRules,
+  educationalQuizzes,
   ledgerAccounts,
+  marketInstruments,
   memberships,
   missions,
   paymentMethods,
   rewardStoreItems,
   roles,
+  signalStrategies,
   synchronizationJobs,
+  telegramCommunities,
   users,
 } from './schema.ts';
 
@@ -689,6 +694,392 @@ CREATE TABLE IF NOT EXISTS reward_redemptions (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS reward_redemptions_user_idx ON reward_redemptions(user_id);
+
+-- Phase 1-5 Upgrade Schema Extensions & New Tables (Idempotent)
+ALTER TABLE memberships ADD COLUMN IF NOT EXISTS icon TEXT NOT NULL DEFAULT 'shield';
+ALTER TABLE memberships ADD COLUMN IF NOT EXISTS color TEXT NOT NULL DEFAULT '#CD7F32';
+ALTER TABLE memberships ADD COLUMN IF NOT EXISTS badge_style TEXT NOT NULL DEFAULT 'bronze';
+ALTER TABLE memberships ADD COLUMN IF NOT EXISTS description_id TEXT NOT NULL DEFAULT '';
+ALTER TABLE memberships ADD COLUMN IF NOT EXISTS description_en TEXT NOT NULL DEFAULT '';
+ALTER TABLE memberships ADD COLUMN IF NOT EXISTS duration_days INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE memberships ADD COLUMN IF NOT EXISTS is_subscription_required BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE memberships ADD COLUMN IF NOT EXISTS features_json JSONB NOT NULL DEFAULT '{}'::jsonb;
+ALTER TABLE memberships ADD COLUMN IF NOT EXISTS eligibility_rules_json JSONB NOT NULL DEFAULT '{}'::jsonb;
+
+ALTER TABLE users ADD COLUMN IF NOT EXISTS membership_activated_at TIMESTAMPTZ;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS membership_expires_at TIMESTAMPTZ;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS birth_date TEXT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS last_risk_check_at TIMESTAMPTZ;
+
+CREATE TABLE IF NOT EXISTS membership_history (
+  id SERIAL PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  previous_membership_id INTEGER REFERENCES memberships(id),
+  new_membership_id INTEGER NOT NULL REFERENCES memberships(id),
+  previous_tier TEXT,
+  new_tier TEXT NOT NULL,
+  reason TEXT NOT NULL,
+  source TEXT NOT NULL DEFAULT 'auto_rule',
+  changed_by_admin_id INTEGER,
+  expires_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS membership_history_user_idx ON membership_history(user_id);
+
+ALTER TABLE trading_signals ADD COLUMN IF NOT EXISTS entry_min NUMERIC(18, 6);
+ALTER TABLE trading_signals ADD COLUMN IF NOT EXISTS entry_max NUMERIC(18, 6);
+ALTER TABLE trading_signals ADD COLUMN IF NOT EXISTS stop_loss_num NUMERIC(18, 6);
+ALTER TABLE trading_signals ADD COLUMN IF NOT EXISTS tp1_num NUMERIC(18, 6);
+ALTER TABLE trading_signals ADD COLUMN IF NOT EXISTS tp2_num NUMERIC(18, 6);
+ALTER TABLE trading_signals ADD COLUMN IF NOT EXISTS tp3_num NUMERIC(18, 6);
+ALTER TABLE trading_signals ADD COLUMN IF NOT EXISTS strategy_code TEXT;
+ALTER TABLE trading_signals ADD COLUMN IF NOT EXISTS confluence_score INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE trading_signals ADD COLUMN IF NOT EXISTS market_trend TEXT NOT NULL DEFAULT 'neutral';
+ALTER TABLE trading_signals ADD COLUMN IF NOT EXISTS indicators_json JSONB DEFAULT '{}'::jsonb;
+ALTER TABLE trading_signals ADD COLUMN IF NOT EXISTS market_structure_json JSONB DEFAULT '{}'::jsonb;
+ALTER TABLE trading_signals ADD COLUMN IF NOT EXISTS supporting_levels_json JSONB DEFAULT '{}'::jsonb;
+ALTER TABLE trading_signals ADD COLUMN IF NOT EXISTS market_data_at TIMESTAMPTZ;
+ALTER TABLE trading_signals ADD COLUMN IF NOT EXISTS expires_at TIMESTAMPTZ;
+ALTER TABLE trading_signals ADD COLUMN IF NOT EXISTS invalidation_conditions TEXT;
+ALTER TABLE trading_signals ADD COLUMN IF NOT EXISTS min_membership_tier TEXT NOT NULL DEFAULT 'silver';
+ALTER TABLE trading_signals ADD COLUMN IF NOT EXISTS publication_mode TEXT NOT NULL DEFAULT 'manual';
+ALTER TABLE trading_signals ADD COLUMN IF NOT EXISTS approval_status TEXT NOT NULL DEFAULT 'approved';
+ALTER TABLE trading_signals ADD COLUMN IF NOT EXISTS approved_by_admin_id INTEGER;
+ALTER TABLE trading_signals ADD COLUMN IF NOT EXISTS approved_at TIMESTAMPTZ;
+ALTER TABLE trading_signals ADD COLUMN IF NOT EXISTS mfe_r NUMERIC(10, 4);
+ALTER TABLE trading_signals ADD COLUMN IF NOT EXISTS mae_r NUMERIC(10, 4);
+ALTER TABLE trading_signals ADD COLUMN IF NOT EXISTS realized_r NUMERIC(10, 4);
+ALTER TABLE trading_signals ADD COLUMN IF NOT EXISTS duration_minutes INTEGER;
+ALTER TABLE trading_signals ADD COLUMN IF NOT EXISTS closed_at TIMESTAMPTZ;
+ALTER TABLE trading_signals ADD COLUMN IF NOT EXISTS evaluation_notes TEXT;
+CREATE INDEX IF NOT EXISTS trading_signals_inst_tf_idx ON trading_signals(instrument, timeframe);
+CREATE INDEX IF NOT EXISTS trading_signals_status_idx ON trading_signals(status);
+
+ALTER TABLE reward_store_items ADD COLUMN IF NOT EXISTS category TEXT NOT NULL DEFAULT 'booster';
+ALTER TABLE reward_store_items ADD COLUMN IF NOT EXISTS image_url TEXT;
+ALTER TABLE reward_store_items ADD COLUMN IF NOT EXISTS stock_total INTEGER;
+ALTER TABLE reward_store_items ADD COLUMN IF NOT EXISTS stock_remaining INTEGER;
+ALTER TABLE reward_store_items ADD COLUMN IF NOT EXISTS min_membership_tier TEXT NOT NULL DEFAULT 'bronze';
+ALTER TABLE reward_store_items ADD COLUMN IF NOT EXISTS terms_text TEXT NOT NULL DEFAULT '';
+
+ALTER TABLE reward_redemptions ADD COLUMN IF NOT EXISTS cancelled_at TIMESTAMPTZ;
+ALTER TABLE reward_redemptions ADD COLUMN IF NOT EXISTS refunded_points INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE reward_redemptions ADD COLUMN IF NOT EXISTS notes TEXT;
+
+CREATE TABLE IF NOT EXISTS market_instruments (
+  id SERIAL PRIMARY KEY,
+  symbol TEXT NOT NULL UNIQUE,
+  name TEXT NOT NULL,
+  category TEXT NOT NULL,
+  contract_size NUMERIC(18, 4) NOT NULL DEFAULT 100000.0000,
+  pip_size NUMERIC(12, 6) NOT NULL DEFAULT 0.000100,
+  decimals INTEGER NOT NULL DEFAULT 5,
+  provider_symbol TEXT,
+  provider_supported BOOLEAN NOT NULL DEFAULT false,
+  is_enabled BOOLEAN NOT NULL DEFAULT true,
+  session_rule TEXT NOT NULL DEFAULT '24_5',
+  spread_typical_pips NUMERIC(8, 2) NOT NULL DEFAULT 1.50,
+  last_price NUMERIC(18, 6),
+  last_fetched_at TIMESTAMPTZ,
+  source TEXT NOT NULL DEFAULT 'unconfigured'
+);
+
+CREATE TABLE IF NOT EXISTS market_candles (
+  id SERIAL PRIMARY KEY,
+  symbol TEXT NOT NULL,
+  timeframe TEXT NOT NULL,
+  open_time TIMESTAMPTZ NOT NULL,
+  open NUMERIC(18, 6) NOT NULL,
+  high NUMERIC(18, 6) NOT NULL,
+  low NUMERIC(18, 6) NOT NULL,
+  close NUMERIC(18, 6) NOT NULL,
+  volume NUMERIC(20, 4),
+  is_closed BOOLEAN NOT NULL DEFAULT true,
+  source TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS market_candles_sym_tf_time_uniq ON market_candles(symbol, timeframe, open_time);
+CREATE INDEX IF NOT EXISTS market_candles_sym_tf_idx ON market_candles(symbol, timeframe);
+
+CREATE TABLE IF NOT EXISTS signal_strategies (
+  id SERIAL PRIMARY KEY,
+  code TEXT NOT NULL UNIQUE,
+  name TEXT NOT NULL,
+  description TEXT NOT NULL,
+  category TEXT NOT NULL,
+  is_enabled BOOLEAN NOT NULL DEFAULT true,
+  min_confluence_score INTEGER NOT NULL DEFAULT 65,
+  min_risk_reward NUMERIC(6, 2) NOT NULL DEFAULT 1.50,
+  max_volatility_atr_pct NUMERIC(6, 2) NOT NULL DEFAULT 3.50,
+  config_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+  backtest_passed BOOLEAN NOT NULL DEFAULT false,
+  forward_test_passed BOOLEAN NOT NULL DEFAULT false,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS market_scanner_results (
+  id SERIAL PRIMARY KEY,
+  symbol TEXT NOT NULL,
+  timeframe TEXT NOT NULL,
+  setup_type TEXT NOT NULL,
+  direction TEXT NOT NULL,
+  strength_score INTEGER NOT NULL DEFAULT 50,
+  price NUMERIC(18, 6),
+  summary TEXT NOT NULL,
+  indicators_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+  scanned_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS scanner_results_sym_tf_idx ON market_scanner_results(symbol, timeframe);
+
+CREATE TABLE IF NOT EXISTS market_alerts (
+  id SERIAL PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  symbol TEXT NOT NULL,
+  condition_type TEXT NOT NULL,
+  target_value NUMERIC(18, 6),
+  is_active BOOLEAN NOT NULL DEFAULT true,
+  triggered_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS market_alerts_user_idx ON market_alerts(user_id);
+
+CREATE TABLE IF NOT EXISTS backtest_runs (
+  id SERIAL PRIMARY KEY,
+  strategy_code TEXT NOT NULL,
+  symbol TEXT NOT NULL,
+  timeframe TEXT NOT NULL,
+  start_date TEXT NOT NULL,
+  end_date TEXT NOT NULL,
+  initial_capital NUMERIC(18, 2) NOT NULL DEFAULT 10000.00,
+  risk_per_trade_pct NUMERIC(6, 2) NOT NULL DEFAULT 1.00,
+  spread_pips NUMERIC(8, 2) NOT NULL DEFAULT 1.50,
+  commission_per_lot NUMERIC(8, 2) NOT NULL DEFAULT 7.00,
+  slippage_pips NUMERIC(8, 2) NOT NULL DEFAULT 0.30,
+  in_sample_ratio_pct INTEGER NOT NULL DEFAULT 70,
+  params_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+  metrics_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+  equity_curve_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+  created_by_admin_id INTEGER,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS backtest_trades (
+  id SERIAL PRIMARY KEY,
+  backtest_run_id INTEGER NOT NULL REFERENCES backtest_runs(id) ON DELETE CASCADE,
+  trade_index INTEGER NOT NULL,
+  direction TEXT NOT NULL,
+  entry_time TEXT NOT NULL,
+  exit_time TEXT NOT NULL,
+  entry_price NUMERIC(18, 6) NOT NULL,
+  stop_loss NUMERIC(18, 6) NOT NULL,
+  take_profit NUMERIC(18, 6) NOT NULL,
+  exit_price NUMERIC(18, 6) NOT NULL,
+  outcome TEXT NOT NULL,
+  r_multiple NUMERIC(10, 4) NOT NULL,
+  pnl_usd NUMERIC(18, 2) NOT NULL,
+  balance_after NUMERIC(18, 2) NOT NULL,
+  sample_split TEXT NOT NULL DEFAULT 'in_sample'
+);
+CREATE INDEX IF NOT EXISTS backtest_trades_run_idx ON backtest_trades(backtest_run_id);
+
+CREATE TABLE IF NOT EXISTS ai_analysis_records (
+  id SERIAL PRIMARY KEY,
+  scope TEXT NOT NULL,
+  reference_key TEXT NOT NULL,
+  user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+  language TEXT NOT NULL DEFAULT 'id',
+  provider TEXT NOT NULL DEFAULT 'rule_based',
+  model TEXT NOT NULL DEFAULT 'deterministic',
+  is_ai_generated BOOLEAN NOT NULL DEFAULT false,
+  fallback_rule_based BOOLEAN NOT NULL DEFAULT true,
+  title TEXT NOT NULL,
+  summary TEXT NOT NULL,
+  structured_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+  risk_disclosure TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS ai_analysis_scope_ref_idx ON ai_analysis_records(scope, reference_key);
+
+CREATE TABLE IF NOT EXISTS ai_usage_logs (
+  id SERIAL PRIMARY KEY,
+  user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  scope TEXT NOT NULL,
+  provider TEXT NOT NULL,
+  model TEXT NOT NULL,
+  status TEXT NOT NULL,
+  prompt_tokens INTEGER NOT NULL DEFAULT 0,
+  completion_tokens INTEGER NOT NULL DEFAULT 0,
+  latency_ms INTEGER NOT NULL DEFAULT 0,
+  error_message TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS ai_usage_logs_created_idx ON ai_usage_logs(created_at);
+
+CREATE TABLE IF NOT EXISTS trading_journal_entries (
+  id SERIAL PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  trading_account_id INTEGER REFERENCES trading_accounts(id) ON DELETE SET NULL,
+  external_ticket TEXT,
+  symbol TEXT NOT NULL,
+  direction TEXT NOT NULL,
+  lot_size NUMERIC(12, 4) NOT NULL,
+  entry_price NUMERIC(18, 6) NOT NULL,
+  exit_price NUMERIC(18, 6),
+  stop_loss NUMERIC(18, 6),
+  take_profit NUMERIC(18, 6),
+  open_time TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  close_time TIMESTAMPTZ,
+  commission_usd NUMERIC(14, 4) NOT NULL DEFAULT 0.0000,
+  swap_usd NUMERIC(14, 4) NOT NULL DEFAULT 0.0000,
+  pnl_usd NUMERIC(14, 4) NOT NULL DEFAULT 0.0000,
+  r_multiple NUMERIC(10, 4),
+  strategy_tag TEXT NOT NULL DEFAULT 'Discretionary',
+  session_tag TEXT NOT NULL DEFAULT 'London',
+  emotions_tag TEXT NOT NULL DEFAULT 'Calm',
+  notes TEXT NOT NULL DEFAULT '',
+  lessons_learned TEXT NOT NULL DEFAULT '',
+  mistakes_tag TEXT,
+  screenshot_base64 TEXT,
+  followed_plan BOOLEAN NOT NULL DEFAULT true,
+  ai_review_json JSONB,
+  source TEXT NOT NULL DEFAULT 'manual',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS journal_user_idx ON trading_journal_entries(user_id);
+CREATE INDEX IF NOT EXISTS journal_user_ticket_idx ON trading_journal_entries(user_id, external_ticket);
+
+CREATE TABLE IF NOT EXISTS trading_journal_imports (
+  id SERIAL PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  file_name TEXT NOT NULL,
+  format TEXT NOT NULL,
+  total_rows INTEGER NOT NULL DEFAULT 0,
+  imported_rows INTEGER NOT NULL DEFAULT 0,
+  skipped_duplicates INTEGER NOT NULL DEFAULT 0,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS journal_imports_user_idx ON trading_journal_imports(user_id);
+
+CREATE TABLE IF NOT EXISTS user_risk_settings (
+  user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  account_equity_usd NUMERIC(18, 2) NOT NULL DEFAULT 1000.00,
+  max_risk_per_trade_pct NUMERIC(6, 2) NOT NULL DEFAULT 2.00,
+  max_daily_loss_pct NUMERIC(6, 2) NOT NULL DEFAULT 5.00,
+  max_weekly_loss_pct NUMERIC(6, 2) NOT NULL DEFAULT 10.00,
+  max_daily_trades INTEGER NOT NULL DEFAULT 6,
+  pause_on_loss_streak INTEGER NOT NULL DEFAULT 3,
+  avoid_high_impact_news BOOLEAN NOT NULL DEFAULT true,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS risk_alerts (
+  id SERIAL PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  rule_code TEXT NOT NULL,
+  severity TEXT NOT NULL DEFAULT 'warning',
+  title TEXT NOT NULL,
+  message TEXT NOT NULL,
+  is_acknowledged BOOLEAN NOT NULL DEFAULT false,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS risk_alerts_user_idx ON risk_alerts(user_id);
+
+CREATE TABLE IF NOT EXISTS achievements (
+  id SERIAL PRIMARY KEY,
+  code TEXT NOT NULL UNIQUE,
+  title_id TEXT NOT NULL,
+  title_en TEXT NOT NULL,
+  description_id TEXT NOT NULL,
+  description_en TEXT NOT NULL,
+  badge_icon TEXT NOT NULL DEFAULT 'award',
+  badge_color TEXT NOT NULL DEFAULT '#D4AF37',
+  category TEXT NOT NULL DEFAULT 'milestone',
+  criteria_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+  points_reward INTEGER NOT NULL DEFAULT 50,
+  is_active BOOLEAN NOT NULL DEFAULT true,
+  sort_order INTEGER NOT NULL DEFAULT 1
+);
+
+CREATE TABLE IF NOT EXISTS user_achievements (
+  id SERIAL PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  achievement_id INTEGER NOT NULL REFERENCES achievements(id) ON DELETE CASCADE,
+  unlocked_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS user_achievements_uniq ON user_achievements(user_id, achievement_id);
+
+CREATE TABLE IF NOT EXISTS educational_quizzes (
+  id SERIAL PRIMARY KEY,
+  article_id INTEGER REFERENCES articles(id) ON DELETE SET NULL,
+  slug TEXT NOT NULL UNIQUE,
+  title_id TEXT NOT NULL,
+  title_en TEXT NOT NULL,
+  questions_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+  passing_score_pct INTEGER NOT NULL DEFAULT 70,
+  reward_points INTEGER NOT NULL DEFAULT 100,
+  min_membership_tier TEXT NOT NULL DEFAULT 'bronze',
+  is_active BOOLEAN NOT NULL DEFAULT true,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS user_quiz_attempts (
+  id SERIAL PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  quiz_id INTEGER NOT NULL REFERENCES educational_quizzes(id) ON DELETE CASCADE,
+  score_pct INTEGER NOT NULL,
+  passed BOOLEAN NOT NULL DEFAULT false,
+  points_awarded INTEGER NOT NULL DEFAULT 0,
+  answers_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS user_quiz_attempts_user_idx ON user_quiz_attempts(user_id, quiz_id);
+
+CREATE TABLE IF NOT EXISTS telegram_communities (
+  id SERIAL PRIMARY KEY,
+  code TEXT NOT NULL UNIQUE,
+  name TEXT NOT NULL,
+  community_type TEXT NOT NULL,
+  chat_id TEXT NOT NULL DEFAULT '',
+  min_membership_tier TEXT NOT NULL DEFAULT 'bronze',
+  invite_link_cache TEXT,
+  description_id TEXT NOT NULL DEFAULT '',
+  description_en TEXT NOT NULL DEFAULT '',
+  is_active BOOLEAN NOT NULL DEFAULT true,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS community_access_records (
+  id SERIAL PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  community_id INTEGER NOT NULL REFERENCES telegram_communities(id) ON DELETE CASCADE,
+  invite_link TEXT,
+  invite_expires_at TIMESTAMPTZ,
+  status TEXT NOT NULL DEFAULT 'eligible',
+  last_checked_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  notes TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS community_access_user_comm_uniq ON community_access_records(user_id, community_id);
+
+CREATE TABLE IF NOT EXISTS notification_queue (
+  id SERIAL PRIMARY KEY,
+  user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+  chat_id TEXT,
+  category TEXT NOT NULL,
+  title TEXT NOT NULL,
+  body TEXT NOT NULL,
+  payload_json JSONB DEFAULT '{}'::jsonb,
+  status TEXT NOT NULL DEFAULT 'pending',
+  attempts INTEGER NOT NULL DEFAULT 0,
+  max_attempts INTEGER NOT NULL DEFAULT 3,
+  next_retry_at TIMESTAMPTZ,
+  last_error TEXT,
+  idempotency_key TEXT NOT NULL UNIQUE,
+  sent_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS notification_queue_status_idx ON notification_queue(status);
 `;
 
 export async function bootstrapDatabase(): Promise<void> {
@@ -719,12 +1110,17 @@ export async function bootstrapDatabase(): Promise<void> {
     await db.insert(ledgerAccounts).values(l).onConflictDoNothing({ target: ledgerAccounts.code });
   }
 
-  // Seed 4-tier VIP membership hierarchy: Bronze, Silver, Gold, Platinum
+  // Seed 5-tier VIP membership hierarchy: Bronze, Silver, Gold, Platinum, Diamond VIP
   const tierSeeds = [
     {
       tier: 'bronze',
       name: 'Bronze',
       rank: 1,
+      icon: 'shield',
+      color: '#CD7F32',
+      badgeStyle: 'bronze',
+      descriptionId: 'Keanggotaan dasar bagi seluruh trader terdaftar Juragan FX.',
+      descriptionEn: 'Default membership tier for all registered Juragan FX traders.',
       cashbackBonusPct: '0.0000',
       minVerifiedAccounts: 0,
       minVolumeLots: '0.000000',
@@ -733,10 +1129,25 @@ export async function bootstrapDatabase(): Promise<void> {
       withdrawalPriority: 'standard',
       birthdayBonusPoints: 100,
       monthlyBonusPoints: 50,
+      durationDays: 0,
+      isSubscriptionRequired: false,
+      featuresJson: {
+        basicCalculators: true,
+        limitedAnalysis: true,
+        vipCommunity: false,
+      },
+      eligibilityRulesJson: {
+        requireVerifiedAccount: false,
+        minVerifiedAccounts: 0,
+        minTenureDays: 0,
+        minVolumeLots: 0,
+        minLifetimeCashbackUsd: 0,
+        autoUpgrade: true,
+      },
       benefitsJson: [
-        'Jadwal rebate cashback dasar Exness & HFM',
-        'Akses kalkulator trading & Akademi Juragan FX',
-        'Proses penarikan standar (antrean reguler)',
+        'Rebate cashback standar Exness & HFM',
+        'Ringkasan pasar & kalender ekonomi dasar',
+        'Kalkulator risiko dasar & Akademi Forex Juragan FX',
       ],
       isActive: true,
     },
@@ -744,6 +1155,11 @@ export async function bootstrapDatabase(): Promise<void> {
       tier: 'silver',
       name: 'Silver',
       rank: 2,
+      icon: 'award',
+      color: '#CBD5E1',
+      badgeStyle: 'silver',
+      descriptionId: 'Terbuka bagi member dengan akun broker terverifikasi di jaringan Juragan FX.',
+      descriptionEn: 'Unlocked for members with a verified eligible broker account under Juragan FX.',
       cashbackBonusPct: '2.5000',
       minVerifiedAccounts: 0,
       minVolumeLots: '10.000000',
@@ -752,10 +1168,28 @@ export async function bootstrapDatabase(): Promise<void> {
       withdrawalPriority: 'fast',
       birthdayBonusPoints: 250,
       monthlyBonusPoints: 150,
+      durationDays: 0,
+      isSubscriptionRequired: false,
+      featuresJson: {
+        basicCalculators: true,
+        limitedAnalysis: true,
+        dailyAnalysis: true,
+        selectedSignals: true,
+        vipCommunity: true,
+      },
+      eligibilityRulesJson: {
+        requireVerifiedAccount: true,
+        minVerifiedAccounts: 1,
+        minTenureDays: 0,
+        minVolumeLots: 10,
+        minLifetimeCashbackUsd: 50,
+        autoUpgrade: true,
+      },
       benefitsJson: [
-        'Ekstra +2.5% persentase cashback/rebate',
-        'Prioritas proses penarikan cepat (Fast Queue)',
-        'Notifikasi rilis berita ekonomi via Telegram',
+        'Ekstra +2.5% cashback terkonfirmasi sesuai ketentuan mitra',
+        'Analisis pasar harian & sinyal trading pilihan',
+        'Notifikasi berita ekonomi berimpak tinggi via Telegram',
+        'Sumber edukasi Forex tambahan & penarikan Fast Queue',
       ],
       isActive: true,
     },
@@ -763,6 +1197,11 @@ export async function bootstrapDatabase(): Promise<void> {
       tier: 'gold',
       name: 'Gold',
       rank: 3,
+      icon: 'crown',
+      color: '#D4AF37',
+      badgeStyle: 'gold',
+      descriptionId: 'Akses sinyal premium, Market Scanner, dan komunitas Telegram eksklusif.',
+      descriptionEn: 'Unlocks premium trading signals, Market Scanner, and exclusive Gold Telegram community.',
       cashbackBonusPct: '5.0000',
       minVerifiedAccounts: 0,
       minVolumeLots: '50.000000',
@@ -771,10 +1210,31 @@ export async function bootstrapDatabase(): Promise<void> {
       withdrawalPriority: 'priority',
       birthdayBonusPoints: 600,
       monthlyBonusPoints: 350,
+      durationDays: 0,
+      isSubscriptionRequired: false,
+      featuresJson: {
+        basicCalculators: true,
+        advancedCalculators: true,
+        dailyAnalysis: true,
+        selectedSignals: true,
+        premiumSignals: true,
+        marketScanner: true,
+        vipCommunity: true,
+        priorityWithdrawal: true,
+      },
+      eligibilityRulesJson: {
+        requireVerifiedAccount: true,
+        minVerifiedAccounts: 1,
+        minTenureDays: 0,
+        minVolumeLots: 50,
+        minLifetimeCashbackUsd: 250,
+        autoUpgrade: true,
+      },
       benefitsJson: [
-        'Ekstra +5.0% persentase cashback/rebate',
-        'Akses eksklusif Sinyal AI VIP & analisis mendalam',
-        'Prioritas pencairan dana & dukungan SLA utama',
+        'Akses Sinyal Trading AI Premium & analisis teknikal lanjutan',
+        'Akses Market Scanner multi-instrumen & watchlist alert',
+        'Grup komunitas Telegram Gold eksklusif',
+        'Ekstra +5.0% cashback & kalkulator trading lanjutan',
       ],
       isActive: true,
     },
@@ -782,6 +1242,11 @@ export async function bootstrapDatabase(): Promise<void> {
       tier: 'platinum',
       name: 'Platinum',
       rank: 4,
+      icon: 'gem',
+      color: '#E2E8F0',
+      badgeStyle: 'platinum',
+      descriptionId: 'Dilengkapi AI Market Analysis, Smart Trading Journal, dan Risk Guardian.',
+      descriptionEn: 'Includes AI Market Analysis, Smart Trading Journal, Risk Guardian, and priority support.',
       cashbackBonusPct: '10.0000',
       minVerifiedAccounts: 0,
       minVolumeLots: '200.000000',
@@ -790,10 +1255,89 @@ export async function bootstrapDatabase(): Promise<void> {
       withdrawalPriority: 'instant_vip',
       birthdayBonusPoints: 1500,
       monthlyBonusPoints: 1000,
+      durationDays: 0,
+      isSubscriptionRequired: false,
+      featuresJson: {
+        basicCalculators: true,
+        advancedCalculators: true,
+        dailyAnalysis: true,
+        selectedSignals: true,
+        premiumSignals: true,
+        marketScanner: true,
+        aiAnalysis: true,
+        smartJournal: true,
+        riskMonitor: true,
+        prioritySupport: true,
+        priorityWithdrawal: true,
+        vipCommunity: true,
+        premiumEducation: true,
+      },
+      eligibilityRulesJson: {
+        requireVerifiedAccount: true,
+        minVerifiedAccounts: 1,
+        minTenureDays: 30,
+        minVolumeLots: 200,
+        minLifetimeCashbackUsd: 1000,
+        autoUpgrade: true,
+      },
       benefitsJson: [
-        'Ekstra +10.0% persentase cashback/rebate maksimal',
-        'Akses penuh Sinyal AI VIP & riset institusional',
-        'Prioritas pencairan Instant VIP & bonus poin bulanan besar',
+        'Semua benefit Gold + AI Market Analysis & Briefing Berita',
+        'Smart Trading Journal (import MT4/MT5) & analitik performa',
+        'Risk Guardian monitoring & peringatan disiplin risiko',
+        'Prioritas dukungan pelanggan & edukasi premium',
+      ],
+      isActive: true,
+    },
+    {
+      tier: 'diamond',
+      name: 'Diamond VIP',
+      rank: 5,
+      icon: 'sparkles',
+      color: '#38BDF8',
+      badgeStyle: 'diamond',
+      descriptionId: 'Tier tertinggi dengan akses penuh seluruh kecerdasan trading, komunitas VIP Diamond, dan sumber daya eksklusif.',
+      descriptionEn: 'Top-tier membership with unlimited access to all AI intelligence tools, Diamond community, and priority reviews.',
+      cashbackBonusPct: '12.5000',
+      minVerifiedAccounts: 0,
+      minVolumeLots: '500.000000',
+      minLifetimeCashbackUsd: '2500.000000',
+      vipSignalsAccess: true,
+      withdrawalPriority: 'priority_diamond',
+      birthdayBonusPoints: 3000,
+      monthlyBonusPoints: 2000,
+      durationDays: 0,
+      isSubscriptionRequired: false,
+      featuresJson: {
+        basicCalculators: true,
+        advancedCalculators: true,
+        dailyAnalysis: true,
+        selectedSignals: true,
+        premiumSignals: true,
+        unlimitedSignals: true,
+        marketScanner: true,
+        aiAnalysis: true,
+        smartJournal: true,
+        riskMonitor: true,
+        prioritySupport: true,
+        priorityWithdrawal: true,
+        vipCommunity: true,
+        exclusiveCommunity: true,
+        premiumEducation: true,
+        exclusiveIndicators: true,
+      },
+      eligibilityRulesJson: {
+        requireVerifiedAccount: true,
+        minVerifiedAccounts: 1,
+        minTenureDays: 90,
+        minVolumeLots: 500,
+        minLifetimeCashbackUsd: 2500,
+        autoUpgrade: true,
+      },
+      benefitsJson: [
+        'Akses tak terbatas seluruh Sinyal Trading AI VIP & notifikasi real-time',
+        'Grup Telegram VIP Diamond eksklusif & webinar terbatas',
+        'AI Market Intelligence lengkap, Smart Journal & Risk Guardian penuh',
+        'Review penarikan prioritas tertinggi (tetap melalui kontrol keamanan) & indikator eksklusif',
       ],
       isActive: true,
     },
@@ -807,6 +1351,11 @@ export async function bootstrapDatabase(): Promise<void> {
         set: {
           name: t.name,
           rank: t.rank,
+          icon: t.icon,
+          color: t.color,
+          badgeStyle: t.badgeStyle,
+          descriptionId: t.descriptionId,
+          descriptionEn: t.descriptionEn,
           cashbackBonusPct: t.cashbackBonusPct,
           minVerifiedAccounts: t.minVerifiedAccounts,
           minVolumeLots: t.minVolumeLots,
@@ -815,13 +1364,15 @@ export async function bootstrapDatabase(): Promise<void> {
           withdrawalPriority: t.withdrawalPriority,
           birthdayBonusPoints: t.birthdayBonusPoints,
           monthlyBonusPoints: t.monthlyBonusPoints,
+          featuresJson: t.featuresJson,
+          eligibilityRulesJson: t.eligibilityRulesJson,
           benefitsJson: t.benefitsJson,
           isActive: true,
         },
       });
   }
 
-  // Deactivate legacy 5th 'vip' tier if present and migrate users to Platinum
+  // Deactivate legacy 'vip' tier if present and migrate users to Platinum
   const [platinumTier] = await db.select().from(memberships).where(eq(memberships.tier, 'platinum'));
   const [legacyVipTier] = await db.select().from(memberships).where(eq(memberships.tier, 'vip'));
   if (legacyVipTier) {
@@ -1182,11 +1733,23 @@ export async function bootstrapDatabase(): Promise<void> {
   }
 
   // Background synchronization jobs
+  const sigScanInterval = Math.max(60, Number(process.env.SIGNAL_SCAN_INTERVAL_SECONDS || 300));
+  const sigMonitorInterval = Math.max(60, Number(process.env.SIGNAL_MONITOR_INTERVAL_SECONDS || 120));
   const jobSeeds = [
     { jobKey: 'exness_sync', brokerCode: 'exness', intervalSeconds: 300, isEnabled: true },
     { jobKey: 'hfm_sync', brokerCode: 'hfm', intervalSeconds: 600, isEnabled: true },
     { jobKey: 'exchange_rate_refresh', brokerCode: null, intervalSeconds: 1800, isEnabled: true },
     { jobKey: 'expired_promo_cleanup', brokerCode: null, intervalSeconds: 3600, isEnabled: true },
+    { jobKey: 'market_data_sync', brokerCode: null, intervalSeconds: 300, isEnabled: true },
+    { jobKey: 'signal_engine_scan', brokerCode: null, intervalSeconds: sigScanInterval, isEnabled: true },
+    { jobKey: 'signal_monitor', brokerCode: null, intervalSeconds: sigMonitorInterval, isEnabled: true },
+    { jobKey: 'market_scanner', brokerCode: null, intervalSeconds: 300, isEnabled: true },
+    { jobKey: 'ai_analysis_daily', brokerCode: null, intervalSeconds: 21600, isEnabled: true },
+    { jobKey: 'economic_news_sync', brokerCode: null, intervalSeconds: 3600, isEnabled: true },
+    { jobKey: 'membership_lifecycle', brokerCode: null, intervalSeconds: 3600, isEnabled: true },
+    { jobKey: 'community_access_sync', brokerCode: null, intervalSeconds: 1800, isEnabled: true },
+    { jobKey: 'reward_expiration', brokerCode: null, intervalSeconds: 3600, isEnabled: true },
+    { jobKey: 'notification_dispatcher', brokerCode: null, intervalSeconds: 60, isEnabled: true },
   ];
   for (const j of jobSeeds) {
     await db.insert(synchronizationJobs).values(j).onConflictDoNothing({ target: synchronizationJobs.jobKey });
@@ -1198,6 +1761,13 @@ export async function bootstrapDatabase(): Promise<void> {
     { key: 'telegram_support_handle', value: '@JuraganFXSupport', isSecret: false },
     { key: 'allow_browser_fallback_login', value: 'true', isSecret: false },
     { key: 'high_risk_withdrawal_threshold_usd', value: '1000', isSecret: false },
+    { key: 'enable_points_cash_conversion', value: 'false', isSecret: false },
+    { key: 'signal_publication_mode', value: process.env.ENABLE_AUTO_SIGNAL_PUBLISH === 'true' ? 'auto_publish' : 'auto_approval', isSecret: false },
+    { key: 'signal_min_confluence_score', value: '65', isSecret: false },
+    { key: 'ai_provider', value: process.env.AI_PROVIDER || 'gemini', isSecret: false },
+    { key: 'ai_model', value: process.env.AI_MODEL || 'gemini-4-hydrogen', isSecret: false },
+    { key: 'ai_daily_limit_per_user', value: '10', isSecret: false },
+    { key: 'checkin_reset_timezone', value: 'Asia/Jakarta', isSecret: false },
   ];
   for (const s of defaultSettings) {
     await db.insert(appSettings).values(s).onConflictDoNothing({ target: appSettings.key });
@@ -1219,30 +1789,43 @@ export async function bootstrapDatabase(): Promise<void> {
       sortOrder: 1,
     },
     {
-      code: 'weekly_volume_5',
-      titleId: 'Target Volume Mingguan (5 Lot)',
-      titleEn: 'Weekly Trading Volume (5 Lots)',
-      descriptionId: 'Capai akumulasi 5.00 lot trading terverifikasi dalam minggu berjalan.',
-      descriptionEn: 'Reach 5.00 verified trading lots within the current week.',
-      missionType: 'trading_volume',
-      targetValue: '5.000000',
-      rewardPoints: 250,
-      periodType: 'weekly',
+      code: 'complete_profile',
+      titleId: 'Lengkapi Profil & Kontak',
+      titleEn: 'Complete Your Profile & Contact',
+      descriptionId: 'Tambahkan email atau nomor WhatsApp untuk keamanan dan komunikasi akun.',
+      descriptionEn: 'Add your email or phone number for account verification and notifications.',
+      missionType: 'complete_profile',
+      targetValue: '1.000000',
+      rewardPoints: 100,
+      periodType: 'once',
       isActive: true,
       sortOrder: 2,
     },
     {
-      code: 'monthly_volume_25',
-      titleId: 'Target Volume Bulanan (25 Lot)',
-      titleEn: 'Monthly Trading Volume (25 Lots)',
-      descriptionId: 'Capai akumulasi 25.00 lot trading terverifikasi dalam bulan berjalan.',
-      descriptionEn: 'Reach 25.00 verified trading lots within the current month.',
-      missionType: 'trading_volume',
-      targetValue: '25.000000',
-      rewardPoints: 750,
-      periodType: 'monthly',
+      code: 'complete_quiz',
+      titleId: 'Lulus Kuis Akademi Manajemen Risiko',
+      titleEn: 'Pass Risk Management Academy Quiz',
+      descriptionId: 'Selesaikan minimal 1 kuis edukasi Forex dengan nilai lulus.',
+      descriptionEn: 'Complete and pass at least 1 Forex Risk Management Academy quiz.',
+      missionType: 'complete_quiz',
+      targetValue: '1.000000',
+      rewardPoints: 120,
+      periodType: 'once',
       isActive: true,
       sortOrder: 3,
+    },
+    {
+      code: 'journal_streak_5',
+      titleId: 'Catat 5 Transaksi di Smart Journal',
+      titleEn: 'Log 5 Trades in Smart Journal',
+      descriptionId: 'Dokumentasikan rencana entry, stop loss, dan evaluasi trading secara disiplin.',
+      descriptionEn: 'Log 5 trades with Stop Loss and reflections in your Smart Trading Journal.',
+      missionType: 'journal_entries',
+      targetValue: '5.000000',
+      rewardPoints: 150,
+      periodType: 'monthly',
+      isActive: true,
+      sortOrder: 4,
     },
     {
       code: 'invite_first_referral',
@@ -1255,7 +1838,7 @@ export async function bootstrapDatabase(): Promise<void> {
       rewardPoints: 200,
       periodType: 'once',
       isActive: true,
-      sortOrder: 4,
+      sortOrder: 5,
     },
     {
       code: 'share_mini_app',
@@ -1268,17 +1851,18 @@ export async function bootstrapDatabase(): Promise<void> {
       rewardPoints: 75,
       periodType: 'weekly',
       isActive: true,
-      sortOrder: 5,
+      sortOrder: 6,
     },
   ];
   for (const m of missionSeeds) {
     await db.insert(missions).values(m).onConflictDoNothing({ target: missions.code });
   }
 
-  // Seed Reward Store Catalog
+  // Seed Reward Store Catalog (non-cash rewards active by default; wallet_usd disabled by default)
   const storeSeeds = [
     {
       code: 'booster_3_3d',
+      category: 'booster',
       titleId: 'Cashback Booster +3% (3 Hari)',
       titleEn: 'Cashback Booster +3% (3 Days)',
       descriptionId: 'Tambahan +3% rate rebate cashback pada semua lot terverifikasi selama 3 hari.',
@@ -1287,24 +1871,30 @@ export async function bootstrapDatabase(): Promise<void> {
       pointsCost: 200,
       valueNumeric: '3.000000',
       durationDays: 3,
+      minMembershipTier: 'bronze',
+      termsText: 'Berlaku selama 3 hari kalender setelah aktivasi pada akun terverifikasi.',
       isActive: true,
       sortOrder: 1,
     },
     {
       code: 'booster_5_7d',
+      category: 'booster',
       titleId: 'Cashback Booster +5% (7 Hari)',
       titleEn: 'Cashback Booster +5% (7 Days)',
-      descriptionId: 'Tambahan +5% rate rebate cashback untuk trader aktif selama 7 hari penuh.',
-      descriptionEn: 'Extra +5% cashback rebate rate for active traders for 7 full days.',
+      descriptionId: 'Tambahan +5% rate rebate cashback untuk member Silver+ selama 7 hari penuh.',
+      descriptionEn: 'Extra +5% cashback rebate rate for Silver+ members for 7 full days.',
       rewardType: 'cashback_booster',
       pointsCost: 450,
       valueNumeric: '5.000000',
       durationDays: 7,
+      minMembershipTier: 'silver',
+      termsText: 'Maksimal total efektif rebate tunduk pada batas plafon mitra yang berlaku.',
       isActive: true,
       sortOrder: 2,
     },
     {
       code: 'vip_signal_7d',
+      category: 'vip_access',
       titleId: 'Voucher Akses Sinyal AI VIP (7 Hari)',
       titleEn: 'VIP AI Signal Access Pass (7 Days)',
       descriptionId: 'Buka seluruh sinyal VIP eksklusif selama 7 hari tanpa harus menunggu tier Gold.',
@@ -1313,37 +1903,428 @@ export async function bootstrapDatabase(): Promise<void> {
       pointsCost: 300,
       valueNumeric: '1.000000',
       durationDays: 7,
+      minMembershipTier: 'bronze',
+      termsText: 'Sinyal bersifat edukasi & analitik teknikal, bukan saran keuangan personal.',
       isActive: true,
       sortOrder: 3,
     },
     {
-      code: 'wallet_usd_2',
-      titleId: 'Konversi Saldo Dompet $2.00 USD',
-      titleEn: 'Convert to $2.00 USD Wallet Balance',
-      descriptionId: 'Tukar 400 poin reward langsung menjadi saldo $2.00 USD di dompet Anda.',
-      descriptionEn: 'Redeem 400 reward points directly into $2.00 USD available wallet balance.',
-      rewardType: 'wallet_usd',
-      pointsCost: 400,
-      valueNumeric: '2.000000',
-      durationDays: 0,
+      code: 'temp_gold_vip_14d',
+      category: 'vip_access',
+      titleId: 'Akses Gold VIP Sementara (14 Hari)',
+      titleEn: 'Temporary Gold VIP Access (14 Days)',
+      descriptionId: 'Nikmati seluruh fitur Gold VIP termasuk Market Scanner & komunitas Gold selama 14 hari.',
+      descriptionEn: 'Enjoy full Gold VIP tools including Market Scanner & Gold community for 14 days.',
+      rewardType: 'temporary_vip',
+      pointsCost: 650,
+      valueNumeric: '3.000000',
+      durationDays: 14,
+      stockTotal: 100,
+      stockRemaining: 100,
+      minMembershipTier: 'silver',
+      termsText: 'Keanggotaan otomatis kembali sesuai aturan kelayakan setelah masa aktif berakhir.',
       isActive: true,
       sortOrder: 4,
     },
     {
+      code: 'edu_institutional_course',
+      category: 'education',
+      titleId: 'Modul Riset Price Action & Likuiditas',
+      titleEn: 'Price Action & Liquidity Playbook',
+      descriptionId: 'Akses materi edukasi lanjutan struktur pasar, order flow konseptual, dan kontrol risiko.',
+      descriptionEn: 'Unlock advanced educational playbook covering market structure and risk sizing.',
+      rewardType: 'educational_resource',
+      pointsCost: 250,
+      valueNumeric: '1.000000',
+      durationDays: 365,
+      minMembershipTier: 'bronze',
+      termsText: 'Materi edukasi digital tersedia langsung di tab Akademi setelah penukaran.',
+      isActive: true,
+      sortOrder: 5,
+    },
+    {
+      code: 'journal_pro_pack',
+      category: 'journal_upgrade',
+      titleId: 'Paket Ekspor & Review AI Trading Journal (30 Hari)',
+      titleEn: 'Smart Journal AI Review Pack (30 Days)',
+      descriptionId: 'Buka fitur review psikologi dan pola kesalahan Smart Trading Journal selama 30 hari.',
+      descriptionEn: 'Unlock Smart Trading Journal AI behavioral diagnostics for 30 days.',
+      rewardType: 'journal_upgrade',
+      pointsCost: 350,
+      valueNumeric: '1.000000',
+      durationDays: 30,
+      minMembershipTier: 'bronze',
+      termsText: 'Membutuhkan minimal 1 catatan di Smart Trading Journal.',
+      isActive: true,
+      sortOrder: 6,
+    },
+    {
+      code: 'template_risk_sheet',
+      category: 'template',
+      titleId: 'Template Kalkulator & Rencana Trading Multi-Sesi',
+      titleEn: 'Multi-Session Trading Plan & Risk Template',
+      descriptionId: 'Kumpulan checklist pre-trade, evaluasi mingguan, dan aturan manajemen drawdown.',
+      descriptionEn: 'Structured pre-trade checklist, weekly review sheet, and drawdown protocol.',
+      rewardType: 'template_pack',
+      pointsCost: 150,
+      valueNumeric: '1.000000',
+      durationDays: 365,
+      minMembershipTier: 'bronze',
+      termsText: 'Dapat diakses langsung setelah penukaran.',
+      isActive: true,
+      sortOrder: 7,
+    },
+    {
+      code: 'wallet_usd_2',
+      category: 'wallet_usd',
+      titleId: 'Konversi Saldo Dompet $2.00 USD',
+      titleEn: 'Convert to $2.00 USD Wallet Balance',
+      descriptionId: 'Khusus jika diaktifkan admin: tukar 400 poin reward menjadi saldo $2.00 USD.',
+      descriptionEn: 'Admin-enabled only: convert 400 reward points into $2.00 USD wallet balance.',
+      rewardType: 'wallet_usd',
+      pointsCost: 400,
+      valueNumeric: '2.000000',
+      durationDays: 0,
+      minMembershipTier: 'gold',
+      termsText: 'Non-cash default: hanya aktif jika administrator menyalakan konversi tunai.',
+      isActive: false,
+      sortOrder: 98,
+    },
+    {
       code: 'wallet_usd_10',
+      category: 'wallet_usd',
       titleId: 'Konversi Saldo Dompet $10.00 USD',
       titleEn: 'Convert to $10.00 USD Wallet Balance',
-      descriptionId: 'Paket hemat! Tukar 1.800 poin reward menjadi saldo $10.00 USD siap tarik.',
-      descriptionEn: 'Best value! Redeem 1,800 points for $10.00 USD withdrawable wallet balance.',
+      descriptionId: 'Khusus jika diaktifkan admin: tukar 1.800 poin menjadi saldo $10.00 USD.',
+      descriptionEn: 'Admin-enabled only: convert 1,800 points into $10.00 USD wallet balance.',
       rewardType: 'wallet_usd',
       pointsCost: 1800,
       valueNumeric: '10.000000',
       durationDays: 0,
-      isActive: true,
-      sortOrder: 5,
+      minMembershipTier: 'platinum',
+      termsText: 'Non-cash default: hanya aktif jika administrator menyalakan konversi tunai.',
+      isActive: false,
+      sortOrder: 99,
     },
   ];
   for (const item of storeSeeds) {
     await db.insert(rewardStoreItems).values(item).onConflictDoNothing({ target: rewardStoreItems.code });
+  }
+
+  // Seed 14 Configurable Market Instruments (strictly honest provider support flags)
+  const hasMarketApiKey = Boolean(process.env.MARKET_DATA_API_KEY?.trim());
+  const instrumentSeeds = [
+    { symbol: 'XAU/USD', name: 'Gold Spot / USD', category: 'metals', contractSize: '100.0000', pipSize: '0.010000', decimals: 2, providerSymbol: 'XAU/USD', providerSupported: hasMarketApiKey, isEnabled: hasMarketApiKey, sessionRule: '24_5', spreadTypicalPips: '25.00', source: hasMarketApiKey ? 'configured_provider' : 'requires_market_api_key' },
+    { symbol: 'XAG/USD', name: 'Silver Spot / USD', category: 'metals', contractSize: '5000.0000', pipSize: '0.001000', decimals: 3, providerSymbol: 'XAG/USD', providerSupported: hasMarketApiKey, isEnabled: hasMarketApiKey, sessionRule: '24_5', spreadTypicalPips: '20.00', source: hasMarketApiKey ? 'configured_provider' : 'requires_market_api_key' },
+    { symbol: 'EUR/USD', name: 'Euro / US Dollar', category: 'forex', contractSize: '100000.0000', pipSize: '0.000100', decimals: 5, providerSymbol: 'EUR/USD', providerSupported: true, isEnabled: true, sessionRule: '24_5', spreadTypicalPips: '1.00', source: hasMarketApiKey ? 'configured_provider' : 'frankfurter_ecb' },
+    { symbol: 'GBP/USD', name: 'British Pound / USD', category: 'forex', contractSize: '100000.0000', pipSize: '0.000100', decimals: 5, providerSymbol: 'GBP/USD', providerSupported: true, isEnabled: true, sessionRule: '24_5', spreadTypicalPips: '1.20', source: hasMarketApiKey ? 'configured_provider' : 'frankfurter_ecb' },
+    { symbol: 'USD/JPY', name: 'US Dollar / Japanese Yen', category: 'forex', contractSize: '100000.0000', pipSize: '0.010000', decimals: 3, providerSymbol: 'USD/JPY', providerSupported: true, isEnabled: true, sessionRule: '24_5', spreadTypicalPips: '1.20', source: hasMarketApiKey ? 'configured_provider' : 'frankfurter_ecb' },
+    { symbol: 'AUD/USD', name: 'Australian Dollar / USD', category: 'forex', contractSize: '100000.0000', pipSize: '0.000100', decimals: 5, providerSymbol: 'AUD/USD', providerSupported: true, isEnabled: true, sessionRule: '24_5', spreadTypicalPips: '1.30', source: hasMarketApiKey ? 'configured_provider' : 'frankfurter_ecb' },
+    { symbol: 'NZD/USD', name: 'New Zealand Dollar / USD', category: 'forex', contractSize: '100000.0000', pipSize: '0.000100', decimals: 5, providerSymbol: 'NZD/USD', providerSupported: true, isEnabled: true, sessionRule: '24_5', spreadTypicalPips: '1.60', source: hasMarketApiKey ? 'configured_provider' : 'frankfurter_ecb' },
+    { symbol: 'USD/CAD', name: 'US Dollar / Canadian Dollar', category: 'forex', contractSize: '100000.0000', pipSize: '0.000100', decimals: 5, providerSymbol: 'USD/CAD', providerSupported: true, isEnabled: true, sessionRule: '24_5', spreadTypicalPips: '1.50', source: hasMarketApiKey ? 'configured_provider' : 'frankfurter_ecb' },
+    { symbol: 'USD/CHF', name: 'US Dollar / Swiss Franc', category: 'forex', contractSize: '100000.0000', pipSize: '0.000100', decimals: 5, providerSymbol: 'USD/CHF', providerSupported: true, isEnabled: true, sessionRule: '24_5', spreadTypicalPips: '1.40', source: hasMarketApiKey ? 'configured_provider' : 'frankfurter_ecb' },
+    { symbol: 'BTC/USD', name: 'Bitcoin / US Dollar', category: 'crypto', contractSize: '1.0000', pipSize: '1.000000', decimals: 2, providerSymbol: 'bitcoin', providerSupported: true, isEnabled: true, sessionRule: '24_7', spreadTypicalPips: '15.00', source: hasMarketApiKey ? 'configured_provider' : 'coingecko_public' },
+    { symbol: 'ETH/USD', name: 'Ethereum / US Dollar', category: 'crypto', contractSize: '1.0000', pipSize: '0.100000', decimals: 2, providerSymbol: 'ethereum', providerSupported: true, isEnabled: true, sessionRule: '24_7', spreadTypicalPips: '2.00', source: hasMarketApiKey ? 'configured_provider' : 'coingecko_public' },
+    { symbol: 'NAS100', name: 'US Tech 100 Index', category: 'indices', contractSize: '1.0000', pipSize: '1.000000', decimals: 2, providerSymbol: 'NDX', providerSupported: hasMarketApiKey, isEnabled: hasMarketApiKey, sessionRule: 'us_indices', spreadTypicalPips: '2.00', source: hasMarketApiKey ? 'configured_provider' : 'requires_market_api_key' },
+    { symbol: 'US30', name: 'Wall Street 30 Index', category: 'indices', contractSize: '1.0000', pipSize: '1.000000', decimals: 2, providerSymbol: 'DJI', providerSupported: hasMarketApiKey, isEnabled: hasMarketApiKey, sessionRule: 'us_indices', spreadTypicalPips: '3.00', source: hasMarketApiKey ? 'configured_provider' : 'requires_market_api_key' },
+    { symbol: 'SPX500', name: 'S&P 500 Index', category: 'indices', contractSize: '1.0000', pipSize: '0.100000', decimals: 2, providerSymbol: 'SPX', providerSupported: hasMarketApiKey, isEnabled: hasMarketApiKey, sessionRule: 'us_indices', spreadTypicalPips: '0.80', source: hasMarketApiKey ? 'configured_provider' : 'requires_market_api_key' },
+  ];
+  for (const inst of instrumentSeeds) {
+    await db.insert(marketInstruments).values(inst).onConflictDoNothing({ target: marketInstruments.symbol });
+  }
+
+  // Seed 8 Quantitative Signal Strategy Modules
+  const strategySeeds = [
+    {
+      code: 'trend_following',
+      name: 'Trend Following (EMA Alignment + ADX)',
+      description: 'Identifies directional trends using EMA 20/50/200 alignment confirmed by ADX >= 20 and positive/negative DI structure.',
+      category: 'trend',
+      isEnabled: true,
+      minConfluenceScore: 65,
+      minRiskReward: '1.60',
+      maxVolatilityAtrPct: '3.50',
+      configJson: { adxThreshold: 20, emaFast: 20, emaSlow: 50, atrSlMult: 1.5, atrTp1Mult: 2.4 },
+    },
+    {
+      code: 'breakout',
+      name: 'Structure & S/R Breakout',
+      description: 'Detects closed-candle breakouts beyond multi-bar swing resistance/support confirmed by Bollinger expansion and momentum.',
+      category: 'breakout',
+      isEnabled: true,
+      minConfluenceScore: 65,
+      minRiskReward: '1.60',
+      maxVolatilityAtrPct: '4.00',
+      configJson: { lookbackBars: 20, atrSlMult: 1.4, atrTp1Mult: 2.3 },
+    },
+    {
+      code: 'pullback',
+      name: 'Trend Pullback to EMA 20/50 & Fib',
+      description: 'Enters aligned with EMA 50/200 trend after controlled retracement to EMA 20/Fibonacci zone and candlestick confirmation.',
+      category: 'pullback',
+      isEnabled: true,
+      minConfluenceScore: 65,
+      minRiskReward: '1.80',
+      maxVolatilityAtrPct: '3.00',
+      configJson: { rsiLow: 38, rsiHigh: 62, atrSlMult: 1.2, atrTp1Mult: 2.2 },
+    },
+    {
+      code: 'sr_reversal',
+      name: 'Support & Resistance Reversal',
+      description: 'Signals structural bounces at key historical S/R zones combined with Stochastic/RSI extremes and rejection candles.',
+      category: 'reversal',
+      isEnabled: true,
+      minConfluenceScore: 70,
+      minRiskReward: '1.75',
+      maxVolatilityAtrPct: '3.00',
+      configJson: { rsiOverbought: 70, rsiOversold: 30, atrSlMult: 1.3, atrTp1Mult: 2.3 },
+    },
+    {
+      code: 'momentum',
+      name: 'MACD + RSI Momentum Surge',
+      description: 'Captures fresh MACD histogram & signal crossovers aligned with RSI > 55 / < 45 and directional EMA 9/20 slope.',
+      category: 'momentum',
+      isEnabled: true,
+      minConfluenceScore: 65,
+      minRiskReward: '1.50',
+      maxVolatilityAtrPct: '3.50',
+      configJson: { atrSlMult: 1.4, atrTp1Mult: 2.2 },
+    },
+    {
+      code: 'mtf_confirmation',
+      name: 'Multi-Timeframe Trend Alignment',
+      description: 'Requires higher timeframe directional agreement before firing lower timeframe pullback or continuation triggers.',
+      category: 'mtf',
+      isEnabled: true,
+      minConfluenceScore: 70,
+      minRiskReward: '1.80',
+      maxVolatilityAtrPct: '3.00',
+      configJson: { atrSlMult: 1.3, atrTp1Mult: 2.4 },
+    },
+    {
+      code: 'volatility_expansion',
+      name: 'Bollinger Squeeze Volatility Breakout',
+      description: 'Spots compressed Bollinger Band regimes transitioning into directional expansion with closed candle confirmation.',
+      category: 'volatility',
+      isEnabled: true,
+      minConfluenceScore: 68,
+      minRiskReward: '1.70',
+      maxVolatilityAtrPct: '4.00',
+      configJson: { bandwidthPercentileMax: 30, atrSlMult: 1.4, atrTp1Mult: 2.4 },
+    },
+    {
+      code: 'range_trading',
+      name: 'Range Mean Reversion (ADXr < 20)',
+      description: 'Operates only in non-trending range regimes (ADX < 22) near Bollinger outer bands and pivot support/resistance.',
+      category: 'range',
+      isEnabled: true,
+      minConfluenceScore: 65,
+      minRiskReward: '1.50',
+      maxVolatilityAtrPct: '2.50',
+      configJson: { adxMax: 22, atrSlMult: 1.2, atrTp1Mult: 1.8 },
+    },
+  ];
+  for (const s of strategySeeds) {
+    await db.insert(signalStrategies).values(s).onConflictDoNothing({ target: signalStrategies.code });
+  }
+
+  // Seed Collectible Achievements & Badges
+  const achievementSeeds = [
+    { code: 'verified_trader', titleId: 'Trader Terverifikasi', titleEn: 'Verified Trader', descriptionId: 'Menautkan dan memverifikasi minimal 1 akun broker Exness/HFM.', descriptionEn: 'Linked and verified at least 1 Exness or HFM broker account.', badgeIcon: 'shield-check', badgeColor: '#10B981', category: 'verification', criteriaJson: { minVerifiedAccounts: 1 }, pointsReward: 100, sortOrder: 1 },
+    { code: 'forex_student', titleId: 'Pelajar Forex', titleEn: 'Forex Student', descriptionId: 'Menyelesaikan 1 kuis edukasi Akademi Juragan FX.', descriptionEn: 'Passed 1 Juragan FX Academy educational quiz.', badgeIcon: 'book-open', badgeColor: '#38BDF8', category: 'education', criteriaJson: { minQuizzesPassed: 1 }, pointsReward: 80, sortOrder: 2 },
+    { code: 'risk_master', titleId: 'Ahli Manajemen Risiko', titleEn: 'Risk Management Master', descriptionId: 'Mengaktifkan Risk Guardian dan menyelesaikan kuis manajemen risiko.', descriptionEn: 'Configured Risk Guardian limits and passed risk education quiz.', badgeIcon: 'shield', badgeColor: '#D4AF37', category: 'risk', criteriaJson: { riskConfigured: true }, pointsReward: 120, sortOrder: 3 },
+    { code: 'journal_champion', titleId: 'Juara Jurnal Trading', titleEn: 'Journal Champion', descriptionId: 'Mencatat minimal 10 transaksi lengkap di Smart Trading Journal.', descriptionEn: 'Logged 10 complete trades in Smart Trading Journal.', badgeIcon: 'notebook', badgeColor: '#A78BFA', category: 'journal', criteriaJson: { minJournalEntries: 10 }, pointsReward: 150, sortOrder: 4 },
+    { code: 'consistent_learner', titleId: 'Pembelajar Konsisten', titleEn: 'Consistent Learner', descriptionId: 'Meraih streak check-in harian minimal 7 hari berturut-turut.', descriptionEn: 'Completed a 7-day daily check-in streak.', badgeIcon: 'flame', badgeColor: '#F59E0B', category: 'loyalty', criteriaJson: { minCheckinStreak: 7 }, pointsReward: 100, sortOrder: 5 },
+    { code: 'community_contributor', titleId: 'Kontributor Komunitas', titleEn: 'Community Contributor', descriptionId: 'Mengajak minimal 1 trader bergabung via kode referral resmi.', descriptionEn: 'Invited at least 1 trader via official referral code.', badgeIcon: 'users', badgeColor: '#EC4899', category: 'community', criteriaJson: { minReferrals: 1 }, pointsReward: 100, sortOrder: 6 },
+    { code: 'gold_vip_badge', titleId: 'Anggota Gold VIP', titleEn: 'Gold VIP Member', descriptionId: 'Mencapai tier keanggotaan Gold VIP Juragan FX.', descriptionEn: 'Achieved Juragan FX Gold VIP membership.', badgeIcon: 'crown', badgeColor: '#D4AF37', category: 'vip', criteriaJson: { tier: 'gold' }, pointsReward: 200, sortOrder: 7 },
+    { code: 'platinum_vip_badge', titleId: 'Anggota Platinum VIP', titleEn: 'Platinum VIP Member', descriptionId: 'Mencapai tier keanggotaan Platinum VIP Juragan FX.', descriptionEn: 'Achieved Juragan FX Platinum VIP membership.', badgeIcon: 'gem', badgeColor: '#E2E8F0', category: 'vip', criteriaJson: { tier: 'platinum' }, pointsReward: 350, sortOrder: 8 },
+    { code: 'diamond_vip_badge', titleId: 'Anggota Diamond VIP', titleEn: 'Diamond VIP Member', descriptionId: 'Mencapai tier puncak Diamond VIP Juragan FX.', descriptionEn: 'Achieved top-tier Juragan FX Diamond VIP membership.', badgeIcon: 'sparkles', badgeColor: '#38BDF8', category: 'vip', criteriaJson: { tier: 'diamond' }, pointsReward: 500, sortOrder: 9 },
+  ];
+  for (const a of achievementSeeds) {
+    await db.insert(achievements).values(a).onConflictDoNothing({ target: achievements.code });
+  }
+
+  // Seed Educational Quizzes
+  const quizSeeds = [
+    {
+      slug: 'risk-management-fundamentals',
+      titleId: 'Kuis Fundamental Manajemen Risiko & Position Sizing',
+      titleEn: 'Risk Management & Position Sizing Quiz',
+      passingScorePct: 67,
+      rewardPoints: 120,
+      minMembershipTier: 'bronze',
+      questionsJson: [
+        {
+          id: 'q1',
+          questionId: 'Jika ekuitas akun $1.000 dan toleransi risiko maksimal per posisi adalah 1%, berapa kerugian maksimal dalam USD jika Stop Loss tersentuh?',
+          questionEn: 'With a $1,000 account and 1% max risk per trade, what is the maximum USD loss when Stop Loss is hit?',
+          optionsId: ['$100', '$10', '$50', '$1'],
+          optionsEn: ['$100', '$10', '$50', '$1'],
+          correctIndex: 1,
+        },
+        {
+          id: 'q2',
+          questionId: 'Mengapa Stop Loss harus ditentukan berdasarkan struktur pasar dan volatilitas (mis. ATR), bukan asal menebak?',
+          questionEn: 'Why should Stop Loss be placed based on market structure and volatility (e.g., ATR) rather than arbitrary pips?',
+          optionsId: [
+            'Agar dapat menghapus Stop Loss saat rugi',
+            'Agar level invalidasi setup teknikal terukur dan ukuran lot menyesuaikan risiko tetap',
+            'Supaya mendapatkan rebate lebih besar dari over-trading',
+            'Karena broker melarang Stop Loss',
+          ],
+          optionsEn: [
+            'So you can remove Stop Loss when losing',
+            'So technical invalidation is objective and lot size scales to fixed risk',
+            'To generate extra rebate via over-trading',
+            'Because brokers forbid Stop Loss',
+          ],
+          correctIndex: 1,
+        },
+        {
+          id: 'q3',
+          questionId: 'Berapa ukuran kontrak standar 1.00 lot pada XAU/USD umumnya di MT4/MT5?',
+          questionEn: 'What is the typical standard contract size of 1.00 lot for XAU/USD on MT4/MT5?',
+          optionsId: ['100.000 oz', '100 troy oz', '5.000 troy oz', '1 troy oz'],
+          optionsEn: ['100,000 oz', '100 troy oz', '5,000 troy oz', '1 troy oz'],
+          correctIndex: 1,
+        },
+      ],
+      isActive: true,
+    },
+    {
+      slug: 'ib-rebate-transparency',
+      titleId: 'Kuis Transparansi Rebate Cashback Introducing Broker',
+      titleEn: 'IB Rebate Transparency & Compliance Quiz',
+      passingScorePct: 67,
+      rewardPoints: 100,
+      minMembershipTier: 'bronze',
+      questionsJson: [
+        {
+          id: 'q1',
+          questionId: 'Dari mana sumber dana rebate cashback yang dibayarkan oleh Juragan FX?',
+          questionEn: 'Where does Juragan FX cashback rebate funding originate?',
+          optionsId: [
+            'Dari deposit dana trader ke Juragan FX',
+            'Dari pembagian komisi IB resmi broker (Exness/HFM) atas transaksi terverifikasi',
+            'Dari keuntungan sinyal trading yang dijamin pasti profit',
+            'Dari biaya tambahan tersembunyi di luar broker',
+          ],
+          optionsEn: [
+            'From trader deposits held by Juragan FX',
+            'From verified broker IB commission sharing (Exness/HFM) on confirmed trades',
+            'From guaranteed signal profits',
+            'From hidden fees charged to traders',
+          ],
+          correctIndex: 1,
+        },
+        {
+          id: 'q2',
+          questionId: 'Apakah meningkatkan ukuran lot secara berlebihan (over-trading) demi mengejar cashback merupakan praktik yang disarankan?',
+          questionEn: 'Is over-trading or increasing lot size excessively to chase cashback recommended?',
+          optionsId: [
+            'Ya, selalu gunakan lot maksimal',
+            'Tidak. Risiko pasar jauh lebih besar daripada nilai rebate; disiplin risiko adalah prioritas utama.',
+            'Hanya saat berita NFP',
+            'Hanya di akun Silver',
+          ],
+          optionsEn: [
+            'Yes, always trade max lots',
+            'No. Market risk far outweighs rebates; strict risk discipline must always come first.',
+            'Only during NFP',
+            'Only on Silver tier',
+          ],
+          correctIndex: 1,
+        },
+        {
+          id: 'q3',
+          questionId: 'Apakah Juragan FX pernah meminta password trading MT4/MT5 Anda untuk layanan Smart Journal atau cashback?',
+          questionEn: 'Does Juragan FX ever ask for your MT4/MT5 trading password?',
+          optionsId: [
+            'Ya, setiap minggu',
+            'Tidak pernah. Juragan FX tidak pernah meminta password akun trading Anda.',
+            'Hanya untuk Diamond VIP',
+            'Hanya saat penarikan',
+          ],
+          optionsEn: [
+            'Yes, weekly',
+            'Never. Juragan FX never requests your trading account password.',
+            'Only for Diamond VIP',
+            'Only during withdrawal',
+          ],
+          correctIndex: 1,
+        },
+      ],
+      isActive: true,
+    },
+  ];
+  for (const q of quizSeeds) {
+    await db.insert(educationalQuizzes).values(q).onConflictDoNothing({ target: educationalQuizzes.slug });
+  }
+
+  // Seed Telegram VIP Community Channels / Groups
+  const communitySeeds = [
+    {
+      code: 'public',
+      name: 'Juragan FX Public Community',
+      communityType: 'public',
+      chatId: process.env.TELEGRAM_PUBLIC_GROUP_ID?.trim() || '',
+      minMembershipTier: 'bronze',
+      descriptionId: 'Grup komunitas publik untuk pengumuman platform, panduan IB, dan diskusi umum.',
+      descriptionEn: 'Public Telegram group for announcements, IB onboarding guides, and general discussion.',
+      isActive: true,
+    },
+    {
+      code: 'education',
+      name: 'Juragan FX Education Channel',
+      communityType: 'education',
+      chatId: process.env.TELEGRAM_EDUCATIONAL_CHANNEL_ID?.trim() || '',
+      minMembershipTier: 'silver',
+      descriptionId: 'Kanal edukasi harian manajemen risiko, ulasan kalender ekonomi, dan materi Akademi.',
+      descriptionEn: 'Daily educational channel for risk management, economic calendar briefs, and Academy guides.',
+      isActive: true,
+    },
+    {
+      code: 'vip_signals',
+      name: 'Juragan FX VIP Signal Channel',
+      communityType: 'vip_signals',
+      chatId: process.env.TELEGRAM_VIP_CHANNEL_ID?.trim() || '',
+      minMembershipTier: 'gold',
+      descriptionId: 'Kanal sinyal teknikal tervalidasi & pembaruan status TP/SL otomatis untuk Gold+ VIP.',
+      descriptionEn: 'Validated technical signals and automated TP/SL status monitoring channel for Gold+ VIPs.',
+      isActive: true,
+    },
+    {
+      code: 'gold',
+      name: 'Juragan FX Gold VIP Lounge',
+      communityType: 'gold',
+      chatId: process.env.TELEGRAM_GOLD_GROUP_ID?.trim() || '',
+      minMembershipTier: 'gold',
+      descriptionId: 'Grup diskusi eksklusif member Gold, Platinum, dan Diamond.',
+      descriptionEn: 'Exclusive discussion group for Gold, Platinum, and Diamond VIP members.',
+      isActive: true,
+    },
+    {
+      code: 'platinum',
+      name: 'Juragan FX Platinum Inner Circle',
+      communityType: 'platinum',
+      chatId: process.env.TELEGRAM_PLATINUM_GROUP_ID?.trim() || '',
+      minMembershipTier: 'platinum',
+      descriptionId: 'Komunitas privat Platinum & Diamond untuk diskusi AI outlook dan evaluasi jurnal.',
+      descriptionEn: 'Private Platinum & Diamond circle for AI market outlook and journal discipline reviews.',
+      isActive: true,
+    },
+    {
+      code: 'diamond',
+      name: 'Juragan FX Diamond VIP Sanctuary',
+      communityType: 'diamond',
+      chatId: process.env.TELEGRAM_DIAMOND_GROUP_ID?.trim() || '',
+      minMembershipTier: 'diamond',
+      descriptionId: 'Grup puncak khusus anggota Diamond VIP dengan briefing intensif dan webinar eksklusif.',
+      descriptionEn: 'Top-tier Diamond VIP sanctuary with high-touch briefings and exclusive webinars.',
+      isActive: true,
+    },
+  ];
+  for (const c of communitySeeds) {
+    await db.insert(telegramCommunities).values(c).onConflictDoNothing({ target: telegramCommunities.code });
   }
 }

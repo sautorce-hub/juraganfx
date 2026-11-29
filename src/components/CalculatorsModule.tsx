@@ -19,7 +19,7 @@ const INSTRUMENTS: InstrumentSpec[] = [
   { symbol: 'BTC/USD', contractSize: 1, pipSize: 1.0, defaultPrice: 90000.0, label: 'Bitcoin CFD (1 BTC/lot)' },
 ];
 
-type CalcTab = 'position' | 'pip' | 'margin' | 'pnl' | 'rr' | 'rebate' | 'converter' | 'compounding';
+type CalcTab = 'position' | 'pip' | 'margin' | 'pnl' | 'rr' | 'exposure' | 'rebate' | 'converter' | 'compounding';
 
 export function CalculatorsModule({
   lang,
@@ -45,6 +45,9 @@ export function CalculatorsModule({
   const [convDir, setConvDir] = useState<'USD_IDR' | 'IDR_USD'>('USD_IDR');
   const [compMonths, setCompMonths] = useState('12');
   const [compMonthlyPct, setCompMonthlyPct] = useState('3');
+  const [openPositionsCount, setOpenPositionsCount] = useState('3');
+  const [avgRiskPerPosPct, setAvgRiskPerPosPct] = useState('1.0');
+  const [maxDailyDDPct, setMaxDailyDDPct] = useState('4.0');
 
   const spec = useMemo(
     () => INSTRUMENTS.find((i) => i.symbol === symbol) || INSTRUMENTS[0],
@@ -130,12 +133,35 @@ export function CalculatorsModule({
     };
   }, [balance, compMonthlyPct, compMonths]);
 
+  const exposureResults = useMemo(() => {
+    const bal = Math.max(0, Number(balance) || 0);
+    const pos = Math.max(0, Number(openPositionsCount) || 0);
+    const rPos = Math.max(0, Number(avgRiskPerPosPct) || 0);
+    const maxDaily = Math.max(0.1, Number(maxDailyDDPct) || 0.1);
+    const totalHeatPct = pos * rPos;
+    const totalRiskUsd = (bal * totalHeatPct) / 100;
+    const headroomPct = Math.max(0, maxDaily - totalHeatPct);
+    const status =
+      totalHeatPct > maxDaily
+        ? 'OVER_LIMIT'
+        : totalHeatPct >= maxDaily * 0.75
+        ? 'CAUTION'
+        : 'SAFE';
+    return {
+      totalHeatPct: totalHeatPct.toFixed(2),
+      totalRiskUsd: totalRiskUsd.toFixed(2),
+      headroomPct: headroomPct.toFixed(2),
+      status,
+    };
+  }, [balance, openPositionsCount, avgRiskPerPosPct, maxDailyDDPct]);
+
   const tabs: Array<{ id: CalcTab; label: string }> = [
     { id: 'position', label: lang === 'id' ? 'Position / Lot' : 'Position / Lot' },
     { id: 'pip', label: 'Pip Value' },
     { id: 'margin', label: 'Margin' },
     { id: 'pnl', label: 'Profit & Loss' },
     { id: 'rr', label: 'Risk / Reward' },
+    { id: 'exposure', label: lang === 'id' ? 'Risk Exposure' : 'Risk Exposure' },
     { id: 'rebate', label: 'Rebate Est.' },
     { id: 'converter', label: 'USD / IDR' },
     { id: 'compounding', label: 'Compounding' },
@@ -409,6 +435,79 @@ export function CalculatorsModule({
             <div className="pt-2 border-t border-slate-800 flex items-center justify-between">
               <span className="text-xs text-[#94A3B8]">Risk-to-Reward Ratio</span>
               <span className="text-xl font-bold font-mono-num text-[#D4AF37]">1 : {rrRatio}</span>
+            </div>
+          </div>
+        )}
+
+        {tab === 'exposure' && (
+          <div className="space-y-3">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <div>
+                <label className="block text-xs text-[#94A3B8] mb-1">Equity (USD)</label>
+                <input
+                  type="number"
+                  value={balance}
+                  onChange={(e) => setBalance(e.target.value)}
+                  className="w-full rounded-xl bg-[#080D15] border border-slate-700 px-3 py-2 text-sm font-mono-num text-[#F8FAFC]"
+                />
+              </div>
+              <div>
+                <label className="block text-xs text-[#94A3B8] mb-1">Open Positions</label>
+                <input
+                  type="number"
+                  value={openPositionsCount}
+                  onChange={(e) => setOpenPositionsCount(e.target.value)}
+                  className="w-full rounded-xl bg-[#080D15] border border-slate-700 px-3 py-2 text-sm font-mono-num text-[#F8FAFC]"
+                />
+              </div>
+              <div>
+                <label className="block text-xs text-[#94A3B8] mb-1">Risk / Pos (%)</label>
+                <input
+                  type="number"
+                  step="0.1"
+                  value={avgRiskPerPosPct}
+                  onChange={(e) => setAvgRiskPerPosPct(e.target.value)}
+                  className="w-full rounded-xl bg-[#080D15] border border-slate-700 px-3 py-2 text-sm font-mono-num text-[#F8FAFC]"
+                />
+              </div>
+              <div>
+                <label className="block text-xs text-[#94A3B8] mb-1">Max Daily DD (%)</label>
+                <input
+                  type="number"
+                  step="0.5"
+                  value={maxDailyDDPct}
+                  onChange={(e) => setMaxDailyDDPct(e.target.value)}
+                  className="w-full rounded-xl bg-[#080D15] border border-slate-700 px-3 py-2 text-sm font-mono-num text-[#F8FAFC]"
+                />
+              </div>
+            </div>
+            <div className="grid grid-cols-3 gap-3 pt-2 border-t border-slate-800 tabular-nums">
+              <div>
+                <div className="text-[11px] text-[#94A3B8]">Portfolio Heat</div>
+                <div
+                  className={`text-lg font-bold font-mono-num ${
+                    exposureResults.status === 'OVER_LIMIT'
+                      ? 'text-[#EF4444]'
+                      : exposureResults.status === 'CAUTION'
+                      ? 'text-[#D4AF37]'
+                      : 'text-[#10B981]'
+                  }`}
+                >
+                  {exposureResults.totalHeatPct}%
+                </div>
+              </div>
+              <div>
+                <div className="text-[11px] text-[#94A3B8]">Total At-Risk</div>
+                <div className="text-lg font-semibold font-mono-num text-[#F8FAFC]">
+                  ${exposureResults.totalRiskUsd}
+                </div>
+              </div>
+              <div>
+                <div className="text-[11px] text-[#94A3B8]">Daily Budget Left</div>
+                <div className="text-lg font-semibold font-mono-num text-[#D4AF37]">
+                  {exposureResults.headroomPct}%
+                </div>
+              </div>
             </div>
           </div>
         )}

@@ -4,6 +4,7 @@ import {
   Award,
   Bell,
   BookOpen,
+  Bot,
   Calculator,
   Calendar,
   CandlestickChart,
@@ -11,14 +12,18 @@ import {
   Coins,
   CreditCard,
   Crown,
+  Diamond,
   Eye,
   EyeOff,
+  FileSpreadsheet,
   FileText,
   Flame,
   Gift,
   History,
   LifeBuoy,
   Lock,
+  Radar,
+  ShieldAlert,
   Sparkles,
   TrendingUp,
   Trophy,
@@ -56,11 +61,17 @@ export function HomeTab({
 
   const quickItems: Array<{ id: MiniAppView; label: string; icon: React.ReactNode; badge?: number }> = [
     { id: 'vip', label: t.vipClub, icon: <Crown className="w-5 h-5 text-[#F3D97E]" /> },
+    { id: 'signals', label: t.tradingSignals, icon: <TrendingUp className="w-5 h-5 text-[#D4AF37]" /> },
+    { id: 'scanner', label: t.scanner, icon: <Radar className="w-5 h-5 text-[#38BDF8]" /> },
+    { id: 'ai_outlook', label: t.aiOutlook, icon: <Bot className="w-5 h-5 text-[#38BDF8]" /> },
+    { id: 'journal', label: t.journal, icon: <FileSpreadsheet className="w-5 h-5 text-[#10B981]" /> },
+    { id: 'risk_guardian', label: t.riskGuardian, icon: <ShieldAlert className="w-5 h-5 text-[#F3D97E]" /> },
+    { id: 'community', label: t.community, icon: <Users className="w-5 h-5 text-[#38BDF8]" /> },
     { id: 'rewards', label: t.rewardsCenter, icon: <Gift className="w-5 h-5 text-[#D4AF37]" />, badge: claimableCount },
+    { id: 'badges', label: t.badges, icon: <Award className="w-5 h-5 text-[#D4AF37]" /> },
     { id: 'accounts', label: t.tradingAccounts, icon: <CreditCard className="w-5 h-5 text-[#D4AF37]" /> },
     { id: 'referral', label: t.navReferral, icon: <Users className="w-5 h-5 text-[#D4AF37]" /> },
     { id: 'cashback', label: t.cashbackCenter, icon: <Award className="w-5 h-5 text-[#D4AF37]" /> },
-    { id: 'signals', label: t.tradingSignals, icon: <TrendingUp className="w-5 h-5 text-[#D4AF37]" /> },
     { id: 'market', label: t.marketOverview, icon: <CandlestickChart className="w-5 h-5 text-[#D4AF37]" /> },
     { id: 'calendar', label: t.economicCalendar, icon: <Calendar className="w-5 h-5 text-[#D4AF37]" /> },
     { id: 'calculators', label: t.calculators, icon: <Calculator className="w-5 h-5 text-[#D4AF37]" /> },
@@ -209,7 +220,11 @@ export function HomeTab({
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5 min-w-0">
               <div className="w-9 h-9 rounded-xl bg-[#080D15]/70 border border-[#D4AF37]/40 flex items-center justify-center shrink-0">
-                <Crown className="w-5 h-5 text-[#F3D97E]" />
+                {currentTier?.tier === 'diamond' ? (
+                  <Diamond className="w-5 h-5 text-[#38BDF8]" />
+                ) : (
+                  <Crown className="w-5 h-5 text-[#F3D97E]" />
+                )}
               </div>
               <div className="min-w-0">
                 <div className="flex items-center gap-2">

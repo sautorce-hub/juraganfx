@@ -17,8 +17,11 @@ import {
 import { CalculatorsModule } from '../components/CalculatorsModule.tsx';
 import { JfxLogo } from '../components/BrandAssets.tsx';
 import { BrokersTab, TradingAccountsView } from '../components/miniapp/BrokersAndAccounts.tsx';
+import { BadgesView, VipCommunityView } from '../components/miniapp/CommunityAndBadgesView.tsx';
 import { HomeTab } from '../components/miniapp/HomeTab.tsx';
+import { RiskGuardianView, SmartJournalView } from '../components/miniapp/JournalAndRiskView.tsx';
 import { RewardsCenterView } from '../components/miniapp/RewardsCenterView.tsx';
+import { AiOutlookAndNewsView, MarketScannerView } from '../components/miniapp/ScannerAndAiView.tsx';
 import {
   AcademyView,
   EconomicCalendarView,
@@ -28,8 +31,8 @@ import {
   ProfileTab,
   PromotionsAndMembershipView,
   SupportView,
-  TradingSignalsView,
 } from '../components/miniapp/SecondaryViews.tsx';
+import { SignalsIntelligenceView } from '../components/miniapp/SignalsIntelligenceView.tsx';
 import { DashboardPayload, MiniAppView } from '../components/miniapp/types.ts';
 import { VipClubView } from '../components/miniapp/VipClubView.tsx';
 import { ReferralTab, WalletTab } from '../components/miniapp/WalletAndReferral.tsx';
@@ -394,6 +397,12 @@ export function MiniApp({ onExitToLanding }: { onExitToLanding: () => void }) {
     accounts: t.tradingAccounts,
     cashback: t.cashbackCenter,
     signals: t.tradingSignals,
+    scanner: t.scanner,
+    ai_outlook: t.aiOutlook,
+    journal: t.journal,
+    risk_guardian: t.riskGuardian,
+    community: t.community,
+    badges: t.badges,
     market: t.marketOverview,
     calendar: t.economicCalendar,
     calculators: t.calculators,
@@ -544,7 +553,7 @@ export function MiniApp({ onExitToLanding }: { onExitToLanding: () => void }) {
         {view === 'referral' && <ReferralTab lang={lang} />}
         {view === 'market' && <MarketOverviewView lang={lang} />}
         {view === 'signals' && (
-          <TradingSignalsView
+          <SignalsIntelligenceView
             lang={lang}
             onNavigate={(v) => {
               hapticTap();
@@ -552,6 +561,52 @@ export function MiniApp({ onExitToLanding }: { onExitToLanding: () => void }) {
             }}
           />
         )}
+        {view === 'scanner' && (
+          <MarketScannerView
+            lang={lang}
+            onNavigate={(v) => {
+              hapticTap();
+              setView(v);
+            }}
+          />
+        )}
+        {view === 'ai_outlook' && (
+          <AiOutlookAndNewsView
+            lang={lang}
+            onNavigate={(v) => {
+              hapticTap();
+              setView(v);
+            }}
+          />
+        )}
+        {view === 'journal' && (
+          <SmartJournalView
+            lang={lang}
+            onNavigate={(v) => {
+              hapticTap();
+              setView(v);
+            }}
+          />
+        )}
+        {view === 'risk_guardian' && (
+          <RiskGuardianView
+            lang={lang}
+            onNavigate={(v) => {
+              hapticTap();
+              setView(v);
+            }}
+          />
+        )}
+        {view === 'community' && (
+          <VipCommunityView
+            lang={lang}
+            onNavigate={(v) => {
+              hapticTap();
+              setView(v);
+            }}
+          />
+        )}
+        {view === 'badges' && <BadgesView lang={lang} />}
         {view === 'calendar' && <EconomicCalendarView lang={lang} />}
         {view === 'calculators' && <CalculatorsModule lang={lang} usdToIdrRate={usdToIdrRate} />}
         {view === 'academy' && <AcademyView lang={lang} />}

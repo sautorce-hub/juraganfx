@@ -1,10 +1,11 @@
 import crypto from 'node:crypto';
 import { Bot, InlineKeyboard, webhookCallback } from 'grammy';
-import { desc, eq } from 'drizzle-orm';
+import { and, desc, eq, lte } from 'drizzle-orm';
 import { db } from '../../db/index.ts';
 import {
   brokers,
   memberships,
+  notificationQueue,
   notifications,
   referrals,
   userPreferences,
@@ -136,6 +137,7 @@ export async function upsertTelegramUser(verified: VerifiedTelegramUser, startPa
           referralCode: generateReferralCode(verified.id),
           referredByUserId,
           membershipId: bronzeTier?.id ?? 1,
+          membershipActivatedAt: new Date(),
         })
         .returning();
 
@@ -287,6 +289,15 @@ export function getTelegramBot(): Bot | null {
     );
   });
 
+  bot.on('chat_join_request', async (ctx) => {
+    try {
+      const { handleTelegramChatJoinRequest } = await import('./community.ts');
+      await handleTelegramChatJoinRequest(String(ctx.from.id), String(ctx.chat.id));
+    } catch (err) {
+      console.error('Telegram chat_join_request error:', err);
+    }
+  });
+
   botInstance = bot;
   return botInstance;
 }
@@ -347,6 +358,183 @@ export async function dispatchTelegramNotification(params: {
   }
 }
 
+export async function enqueueNotification(params: {
+  userId?: number | null;
+  chatId?: string | null;
+  channel?: 'telegram' | 'telegram_group' | 'in_app';
+  category: string;
+  title: string;
+  body: string;
+  payloadJson?: Record<string, unknown>;
+  scheduledFor?: Date;
+  maxAttempts?: number;
+  idempotencyKey?: string;
+}) {
+  const idemKey = params.idempotencyKey || `nq:${params.category}:${params.userId ?? params.chatId ?? 'global'}:${crypto.randomUUID()}`;
+  const payload = {
+    ...(params.payloadJson ?? {}),
+    channel: params.channel ?? 'telegram',
+  };
+
+  const [row] = await db
+    .insert(notificationQueue)
+    .values({
+      userId: params.userId ?? null,
+      chatId: params.chatId ?? null,
+      category: params.category,
+      title: params.title,
+      body: params.body,
+      payloadJson: payload,
+      status: 'pending',
+      attempts: 0,
+      maxAttempts: params.maxAttempts ?? 3,
+      nextRetryAt: params.scheduledFor ?? null,
+      idempotencyKey: idemKey,
+    })
+    .onConflictDoNothing()
+    .returning();
+  return row;
+}
+
+export function formatSignalTelegramMessage(signal: {
+  instrument: string;
+  direction: string;
+  timeframe: string;
+  entryRange: string;
+  stopLoss: string;
+  tp1: string;
+  tp2?: string | null;
+  tp3?: string | null;
+  confluenceScore?: number;
+  minMembershipTier?: string;
+  analysis?: string;
+}): string {
+  const tpLine = [signal.tp1, signal.tp2, signal.tp3].filter(Boolean).join(' / ');
+  return [
+    `*JURAGAN FX ${signal.minMembershipTier ? signal.minMembershipTier.toUpperCase() : 'VIP'} SIGNAL*`,
+    `Pair: *${signal.instrument}* (${signal.timeframe}) · *${signal.direction}*`,
+    `Entry Zone: \`${signal.entryRange}\``,
+    `Stop Loss: \`${signal.stopLoss}\``,
+    `Take Profit: \`${tpLine}\``,
+    signal.confluenceScore ? `Confluence Score: ${signal.confluenceScore}/100` : null,
+    signal.analysis ? `\n${signal.analysis.slice(0, 260)}` : null,
+    `\n_Educational trading intelligence only — bukan jaminan profit. Kelola risiko Anda._`,
+  ]
+    .filter(Boolean)
+    .join('\n');
+}
+
+export async function processNotificationQueue(limit = 25) {
+  const now = new Date();
+  const pendingRows = await db
+    .select()
+    .from(notificationQueue)
+    .where(eq(notificationQueue.status, 'pending'))
+    .orderBy(notificationQueue.createdAt)
+    .limit(limit * 2);
+
+  const pending = pendingRows
+    .filter((r) => !r.nextRetryAt || new Date(r.nextRetryAt) <= now)
+    .slice(0, limit);
+
+  const bot = getTelegramBot();
+  let sent = 0;
+  let failed = 0;
+  let deferred = 0;
+
+  for (const item of pending) {
+    const channel = String((item.payloadJson as Record<string, unknown> | null)?.channel || 'telegram');
+    if (channel === 'in_app') {
+      await db.insert(notifications).values({
+        userId: item.userId ?? null,
+        title: item.title,
+        body: item.body,
+        category: item.category,
+        telegramSent: false,
+      });
+      await db
+        .update(notificationQueue)
+        .set({ status: 'sent', sentAt: new Date(), attempts: item.attempts + 1 })
+        .where(eq(notificationQueue.id, item.id));
+      sent += 1;
+      continue;
+    }
+
+    let targetChatId = item.chatId?.trim() || '';
+    if (!targetChatId && item.userId) {
+      const [u] = await db.select().from(users).where(eq(users.id, item.userId));
+      const [prefs] = await db.select().from(userPreferences).where(eq(userPreferences.userId, item.userId));
+      if (prefs) {
+        if (item.category === 'signal' && !prefs.notifySignals) {
+          await db
+            .update(notificationQueue)
+            .set({ status: 'skipped', lastError: 'User disabled signal notifications' })
+            .where(eq(notificationQueue.id, item.id));
+          continue;
+        }
+        if (item.category === 'economic' && !prefs.notifyEconomic) {
+          await db
+            .update(notificationQueue)
+            .set({ status: 'skipped', lastError: 'User disabled economic notifications' })
+            .where(eq(notificationQueue.id, item.id));
+          continue;
+        }
+      }
+      targetChatId = u?.telegramId || '';
+    }
+
+    if (!bot || !targetChatId) {
+      const nextAttempt = item.attempts + 1;
+      const exhausted = nextAttempt >= item.maxAttempts;
+      await db
+        .update(notificationQueue)
+        .set({
+          attempts: nextAttempt,
+          status: exhausted ? 'failed' : 'pending',
+          lastError: !bot ? 'TELEGRAM_BOT_TOKEN not configured' : 'Missing target Telegram chat ID',
+          nextRetryAt: new Date(Date.now() + Math.pow(2, nextAttempt) * 60_000),
+        })
+        .where(eq(notificationQueue.id, item.id));
+      if (exhausted) failed += 1;
+      else deferred += 1;
+      continue;
+    }
+
+    try {
+      await bot.api.sendMessage(targetChatId, `*${item.title}*\n${item.body}`, {
+        parse_mode: 'Markdown',
+      });
+      await db
+        .update(notificationQueue)
+        .set({
+          status: 'sent',
+          sentAt: new Date(),
+          attempts: item.attempts + 1,
+          lastError: null,
+        })
+        .where(eq(notificationQueue.id, item.id));
+      sent += 1;
+      await new Promise((r) => setTimeout(r, 40));
+    } catch (err) {
+      const nextAttempt = item.attempts + 1;
+      const exhausted = nextAttempt >= item.maxAttempts;
+      await db
+        .update(notificationQueue)
+        .set({
+          attempts: nextAttempt,
+          status: exhausted ? 'failed' : 'pending',
+          lastError: err instanceof Error ? err.message : 'Telegram delivery failed',
+          nextRetryAt: new Date(Date.now() + Math.pow(2, nextAttempt) * 60_000),
+        })
+        .where(eq(notificationQueue.id, item.id));
+      if (exhausted) failed += 1;
+      else deferred += 1;
+    }
+  }
+
+  return { processed: pending.length, sent, failed, deferred };
+}
+
 export async function getUnreadNotificationCount(userId: number): Promise<number> {
   const rows = await db
     .select()
@@ -356,3 +544,4 @@ export async function getUnreadNotificationCount(userId: number): Promise<number
     .limit(50);
   return rows.filter((r) => !r.isRead).length;
 }
+

@@ -850,12 +850,14 @@ vipIntelligenceRouter.get(
         getMarketFeedHealth(),
       ]);
 
+      const decimalsMap = new Map(instruments.map((i) => [i.symbol, i.decimals]));
       const quantMatrix = scannerRows.map((r) => {
         const ind = (r.indicatorsJson || {}) as Record<string, unknown>;
         const adx14 = (ind.adx14 || null) as Record<string, unknown> | null;
         return {
           symbol: r.symbol,
           timeframe: r.timeframe,
+          decimals: typeof ind.decimals === 'number' ? ind.decimals : (decimalsMap.get(r.symbol) ?? 2),
           price: r.price,
           direction: r.direction,
           signalDecision: String(ind.signalDecision || 'WAIT'),
@@ -876,6 +878,8 @@ vipIntelligenceRouter.get(
           supportLevels: Array.isArray(ind.supportLevels) ? ind.supportLevels : [],
           resistanceLevels: Array.isArray(ind.resistanceLevels) ? ind.resistanceLevels : [],
           pivots: ind.pivots ?? null,
+          fibonacci: ind.fibonacci ?? null,
+          candlestickPatterns: Array.isArray(ind.candlestickPatterns) ? ind.candlestickPatterns : [],
           volumeAnalysis: ind.volumeAnalysis ?? null,
           strengthAnalysis: ind.strengthAnalysis ?? null,
           marketStructure: ind.marketStructure ?? null,

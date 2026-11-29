@@ -612,7 +612,12 @@ export const tradingSignals = pgTable(
     indicatorsJson: jsonb('indicators_json').$type<Record<string, unknown>>().default({}),
     marketStructureJson: jsonb('market_structure_json').$type<Record<string, unknown>>().default({}),
     supportingLevelsJson: jsonb('supporting_levels_json')
-      .$type<{ supports?: number[]; resistances?: number[]; pivots?: Record<string, number> | null }>()
+      .$type<{
+        supports?: number[];
+        resistances?: number[];
+        pivots?: Record<string, number> | null;
+        fibonacci?: Record<string, number> | null;
+      }>()
       .default({}),
     confidenceReasonsJson: jsonb('confidence_reasons_json').$type<string[]>().default([]),
     trendStrengthJson: jsonb('trend_strength_json')

@@ -3012,6 +3012,187 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
     }
   }, 30_000);
 
+  it('tracks trailing TP1->SL lifecycle accurately, excludes active TP1 from settled Win Rate, blocks choppy/future OHLCV, and preserves responsive UI contracts', async () => {
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    const nowSec = Math.floor(Date.now() / 1000);
+
+    // 1. Insufficient (<30) & far-future OHLCV rejection
+    expect(computeIndicatorSnapshot([])).toBeNull();
+    const shortBars: OhlcvBar[] = Array.from({ length: 20 }, (_, i) => ({
+      time: nowSec - (20 - i) * 3600,
+      open: 100,
+      high: 102,
+      low: 98,
+      close: 101,
+      volume: 100,
+      isClosed: true,
+    }));
+    expect(computeIndicatorSnapshot(shortBars)).toBeNull();
+
+    const futureValidation = validateOhlcvBars(
+      [
+        ...shortBars,
+        { time: nowSec + 10 * 24 * 3600, open: 100, high: 105, low: 95, close: 102, volume: 100, isClosed: true },
+      ],
+      'H1'
+    );
+    expect(futureValidation.rejectedCount).toBe(1);
+
+    // 2. Choppy ranging candles + missing volume + economic event blackout => strict WAIT / NO TRADE
+    const choppyBars: OhlcvBar[] = Array.from({ length: 80 }, (_, i) => {
+      const osc = Math.sin(i * 1.1) * 8;
+      const c = 2650 + osc;
+      return {
+        time: nowSec - (80 - i) * 3600,
+        open: c - 2,
+        high: c + 5,
+        low: c - 5,
+        close: c + (i % 2 === 0 ? 1 : -1),
+        volume: null,
+        isClosed: true,
+      };
+    });
+    const choppySnap = computeIndicatorSnapshot(choppyBars)!;
+    expect(choppySnap).not.toBeNull();
+    expect(choppySnap.pivots).not.toBeNull();
+    expect(choppySnap.fibonacci).not.toBeNull();
+    expect(choppySnap.volumeAnalysis.available).toBe(false);
+    expect(choppySnap.volumeAnalysis.volumeTrend).toBe('unavailable');
+
+    const choppyDecision = analyzeMultiIndicatorSetup({
+      symbol: 'XAU/USD',
+      timeframe: 'H1',
+      bars: choppyBars,
+      snap: choppySnap,
+      htfTrend: 'ranging',
+      decimals: 2,
+      isStale: false,
+    });
+    expect(choppyDecision.decision).toBe('WAIT');
+
+    const newsWait = analyzeMultiIndicatorSetup({
+      symbol: 'XAU/USD',
+      timeframe: 'H1',
+      bars: choppyBars,
+      snap: choppySnap,
+      htfTrend: 'bullish',
+      decimals: 2,
+      upcomingHighImpactEventTitle: 'US Non-Farm Payrolls',
+    });
+    expect(newsWait.decision).toBe('WAIT');
+
+    // 3. Lifecycle monitor: active tp1_reached must NOT count as settled win; TP1 -> trailing SL closes as 'closed' +0.50R
+    await db.delete(tradingSignals);
+    const pubAt = new Date(Date.now() - 4 * 3600 * 1000);
+    const [activeTp1Sig] = await db
+      .insert(tradingSignals)
+      .values({
+        signalKey: 'XAU/USD:H1:BUY:test_active_tp1',
+        instrument: 'XAU/USD',
+        direction: 'BUY',
+        timeframe: 'H1',
+        entryRange: '2650.00 - 2652.00',
+        entryMin: '2650.000000',
+        entryMax: '2652.000000',
+        stopLoss: '2640.00',
+        stopLossNum: '2640.000000',
+        tp1: '2665.00',
+        tp1Num: '2665.000000',
+        tp2: '2680.00',
+        tp2Num: '2680.000000',
+        tp3: '2695.00',
+        tp3Num: '2695.000000',
+        riskReward: '1:1.50',
+        strategyCode: 'multi_indicator',
+        confluenceScore: 78,
+        status: 'tp1_reached',
+        approvalStatus: 'approved',
+        publishedAt: pubAt,
+        closedAt: null,
+        analysis: 'Still open after TP1',
+      })
+      .returning();
+
+    const activeTp1Perf = await getSignalPerformanceMetrics();
+    expect(activeTp1Perf.summary.activeCount).toBe(1);
+    expect(activeTp1Perf.summary.wins).toBe(0);
+    expect(activeTp1Perf.summary.winRatePct).toBe(0);
+
+    // Seed an active ETH/USD H1 signal where candle 1 hits TP1 and candle 2 reverses through SL
+    await db.delete(tradingSignals);
+    await db.delete(marketCandles);
+    const t0 = Math.floor(Date.now() / 1000) - 3 * 3600;
+    const [trailingSig] = await db
+      .insert(tradingSignals)
+      .values({
+        signalKey: 'ETH/USD:H1:BUY:test_trailing',
+        instrument: 'ETH/USD',
+        direction: 'BUY',
+        timeframe: 'H1',
+        entryRange: '3000.00 - 3000.00',
+        entryMin: '3000.000000',
+        entryMax: '3000.000000',
+        stopLoss: '2950.00',
+        stopLossNum: '2950.000000',
+        tp1: '3075.00',
+        tp1Num: '3075.000000',
+        tp2: '3120.00',
+        tp2Num: '3120.000000',
+        tp3: '3180.00',
+        tp3Num: '3180.000000',
+        riskReward: '1:1.50',
+        strategyCode: 'multi_indicator',
+        confluenceScore: 81,
+        status: 'active',
+        approvalStatus: 'approved',
+        publishedAt: new Date(t0 * 1000),
+        analysis: 'Trailing TP1->SL test',
+      })
+      .returning();
+
+    await persistMarketCandles(
+      'ETH/USD',
+      'H1',
+      [
+        { time: t0 + 3600, open: 3005, high: 3085, low: 2995, close: 3078, volume: 1000, isClosed: true },
+        { time: t0 + 7200, open: 3075, high: 3080, low: 2940, close: 2945, volume: 1200, isClosed: true },
+      ],
+      'test_ohlcv'
+    );
+
+    await evaluateSignalLifecycleTick();
+    const [settledTrailing] = await db
+      .select()
+      .from(tradingSignals)
+      .where(eq(tradingSignals.id, trailingSig.id));
+    expect(settledTrailing.status).toBe('closed');
+    expect(Number(settledTrailing.realizedR)).toBe(0.5);
+    expect(settledTrailing.closedAt).not.toBeNull();
+
+    const settledTrailingPerf = await getSignalPerformanceMetrics();
+    expect(settledTrailingPerf.summary.wins).toBe(1);
+    expect(settledTrailingPerf.summary.winRatePct).toBe(100);
+    expect(settledTrailingPerf.summary.tp1Hits).toBe(1);
+
+    // 4. Frontend responsive & clean numeric layout checks (mobile breakpoints + separated indicator cards)
+    const indViewSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/components/miniapp/ExclusiveIndicatorsView.tsx'),
+      'utf8'
+    );
+    const sigViewSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/components/miniapp/SignalsIntelligenceView.tsx'),
+      'utf8'
+    );
+    expect(indViewSrc).toContain('min-h-[44px]');
+    expect(indViewSrc).toContain('grid-cols-1 sm:grid-cols-2 lg:grid-cols-3');
+    expect(indViewSrc).toContain('Pivot Points');
+    expect(indViewSrc).toContain('Volume & Fib');
+    expect(sigViewSrc).toContain('grid-cols-3 gap-2');
+    expect(sigViewSrc).toContain('Active Signal(s) Pending Settlement');
+    expect(activeTp1Sig.id).toBeGreaterThan(0);
+  }, 20_000);
+
   afterAll(async () => {
     await closeDatabase();
   }, 25_000);

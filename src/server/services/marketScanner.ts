@@ -107,15 +107,16 @@ export async function runMarketScannerPass(
 
       const scannerKey = `${inst.symbol}:${tf}`;
       const payloadJson = {
+        decimals: inst.decimals,
         rsi14: snap.rsi14 !== null ? Number(snap.rsi14.toFixed(2)) : null,
         ema20: snap.ema20 !== null ? Number(snap.ema20.toFixed(inst.decimals)) : null,
         ema50: snap.ema50 !== null ? Number(snap.ema50.toFixed(inst.decimals)) : null,
         ema200: snap.ema200 !== null ? Number(snap.ema200.toFixed(inst.decimals)) : null,
         macd: snap.macd
           ? {
-              line: Number(snap.macd.line.toFixed(inst.decimals + 1)),
-              signal: Number(snap.macd.signal.toFixed(inst.decimals + 1)),
-              histogram: Number(snap.macd.histogram.toFixed(inst.decimals + 1)),
+              line: Number(snap.macd.line.toFixed(inst.decimals <= 2 ? 2 : 4)),
+              signal: Number(snap.macd.signal.toFixed(inst.decimals <= 2 ? 2 : 4)),
+              histogram: Number(snap.macd.histogram.toFixed(inst.decimals <= 2 ? 2 : 4)),
               crossover: snap.macd.crossover,
             }
           : null,
@@ -150,6 +151,7 @@ export async function runMarketScannerPass(
         supportLevels: snap.supportLevels.map((v) => Number(v.toFixed(inst.decimals))),
         resistanceLevels: snap.resistanceLevels.map((v) => Number(v.toFixed(inst.decimals))),
         pivots: snap.pivots,
+        fibonacci: snap.fibonacci,
         volumeAnalysis: snap.volumeAnalysis,
         strengthAnalysis: snap.strengthAnalysis,
         trend: snap.marketStructure.trend,

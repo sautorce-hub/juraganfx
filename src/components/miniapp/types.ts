@@ -161,6 +161,7 @@ export interface TradingSignalItem {
   id: number;
   signalKey?: string | null;
   instrument: string;
+  decimals?: number;
   direction: string;
   entryRange: string;
   entryMin?: string | null;

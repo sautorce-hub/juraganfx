@@ -775,8 +775,23 @@ ALTER TABLE trading_signals ADD COLUMN IF NOT EXISTS evaluation_notes TEXT;
 CREATE INDEX IF NOT EXISTS trading_signals_inst_tf_idx ON trading_signals(instrument, timeframe);
 CREATE INDEX IF NOT EXISTS trading_signals_status_idx ON trading_signals(status);
 CREATE INDEX IF NOT EXISTS trading_signals_key_idx ON trading_signals(signal_key);
+UPDATE trading_signals a
+SET
+  status = 'cancelled',
+  closed_at = COALESCE(a.closed_at, NOW()),
+  evaluation_notes = COALESCE(a.evaluation_notes, 'Auto-deduplicated duplicate active signal per instrument/timeframe')
+FROM trading_signals b
+WHERE a.id < b.id
+  AND a.instrument = b.instrument
+  AND a.timeframe = b.timeframe
+  AND a.status IN ('pending_entry', 'active', 'tp1_reached', 'tp2_reached')
+  AND b.status IN ('pending_entry', 'active', 'tp1_reached', 'tp2_reached');
+
 CREATE UNIQUE INDEX IF NOT EXISTS trading_signals_active_key_uniq
   ON trading_signals(signal_key)
+  WHERE signal_key IS NOT NULL AND status IN ('pending_entry', 'active', 'tp1_reached', 'tp2_reached');
+CREATE UNIQUE INDEX IF NOT EXISTS trading_signals_active_inst_tf_uniq
+  ON trading_signals(instrument, timeframe)
   WHERE signal_key IS NOT NULL AND status IN ('pending_entry', 'active', 'tp1_reached', 'tp2_reached');
 
 ALTER TABLE reward_store_items ADD COLUMN IF NOT EXISTS category TEXT NOT NULL DEFAULT 'booster';
@@ -2122,6 +2137,17 @@ export async function bootstrapDatabase(): Promise<void> {
       source: hasMarketApiKey ? 'configured_provider' : 'binance_paxg_spot',
     })
     .where(eq(marketInstruments.symbol, 'XAU/USD'));
+  for (const cryptoSym of ['BTC/USD', 'ETH/USD']) {
+    await db
+      .update(marketInstruments)
+      .set({
+        providerSupported: true,
+        isEnabled: true,
+        sessionRule: '24_7',
+        source: hasMarketApiKey ? 'configured_provider' : 'binance_spot',
+      })
+      .where(eq(marketInstruments.symbol, cryptoSym));
+  }
 
   // Seed 8 Quantitative Signal Strategy Modules
   const strategySeeds = [

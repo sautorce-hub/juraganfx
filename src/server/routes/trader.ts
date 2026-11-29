@@ -1141,17 +1141,19 @@ traderRouter.get(
           timeframe: timeframe || undefined,
         }),
         db
-          .select({ symbol: marketInstruments.symbol })
+          .select({ symbol: marketInstruments.symbol, decimals: marketInstruments.decimals })
           .from(marketInstruments)
           .where(and(eq(marketInstruments.isEnabled, true), eq(marketInstruments.providerSupported, true))),
       ]);
 
+      const instDecimalsMap = new Map(enabledInsts.map((i) => [i.symbol, i.decimals]));
       const waitSetups = scannerRows
         .map((r) => {
           const ind = (r.indicatorsJson || {}) as Record<string, unknown>;
           return {
             symbol: r.symbol,
             timeframe: r.timeframe,
+            decimals: typeof ind.decimals === 'number' ? ind.decimals : (instDecimalsMap.get(r.symbol) ?? 2),
             decision: String(ind.signalDecision || 'WAIT'),
             confidenceScore: r.strengthScore,
             price: r.price,
@@ -1179,10 +1181,12 @@ traderRouter.get(
             snapshot.isVipSuperAdmin ||
             userRank >= effectiveMinRank ||
             (vipSignalAccess && effectiveMinRank <= getTierRank('gold'));
+          const decimals = instDecimalsMap.get(sig.instrument) ?? 2;
 
           return !unlocked
             ? {
                 ...sig,
+                decimals,
                 locked: true,
                 entryRange: 'VIP ONLY',
                 entryMin: null,
@@ -1204,6 +1208,7 @@ traderRouter.get(
               }
             : {
                 ...sig,
+                decimals,
                 locked: false,
                 indicatorsJson: exclusiveIndAllowed ? sig.indicatorsJson : null,
                 marketStructureJson: exclusiveIndAllowed ? sig.marketStructureJson : null,
@@ -1283,10 +1288,16 @@ traderRouter.get(
         });
       }
 
+      const [instRow] = await db
+        .select({ decimals: marketInstruments.decimals })
+        .from(marketInstruments)
+        .where(eq(marketInstruments.symbol, sig.instrument))
+        .limit(1);
       const candleRes = await getStoredCandles(sig.instrument, (sig.timeframe || 'H1') as SupportedTimeframe, 200);
       const overlays = candleRes.bars.length >= 20 ? computeIndicatorSeries(candleRes.bars) : null;
       res.json({
-        signal: sig,
+        signal: { ...sig, decimals: instRow?.decimals ?? 2 },
+        decimals: instRow?.decimals ?? 2,
         source: candleRes.source,
         isStale: candleRes.validation.isStale,
         lastCandleAt: candleRes.validation.lastCandleAt,

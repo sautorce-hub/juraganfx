@@ -4,8 +4,10 @@ import {
   AlertTriangle,
   ArrowDownRight,
   ArrowUpRight,
+  BarChart2,
   CheckCircle2,
   Clock,
+  Compass,
   Gem,
   Layers,
   Minus,
@@ -30,6 +32,7 @@ import {
 interface QuantMatrixRow {
   symbol: string;
   timeframe: string;
+  decimals?: number;
   price?: string | null;
   direction: string;
   signalDecision?: string;
@@ -47,6 +50,9 @@ interface QuantMatrixRow {
   stochastic?: { k: number; d: number; zone: string } | null;
   supportLevels?: number[];
   resistanceLevels?: number[];
+  pivots?: { p: number; r1: number; r2: number; s1: number; s2: number } | null;
+  fibonacci?: { high: number; low: number; level382: number; level500: number; level618: number } | null;
+  candlestickPatterns?: string[];
   volumeAnalysis?: {
     available: boolean;
     currentVolume: number | null;
@@ -95,6 +101,9 @@ interface IndicatorChartPayload {
     bollinger: { upper: number; middle: number; lower: number; bandwidthPct: number; percentB: number } | null;
     adx14: { adx: number; plusDi: number; minusDi: number; trendStrength: string } | null;
     stochastic: { k: number; d: number; zone: string } | null;
+    pivots?: { p: number; r1: number; r2: number; s1: number; s2: number } | null;
+    fibonacci?: { high: number; low: number; level382: number; level500: number; level618: number } | null;
+    candlestickPatterns?: string[];
     supportLevels: number[];
     resistanceLevels: number[];
     marketStructure: { trend: string; structureLabel: string };
@@ -139,12 +148,17 @@ interface IndicatorChartPayload {
 
 function fmtPrice(val: number | null | undefined, decimals = 2): string {
   if (val === null || val === undefined || !Number.isFinite(val)) return '—';
-  return val.toFixed(decimals);
+  return val.toFixed(Math.min(Math.max(decimals, 2), 6));
 }
 
 function fmtNum(val: number | null | undefined, digits = 2): string {
   if (val === null || val === undefined || !Number.isFinite(val)) return '—';
-  return val.toFixed(digits);
+  return val.toFixed(Math.min(digits, 2));
+}
+
+function fmtMacdVal(val: number | null | undefined, decimals = 2): string {
+  if (val === null || val === undefined || !Number.isFinite(val)) return '—';
+  return val.toFixed(decimals <= 2 ? 2 : 4);
 }
 
 export function ExclusiveIndicatorsView({
@@ -174,6 +188,7 @@ export function ExclusiveIndicatorsView({
   const [showEma200, setShowEma200] = useState(true);
   const [showBb, setShowBb] = useState(true);
   const [showLevels, setShowLevels] = useState(true);
+  const [showVolume, setShowVolume] = useState(true);
 
   const [errorCode, setErrorCode] = useState<string | null>(null);
   const [loadingMatrix, setLoadingMatrix] = useState(true);
@@ -258,139 +273,181 @@ export function ExclusiveIndicatorsView({
   }, [chartData, showEma20, showEma50, showEma200, showBb]);
 
   const priceLines = useMemo<PriceLineOverlay[]>(() => {
-    if (!showLevels || !chartData) return [];
-    const lines: PriceLineOverlay[] = [];
-    const a = chartData.analysis;
-    if (a && a.decision !== 'WAIT' && a.entryMin && a.stopLoss && a.tp1) {
-      const entryMid = a.entryMax ? (a.entryMin + a.entryMax) / 2 : a.entryMin;
-      lines.push({ price: entryMid, color: '#D4AF37', title: `ENTRY (${a.decision})` });
-      lines.push({ price: a.stopLoss, color: '#EF4444', title: 'SL' });
-      lines.push({ price: a.tp1, color: '#10B981', title: 'TP1' });
-      if (a.tp2) lines.push({ price: a.tp2, color: '#34D399', title: 'TP2', dashed: true });
-      if (a.tp3) lines.push({ price: a.tp3, color: '#6EE7B7', title: 'TP3', dashed: true });
-    } else if (chartData.snapshot) {
-      const sup = chartData.snapshot.supportLevels.slice(-1)[0];
-      const res = chartData.snapshot.resistanceLevels.slice(-1)[0];
-      if (sup) lines.push({ price: sup, color: '#10B981', title: 'Support', dashed: true });
-      if (res) lines.push({ price: res, color: '#EF4444', title: 'Resistance', dashed: true });
+    if (!showLevels || !chartData?.snapshot) return [];
+    const out: PriceLineOverlay[] = [];
+    const an = chartData.analysis;
+    if (an && an.decision !== 'WAIT' && an.entryMin && an.entryMax) {
+      out.push({
+        price: (an.entryMin + an.entryMax) / 2,
+        color: '#D4AF37',
+        title: `Entry ${an.decision}`,
+      });
+      if (an.stopLoss) out.push({ price: an.stopLoss, color: '#EF4444', title: 'SL', dashed: true });
+      if (an.tp1) out.push({ price: an.tp1, color: '#10B981', title: 'TP1', dashed: true });
+      if (an.tp2) out.push({ price: an.tp2, color: '#34D399', title: 'TP2', dashed: true });
+      if (an.tp3) out.push({ price: an.tp3, color: '#38BDF8', title: 'TP3', dashed: true });
+    } else {
+      const sup = chartData.snapshot.supportLevels[chartData.snapshot.supportLevels.length - 1];
+      const res = chartData.snapshot.resistanceLevels[chartData.snapshot.resistanceLevels.length - 1];
+      if (sup) out.push({ price: sup, color: '#10B981', title: 'Support', dashed: true });
+      if (res) out.push({ price: res, color: '#EF4444', title: 'Resistance', dashed: true });
     }
-    return lines;
+    return out;
   }, [chartData, showLevels]);
 
   if (loadingMatrix) {
     return (
       <div className="space-y-4">
-        <div className="h-32 rounded-2xl jfx-skeleton" />
-        <div className="h-72 rounded-2xl jfx-skeleton" />
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-          {[1, 2, 3, 4].map((i) => (
-            <div key={i} className="h-28 rounded-xl jfx-skeleton" />
+        <div className="h-24 rounded-2xl bg-[#0B111C] border border-slate-800 animate-pulse" />
+        <div className="h-72 rounded-2xl bg-[#0B111C] border border-slate-800 animate-pulse" />
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+          {Array.from({ length: 6 }).map((_, idx) => (
+            <div key={idx} className="h-28 rounded-xl bg-[#0B111C] border border-slate-800 animate-pulse" />
           ))}
         </div>
       </div>
     );
   }
 
-  if (errorCode || !matrixData) {
+  if (errorCode === 'MEMBERSHIP_TIER_REQUIRED' || (gate && !gate.allowed)) {
     return (
       <LockedFeatureView
-        gate={gate}
         lang={lang}
-        onNavigate={onNavigate}
+        gate={gate}
         onOpenUpgradeModal={onOpenUpgradeModal}
+        onNavigate={onNavigate}
       />
     );
   }
 
-  const symbols =
-    matrixData.availableSymbols?.length > 0
-      ? matrixData.availableSymbols
-      : ['XAU/USD', 'BTC/USD', 'ETH/USD'];
+  if (errorCode || !matrixData) {
+    return (
+      <div className="rounded-2xl bg-[#0B111C] border border-slate-800 p-6 text-center space-y-3">
+        <AlertTriangle className="w-7 h-7 text-amber-400 mx-auto" />
+        <div className="text-sm font-bold text-[#F8FAFC]">
+          {lang === 'id' ? 'Data Indikator Sedang Tidak Tersedia' : 'Indicator Feed Temporarily Unavailable'}
+        </div>
+        <p className="text-xs text-[#94A3B8]">
+          {lang === 'id'
+            ? 'Gagal memuat matriks indikator pasar. Silakan muat ulang untuk mengambil data candle terbaru.'
+            : 'Unable to load the live market indicator matrix. Refresh to reconnect to market data.'}
+        </p>
+        <button
+          type="button"
+          onClick={() => {
+            setLoadingMatrix(true);
+            void loadMatrix();
+          }}
+          className="min-h-[44px] px-4 py-2 rounded-xl bg-[#D4AF37]/15 border border-[#D4AF37]/40 text-xs font-bold text-[#E5C76B]"
+        >
+          {lang === 'id' ? 'Muat Ulang Data' : 'Reload Market Data'}
+        </button>
+      </div>
+    );
+  }
+
+  const snap = chartData?.snapshot || null;
+  const analysis = chartData?.analysis || null;
+  const dec = chartData?.decimals ?? 2;
   const health = chartData?.marketHealth || matrixData.marketHealth;
-  const snap = chartData?.snapshot;
-  const analysis = chartData?.analysis;
-  const dec = chartData?.decimals ?? (selectedSymbol.includes('JPY') ? 3 : 2);
+  const symbols = matrixData.availableSymbols?.length ? matrixData.availableSymbols : ['XAU/USD', 'BTC/USD', 'ETH/USD'];
+  const rsiPct = snap?.rsi14 !== null && snap?.rsi14 !== undefined ? Math.max(0, Math.min(100, snap.rsi14)) : 50;
 
   return (
     <div className="space-y-4">
-      {/* Workstation Header & Connection Telemetry */}
-      <div className="rounded-2xl bg-[#0B111C] border border-sky-500/25 p-4 space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <Gem className="w-4 h-4 text-sky-400" />
-            <span className="text-xs font-bold uppercase tracking-wider text-sky-300">
-              DIAMOND QUANT ENGINE · {matrixData.tier.toUpperCase()}
-            </span>
+      {/* Workstation Header */}
+      <div className="rounded-2xl bg-[#0B111C] border border-slate-800 p-4 sm:p-5 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start gap-3">
+            <div className="w-10 h-10 rounded-xl bg-sky-500/10 border border-sky-400/25 flex items-center justify-center shrink-0">
+              <Gem className="w-5 h-5 text-sky-400" />
+            </div>
+            <div>
+              <h2 className="text-base sm:text-lg font-extrabold text-[#F8FAFC] tracking-tight">
+                {lang === 'id' ? 'Indikator Eksklusif & Analisis Kuantitatif' : 'Exclusive Institutional Indicators'}
+              </h2>
+              <p className="text-xs text-[#94A3B8]">
+                {lang === 'id'
+                  ? 'Perhitungan teknikal murni dari candle OHLCV tervalidasi. Tanpa angka dummy.'
+                  : 'Pure OHLCV multi-indicator computation from verified candles. Zero fabricated data.'}
+              </p>
+            </div>
           </div>
-          <div className="flex items-center gap-3 text-[11px] font-mono-num tabular-nums">
-            <span
-              className={`inline-flex items-center gap-1.5 font-semibold ${
-                health?.connectionStatus === 'connected'
-                  ? 'text-[#10B981]'
-                  : health?.connectionStatus === 'degraded'
-                  ? 'text-[#F59E0B]'
-                  : 'text-[#EF4444]'
-              }`}
-            >
-              {health?.connectionStatus === 'unavailable' ? (
-                <WifiOff className="w-3.5 h-3.5" />
+
+          <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono-num tabular-nums">
+            <div className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#070B13] border border-slate-800 text-[#CBD5E1]">
+              {health?.connectionStatus === 'connected' ? (
+                <>
+                  <span className="w-2 h-2 rounded-sm bg-[#10B981]" />
+                  <Wifi className="w-3.5 h-3.5 text-[#10B981]" />
+                  <span className="text-[#10B981] font-semibold">CONNECTED</span>
+                </>
+              ) : health?.connectionStatus === 'degraded' ? (
+                <>
+                  <span className="w-2 h-2 rounded-sm bg-amber-400" />
+                  <Wifi className="w-3.5 h-3.5 text-amber-400" />
+                  <span className="text-amber-300 font-semibold">DEGRADED</span>
+                </>
               ) : (
-                <Wifi className="w-3.5 h-3.5" />
+                <>
+                  <span className="w-2 h-2 rounded-sm bg-[#EF4444]" />
+                  <WifiOff className="w-3.5 h-3.5 text-[#EF4444]" />
+                  <span className="text-[#EF4444] font-semibold">OFFLINE</span>
+                </>
               )}
-              <span>
-                {health?.connectionStatus === 'connected'
-                  ? 'Feed Connected'
-                  : health?.connectionStatus === 'degraded'
-                  ? 'Feed Delayed'
-                  : 'Feed Offline'}
-              </span>
-            </span>
-            {health?.lastUpdatedAt && (
-              <span className="text-[#94A3B8] inline-flex items-center gap-1">
-                <Clock className="w-3 h-3" />
-                {new Date(health.lastUpdatedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-              </span>
+            </div>
+            {chartData?.lastCandleAt && (
+              <div className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#070B13] border border-slate-800 text-[#94A3B8]">
+                <Clock className="w-3 h-3 text-sky-400" />
+                <span>
+                  {new Date(chartData.lastCandleAt).toLocaleString([], {
+                    month: 'short',
+                    day: 'numeric',
+                    hour: '2-digit',
+                    minute: '2-digit',
+                  })}
+                </span>
+              </div>
             )}
             <button
               onClick={() => {
                 loadMatrix();
                 loadChart(selectedSymbol, selectedTf);
               }}
-              className="min-h-[36px] px-2.5 py-1.5 rounded-lg bg-[#162032] border border-slate-700 text-[#F8FAFC] hover:border-sky-400/50 inline-flex items-center gap-1"
-              aria-label="Refresh quantitative data"
+              className="min-h-[44px] sm:min-h-0 px-3 py-1.5 rounded-lg bg-[#111A2B] border border-slate-700 hover:border-sky-400/50 text-[#F8FAFC] inline-flex items-center gap-1.5 font-sans font-semibold transition-colors"
             >
-              <RefreshCw className={`w-3.5 h-3.5 ${loadingChart ? 'animate-spin' : ''}`} />
+              <RefreshCw className={`w-3.5 h-3.5 ${loadingChart ? 'animate-spin text-sky-400' : ''}`} />
               <span>{lang === 'id' ? 'Segarkan' : 'Refresh'}</span>
             </button>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2.5 pt-1">
-          {/* Instrument Selector */}
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+        {/* Pair & Timeframe Selectors */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pt-2 border-t border-slate-800/80">
+          <div className="flex flex-wrap gap-1.5">
             {symbols.map((sym) => (
               <button
                 key={sym}
                 onClick={() => setSelectedSymbol(sym)}
-                className={`min-h-[40px] px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-colors ${
+                className={`min-h-[44px] sm:min-h-0 px-3 py-2 rounded-lg text-xs font-bold transition-colors border ${
                   selectedSymbol === sym
-                    ? 'bg-[#D4AF37] text-[#080D15]'
-                    : 'bg-[#131C2B] border border-slate-800 text-[#CBD5E1] hover:border-slate-600'
+                    ? 'bg-[#D4AF37]/15 border-[#D4AF37] text-[#F3D97E]'
+                    : 'bg-[#070B13] border-slate-800 text-[#94A3B8] hover:text-[#F8FAFC] hover:border-slate-700'
                 }`}
               >
                 {sym}
               </button>
             ))}
           </div>
-
-          {/* Timeframe Selector */}
-          <div className="flex items-center gap-1 p-1 rounded-xl bg-[#131C2B] border border-slate-800">
+          <div className="flex items-center gap-1.5">
             {(['M15', 'H1', 'H4', 'D1'] as const).map((tf) => (
               <button
                 key={tf}
                 onClick={() => setSelectedTf(tf)}
-                className={`min-h-[34px] px-3 py-1 rounded-lg text-xs font-mono-num font-bold transition-colors ${
-                  selectedTf === tf ? 'bg-sky-400 text-[#080D15]' : 'text-[#94A3B8] hover:text-[#F8FAFC]'
+                className={`min-h-[44px] sm:min-h-0 px-3 py-2 rounded-lg text-xs font-mono-num font-bold transition-colors border ${
+                  selectedTf === tf
+                    ? 'bg-sky-500/15 border-sky-400 text-sky-300'
+                    : 'bg-[#070B13] border-slate-800 text-[#94A3B8] hover:text-[#F8FAFC] hover:border-slate-700'
                 }`}
               >
                 {tf}
@@ -399,421 +456,502 @@ export function ExclusiveIndicatorsView({
           </div>
         </div>
 
-        {/* Chart Overlay Toggles */}
-        <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-          <span className="text-[#64748B] mr-1 inline-flex items-center gap-1">
-            <Layers className="w-3.5 h-3.5" />
-            Overlays:
+        {/* Overlay Toggles */}
+        <div className="flex flex-wrap items-center gap-2 text-[11px]">
+          <span className="text-[#64748B] font-semibold flex items-center gap-1 mr-1">
+            <Layers className="w-3.5 h-3.5" /> Overlays:
           </span>
           {[
-            { label: 'EMA 20', active: showEma20, toggle: () => setShowEma20((v) => !v), dot: '#38BDF8' },
-            { label: 'EMA 50', active: showEma50, toggle: () => setShowEma50((v) => !v), dot: '#F59E0B' },
-            { label: 'EMA 200', active: showEma200, toggle: () => setShowEma200((v) => !v), dot: '#A855F7' },
-            { label: 'Bollinger (20,2)', active: showBb, toggle: () => setShowBb((v) => !v), dot: '#94A3B8' },
-            { label: 'Entry / SL / TP', active: showLevels, toggle: () => setShowLevels((v) => !v), dot: '#10B981' },
+            { label: 'EMA 20', active: showEma20, toggle: () => setShowEma20((v) => !v), color: '#38BDF8' },
+            { label: 'EMA 50', active: showEma50, toggle: () => setShowEma50((v) => !v), color: '#F59E0B' },
+            { label: 'EMA 200', active: showEma200, toggle: () => setShowEma200((v) => !v), color: '#A855F7' },
+            { label: 'BB (20,2)', active: showBb, toggle: () => setShowBb((v) => !v), color: '#94A3B8' },
+            { label: 'Entry / SL / TP', active: showLevels, toggle: () => setShowLevels((v) => !v), color: '#10B981' },
+            { label: 'Volume', active: showVolume, toggle: () => setShowVolume((v) => !v), color: '#D4AF37' },
           ].map((btn) => (
             <button
               key={btn.label}
               onClick={btn.toggle}
-              className={`px-2.5 py-1 rounded-lg border font-medium inline-flex items-center gap-1.5 transition-colors ${
+              className={`min-h-[36px] px-2.5 py-1 rounded-md border font-mono-num transition-colors ${
                 btn.active
-                  ? 'bg-[#162235] border-slate-600 text-[#F8FAFC]'
-                  : 'bg-transparent border-slate-800 text-[#64748B]'
+                  ? 'bg-[#111A2B] border-slate-600 text-[#F8FAFC]'
+                  : 'bg-[#070B13] border-slate-800/80 text-[#64748B]'
               }`}
             >
-              <span className="w-2 h-2 rounded-full" style={{ backgroundColor: btn.dot }} />
-              <span>{btn.label}</span>
+              <span
+                className="inline-block w-2 h-2 rounded-xs mr-1.5"
+                style={{ backgroundColor: btn.active ? btn.color : '#334155' }}
+              />
+              {btn.label}
             </button>
           ))}
         </div>
       </div>
 
-      {/* Interactive Candlestick Chart */}
-      {loadingChart ? (
-        <div className="h-[300px] rounded-2xl jfx-skeleton" />
-      ) : (
-        <TradingChart
-          symbol={`${selectedSymbol} (${selectedTf})`}
-          candles={chartData?.candles || []}
-          lineOverlays={lineOverlays}
-          priceLines={priceLines}
-          available={Boolean(chartData?.available && (chartData?.candles?.length || 0) > 0)}
-          source={chartData?.source || 'Unavailable'}
-          reason={chartData?.reason || undefined}
-          lastUpdatedAt={chartData?.lastCandleAt || null}
-          height={310}
-        />
-      )}
-
-      {/* Stale or Missing Data Warning */}
+      {/* Stale or Missing OHLCV Alert */}
       {chartData && (!chartData.available || chartData.isStale) && (
-        <div className="rounded-xl bg-amber-950/30 border border-amber-500/40 p-3.5 flex items-start gap-2.5 text-xs text-amber-200">
+        <div className="rounded-xl bg-amber-500/10 border border-amber-400/35 p-3.5 flex items-start gap-2.5 text-xs text-amber-200">
           <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
           <div>
             <div className="font-bold">
               {!chartData.available
                 ? lang === 'id'
-                  ? 'Data OHLCV Tidak Tersedia'
-                  : 'OHLCV Data Unavailable'
+                  ? 'Data Market Tidak Tersedia'
+                  : 'Market Candle Data Unavailable'
                 : lang === 'id'
-                ? 'Peringatan Data Stale'
-                : 'Stale Feed Warning'}
+                ? 'Feed Candle Terlambat / Stale'
+                : 'Stale Market Feed Detected'}
             </div>
             <p className="text-amber-200/80 mt-0.5">
-              {chartData.reason ||
-                (lang === 'id'
-                  ? 'Menunggu data candle valid dari penyedia pasar. Angka indikator tidak direkayasa.'
-                  : 'Waiting for verified candle feed. Indicator values are never fabricated.')}
+              {chartData.reason || 'Indikator tidak akan dibuat dengan angka palsu saat feed market belum sinkron.'}
             </p>
           </div>
         </div>
       )}
 
-      {/* Trend Analysis, Bullish/Bearish Strength, & BUY/SELL/WAIT Engine Decision */}
+      {/* Interactive Candlestick + Volume Chart */}
+      <TradingChart
+        symbol={`${selectedSymbol} · ${selectedTf}`}
+        decimals={dec}
+        candles={chartData?.candles || []}
+        lineOverlays={lineOverlays}
+        priceLines={priceLines}
+        showVolume={showVolume}
+        available={Boolean(chartData?.available && chartData.candles.length >= 30)}
+        source={chartData?.source || 'Verified OHLCV'}
+        reason={chartData?.reason || undefined}
+        lastUpdatedAt={chartData?.lastCandleAt || null}
+        height={320}
+      />
+
+      {/* Trade Verdict + Trend & Bull/Bear Strength Panel */}
       {snap && analysis && (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
-          {/* Signal Decision & Confidence */}
-          <div className="lg:col-span-2 rounded-2xl bg-[#0B111C] border border-slate-800 p-4 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2.5">
-                {analysis.decision === 'BUY' ? (
-                  <span className="px-3 py-1 rounded-lg bg-[#10B981]/15 border border-[#10B981]/50 text-[#10B981] text-xs font-extrabold inline-flex items-center gap-1">
-                    <ArrowUpRight className="w-4 h-4" /> BUY SIGNAL
-                  </span>
-                ) : analysis.decision === 'SELL' ? (
-                  <span className="px-3 py-1 rounded-lg bg-[#EF4444]/15 border border-[#EF4444]/50 text-[#EF4444] text-xs font-extrabold inline-flex items-center gap-1">
-                    <ArrowDownRight className="w-4 h-4" /> SELL SIGNAL
-                  </span>
-                ) : (
-                  <span className="px-3 py-1 rounded-lg bg-slate-800 border border-slate-700 text-[#F3D97E] text-xs font-extrabold inline-flex items-center gap-1">
-                    <Minus className="w-4 h-4" /> WAIT / NO TRADE
-                  </span>
-                )}
-                <span className="text-xs text-[#94A3B8] font-mono-num">
-                  Spot: <strong className="text-[#F8FAFC]">{fmtPrice(snap.lastClose, dec)}</strong>
-                </span>
+          {/* Left: Signal Verdict & Confidence */}
+          <div className="lg:col-span-2 rounded-2xl bg-[#0B111C] border border-slate-800 p-4 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div
+                  className={`px-3.5 py-2 rounded-lg font-extrabold text-sm inline-flex items-center gap-1.5 border ${
+                    analysis.decision === 'BUY'
+                      ? 'bg-[#10B981]/15 border-[#10B981]/40 text-[#10B981]'
+                      : analysis.decision === 'SELL'
+                      ? 'bg-[#EF4444]/15 border-[#EF4444]/40 text-[#EF4444]'
+                      : 'bg-amber-500/10 border-amber-400/30 text-[#F3D97E]'
+                  }`}
+                >
+                  {analysis.decision === 'BUY' ? (
+                    <ArrowUpRight className="w-4 h-4" />
+                  ) : analysis.decision === 'SELL' ? (
+                    <ArrowDownRight className="w-4 h-4" />
+                  ) : (
+                    <Minus className="w-4 h-4" />
+                  )}
+                  <span>{analysis.decision === 'WAIT' ? 'WAIT / NO TRADE' : analysis.decision}</span>
+                </div>
+                <div>
+                  <div className="text-xs text-[#94A3B8]">
+                    {selectedSymbol} · {selectedTf} · Spot{' '}
+                    <strong className="text-[#F8FAFC] font-mono-num tabular-nums">{fmtPrice(snap.lastClose, dec)}</strong>
+                  </div>
+                  <div className="text-[11px] text-[#64748B]">{snap.strengthAnalysis.summary}</div>
+                </div>
               </div>
 
               <div className="text-right font-mono-num tabular-nums">
-                <div className="text-[10px] uppercase tracking-wider text-[#94A3B8]">Confidence Meter</div>
-                <div className="text-base font-extrabold text-[#F3D97E]">{analysis.confidenceScore} / 100</div>
+                <div className="text-[11px] text-[#94A3B8] uppercase">Confidence</div>
+                <div className="text-xl font-extrabold text-[#F3D97E]">{analysis.confidenceScore}/100</div>
               </div>
             </div>
 
-            {/* Confidence Bar */}
-            <div className="h-2 rounded-full bg-slate-800 overflow-hidden">
-              <div
-                className={`h-full rounded-full transition-all ${
-                  analysis.decision === 'BUY'
-                    ? 'bg-[#10B981]'
-                    : analysis.decision === 'SELL'
-                    ? 'bg-[#EF4444]'
-                    : 'bg-[#D4AF37]'
-                }`}
-                style={{ width: `${Math.min(100, Math.max(4, analysis.confidenceScore))}%` }}
-              />
+            {/* Confidence Bar & Bull/Bear Strength */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1">
+              <div className="space-y-1.5">
+                <div className="flex justify-between text-[11px] font-mono-num tabular-nums">
+                  <span className="text-[#94A3B8]">Confluence Score</span>
+                  <span className="text-[#F3D97E] font-bold">{analysis.confidenceScore}%</span>
+                </div>
+                <div className="h-2 rounded-sm bg-slate-800 overflow-hidden">
+                  <div
+                    className={`h-full ${
+                      analysis.confidenceScore >= 75
+                        ? 'bg-[#10B981]'
+                        : analysis.confidenceScore >= 58
+                        ? 'bg-[#D4AF37]'
+                        : 'bg-slate-500'
+                    }`}
+                    style={{ width: `${Math.min(100, analysis.confidenceScore)}%` }}
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <div className="flex justify-between text-[11px] font-mono-num tabular-nums">
+                  <span className="text-[#10B981] font-bold">Bullish {analysis.bullishPct}%</span>
+                  <span className="text-[#EF4444] font-bold">Bearish {analysis.bearishPct}%</span>
+                </div>
+                <div className="h-2 rounded-sm bg-[#EF4444]/60 overflow-hidden flex">
+                  <div className="h-full bg-[#10B981]" style={{ width: `${analysis.bullishPct}%` }} />
+                </div>
+              </div>
             </div>
 
-            {/* Trade Levels (Only when BUY or SELL is triggered) */}
-            {analysis.decision !== 'WAIT' && analysis.entryMin && analysis.stopLoss && analysis.tp1 ? (
-              <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 pt-1 font-mono-num tabular-nums text-xs">
-                <div>
-                  <span className="text-[10px] text-[#94A3B8] block">Entry Zone</span>
-                  <span className="font-bold text-[#F8FAFC]">
-                    {fmtPrice(analysis.entryMin, dec)}–{fmtPrice(analysis.entryMax, dec)}
-                  </span>
+            {/* Entry / SL / TP Levels (strictly separated grid) */}
+            {analysis.decision !== 'WAIT' && analysis.entryMin && analysis.entryMax ? (
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 font-mono-num tabular-nums text-xs">
+                <div className="rounded-lg bg-[#070B13] border border-slate-800 p-2.5">
+                  <div className="text-[10px] text-[#64748B]">Entry Zone</div>
+                  <div className="font-bold text-[#F8FAFC] mt-0.5">
+                    {fmtPrice(analysis.entryMin, dec)} – {fmtPrice(analysis.entryMax, dec)}
+                  </div>
                 </div>
-                <div>
-                  <span className="text-[10px] text-[#94A3B8] block">Stop Loss</span>
-                  <span className="font-bold text-[#EF4444]">{fmtPrice(analysis.stopLoss, dec)}</span>
+                <div className="rounded-lg bg-[#070B13] border border-slate-800 p-2.5">
+                  <div className="text-[10px] text-[#64748B]">Stop Loss</div>
+                  <div className="font-bold text-[#EF4444] mt-0.5">{fmtPrice(analysis.stopLoss, dec)}</div>
                 </div>
-                <div>
-                  <span className="text-[10px] text-[#94A3B8] block">TP 1</span>
-                  <span className="font-bold text-[#10B981]">{fmtPrice(analysis.tp1, dec)}</span>
+                <div className="rounded-lg bg-[#070B13] border border-slate-800 p-2.5">
+                  <div className="text-[10px] text-[#64748B]">TP 1</div>
+                  <div className="font-bold text-[#10B981] mt-0.5">{fmtPrice(analysis.tp1, dec)}</div>
                 </div>
-                <div>
-                  <span className="text-[10px] text-[#94A3B8] block">TP 2 / TP 3</span>
-                  <span className="font-bold text-[#34D399]">
+                <div className="rounded-lg bg-[#070B13] border border-slate-800 p-2.5">
+                  <div className="text-[10px] text-[#64748B]">TP 2 / TP 3</div>
+                  <div className="font-bold text-[#34D399] mt-0.5">
                     {fmtPrice(analysis.tp2, dec)} / {fmtPrice(analysis.tp3, dec)}
-                  </span>
+                  </div>
                 </div>
-                <div>
-                  <span className="text-[10px] text-[#94A3B8] block">Risk : Reward</span>
-                  <span className="font-bold text-[#D4AF37]">1 : {fmtNum(analysis.riskReward, 2)}</span>
+                <div className="rounded-lg bg-[#070B13] border border-slate-800 p-2.5">
+                  <div className="text-[10px] text-[#64748B]">Risk : Reward</div>
+                  <div className="font-bold text-[#D4AF37] mt-0.5">1 : {fmtNum(analysis.riskReward, 2)}</div>
                 </div>
               </div>
             ) : (
-              <div className="text-xs text-[#94A3B8] flex items-center gap-2 pt-1">
-                <ShieldAlert className="w-4 h-4 text-[#F3D97E] shrink-0" />
-                <span>{analysis.invalidationConditions}</span>
+              <div className="rounded-xl bg-[#070B13] border border-slate-800 p-3 text-xs text-[#94A3B8] flex items-start gap-2">
+                <ShieldAlert className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+                <div>
+                  <span className="font-semibold text-[#F3D97E]">
+                    {lang === 'id' ? 'Sinyal Ditahan (WAIT / NO TRADE): ' : 'Setup Paused (WAIT / NO TRADE): '}
+                  </span>
+                  {analysis.invalidationConditions}
+                </div>
               </div>
             )}
-
-            {/* Technical Reasoning List */}
-            <div className="pt-2 border-t border-slate-800/80 space-y-1.5 text-xs">
-              <div className="text-[11px] font-semibold uppercase tracking-wider text-[#94A3B8]">
-                {lang === 'id' ? 'Alasan Teknis Multi-Indikator' : 'Multi-Indicator Technical Rationale'}
-              </div>
-              <ul className="space-y-1">
-                {analysis.reasons.map((r, i) => (
-                  <li key={i} className="flex items-start gap-2 text-[#CBD5E1]">
-                    <CheckCircle2 className="w-3.5 h-3.5 text-sky-400 shrink-0 mt-0.5" />
-                    <span>{r}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
           </div>
 
-          {/* Trend Analysis & Bullish / Bearish Strength Panel */}
-          <div className="rounded-2xl bg-[#0B111C] border border-slate-800 p-4 space-y-3.5 flex flex-col justify-between">
-            <div className="space-y-2">
-              <div className="text-[11px] font-semibold uppercase tracking-wider text-[#94A3B8]">
-                {lang === 'id' ? 'Kekuatan Bullish vs Bearish' : 'Bullish vs Bearish Strength'}
-              </div>
-              <div className="flex items-center justify-between text-xs font-mono-num tabular-nums">
-                <span className="text-[#10B981] font-bold flex items-center gap-1">
-                  <TrendingUp className="w-3.5 h-3.5" />
-                  Bullish {snap.strengthAnalysis.bullishPct}%
-                </span>
-                <span className="text-[#EF4444] font-bold flex items-center gap-1">
-                  {snap.strengthAnalysis.bearishPct}% Bearish
-                  <TrendingDown className="w-3.5 h-3.5" />
-                </span>
-              </div>
-              <div className="h-3 rounded-full bg-[#EF4444]/80 overflow-hidden flex">
-                <div
-                  className="h-full bg-[#10B981] transition-all"
-                  style={{ width: `${snap.strengthAnalysis.bullishPct}%` }}
-                />
-              </div>
+          {/* Right: Technical Rationale */}
+          <div className="rounded-2xl bg-[#0B111C] border border-slate-800 p-4 space-y-3">
+            <div className="flex items-center justify-between text-xs font-bold text-[#F8FAFC]">
+              <span>
+                {analysis.decision === 'WAIT'
+                  ? lang === 'id'
+                    ? 'Alasan Filter & Observasi'
+                    : 'Filter & Wait Diagnostics'
+                  : lang === 'id'
+                  ? 'Alasan Teknikal'
+                  : 'Technical Rationale'}
+              </span>
+              <Compass className="w-4 h-4 text-sky-400" />
             </div>
-
-            <div className="space-y-2 text-xs pt-2 border-t border-slate-800/80">
-              <div>
-                <span className="text-[10px] text-[#94A3B8] block">Trend Regime</span>
-                <span className="font-bold text-[#F8FAFC]">{snap.strengthAnalysis.trendLabel}</span>
-              </div>
-              <div>
-                <span className="text-[10px] text-[#94A3B8] block">EMA Alignment</span>
-                <span className="text-[#CBD5E1]">{snap.strengthAnalysis.emaAlignment}</span>
-              </div>
-              <div>
-                <span className="text-[10px] text-[#94A3B8] block">Market Structure</span>
-                <span className="text-sky-300 font-medium">{snap.marketStructure.structureLabel}</span>
-              </div>
+            <ul className="space-y-2 text-xs text-[#CBD5E1]">
+              {(analysis.decision === 'WAIT' && analysis.waitReasons.length > 0
+                ? analysis.waitReasons
+                : analysis.reasons
+              ).map((reason, idx) => (
+                <li key={idx} className="flex items-start gap-2">
+                  <CheckCircle2
+                    className={`w-3.5 h-3.5 shrink-0 mt-0.5 ${
+                      analysis.decision === 'WAIT' ? 'text-amber-400' : 'text-[#10B981]'
+                    }`}
+                  />
+                  <span className="leading-relaxed">{reason}</span>
+                </li>
+              ))}
+            </ul>
+            <div className="pt-2 border-t border-slate-800/80 text-[11px] text-[#94A3B8]">
+              <strong className="text-[#CBD5E1]">Structure:</strong> {snap.marketStructure.structureLabel}
             </div>
           </div>
         </div>
       )}
 
-      {/* Separated 8-Card Technical Indicator Suite */}
+      {/* Separated Quantitative Indicators Grid (zero overlapping numbers) */}
       {snap && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
           {/* 1. RSI (14) */}
-          <div className="rounded-xl bg-[#0B111C] border border-slate-800 p-4 space-y-2">
+          <div className="rounded-xl bg-[#0B111C] border border-slate-800 p-4 space-y-2.5">
             <div className="flex items-center justify-between">
               <span className="text-[#94A3B8] font-semibold">RSI (14)</span>
-              <span className="text-[11px] font-semibold text-sky-300">
-                {snap.rsi14 === null
-                  ? '—'
-                  : snap.rsi14 >= 70
-                  ? 'Overbought'
-                  : snap.rsi14 <= 30
-                  ? 'Oversold'
-                  : snap.rsi14 >= 50
-                  ? 'Bullish Mom.'
-                  : 'Bearish Mom.'}
+              <span
+                className={`font-bold uppercase text-[11px] ${
+                  (snap.rsi14 ?? 50) >= 70
+                    ? 'text-[#EF4444]'
+                    : (snap.rsi14 ?? 50) <= 30
+                    ? 'text-[#10B981]'
+                    : 'text-[#CBD5E1]'
+                }`}
+              >
+                {(snap.rsi14 ?? 50) >= 70 ? 'Overbought' : (snap.rsi14 ?? 50) <= 30 ? 'Oversold' : 'Neutral'}
               </span>
             </div>
             <div className="text-2xl font-extrabold font-mono-num tabular-nums text-[#F8FAFC]">
               {fmtNum(snap.rsi14, 2)}
             </div>
-            <div className="h-1.5 rounded-full bg-slate-800 overflow-hidden">
+            <div className="h-1.5 rounded-sm bg-slate-800 overflow-hidden">
               <div
                 className={`h-full ${
-                  (snap.rsi14 ?? 50) >= 70
-                    ? 'bg-[#EF4444]'
-                    : (snap.rsi14 ?? 50) <= 30
-                    ? 'bg-[#10B981]'
-                    : 'bg-sky-400'
+                  rsiPct >= 70 ? 'bg-[#EF4444]' : rsiPct <= 30 ? 'bg-[#10B981]' : 'bg-sky-400'
                 }`}
-                style={{ width: `${Math.min(100, Math.max(0, snap.rsi14 ?? 50))}%` }}
+                style={{ width: `${rsiPct}%` }}
               />
+            </div>
+            <div className="flex justify-between text-[10px] font-mono-num text-[#64748B]">
+              <span>0 Oversold (30)</span>
+              <span>Overbought (70) 100</span>
             </div>
           </div>
 
           {/* 2. MACD (12, 26, 9) */}
-          <div className="rounded-xl bg-[#0B111C] border border-slate-800 p-4 space-y-2">
+          <div className="rounded-xl bg-[#0B111C] border border-slate-800 p-4 space-y-2.5">
             <div className="flex items-center justify-between">
-              <span className="text-[#94A3B8] font-semibold">MACD (12,26,9)</span>
+              <span className="text-[#94A3B8] font-semibold">MACD (12, 26, 9)</span>
               <span
-                className={`text-[11px] font-semibold ${
+                className={`font-bold uppercase text-[11px] ${
                   (snap.macd?.histogram ?? 0) >= 0 ? 'text-[#10B981]' : 'text-[#EF4444]'
                 }`}
               >
-                {snap.macd?.crossover === 'bullish'
-                  ? 'Bull Cross'
-                  : snap.macd?.crossover === 'bearish'
-                  ? 'Bear Cross'
+                {snap.macd?.crossover !== 'none'
+                  ? `${snap.macd?.crossover} cross`
                   : (snap.macd?.histogram ?? 0) >= 0
-                  ? 'Positive Hist'
-                  : 'Negative Hist'}
+                  ? 'Bullish'
+                  : 'Bearish'}
               </span>
             </div>
-            <div className="grid grid-cols-3 gap-2 font-mono-num tabular-nums pt-1">
-              <div>
-                <span className="text-[10px] text-[#64748B] block">Line</span>
-                <span className="font-bold text-[#F8FAFC]">{fmtNum(snap.macd?.line, 2)}</span>
+            <div className="space-y-1.5 font-mono-num tabular-nums text-[12px]">
+              <div className="flex justify-between">
+                <span className="text-[#64748B]">MACD Line</span>
+                <span className="font-bold text-[#F8FAFC]">{fmtMacdVal(snap.macd?.line, dec)}</span>
               </div>
-              <div>
-                <span className="text-[10px] text-[#64748B] block">Signal</span>
-                <span className="font-bold text-[#CBD5E1]">{fmtNum(snap.macd?.signal, 2)}</span>
+              <div className="flex justify-between">
+                <span className="text-[#64748B]">Signal Line</span>
+                <span className="text-[#CBD5E1] font-semibold">{fmtMacdVal(snap.macd?.signal, dec)}</span>
               </div>
-              <div>
-                <span className="text-[10px] text-[#64748B] block">Hist</span>
+              <div className="flex justify-between">
+                <span className="text-[#64748B]">Histogram</span>
                 <span
                   className={`font-bold ${
                     (snap.macd?.histogram ?? 0) >= 0 ? 'text-[#10B981]' : 'text-[#EF4444]'
                   }`}
                 >
-                  {fmtNum(snap.macd?.histogram, 2)}
+                  {snap.macd ? (snap.macd.histogram >= 0 ? '+' : '') + fmtMacdVal(snap.macd.histogram, dec) : '—'}
                 </span>
               </div>
             </div>
           </div>
 
-          {/* 3. ADX (14) & DI+ / DI- */}
-          <div className="rounded-xl bg-[#0B111C] border border-slate-800 p-4 space-y-2">
+          {/* 3. ADX (14) & DI+/DI- */}
+          <div className="rounded-xl bg-[#0B111C] border border-slate-800 p-4 space-y-2.5">
             <div className="flex items-center justify-between">
-              <span className="text-[#94A3B8] font-semibold">ADX (14)</span>
-              <span className="text-[11px] font-semibold text-[#F3D97E]">
-                {snap.adx14?.trendStrength === 'strong_trend'
-                  ? 'Strong Trend'
-                  : snap.adx14?.trendStrength === 'moderate_trend'
-                  ? 'Trending'
-                  : 'Ranging'}
+              <span className="text-[#94A3B8] font-semibold">ADX (14) & DI</span>
+              <span className="text-[11px] uppercase font-bold text-[#D4AF37]">
+                {snap.adx14?.trendStrength?.replace('_', ' ') || '—'}
               </span>
             </div>
-            <div className="flex items-baseline justify-between font-mono-num tabular-nums">
-              <span className="text-2xl font-extrabold text-[#F8FAFC]">{fmtNum(snap.adx14?.adx, 2)}</span>
-              <div className="text-[11px] space-x-2">
-                <span className="text-[#10B981]">+DI {fmtNum(snap.adx14?.plusDi, 1)}</span>
-                <span className="text-[#EF4444]">-DI {fmtNum(snap.adx14?.minusDi, 1)}</span>
+            <div className="grid grid-cols-3 gap-2 font-mono-num tabular-nums pt-0.5">
+              <div className="p-2 rounded-lg bg-[#070B13] border border-slate-800/80">
+                <span className="text-[10px] text-[#64748B] block">ADX</span>
+                <span className="text-base font-extrabold text-[#F8FAFC]">{fmtNum(snap.adx14?.adx, 2)}</span>
+              </div>
+              <div className="p-2 rounded-lg bg-[#070B13] border border-slate-800/80">
+                <span className="text-[10px] text-[#64748B] block">+DI</span>
+                <span className="text-base font-extrabold text-[#10B981]">{fmtNum(snap.adx14?.plusDi, 2)}</span>
+              </div>
+              <div className="p-2 rounded-lg bg-[#070B13] border border-slate-800/80">
+                <span className="text-[10px] text-[#64748B] block">-DI</span>
+                <span className="text-base font-extrabold text-[#EF4444]">{fmtNum(snap.adx14?.minusDi, 2)}</span>
               </div>
             </div>
           </div>
 
           {/* 4. ATR (14) */}
-          <div className="rounded-xl bg-[#0B111C] border border-slate-800 p-4 space-y-2">
+          <div className="rounded-xl bg-[#0B111C] border border-slate-800 p-4 space-y-2.5">
             <div className="flex items-center justify-between">
               <span className="text-[#94A3B8] font-semibold">ATR (14)</span>
-              <span className="text-[11px] font-mono-num text-[#CBD5E1]">{fmtNum(snap.atrPct, 2)}% Vol</span>
+              <span className="text-[11px] font-mono-num tabular-nums text-sky-300 font-semibold">
+                {fmtNum(snap.atrPct, 2)}% Range
+              </span>
             </div>
-            <div className="text-2xl font-extrabold font-mono-num tabular-nums text-[#F8FAFC]">
-              {fmtPrice(snap.atr14, dec)}
-            </div>
-            <div className="text-[11px] text-[#64748B]">
-              {lang === 'id' ? 'Volatilitas rata-rata 14 bar' : '14-period Average True Range'}
+            <div className="grid grid-cols-2 gap-3 font-mono-num tabular-nums pt-0.5">
+              <div>
+                <span className="text-[10px] text-[#64748B] block">ATR Price</span>
+                <span className="text-xl font-extrabold text-[#F8FAFC]">{fmtPrice(snap.atr14, dec)}</span>
+              </div>
+              <div>
+                <span className="text-[10px] text-[#64748B] block">Suggested SL (1.4x)</span>
+                <span className="text-xl font-extrabold text-[#D4AF37]">
+                  {snap.atr14 ? fmtPrice(snap.atr14 * 1.4, dec) : '—'}
+                </span>
+              </div>
             </div>
           </div>
 
           {/* 5. EMA 20 / 50 / 200 */}
           <div className="rounded-xl bg-[#0B111C] border border-slate-800 p-4 space-y-2">
-            <span className="text-[#94A3B8] font-semibold block">EMA (20 / 50 / 200)</span>
-            <div className="space-y-1 font-mono-num tabular-nums text-[12px]">
-              <div className="flex justify-between">
-                <span className="text-sky-400">EMA 20</span>
-                <span className="font-bold text-[#F8FAFC]">{fmtPrice(snap.ema20, dec)}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-amber-400">EMA 50</span>
-                <span className="font-bold text-[#F8FAFC]">{fmtPrice(snap.ema50, dec)}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-purple-400">EMA 200</span>
-                <span className="font-bold text-[#F8FAFC]">{fmtPrice(snap.ema200, dec)}</span>
-              </div>
+            <div className="flex items-center justify-between">
+              <span className="text-[#94A3B8] font-semibold">EMA (20 / 50 / 200)</span>
+              <span className="text-[10px] text-[#64748B]">vs Spot</span>
+            </div>
+            <div className="space-y-1.5 font-mono-num tabular-nums text-[12px]">
+              {[
+                { label: 'EMA 20', val: snap.ema20, cls: 'text-sky-400' },
+                { label: 'EMA 50', val: snap.ema50, cls: 'text-amber-400' },
+                { label: 'EMA 200', val: snap.ema200, cls: 'text-purple-400' },
+              ].map((item) => {
+                const dist =
+                  item.val && snap.lastClose ? ((snap.lastClose - item.val) / item.val) * 100 : null;
+                return (
+                  <div key={item.label} className="flex items-center justify-between gap-2">
+                    <span className={item.cls}>{item.label}</span>
+                    <div className="flex items-center gap-2">
+                      <span className="font-bold text-[#F8FAFC]">{fmtPrice(item.val, dec)}</span>
+                      <span
+                        className={`text-[10px] ${
+                          dist === null ? 'text-[#64748B]' : dist >= 0 ? 'text-[#10B981]' : 'text-[#EF4444]'
+                        }`}
+                      >
+                        {dist !== null ? `${dist >= 0 ? '+' : ''}${dist.toFixed(2)}%` : 'Warmup'}
+                      </span>
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           </div>
 
           {/* 6. Bollinger Bands (20,2) */}
           <div className="rounded-xl bg-[#0B111C] border border-slate-800 p-4 space-y-2">
             <div className="flex items-center justify-between">
-              <span className="text-[#94A3B8] font-semibold">Bollinger (20,2)</span>
-              <span className="text-[11px] font-mono-num text-[#CBD5E1]">
-                W {fmtNum(snap.bollinger?.bandwidthPct, 2)}%
+              <span className="text-[#94A3B8] font-semibold">Bollinger (20, 2)</span>
+              <span className="text-[11px] font-mono-num tabular-nums text-[#CBD5E1]">
+                W {fmtNum(snap.bollinger?.bandwidthPct, 2)}% · %B {fmtNum((snap.bollinger?.percentB ?? 0) * 100, 2)}%
               </span>
             </div>
-            <div className="space-y-1 font-mono-num tabular-nums text-[12px]">
+            <div className="space-y-1.5 font-mono-num tabular-nums text-[12px]">
               <div className="flex justify-between">
-                <span className="text-[#64748B]">Upper</span>
-                <span className="text-[#F8FAFC] font-semibold">{fmtPrice(snap.bollinger?.upper, dec)}</span>
+                <span className="text-[#64748B]">Upper Band</span>
+                <span className="text-[#F8FAFC] font-bold">{fmtPrice(snap.bollinger?.upper, dec)}</span>
               </div>
               <div className="flex justify-between">
-                <span className="text-[#64748B]">Middle</span>
+                <span className="text-[#64748B]">Middle SMA (20)</span>
                 <span className="text-[#CBD5E1]">{fmtPrice(snap.bollinger?.middle, dec)}</span>
               </div>
               <div className="flex justify-between">
-                <span className="text-[#64748B]">Lower</span>
-                <span className="text-[#F8FAFC] font-semibold">{fmtPrice(snap.bollinger?.lower, dec)}</span>
+                <span className="text-[#64748B]">Lower Band</span>
+                <span className="text-[#F8FAFC] font-bold">{fmtPrice(snap.bollinger?.lower, dec)}</span>
               </div>
             </div>
           </div>
 
           {/* 7. Stochastic (14,3) */}
-          <div className="rounded-xl bg-[#0B111C] border border-slate-800 p-4 space-y-2">
+          <div className="rounded-xl bg-[#0B111C] border border-slate-800 p-4 space-y-2.5">
             <div className="flex items-center justify-between">
-              <span className="text-[#94A3B8] font-semibold">Stochastic (14,3)</span>
-              <span className="text-[11px] uppercase font-semibold text-sky-300">
+              <span className="text-[#94A3B8] font-semibold">Stochastic (14, 3)</span>
+              <span
+                className={`text-[11px] uppercase font-bold ${
+                  snap.stochastic?.zone === 'overbought'
+                    ? 'text-[#EF4444]'
+                    : snap.stochastic?.zone === 'oversold'
+                    ? 'text-[#10B981]'
+                    : 'text-sky-300'
+                }`}
+              >
                 {snap.stochastic?.zone || 'neutral'}
               </span>
             </div>
-            <div className="grid grid-cols-2 gap-3 font-mono-num tabular-nums pt-1">
-              <div>
+            <div className="grid grid-cols-2 gap-3 font-mono-num tabular-nums pt-0.5">
+              <div className="p-2 rounded-lg bg-[#070B13] border border-slate-800/80">
                 <span className="text-[10px] text-[#64748B] block">%K Fast</span>
                 <span className="text-xl font-extrabold text-[#F8FAFC]">{fmtNum(snap.stochastic?.k, 2)}</span>
               </div>
-              <div>
+              <div className="p-2 rounded-lg bg-[#070B13] border border-slate-800/80">
                 <span className="text-[10px] text-[#64748B] block">%D Slow</span>
                 <span className="text-xl font-extrabold text-[#CBD5E1]">{fmtNum(snap.stochastic?.d, 2)}</span>
               </div>
             </div>
           </div>
 
-          {/* 8. Support, Resistance & Volume */}
+          {/* 8. Support, Resistance & Pivot Points */}
           <div className="rounded-xl bg-[#0B111C] border border-slate-800 p-4 space-y-2">
             <div className="flex items-center justify-between">
-              <span className="text-[#94A3B8] font-semibold">S/R & Volume</span>
+              <span className="text-[#94A3B8] font-semibold">S/R & Pivot Points</span>
+              <span className="text-[11px] font-mono-num text-[#D4AF37]">
+                P {fmtPrice(snap.pivots?.p, dec)}
+              </span>
+            </div>
+            <div className="grid grid-cols-2 gap-2 font-mono-num tabular-nums text-[12px]">
+              <div className="space-y-1">
+                <div className="flex justify-between">
+                  <span className="text-[#EF4444]">Res 1</span>
+                  <span className="text-[#F8FAFC] font-bold">
+                    {snap.resistanceLevels.length > 0
+                      ? fmtPrice(snap.resistanceLevels[snap.resistanceLevels.length - 1], dec)
+                      : fmtPrice(snap.pivots?.r1, dec)}
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-[#EF4444]/80">R1 / R2</span>
+                  <span className="text-[#CBD5E1]">
+                    {fmtPrice(snap.pivots?.r1, dec)} / {fmtPrice(snap.pivots?.r2, dec)}
+                  </span>
+                </div>
+              </div>
+              <div className="space-y-1">
+                <div className="flex justify-between">
+                  <span className="text-[#10B981]">Sup 1</span>
+                  <span className="text-[#F8FAFC] font-bold">
+                    {snap.supportLevels.length > 0
+                      ? fmtPrice(snap.supportLevels[snap.supportLevels.length - 1], dec)
+                      : fmtPrice(snap.pivots?.s1, dec)}
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-[#10B981]/80">S1 / S2</span>
+                  <span className="text-[#CBD5E1]">
+                    {fmtPrice(snap.pivots?.s1, dec)} / {fmtPrice(snap.pivots?.s2, dec)}
+                  </span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* 9. Volume Analysis, Fibonacci & Candle Patterns */}
+          <div className="rounded-xl bg-[#0B111C] border border-slate-800 p-4 space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="text-[#94A3B8] font-semibold flex items-center gap-1.5">
+                <BarChart2 className="w-3.5 h-3.5 text-[#D4AF37]" />
+                Volume & Fib (40-Bar)
+              </span>
               <span className="text-[11px] font-mono-num text-[#D4AF37]">
                 {snap.volumeAnalysis.available && snap.volumeAnalysis.volumeRatio !== null
-                  ? `${snap.volumeAnalysis.volumeRatio.toFixed(2)}x Vol`
+                  ? `${snap.volumeAnalysis.volumeRatio.toFixed(2)}x`
                   : 'Vol N/A'}
               </span>
             </div>
             <div className="space-y-1 font-mono-num tabular-nums text-[12px]">
               <div className="flex justify-between">
-                <span className="text-[#EF4444]">Resistance</span>
-                <span className="text-[#F8FAFC] font-semibold">
-                  {snap.resistanceLevels.length > 0
-                    ? fmtPrice(snap.resistanceLevels[snap.resistanceLevels.length - 1], dec)
-                    : '—'}
+                <span className="text-[#64748B]">Fib 38.2% / 50%</span>
+                <span className="text-[#CBD5E1]">
+                  {fmtPrice(snap.fibonacci?.level382, dec)} / {fmtPrice(snap.fibonacci?.level500, dec)}
                 </span>
               </div>
               <div className="flex justify-between">
-                <span className="text-[#10B981]">Support</span>
-                <span className="text-[#F8FAFC] font-semibold">
-                  {snap.supportLevels.length > 0
-                    ? fmtPrice(snap.supportLevels[snap.supportLevels.length - 1], dec)
-                    : '—'}
-                </span>
+                <span className="text-[#64748B]">Golden 61.8%</span>
+                <span className="text-[#F3D97E] font-bold">{fmtPrice(snap.fibonacci?.level618, dec)}</span>
               </div>
-              <div className="flex justify-between text-[11px] text-[#64748B]">
-                <span>20-Avg Vol</span>
-                <span>
-                  {snap.volumeAnalysis.available && snap.volumeAnalysis.avgVolume20 !== null
-                    ? Math.round(snap.volumeAnalysis.avgVolume20).toLocaleString()
-                    : 'Unavailable'}
+              <div className="flex justify-between text-[11px] pt-0.5">
+                <span className="text-[#64748B]">Candle Pattern</span>
+                <span className="text-sky-300 font-sans font-semibold truncate max-w-[145px]">
+                  {snap.candlestickPatterns && snap.candlestickPatterns.length > 0
+                    ? snap.candlestickPatterns.join(', ')
+                    : 'No reversal pattern'}
                 </span>
               </div>
             </div>
@@ -846,6 +984,7 @@ export function ExclusiveIndicatorsView({
             {matrixData.quantMatrix.map((row) => {
               const isSelected = row.symbol === selectedSymbol && row.timeframe === selectedTf;
               const decBadge = row.signalDecision || 'WAIT';
+              const rowDec = row.decimals ?? 2;
               return (
                 <button
                   key={`${row.symbol}:${row.timeframe}`}
@@ -855,7 +994,7 @@ export function ExclusiveIndicatorsView({
                       setSelectedTf(row.timeframe as 'M15' | 'H1' | 'H4' | 'D1');
                     }
                   }}
-                  className={`text-left rounded-xl p-3.5 border transition-colors space-y-2.5 ${
+                  className={`min-h-[44px] text-left rounded-xl p-3.5 border transition-colors space-y-2.5 ${
                     isSelected
                       ? 'bg-[#131F33] border-sky-400/60'
                       : 'bg-[#080D15]/90 border-slate-800 hover:border-slate-600'
@@ -881,23 +1020,24 @@ export function ExclusiveIndicatorsView({
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-4 gap-2 font-mono-num tabular-nums text-[11px] pt-1 border-t border-slate-800/80">
+                  {/* Strictly separated numeric cells so RSI/ADX/ATR never touch or overlap */}
+                  <div className="grid grid-cols-4 gap-2 font-mono-num tabular-nums text-[11px] pt-2 border-t border-slate-800/80">
                     <div>
                       <span className="text-[#64748B] block text-[10px]">RSI</span>
-                      <span className="text-[#F8FAFC] font-semibold">{fmtNum(row.rsi14, 1)}</span>
+                      <span className="text-[#F8FAFC] font-semibold">{fmtNum(row.rsi14, 2)}</span>
                     </div>
                     <div>
                       <span className="text-[#64748B] block text-[10px]">ADX</span>
-                      <span className="text-[#F8FAFC] font-semibold">{fmtNum(row.adx, 1)}</span>
+                      <span className="text-[#F8FAFC] font-semibold">{fmtNum(row.adx, 2)}</span>
                     </div>
                     <div>
                       <span className="text-[#64748B] block text-[10px]">ATR</span>
-                      <span className="text-[#F8FAFC] font-semibold">{fmtNum(row.atr, 2)}</span>
+                      <span className="text-[#F8FAFC] font-semibold">{fmtPrice(row.atr, rowDec)}</span>
                     </div>
                     <div>
                       <span className="text-[#64748B] block text-[10px]">Trend</span>
                       <span
-                        className={`font-semibold uppercase ${
+                        className={`font-semibold uppercase inline-flex items-center gap-0.5 ${
                           row.direction === 'BULLISH'
                             ? 'text-[#10B981]'
                             : row.direction === 'BEARISH'
@@ -905,7 +1045,17 @@ export function ExclusiveIndicatorsView({
                             : 'text-[#94A3B8]'
                         }`}
                       >
-                        {row.direction === 'BULLISH' ? 'BULL' : row.direction === 'BEARISH' ? 'BEAR' : 'FLAT'}
+                        {row.direction === 'BULLISH' ? (
+                          <>
+                            <TrendingUp className="w-3 h-3" /> BULL
+                          </>
+                        ) : row.direction === 'BEARISH' ? (
+                          <>
+                            <TrendingDown className="w-3 h-3" /> BEAR
+                          </>
+                        ) : (
+                          'FLAT'
+                        )}
                       </span>
                     </div>
                   </div>

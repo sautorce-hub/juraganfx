@@ -657,8 +657,13 @@ export function validateSignalCandidate(params: {
   };
 }
 
-function buildDetailedSignalIndicatorsJson(snap: IndicatorSnapshot, candidate: StrategyCandidate) {
+function buildDetailedSignalIndicatorsJson(
+  snap: IndicatorSnapshot,
+  candidate: StrategyCandidate,
+  decimals: number
+) {
   return {
+    decimals,
     ema20: snap.ema20,
     ema50: snap.ema50,
     ema200: snap.ema200,
@@ -669,6 +674,11 @@ function buildDetailedSignalIndicatorsJson(snap: IndicatorSnapshot, candidate: S
     adx14: snap.adx14,
     bollinger: snap.bollinger,
     stochastic: snap.stochastic,
+    pivots: snap.pivots,
+    fibonacci: snap.fibonacci,
+    supportLevels: snap.supportLevels,
+    resistanceLevels: snap.resistanceLevels,
+    candlestickPatterns: snap.candlestickPatterns,
     volumeAnalysis: snap.volumeAnalysis,
     strengthAnalysis: snap.strengthAnalysis,
     scoreBreakdown: candidate.scoreBreakdown,
@@ -719,12 +729,13 @@ async function upsertOrInsertSignalTx(params: {
             signalKey: existingActive.signalKey || key,
             confluenceScore: params.confluenceScore,
             marketTrend: snap.marketStructure.trend,
-            indicatorsJson: buildDetailedSignalIndicatorsJson(snap, candidate),
+            indicatorsJson: buildDetailedSignalIndicatorsJson(snap, candidate, dec),
             marketStructureJson: snap.marketStructure,
             supportingLevelsJson: {
               supports: snap.supportLevels,
               resistances: snap.resistanceLevels,
               pivots: snap.pivots,
+              fibonacci: snap.fibonacci,
             },
             confidenceReasonsJson: reasons,
             trendStrengthJson: snap.strengthAnalysis,
@@ -779,12 +790,13 @@ async function upsertOrInsertSignalTx(params: {
         strategyCode: candidate.strategyCode,
         confluenceScore: params.confluenceScore,
         marketTrend: snap.marketStructure.trend,
-        indicatorsJson: buildDetailedSignalIndicatorsJson(snap, candidate),
+        indicatorsJson: buildDetailedSignalIndicatorsJson(snap, candidate, dec),
         marketStructureJson: snap.marketStructure,
         supportingLevelsJson: {
           supports: snap.supportLevels,
           resistances: snap.resistanceLevels,
           pivots: snap.pivots,
+          fibonacci: snap.fibonacci,
         },
         confidenceReasonsJson: reasons,
         trendStrengthJson: snap.strengthAnalysis,
@@ -906,7 +918,12 @@ export async function runAutomatedSignalScan(options?: {
       const candleDate = new Date(closedBars[closedBars.length - 1].time * 1000);
       const expiresAt = new Date(now.getTime() + Math.max(TIMEFRAME_MS[tf] * 12, 24 * 3600 * 1000));
 
-      let emittedForTf = false;
+      const scoredCandidates: Array<{
+        candidate: StrategyCandidate;
+        confluenceScore: number;
+        strategyName: string;
+      }> = [];
+
       for (const strat of strategies) {
         const candidate = evaluateStrategyModule(
           strat.code,
@@ -945,35 +962,15 @@ export async function runAutomatedSignalScan(options?: {
           continue;
         }
 
-        const action = await upsertOrInsertSignalTx({
-          instrument: inst.symbol,
-          timeframe: tf,
-          decimals: inst.decimals,
+        scoredCandidates.push({
           candidate,
           confluenceScore: validation.confluenceScore,
-          snap,
-          candleTime: candleDate,
-          expiresAt,
-          publicationMode,
-          approvalStatus,
-          signalStatus,
           strategyName: strat.name,
-          now,
         });
-
-        if (action === 'created') {
-          signalsGenerated++;
-          emittedForTf = true;
-          break;
-        } else if (action === 'updated') {
-          signalsUpdated++;
-          emittedForTf = true;
-          break;
-        }
       }
 
-      // If individual strategy modules returned NO_TRADE, evaluate combined multi-indicator consensus
-      if (!emittedForTf && !barHealth.isStale) {
+      // Always evaluate unified multi-indicator consensus and pick strongest validated setup
+      if (!barHealth.isStale && isMarketSessionOpen(inst.sessionRule, now) && !matchingEvent) {
         const multi = analyzeMultiIndicatorSetup({
           symbol: inst.symbol,
           timeframe: tf,
@@ -983,7 +980,7 @@ export async function runAutomatedSignalScan(options?: {
           decimals: inst.decimals,
           minRiskReward: 1.5,
           isStale: barHealth.isStale,
-          upcomingHighImpactEventTitle: matchingEvent?.title || null,
+          upcomingHighImpactEventTitle: null,
           now,
         });
 
@@ -1017,25 +1014,34 @@ export async function runAutomatedSignalScan(options?: {
             },
             invalidationConditions: multi.invalidationConditions,
           };
-
-          const action = await upsertOrInsertSignalTx({
-            instrument: inst.symbol,
-            timeframe: tf,
-            decimals: inst.decimals,
+          scoredCandidates.push({
             candidate: consensusCandidate,
             confluenceScore: multi.confidenceScore,
-            snap,
-            candleTime: candleDate,
-            expiresAt,
-            publicationMode,
-            approvalStatus,
-            signalStatus,
             strategyName: 'Multi-Indicator Quant Confluence',
-            now,
           });
-          if (action === 'created') signalsGenerated++;
-          else if (action === 'updated') signalsUpdated++;
         }
+      }
+
+      if (scoredCandidates.length > 0) {
+        scoredCandidates.sort((a, b) => b.confluenceScore - a.confluenceScore);
+        const best = scoredCandidates[0];
+        const action = await upsertOrInsertSignalTx({
+          instrument: inst.symbol,
+          timeframe: tf,
+          decimals: inst.decimals,
+          candidate: best.candidate,
+          confluenceScore: best.confluenceScore,
+          snap,
+          candleTime: candleDate,
+          expiresAt,
+          publicationMode,
+          approvalStatus,
+          signalStatus,
+          strategyName: best.strategyName,
+          now,
+        });
+        if (action === 'created') signalsGenerated++;
+        else if (action === 'updated') signalsUpdated++;
       }
     }
   }
@@ -1116,6 +1122,7 @@ export async function replayRecentHistoricalSignalsIfEmpty(): Promise<number> {
 
         let finalStatus = 'active';
         let realizedR: number | null = null;
+        let evalNote: string | null = null;
         let mfeR = 0;
         let maeR = 0;
         let closedAt: Date | null = null;
@@ -1136,6 +1143,7 @@ export async function replayRecentHistoricalSignalsIfEmpty(): Promise<number> {
 
           if (hitSl && (hitTp1 || hitTp2 || hitTp3) && finalStatus === 'active') {
             finalStatus = 'outcome_uncertain';
+            evalNote = 'Both SL and TP touched in same candle.';
             closedAt = new Date(bar.time * 1000);
             openLockUntilIdx = k;
             break;
@@ -1144,12 +1152,15 @@ export async function replayRecentHistoricalSignalsIfEmpty(): Promise<number> {
             if (finalStatus === 'tp2_reached') {
               realizedR = Number((Math.abs(setup.tp2 - entryMid) / risk).toFixed(2));
               finalStatus = 'closed';
+              evalNote = `TP2 banked before trailing SL (+${realizedR}R)`;
             } else if (finalStatus === 'tp1_reached') {
               realizedR = 0.5;
-              finalStatus = 'tp1_reached';
+              finalStatus = 'closed';
+              evalNote = 'TP1 banked before trailing SL (+0.50R)';
             } else {
               realizedR = -1;
               finalStatus = 'sl_reached';
+              evalNote = 'Stop Loss hit (-1.00R)';
             }
             closedAt = new Date(bar.time * 1000);
             openLockUntilIdx = k;
@@ -1158,6 +1169,7 @@ export async function replayRecentHistoricalSignalsIfEmpty(): Promise<number> {
           if (hitTp3) {
             finalStatus = 'tp3_reached';
             realizedR = Number((Math.abs(setup.tp3 - entryMid) / risk).toFixed(2));
+            evalNote = `TP3 reached (+${realizedR}R)`;
             closedAt = new Date(bar.time * 1000);
             openLockUntilIdx = k;
             break;
@@ -1214,6 +1226,7 @@ export async function replayRecentHistoricalSignalsIfEmpty(): Promise<number> {
             confluenceScore: setup.confidenceScore,
             marketTrend: setup.trendDirection,
             indicatorsJson: {
+              decimals: dec,
               ema20: snap.ema20,
               ema50: snap.ema50,
               ema200: snap.ema200,
@@ -1224,6 +1237,11 @@ export async function replayRecentHistoricalSignalsIfEmpty(): Promise<number> {
               adx14: snap.adx14,
               bollinger: snap.bollinger,
               stochastic: snap.stochastic,
+              pivots: snap.pivots,
+              fibonacci: snap.fibonacci,
+              supportLevels: snap.supportLevels,
+              resistanceLevels: snap.resistanceLevels,
+              candlestickPatterns: snap.candlestickPatterns,
               volumeAnalysis: snap.volumeAnalysis,
               strengthAnalysis: snap.strengthAnalysis,
             },
@@ -1232,6 +1250,7 @@ export async function replayRecentHistoricalSignalsIfEmpty(): Promise<number> {
               supports: snap.supportLevels,
               resistances: snap.resistanceLevels,
               pivots: snap.pivots,
+              fibonacci: snap.fibonacci,
             },
             confidenceReasonsJson: setup.reasons,
             trendStrengthJson: snap.strengthAnalysis,
@@ -1244,6 +1263,7 @@ export async function replayRecentHistoricalSignalsIfEmpty(): Promise<number> {
             maeR: maeR.toFixed(4),
             realizedR: realizedR !== null ? realizedR.toFixed(4) : null,
             durationMinutes,
+            evaluationNotes: evalNote,
             invalidationConditions: setup.invalidationConditions,
             analysis: `Multi-Indicator Quant Confluence: ${setup.reasons.join(' | ')}. Structure: ${setup.marketStructure}. Confidence: ${setup.confidenceScore}/100.`,
             vipOnly: true,
@@ -1259,7 +1279,7 @@ export async function replayRecentHistoricalSignalsIfEmpty(): Promise<number> {
           previousStatus: null,
           newStatus: finalStatus,
           changeNote: closedAt
-            ? `Historical walk-forward evaluation (${finalStatus}, ${realizedR ?? 0}R)`
+            ? evalNote || `Historical walk-forward evaluation (${finalStatus}, ${realizedR ?? 0}R)`
             : 'Walk-forward active setup from verified market candles',
           snapshotJson: { confluenceScore: setup.confidenceScore, realizedR },
         });

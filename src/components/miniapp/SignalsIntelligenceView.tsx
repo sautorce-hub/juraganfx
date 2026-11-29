@@ -136,7 +136,8 @@ export function SignalsIntelligenceView({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [detailSignal, setDetailSignal] = useState<{
     signal: TradingSignalItem;
-    candles: Array<{ time: number; open: number; high: number; low: number; close: number }>;
+    decimals: number;
+    candles: Array<{ time: number; open: number; high: number; low: number; close: number; volume?: number }>;
     overlays: IndicatorOverlaySeriesDto | null;
     source: string;
     history: Array<{ id: number; newStatus: string; changeNote: string; createdAt: string }>;
@@ -200,11 +201,13 @@ export function SignalsIntelligenceView({
     const [chartRes, histRes] = await Promise.all([
       apiRequest<{
         signal: TradingSignalItem;
+        decimals?: number;
         source?: string;
         overlays?: IndicatorOverlaySeriesDto | null;
-        candles: Array<{ time: number; open: number; high: number; low: number; close: number }>;
+        candles: Array<{ time: number; open: number; high: number; low: number; close: number; volume?: number }>;
       }>(`/api/signals/${sig.id}/chart`).catch(() => ({
         signal: sig,
+        decimals: sig.decimals ?? 2,
         source: 'Stored OHLCV',
         overlays: null,
         candles: [],
@@ -213,8 +216,13 @@ export function SignalsIntelligenceView({
         `/api/signals/${sig.id}/history`
       ).catch(() => ({ history: [] })),
     ]);
+    const indDec =
+      typeof (chartRes.signal?.indicatorsJson as { decimals?: unknown } | null)?.decimals === 'number'
+        ? Number((chartRes.signal?.indicatorsJson as { decimals: number }).decimals)
+        : undefined;
     setDetailSignal({
       signal: chartRes.signal || sig,
+      decimals: chartRes.decimals ?? sig.decimals ?? indDec ?? 2,
       candles: chartRes.candles || [],
       overlays: chartRes.overlays || null,
       source: chartRes.source || 'Verified OHLCV',
@@ -266,7 +274,14 @@ export function SignalsIntelligenceView({
     if (sig.stopLossNum) lines.push({ price: Number(sig.stopLossNum), color: '#EF4444', title: 'SL' });
     if (sig.tp1Num) lines.push({ price: Number(sig.tp1Num), color: '#10B981', title: 'TP1' });
     if (sig.tp2Num) lines.push({ price: Number(sig.tp2Num), color: '#34D399', title: 'TP2', dashed: true });
-    if (sig.tp3Num) lines.push({ price: Number(sig.tp3Num), color: '#6EE7B7', title: 'TP3', dashed: true });
+    if (sig.tp3Num) lines.push({ price: Number(sig.tp3Num), color: '#38BDF8', title: 'TP3', dashed: true });
+    const lvls = (sig.supportingLevelsJson || {}) as { supports?: number[]; resistances?: number[] };
+    if (Array.isArray(lvls.supports) && lvls.supports.length > 0) {
+      lines.push({ price: lvls.supports[lvls.supports.length - 1], color: 'rgba(16,185,129,0.55)', title: 'SUP', dashed: true });
+    }
+    if (Array.isArray(lvls.resistances) && lvls.resistances.length > 0) {
+      lines.push({ price: lvls.resistances[lvls.resistances.length - 1], color: 'rgba(239,68,68,0.55)', title: 'RES', dashed: true });
+    }
     return lines;
   }, [detailSignal]);
 
@@ -586,7 +601,7 @@ export function SignalsIntelligenceView({
                                 <span>Confidence Meter</span>
                                 <span className="text-[#F3D97E] font-bold">{s.confluenceScore ?? 0}%</span>
                               </div>
-                              <div className="h-1.5 rounded-full bg-slate-800 overflow-hidden">
+                              <div className="h-1.5 rounded-sm bg-slate-800 overflow-hidden">
                                 <div
                                   className="h-full bg-[#D4AF37]"
                                   style={{ width: `${Math.min(100, s.confluenceScore ?? 0)}%` }}
@@ -599,10 +614,48 @@ export function SignalsIntelligenceView({
                                 <span className="text-[#94A3B8] truncate px-2">{strength.trendLabel}</span>
                                 <span className="text-[#EF4444]">Bear {strength.bearishPct}%</span>
                               </div>
-                              <div className="h-1.5 rounded-full bg-[#EF4444]/80 overflow-hidden flex">
+                              <div className="h-1.5 rounded-sm bg-[#EF4444]/80 overflow-hidden flex">
                                 <div className="h-full bg-[#10B981]" style={{ width: `${strength.bullishPct}%` }} />
                               </div>
                             </div>
+                          </div>
+                        )}
+
+                        {/* Separated Snapshot Indicator Mini-Cells (RSI / ADX / ATR never touching) */}
+                        {s.indicatorsJson && (
+                          <div className="grid grid-cols-3 gap-2 pt-1 font-mono-num tabular-nums">
+                            {(() => {
+                              const ind = s.indicatorsJson as Record<string, unknown>;
+                              const cardDec =
+                                typeof ind.decimals === 'number' ? ind.decimals : (s.decimals ?? 2);
+                              const adxVal =
+                                (ind.adx14 as { adx?: number } | undefined)?.adx ??
+                                (typeof ind.adx === 'number' ? ind.adx : null);
+                              const rsiVal = typeof ind.rsi14 === 'number' ? ind.rsi14 : null;
+                              const atrVal = typeof ind.atr14 === 'number' ? ind.atr14 : null;
+                              return (
+                                <>
+                                  <div className="rounded-lg bg-[#080D15] border border-slate-800/80 px-2.5 py-1.5">
+                                    <span className="text-[10px] text-[#64748B] block">RSI (14)</span>
+                                    <span className="text-[12px] font-bold text-[#F8FAFC]">
+                                      {rsiVal !== null ? rsiVal.toFixed(2) : '—'}
+                                    </span>
+                                  </div>
+                                  <div className="rounded-lg bg-[#080D15] border border-slate-800/80 px-2.5 py-1.5">
+                                    <span className="text-[10px] text-[#64748B] block">ADX (14)</span>
+                                    <span className="text-[12px] font-bold text-[#F8FAFC]">
+                                      {adxVal !== null ? Number(adxVal).toFixed(2) : '—'}
+                                    </span>
+                                  </div>
+                                  <div className="rounded-lg bg-[#080D15] border border-slate-800/80 px-2.5 py-1.5">
+                                    <span className="text-[10px] text-[#64748B] block">ATR (14)</span>
+                                    <span className="text-[12px] font-bold text-[#F8FAFC]">
+                                      {atrVal !== null ? atrVal.toFixed(cardDec) : '—'}
+                                    </span>
+                                  </div>
+                                </>
+                              );
+                            })()}
                           </div>
                         )}
 
@@ -695,12 +748,30 @@ export function SignalsIntelligenceView({
             </button>
           </div>
 
+          {perf.summary.closedCount === 0 && perf.summary.activeCount > 0 && (
+            <div className="rounded-xl bg-[#0B111C] border border-sky-400/30 p-3.5 text-xs text-[#CBD5E1] flex items-start gap-2.5">
+              <ShieldAlert className="w-4 h-4 text-sky-400 shrink-0 mt-0.5" />
+              <div>
+                <div className="font-bold text-[#F8FAFC]">
+                  {lang === 'id'
+                    ? `${perf.summary.activeCount} Sinyal Masih Aktif — Menunggu Penyelesaian`
+                    : `${perf.summary.activeCount} Active Signal(s) Pending Settlement`}
+                </div>
+                <p className="text-[#94A3B8] mt-0.5">
+                  {lang === 'id'
+                    ? 'Win Rate, Profit Factor, dan Expectancy tetap 0.00% sampai ada sinyal yang benar-benar menyentuh TP atau SL secara valid.'
+                    : 'Win Rate, Profit Factor, and Expectancy strictly remain 0.00% until signals reach valid TP or SL outcomes.'}
+                </p>
+              </div>
+            </div>
+          )}
+
           {/* Primary KPI Strip */}
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 tabular-nums">
             <div className="rounded-xl bg-[#0B111C] border border-slate-800 p-3.5">
               <div className="text-[11px] text-[#94A3B8]">Win Rate</div>
               <div className="text-xl font-extrabold font-mono-num text-[#10B981] mt-1">
-                {perf.summary.winRatePct}%
+                {perf.summary.winRatePct.toFixed(2)}%
               </div>
               <div className="text-[10px] text-[#64748B]">
                 {perf.summary.wins}W / {perf.summary.losses}L ({perf.summary.closedCount} settled)
@@ -720,20 +791,20 @@ export function SignalsIntelligenceView({
             <div className="rounded-xl bg-[#0B111C] border border-slate-800 p-3.5">
               <div className="text-[11px] text-[#94A3B8]">Profit Factor</div>
               <div className="text-xl font-extrabold font-mono-num text-[#D4AF37] mt-1">
-                {perf.summary.profitFactor}
+                {perf.summary.profitFactor.toFixed(2)}
               </div>
               <div className="text-[10px] text-[#64748B]">
-                Net: {perf.summary.netHypotheticalR ?? 0}R
+                Net: {(perf.summary.netHypotheticalR ?? 0).toFixed(2)}R
               </div>
             </div>
 
             <div className="rounded-xl bg-[#0B111C] border border-slate-800 p-3.5">
               <div className="text-[11px] text-[#94A3B8]">Average R:R</div>
               <div className="text-xl font-extrabold font-mono-num text-sky-300 mt-1">
-                1:{perf.summary.avgRiskReward ?? 0}
+                1:{(perf.summary.avgRiskReward ?? 0).toFixed(2)}
               </div>
               <div className="text-[10px] text-[#64748B]">
-                Avg Realized: {perf.summary.avgRealizedR}R
+                Avg Realized: {perf.summary.avgRealizedR.toFixed(2)}R
               </div>
             </div>
 
@@ -745,7 +816,7 @@ export function SignalsIntelligenceView({
                 }`}
               >
                 {perf.summary.expectancyR >= 0 ? '+' : ''}
-                {perf.summary.expectancyR}R
+                {perf.summary.expectancyR.toFixed(2)}R
               </div>
               <div className="text-[10px] text-[#64748B]">Per settled trade</div>
             </div>
@@ -753,7 +824,7 @@ export function SignalsIntelligenceView({
             <div className="rounded-xl bg-[#0B111C] border border-slate-800 p-3.5">
               <div className="text-[11px] text-[#94A3B8]">Max Drawdown</div>
               <div className="text-xl font-extrabold font-mono-num text-[#EF4444] mt-1">
-                -{perf.summary.maxDrawdownR}R
+                -{perf.summary.maxDrawdownR.toFixed(2)}R
               </div>
               <div className="text-[10px] text-[#64748B]">
                 Uncertain: {perf.summary.uncertainCount}
@@ -776,10 +847,10 @@ export function SignalsIntelligenceView({
                   <div className="flex justify-between">
                     <span className="text-[#94A3B8]">{row.label}</span>
                     <span className="font-bold text-[#F8FAFC]">
-                      {row.pct}% ({row.hits})
+                      {row.pct.toFixed(2)}% ({row.hits})
                     </span>
                   </div>
-                  <div className="h-2 rounded-full bg-slate-800 overflow-hidden">
+                  <div className="h-2 rounded-sm bg-slate-800 overflow-hidden">
                     <div className={`h-full ${row.color}`} style={{ width: `${Math.min(100, row.pct)}%` }} />
                   </div>
                 </div>
@@ -811,15 +882,15 @@ export function SignalsIntelligenceView({
                         <td className="py-2 px-2 text-right text-[#CBD5E1]">
                           {row.wins}W / {row.losses}L
                         </td>
-                        <td className="py-2 px-2 text-right text-[#10B981] font-bold">{row.winRatePct}%</td>
-                        <td className="py-2 px-2 text-right text-[#D4AF37]">{row.profitFactor}</td>
+                        <td className="py-2 px-2 text-right text-[#10B981] font-bold">{row.winRatePct.toFixed(2)}%</td>
+                        <td className="py-2 px-2 text-right text-[#D4AF37]">{row.profitFactor.toFixed(2)}</td>
                         <td
                           className={`py-2 pl-2 text-right font-bold ${
                             row.netR >= 0 ? 'text-[#10B981]' : 'text-[#EF4444]'
                           }`}
                         >
                           {row.netR >= 0 ? '+' : ''}
-                          {row.netR}R
+                          {row.netR.toFixed(2)}R
                         </td>
                       </tr>
                     ))}
@@ -852,15 +923,15 @@ export function SignalsIntelligenceView({
                         <td className="py-2 px-2 text-right text-[#CBD5E1]">
                           {row.wins}W / {row.losses}L
                         </td>
-                        <td className="py-2 px-2 text-right text-[#10B981] font-bold">{row.winRatePct}%</td>
-                        <td className="py-2 px-2 text-right text-[#D4AF37]">{row.profitFactor}</td>
+                        <td className="py-2 px-2 text-right text-[#10B981] font-bold">{row.winRatePct.toFixed(2)}%</td>
+                        <td className="py-2 px-2 text-right text-[#D4AF37]">{row.profitFactor.toFixed(2)}</td>
                         <td
                           className={`py-2 pl-2 text-right font-bold ${
                             row.netR >= 0 ? 'text-[#10B981]' : 'text-[#EF4444]'
                           }`}
                         >
                           {row.netR >= 0 ? '+' : ''}
-                          {row.netR}R
+                          {row.netR.toFixed(2)}R
                         </td>
                       </tr>
                     ))}
@@ -951,11 +1022,13 @@ export function SignalsIntelligenceView({
 
             <TradingChart
               symbol={`${detailSignal.signal.instrument} (${detailSignal.signal.timeframe})`}
+              decimals={detailSignal.decimals}
               candles={detailSignal.candles}
               lineOverlays={detailLineOverlays}
+              showVolume={true}
               available={detailSignal.candles.length > 0}
               source={detailSignal.source}
-              height={290}
+              height={300}
               priceLines={detailPriceLines}
             />
 
@@ -985,49 +1058,65 @@ export function SignalsIntelligenceView({
               </div>
             </div>
 
-            {detailSignal.signal.indicatorsJson && (
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs font-mono-num tabular-nums">
-                <div className="p-2.5 rounded-xl bg-[#080D15] border border-slate-800">
-                  <span className="text-[#64748B] block text-[10px]">RSI (14)</span>
-                  <span className="font-bold text-[#F8FAFC]">
-                    {detailSignal.signal.indicatorsJson.rsi14 !== undefined &&
-                    detailSignal.signal.indicatorsJson.rsi14 !== null
-                      ? Number(detailSignal.signal.indicatorsJson.rsi14).toFixed(2)
-                      : '—'}
-                  </span>
+            {detailSignal.signal.indicatorsJson && (() => {
+              const ind = detailSignal.signal.indicatorsJson as Record<string, unknown>;
+              const sigDec = detailSignal.decimals ?? 2;
+              const adxObj = ind.adx14 as { adx?: number; plusDi?: number; minusDi?: number } | undefined;
+              const macdObj = ind.macd as { line?: number; signal?: number; histogram?: number } | undefined;
+              const stochObj = ind.stochastic as { k?: number; d?: number; zone?: string } | undefined;
+              return (
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 text-xs font-mono-num tabular-nums">
+                  <div className="p-2.5 rounded-xl bg-[#080D15] border border-slate-800">
+                    <span className="text-[#64748B] block text-[10px]">RSI (14)</span>
+                    <span className="font-bold text-[#F8FAFC]">
+                      {typeof ind.rsi14 === 'number' ? ind.rsi14.toFixed(2) : '—'}
+                    </span>
+                  </div>
+                  <div className="p-2.5 rounded-xl bg-[#080D15] border border-slate-800">
+                    <span className="text-[#64748B] block text-[10px]">ADX (14) · +DI / -DI</span>
+                    <span className="font-bold text-[#F8FAFC]">
+                      {adxObj?.adx !== undefined ? Number(adxObj.adx).toFixed(2) : '—'}
+                      {adxObj?.plusDi !== undefined && adxObj?.minusDi !== undefined
+                        ? ` (${Number(adxObj.plusDi).toFixed(1)} / ${Number(adxObj.minusDi).toFixed(1)})`
+                        : ''}
+                    </span>
+                  </div>
+                  <div className="p-2.5 rounded-xl bg-[#080D15] border border-slate-800">
+                    <span className="text-[#64748B] block text-[10px]">ATR (14)</span>
+                    <span className="font-bold text-[#F8FAFC]">
+                      {typeof ind.atr14 === 'number' ? ind.atr14.toFixed(sigDec) : '—'}
+                      {typeof ind.atrPct === 'number' ? ` (${ind.atrPct.toFixed(2)}%)` : ''}
+                    </span>
+                  </div>
+                  <div className="p-2.5 rounded-xl bg-[#080D15] border border-slate-800">
+                    <span className="text-[#64748B] block text-[10px]">EMA 20 / EMA 50</span>
+                    <span className="font-bold text-[#F8FAFC]">
+                      {typeof ind.ema20 === 'number' ? ind.ema20.toFixed(sigDec) : '—'} /{' '}
+                      {typeof ind.ema50 === 'number' ? ind.ema50.toFixed(sigDec) : '—'}
+                    </span>
+                  </div>
+                  <div className="p-2.5 rounded-xl bg-[#080D15] border border-slate-800">
+                    <span className="text-[#64748B] block text-[10px]">MACD Histogram</span>
+                    <span
+                      className={`font-bold ${
+                        (macdObj?.histogram ?? 0) >= 0 ? 'text-[#10B981]' : 'text-[#EF4444]'
+                      }`}
+                    >
+                      {macdObj?.histogram !== undefined
+                        ? Number(macdObj.histogram).toFixed(sigDec <= 2 ? 2 : 4)
+                        : '—'}
+                    </span>
+                  </div>
+                  <div className="p-2.5 rounded-xl bg-[#080D15] border border-slate-800">
+                    <span className="text-[#64748B] block text-[10px]">Stochastic (%K / %D)</span>
+                    <span className="font-bold text-[#F8FAFC]">
+                      {stochObj?.k !== undefined ? Number(stochObj.k).toFixed(2) : '—'} /{' '}
+                      {stochObj?.d !== undefined ? Number(stochObj.d).toFixed(2) : '—'}
+                    </span>
+                  </div>
                 </div>
-                <div className="p-2.5 rounded-xl bg-[#080D15] border border-slate-800">
-                  <span className="text-[#64748B] block text-[10px]">ADX (14)</span>
-                  <span className="font-bold text-[#F8FAFC]">
-                    {(detailSignal.signal.indicatorsJson.adx14 as { adx?: number } | undefined)?.adx !==
-                    undefined
-                      ? Number((detailSignal.signal.indicatorsJson.adx14 as { adx: number }).adx).toFixed(2)
-                      : '—'}
-                  </span>
-                </div>
-                <div className="p-2.5 rounded-xl bg-[#080D15] border border-slate-800">
-                  <span className="text-[#64748B] block text-[10px]">ATR (14)</span>
-                  <span className="font-bold text-[#F8FAFC]">
-                    {detailSignal.signal.indicatorsJson.atr14 !== undefined &&
-                    detailSignal.signal.indicatorsJson.atr14 !== null
-                      ? Number(detailSignal.signal.indicatorsJson.atr14).toFixed(2)
-                      : '—'}
-                  </span>
-                </div>
-                <div className="p-2.5 rounded-xl bg-[#080D15] border border-slate-800">
-                  <span className="text-[#64748B] block text-[10px]">EMA 20 / 50</span>
-                  <span className="font-bold text-[#F8FAFC]">
-                    {detailSignal.signal.indicatorsJson.ema20
-                      ? Number(detailSignal.signal.indicatorsJson.ema20).toFixed(2)
-                      : '—'}{' '}
-                    /{' '}
-                    {detailSignal.signal.indicatorsJson.ema50
-                      ? Number(detailSignal.signal.indicatorsJson.ema50).toFixed(2)
-                      : '—'}
-                  </span>
-                </div>
-              </div>
-            )}
+              );
+            })()}
 
             <div className="space-y-1.5 text-xs">
               <div className="font-semibold text-[#F8FAFC]">Technical Rationale</div>

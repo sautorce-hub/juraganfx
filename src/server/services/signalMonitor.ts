@@ -106,14 +106,19 @@ export async function evaluateSignalLifecycleTick(): Promise<{
           break;
         }
         if (hitSl) {
-          nextStatus = 'sl_reached';
-          realizedR =
-            nextStatus === 'sl_reached' && sig.status === 'tp2_reached' && tp2 !== null
-              ? Number(((tp2 - entryMid) / risk).toFixed(2))
-              : sig.status === 'tp1_reached'
-              ? 0.5
-              : -1.0;
-          evalNote = `Stop Loss reached at candle ${new Date(c.openTime).toISOString()}`;
+          if (nextStatus === 'tp2_reached' && tp2 !== null) {
+            realizedR = Number(((tp2 - entryMid) / risk).toFixed(2));
+            nextStatus = 'closed';
+            evalNote = `TP2 banked before trailing SL (+${realizedR}R) at ${new Date(c.openTime).toISOString()}`;
+          } else if (nextStatus === 'tp1_reached') {
+            realizedR = 0.5;
+            nextStatus = 'closed';
+            evalNote = `TP1 banked before trailing SL (+0.50R) at ${new Date(c.openTime).toISOString()}`;
+          } else {
+            nextStatus = 'sl_reached';
+            realizedR = -1.0;
+            evalNote = `Stop Loss reached at candle ${new Date(c.openTime).toISOString()}`;
+          }
           break;
         }
         if (hitTp3 && tp3 !== null) {
@@ -147,14 +152,19 @@ export async function evaluateSignalLifecycleTick(): Promise<{
           break;
         }
         if (hitSl) {
-          nextStatus = 'sl_reached';
-          realizedR =
-            sig.status === 'tp2_reached' && tp2 !== null
-              ? Number(((entryMid - tp2) / risk).toFixed(2))
-              : sig.status === 'tp1_reached'
-              ? 0.5
-              : -1.0;
-          evalNote = `Stop Loss reached at candle ${new Date(c.openTime).toISOString()}`;
+          if (nextStatus === 'tp2_reached' && tp2 !== null) {
+            realizedR = Number(((entryMid - tp2) / risk).toFixed(2));
+            nextStatus = 'closed';
+            evalNote = `TP2 banked before trailing SL (+${realizedR}R) at ${new Date(c.openTime).toISOString()}`;
+          } else if (nextStatus === 'tp1_reached') {
+            realizedR = 0.5;
+            nextStatus = 'closed';
+            evalNote = `TP1 banked before trailing SL (+0.50R) at ${new Date(c.openTime).toISOString()}`;
+          } else {
+            nextStatus = 'sl_reached';
+            realizedR = -1.0;
+            evalNote = `Stop Loss reached at candle ${new Date(c.openTime).toISOString()}`;
+          }
           break;
         }
         if (hitTp3 && tp3 !== null) {
@@ -181,14 +191,15 @@ export async function evaluateSignalLifecycleTick(): Promise<{
         realizedR = realizedR ?? 0;
         evalNote = 'Signal validity window expired cleanly without hitting SL or TP1.';
       } else if (nextStatus === 'tp1_reached' || nextStatus === 'tp2_reached') {
-        evalNote = `Trade window concluded after ${nextStatus.toUpperCase()}.`;
+        const hitLabel = nextStatus === 'tp2_reached' ? 'TP2' : 'TP1';
+        nextStatus = 'closed';
+        evalNote = `${hitLabel} banked before validity window closed (+${realizedR ?? 0.5}R).`;
       }
     }
 
-    const isTerminal =
-      ['tp3_reached', 'sl_reached', 'outcome_uncertain', 'expired', 'invalidated', 'cancelled', 'closed'].includes(
-        nextStatus
-      ) || Boolean(sig.expiresAt && sig.expiresAt <= now && (nextStatus === 'tp1_reached' || nextStatus === 'tp2_reached'));
+    const isTerminal = ['tp3_reached', 'sl_reached', 'outcome_uncertain', 'expired', 'invalidated', 'cancelled', 'closed'].includes(
+      nextStatus
+    );
 
     const durationMinutes = Math.max(1, Math.round((now.getTime() - new Date(sig.publishedAt).getTime()) / 60000));
 
@@ -223,20 +234,25 @@ export async function evaluateSignalLifecycleTick(): Promise<{
   return { evaluated, updated };
 }
 
+function isActiveSignal(s: typeof tradingSignals.$inferSelect): boolean {
+  if (['active', 'pending_entry'].includes(s.status)) return true;
+  if (['tp1_reached', 'tp2_reached'].includes(s.status) && !s.closedAt) return true;
+  return false;
+}
+
 function isWinSignal(s: typeof tradingSignals.$inferSelect): boolean {
-  if (['tp1_reached', 'tp2_reached', 'tp3_reached'].includes(s.status)) return true;
+  if (isActiveSignal(s)) return false;
+  if (s.status === 'tp3_reached') return true;
+  if (['tp1_reached', 'tp2_reached'].includes(s.status) && Boolean(s.closedAt)) return true;
   if (s.status === 'closed' && s.realizedR !== null && Number(s.realizedR) > 0) return true;
   return false;
 }
 
 function isLossSignal(s: typeof tradingSignals.$inferSelect): boolean {
+  if (isActiveSignal(s)) return false;
   if (s.status === 'sl_reached') return true;
   if (s.status === 'closed' && (s.realizedR === null || Number(s.realizedR) <= 0)) return true;
   return false;
-}
-
-function isActiveSignal(s: typeof tradingSignals.$inferSelect): boolean {
-  return ['active', 'pending_entry'].includes(s.status);
 }
 
 export async function getSignalPerformanceMetrics(filters?: {
@@ -260,7 +276,7 @@ export async function getSignalPerformanceMetrics(filters?: {
   const active = filtered.filter(isActiveSignal);
 
   const decidedCount = wins.length + losses.length;
-  const winRatePct = decidedCount > 0 ? Number(((wins.length / decidedCount) * 100).toFixed(1)) : 0;
+  const winRatePct = decidedCount > 0 ? Number(((wins.length / decidedCount) * 100).toFixed(2)) : 0;
 
   let grossWinR = 0;
   let grossLossR = 0;
@@ -428,7 +444,7 @@ export async function getSignalPerformanceMetrics(filters?: {
       active: row.active,
       wins: row.wins,
       losses: row.losses,
-      winRatePct: decided > 0 ? Number(((row.wins / decided) * 100).toFixed(1)) : 0,
+      winRatePct: decided > 0 ? Number(((row.wins / decided) * 100).toFixed(2)) : 0,
       netR: Number(row.netR.toFixed(2)),
       avgR: decided > 0 ? Number((row.netR / decided).toFixed(2)) : 0,
       profitFactor:
@@ -445,7 +461,7 @@ export async function getSignalPerformanceMetrics(filters?: {
       active: row.active,
       wins: row.wins,
       losses: row.losses,
-      winRatePct: decided > 0 ? Number(((row.wins / decided) * 100).toFixed(1)) : 0,
+      winRatePct: decided > 0 ? Number(((row.wins / decided) * 100).toFixed(2)) : 0,
       netR: Number(row.netR.toFixed(2)),
       avgR: decided > 0 ? Number((row.netR / decided).toFixed(2)) : 0,
       profitFactor:
@@ -454,13 +470,18 @@ export async function getSignalPerformanceMetrics(filters?: {
   });
 
   const closedCount = decidedCount + expired.length + uncertain.length;
-  const tp1Hits = filtered.filter((s) => ['tp1_reached', 'tp2_reached', 'tp3_reached'].includes(s.status)).length;
-  const tp2Hits = filtered.filter((s) => ['tp2_reached', 'tp3_reached'].includes(s.status)).length;
-  const tp3Hits = filtered.filter((s) => s.status === 'tp3_reached').length;
+  const tp3Hits = wins.filter((s) => s.status === 'tp3_reached').length;
+  const tp2Hits = wins.filter(
+    (s) =>
+      s.status === 'tp3_reached' ||
+      s.status === 'tp2_reached' ||
+      (s.status === 'closed' && Boolean(s.evaluationNotes?.includes('TP2')))
+  ).length;
+  const tp1Hits = wins.length;
   const avgRealizedR = decidedCount > 0 ? Number((totalR / decidedCount).toFixed(2)) : 0;
-  const tp1HitRatePct = decidedCount > 0 ? Number(((tp1Hits / decidedCount) * 100).toFixed(1)) : 0;
-  const tp2HitRatePct = decidedCount > 0 ? Number(((tp2Hits / decidedCount) * 100).toFixed(1)) : 0;
-  const tp3HitRatePct = decidedCount > 0 ? Number(((tp3Hits / decidedCount) * 100).toFixed(1)) : 0;
+  const tp1HitRatePct = decidedCount > 0 ? Number(((tp1Hits / decidedCount) * 100).toFixed(2)) : 0;
+  const tp2HitRatePct = decidedCount > 0 ? Number(((tp2Hits / decidedCount) * 100).toFixed(2)) : 0;
+  const tp3HitRatePct = decidedCount > 0 ? Number(((tp3Hits / decidedCount) * 100).toFixed(2)) : 0;
 
   return {
     totalSignals: filtered.length,

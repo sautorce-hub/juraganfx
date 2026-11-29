@@ -399,10 +399,28 @@ export function analyzeMarketStructure(bars: OhlcvBar[], lookback = 50) {
     }
   }
 
-  const lastSwingHigh = swingHighs.length > 0 ? swingHighs[swingHighs.length - 1] : null;
-  const prevSwingHigh = swingHighs.length > 1 ? swingHighs[swingHighs.length - 2] : null;
-  const lastSwingLow = swingLows.length > 0 ? swingLows[swingLows.length - 1] : null;
-  const prevSwingLow = swingLows.length > 1 ? swingLows[swingLows.length - 2] : null;
+  // Fallback to 3-bar pivots if 5-bar fractals are too sparse
+  if (swingHighs.length < 2) {
+    swingHighs.length = 0;
+    for (let i = 1; i < slice.length - 1; i++) {
+      if (slice[i].high >= slice[i - 1].high && slice[i].high > slice[i + 1].high) {
+        swingHighs.push(slice[i].high);
+      }
+    }
+  }
+  if (swingLows.length < 2) {
+    swingLows.length = 0;
+    for (let i = 1; i < slice.length - 1; i++) {
+      if (slice[i].low <= slice[i - 1].low && slice[i].low < slice[i + 1].low) {
+        swingLows.push(slice[i].low);
+      }
+    }
+  }
+
+  let lastSwingHigh = swingHighs.length > 0 ? swingHighs[swingHighs.length - 1] : null;
+  let prevSwingHigh = swingHighs.length > 1 ? swingHighs[swingHighs.length - 2] : null;
+  let lastSwingLow = swingLows.length > 0 ? swingLows[swingLows.length - 1] : null;
+  let prevSwingLow = swingLows.length > 1 ? swingLows[swingLows.length - 2] : null;
 
   let trend: 'bullish' | 'bearish' | 'ranging' = 'ranging';
   let structureLabel = 'Consolidation / Range';
@@ -414,6 +432,33 @@ export function analyzeMarketStructure(bars: OhlcvBar[], lookback = 50) {
     } else if (lastSwingHigh < prevSwingHigh && lastSwingLow < prevSwingLow) {
       trend = 'bearish';
       structureLabel = 'LH + LL (Bearish Structure)';
+    }
+  } else if (slice.length >= 16) {
+    // Smooth monotonic run fallback: compare first-half vs second-half window extrema
+    const mid = Math.floor(slice.length / 2);
+    const firstHalf = slice.slice(0, mid);
+    const secondHalf = slice.slice(mid);
+    const h1 = Math.max(...firstHalf.map((b) => b.high));
+    const l1 = Math.min(...firstHalf.map((b) => b.low));
+    const h2 = Math.max(...secondHalf.map((b) => b.high));
+    const l2 = Math.min(...secondHalf.map((b) => b.low));
+    const avgBarRange =
+      slice.reduce((acc, b) => acc + Math.max(0, b.high - b.low), 0) / Math.max(1, slice.length);
+    const netMove = slice[slice.length - 1].close - slice[0].close;
+
+    prevSwingHigh = prevSwingHigh ?? h1;
+    lastSwingHigh = lastSwingHigh ?? h2;
+    prevSwingLow = prevSwingLow ?? l1;
+    lastSwingLow = lastSwingLow ?? l2;
+    if (swingHighs.length === 0) swingHighs.push(h1, h2);
+    if (swingLows.length === 0) swingLows.push(l1, l2);
+
+    if (h2 > h1 && l2 > l1 && netMove > avgBarRange * 2) {
+      trend = 'bullish';
+      structureLabel = 'HH + HL (Bullish Momentum)';
+    } else if (h2 < h1 && l2 < l1 && netMove < -avgBarRange * 2) {
+      trend = 'bearish';
+      structureLabel = 'LH + LL (Bearish Momentum)';
     }
   }
 

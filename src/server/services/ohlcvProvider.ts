@@ -43,12 +43,15 @@ export function validateOhlcvBars(
 
   const deduped = new Map<number, OhlcvBar>();
   let rejectedCount = 0;
+  const tfMs = timeframe ? TIMEFRAME_MS[timeframe] : TIMEFRAME_MS.H4;
+  const maxFutureMs = now.getTime() + tfMs * 2;
 
   for (const bar of bars) {
     if (
       !bar ||
       !Number.isFinite(bar.time) ||
       bar.time <= 0 ||
+      bar.time * 1000 > maxFutureMs ||
       !Number.isFinite(bar.open) ||
       !Number.isFinite(bar.high) ||
       !Number.isFinite(bar.low) ||
@@ -90,7 +93,6 @@ export function validateOhlcvBars(
   const lastBar = validBars[validBars.length - 1];
   const ageMs = Math.max(0, now.getTime() - lastBar.time * 1000);
   const ageMinutes = Math.round(ageMs / 60000);
-  const tfMs = timeframe ? TIMEFRAME_MS[timeframe] : TIMEFRAME_MS.H4;
   // Allow up to 6x timeframe or 72h (weekends for FX) before flagging stale
   const maxAgeMs = Math.max(tfMs * 6, 72 * 3600 * 1000);
   const isStale = ageMs > maxAgeMs;

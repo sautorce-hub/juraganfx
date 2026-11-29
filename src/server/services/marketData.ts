@@ -161,7 +161,72 @@ export async function getMarketOverviewQuotes(): Promise<{
     cryptoAvailable = false;
   }
 
+  let xauSpot: { price: string; changePct24h: string | null; high24h: string | null; low24h: string | null; source: string; timestamp: string } | null = null;
+  try {
+    const [goldRes, paxgRes] = await Promise.allSettled([
+      fetch('https://api.gold-api.com/price/XAU', { signal: AbortSignal.timeout(4500) }),
+      fetch('https://api.binance.com/api/v3/ticker/24hr?symbol=PAXGUSDT', { signal: AbortSignal.timeout(4500) }),
+    ]);
+
+    let livePrice: number | null = null;
+    let sourceLabel = 'Gold Spot Live';
+    let ts = nowIso;
+
+    if (goldRes.status === 'fulfilled' && goldRes.value.ok) {
+      const gJson = (await goldRes.value.json()) as { price?: number; updatedAt?: string };
+      if (gJson.price && gJson.price > 0) {
+        livePrice = Number(gJson.price);
+        if (gJson.updatedAt) ts = gJson.updatedAt;
+        sourceLabel = 'Gold-API Spot Live';
+      }
+    }
+
+    let changePct: string | null = null;
+    let high24: string | null = null;
+    let low24: string | null = null;
+    if (paxgRes.status === 'fulfilled' && paxgRes.value.ok) {
+      const pJson = (await paxgRes.value.json()) as {
+        lastPrice?: string;
+        priceChangePercent?: string;
+        highPrice?: string;
+        lowPrice?: string;
+      };
+      if (!livePrice && pJson.lastPrice && Number(pJson.lastPrice) > 0) {
+        livePrice = Number(pJson.lastPrice);
+        sourceLabel = 'PAXG/USD Spot Live';
+      }
+      if (pJson.priceChangePercent) changePct = Number(pJson.priceChangePercent).toFixed(2);
+      if (pJson.highPrice) high24 = Number(pJson.highPrice).toFixed(2);
+      if (pJson.lowPrice) low24 = Number(pJson.lowPrice).toFixed(2);
+    }
+
+    if (livePrice && livePrice > 0) {
+      xauSpot = {
+        price: livePrice.toFixed(2),
+        changePct24h: changePct,
+        high24h: high24,
+        low24h: low24,
+        source: sourceLabel,
+        timestamp: ts,
+      };
+    }
+  } catch {
+    xauSpot = null;
+  }
+
   const quotes: MarketQuote[] = TRACKED_SYMBOLS.map((item) => {
+    if (item.symbol === 'XAU/USD' && xauSpot) {
+      return {
+        ...item,
+        price: xauSpot.price,
+        changePct24h: xauSpot.changePct24h,
+        high24h: xauSpot.high24h,
+        low24h: xauSpot.low24h,
+        status: 'live',
+        source: xauSpot.source,
+        timestamp: xauSpot.timestamp,
+      };
+    }
     if (item.category === 'forex' && fxAvailable) {
       if (item.symbol === 'EUR/USD' && fxRates.EUR) {
         return {
@@ -296,8 +361,31 @@ export async function getMarketChartHistory(symbol: string): Promise<{
   series: Array<{ time: string; value: number }>;
   reason?: string;
 }> {
-  // Use legitimate historical daily FX from Frankfurter or crypto 30d chart from CoinGecko
+  // Use legitimate historical daily FX from Frankfurter or crypto/gold spot chart
   try {
+    if (symbol === 'XAU/USD') {
+      const res = await fetch(
+        'https://api.binance.com/api/v3/klines?symbol=PAXGUSDT&interval=1d&limit=45',
+        { signal: AbortSignal.timeout(6000) }
+      );
+      if (res.ok) {
+        const rows = (await res.json()) as Array<[number, string, string, string, string]>;
+        if (Array.isArray(rows) && rows.length > 0) {
+          const series = rows.map((r) => ({
+            time: new Date(r[0]).toISOString().slice(0, 10),
+            value: Number(Number(r[4]).toFixed(2)),
+          }));
+          return {
+            symbol,
+            available: true,
+            isDelayed: false,
+            source: 'Gold Spot Daily (PAXG Reference)',
+            series,
+          };
+        }
+      }
+    }
+
     if (symbol === 'BTC/USD' || symbol === 'ETH/USD') {
       const id = symbol === 'BTC/USD' ? 'bitcoin' : 'ethereum';
       const res = await fetch(

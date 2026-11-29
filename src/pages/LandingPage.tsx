@@ -16,6 +16,8 @@ import {
   LandingBroker,
   RebateSimulatorSection,
 } from '../components/landing/RebateSimulatorAndBrokers.tsx';
+import { XauRealtimeChartSection } from '../components/landing/XauRealtimeChartSection.tsx';
+import { PublicAiChatbot } from '../components/landing/PublicAiChatbot.tsx';
 import { apiRequest } from '../lib/api.ts';
 
 interface LandingData {
@@ -162,9 +164,15 @@ export function LandingPage({
       .then((res) => setEngineOnline(res.status === 'ok'))
       .catch(() => setEngineOnline(false));
 
-    apiRequest<{ quotes: PublicTickerQuote[] }>('/api/public/ticker', { authMode: 'none' })
-      .then((res) => setTickerQuotes(res.quotes || []))
-      .catch(() => {});
+    const fetchTicker = () => {
+      apiRequest<{ quotes: PublicTickerQuote[] }>('/api/public/ticker', { authMode: 'none' })
+        .then((res) => setTickerQuotes(res.quotes || []))
+        .catch(() => {});
+    };
+
+    fetchTicker();
+    const tickerInterval = window.setInterval(fetchTicker, 15_000);
+    return () => window.clearInterval(tickerInterval);
   }, []);
 
   // Scroll-reveal observer with zero-trap fallback
@@ -234,14 +242,14 @@ export function LandingPage({
             <a href="#simulator" className="hover:text-[#F9ECC4] transition-colors whitespace-nowrap shrink-0">
               Simulasi
             </a>
+            <a href="#xau-chart" className="hover:text-[#F9ECC4] transition-colors whitespace-nowrap shrink-0">
+              Chart XAU
+            </a>
             <a href="#brokers" className="hover:text-[#F9ECC4] transition-colors whitespace-nowrap shrink-0">
               Broker
             </a>
             <a href="#cashback" className="hover:text-[#F9ECC4] transition-colors whitespace-nowrap shrink-0">
               Arsitektur
-            </a>
-            <a href="#academy" className="hover:text-[#F9ECC4] transition-colors whitespace-nowrap shrink-0">
-              Academy
             </a>
             <a href="#faq" className="hover:text-[#F9ECC4] transition-colors whitespace-nowrap shrink-0">
               FAQ
@@ -365,11 +373,11 @@ export function LandingPage({
               {/* Count-Up Proof Metrics Strip */}
               <div className="pt-6 border-t border-white/[0.07] grid grid-cols-3 gap-4 sm:gap-6">
                 <div>
-                  <div className="text-[11px] text-slate-400">Cashback Rebate</div>
+                  <div className="text-[11px] text-slate-400">Maksimal Rebate</div>
                   <div className="text-lg sm:text-xl font-bold text-[#F9ECC4] mt-1">
-                    <CountUpNumber target={75} suffix="%" />
+                    <CountUpNumber target={50} suffix="%" />
                   </div>
-                  <div className="text-[11px] text-slate-500 mt-0.5">Hingga 75% Rebate</div>
+                  <div className="text-[11px] text-slate-500 mt-0.5">Hingga 50% · ~$2.50/lot</div>
                 </div>
 
                 <div>
@@ -416,6 +424,9 @@ export function LandingPage({
         usdIdrRate={usdIdrRate}
         onLaunchWebApp={onLaunchWebApp}
       />
+
+      {/* Section 2.5: Live Real-Time XAU/USD Candlestick Chart */}
+      <XauRealtimeChartSection onLaunchWebApp={onLaunchWebApp} />
 
       {/* Section 3: Broker Partner Bento Grid */}
       <BrokerBentoSection
@@ -732,6 +743,7 @@ export function LandingPage({
           </div>
         </div>
       )}
+      <PublicAiChatbot />
     </div>
   );
 }

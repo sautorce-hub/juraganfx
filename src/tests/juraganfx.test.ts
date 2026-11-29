@@ -215,13 +215,13 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
     expect(job.skippedRows).toBe(1);
     expect(job.failedRows).toBe(1);
 
-    // u2 should have received 75% of $20 = $15.00
+    // u2 should have received 45% of $20 = $9.00 (under max 50% rebate cap)
     const [w2] = await db.select().from(wallets).where(eq(wallets.userId, u2.id));
-    expect(Number(w2.availableBalance)).toBeCloseTo(15.0, 4);
+    expect(Number(w2.availableBalance)).toBeCloseTo(9.0, 4);
 
-    // u1 (referrer) should have received 20% of platform revenue ($5.00 * 20% = $1.00)
+    // u1 (referrer) should have received 20% of platform revenue ($11.00 * 20% = $2.20)
     const [w1] = await db.select().from(wallets).where(eq(wallets.userId, u1.id));
-    expect(Number(w1.availableBalance)).toBeCloseTo(1.0, 4);
+    expect(Number(w1.availableBalance)).toBeCloseTo(2.2, 4);
 
     // Test commission reversal
     const [comm] = await db
@@ -622,9 +622,9 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
       .returning();
 
     await processVerifiedBrokerCommission(commBoost.id);
-    // Base 75% + 3% booster = $78.00 cashback
+    // Base 45% + 3% booster = $48.00 cashback (capped at max 50%)
     const [walletAfterBoost] = await db.select().from(wallets).where(eq(wallets.userId, gamer.id));
-    expect(Number(walletAfterBoost.availableBalance)).toBeCloseTo(78.0, 4);
+    expect(Number(walletAfterBoost.availableBalance)).toBeCloseTo(48.0, 4);
 
     // Cash conversion item must be rejected by default when enable_points_cash_conversion is false
     await expect(redeemStoreItem(gamer.id, usd2.id)).rejects.toThrow();
@@ -643,7 +643,7 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
 
     await redeemStoreItem(gamer.id, usd2.id);
     const [walletAfterUsd] = await db.select().from(wallets).where(eq(wallets.userId, gamer.id));
-    expect(Number(walletAfterUsd.availableBalance)).toBeCloseTo(80.0, 4);
+    expect(Number(walletAfterUsd.availableBalance)).toBeCloseTo(50.0, 4);
 
     // Restore non-cash default for subsequent tests
     await db

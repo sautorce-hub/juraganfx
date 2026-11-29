@@ -451,6 +451,11 @@ adminRouter.post('/brokers/:id/rules', requireAdminAuth, requireAdminRole(['fina
       })
       .parse(req.body);
 
+    if (input.model === 'commission_percentage' && Number(input.rateValue) > 50) {
+      res.status(400).json({ error: 'Maksimal rebate persentase adalah 50%.' });
+      return;
+    }
+
     const existing = await db
       .select()
       .from(cashbackRules)

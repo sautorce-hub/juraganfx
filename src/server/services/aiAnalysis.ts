@@ -421,3 +421,112 @@ export async function getAiDiagnosticsAndLogs() {
     .limit(20);
   return { config: cfg, recentLogs, recentAnalyses };
 }
+
+export interface ChatTurnMessage {
+  role: 'user' | 'assistant';
+  content: string;
+}
+
+export async function runPublicChatbotTurn(params: {
+  messages: ChatTurnMessage[];
+  liveContext?: { xauPrice?: string | null; usdIdrRate?: string | null };
+}): Promise<{
+  reply: string;
+  model: string;
+  timestamp: string;
+}> {
+  const geminiKey = process.env.GEMINI_API_KEY?.trim();
+  if (!geminiKey) {
+    const err = new Error(
+      'Asisten AI Gemini belum aktif karena GEMINI_API_KEY belum dikonfigurasi pada server.'
+    ) as Error & { statusCode?: number };
+    err.statusCode = 503;
+    throw err;
+  }
+
+  const lastMsg = params.messages[params.messages.length - 1];
+  if (!lastMsg || lastMsg.role !== 'user' || !lastMsg.content.trim()) {
+    const err = new Error('Pesan pengguna tidak boleh kosong.') as Error & { statusCode?: number };
+    err.statusCode = 400;
+    throw err;
+  }
+
+  const model = 'gemini-4-hydrogen';
+  const startMs = Date.now();
+  const xauInfo = params.liveContext?.xauPrice ? `$${params.liveContext.xauPrice}` : 'belum tersedia';
+  const idrInfo = params.liveContext?.usdIdrRate
+    ? `Rp ${Math.round(Number(params.liveContext.usdIdrRate)).toLocaleString('id-ID')}/USD`
+    : 'mengikuti kurs referensi';
+
+  const systemInstruction = [
+    'Anda adalah Juragan AI, asisten virtual resmi platform Juragan FX.',
+    'Jawab dalam Bahasa Indonesia yang ringkas, elegan, jelas, dan membantu (atau ikuti bahasa pengguna).',
+    'Fakta platform Juragan FX:',
+    '- Platform mitra multi-broker resmi untuk Exness dan HFM (HF Markets) dengan pencatatan rebate cashback berbasis ledger audit.',
+    '- Non-custodial: Juragan FX bukan broker eksekusi, tidak menerima deposit trading, dan TIDAK PERNAH meminta password MT4/MT5.',
+    '- Kebijakan rebate transparan: maksimal 50% dari komisi mitra yang terverifikasi (sekitar $0.80 – $2.50 per standard lot tergantung tipe akun Exness/HFM), dihitung presisi melalui ledger audit.',
+    '- Metode pencairan cashback: Bank lokal Indonesia (BCA, BRI, BNI, Mandiri, CIMB, BSI), E-Wallet (DANA, OVO, GoPay, ShopeePay), PayPal, dan USDT (TRC20/BEP20).',
+    '- Fitur VIP Club gratis sesuai verifikasi akun & aktivitas: sinyal kuantitatif, scanner market, AI outlook, Smart Trading Journal, Risk Guardian, dan JFX Points.',
+    `- Data referensi saat ini: XAU/USD = ${xauInfo}, Kurs USD/IDR = ${idrInfo}.`,
+    'Batasan kepatuhan: Jangan pernah menjanjikan keuntungan pasti, jangan memberikan saran beli/jual pribadi, dan jangan menggunakan singkatan "IB" secara berlebihan—gunakan istilah "mitra resmi" atau "partner". Batasi jawaban maksimal 140 kata agar nyaman dibaca di chat widget.',
+  ].join('\n');
+
+  const history = params.messages.slice(0, -1).slice(-8).map((m) => ({
+    role: m.role === 'assistant' ? ('model' as const) : ('user' as const),
+    parts: [{ text: m.content }],
+  }));
+
+  try {
+    const ai = new GoogleGenAI({
+      apiKey: geminiKey,
+      httpOptions: {
+        headers: {
+          'User-Agent': 'aistudio-build',
+        },
+      },
+    });
+
+    const chat = ai.chats.create({
+      model,
+      history,
+      config: {
+        systemInstruction,
+      },
+    });
+
+    const response = await chat.sendMessage({ message: lastMsg.content });
+    const replyText = response.text?.trim();
+    if (!replyText) {
+      throw new Error('Respons AI kosong dari Gemini API.');
+    }
+
+    await db.insert(aiUsageLogs).values({
+      userId: null,
+      scope: 'public_chatbot',
+      provider: 'gemini',
+      model,
+      status: 'success',
+      latencyMs: Date.now() - startMs,
+    });
+
+    return {
+      reply: replyText,
+      model,
+      timestamp: new Date().toISOString(),
+    };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Gagal menghubungi layanan Gemini AI';
+    await db.insert(aiUsageLogs).values({
+      userId: null,
+      scope: 'public_chatbot',
+      provider: 'gemini',
+      model,
+      status: 'error',
+      latencyMs: Date.now() - startMs,
+      errorMessage: msg,
+    });
+    const outErr = new Error(msg) as Error & { statusCode?: number };
+    outErr.statusCode = 502;
+    throw outErr;
+  }
+}

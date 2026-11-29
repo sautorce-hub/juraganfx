@@ -50,6 +50,23 @@ function mapTwelveDataInterval(tf: SupportedTimeframe): string {
   }
 }
 
+function mapBinanceInterval(tf: SupportedTimeframe): string {
+  switch (tf) {
+    case 'M5':
+      return '5m';
+    case 'M15':
+      return '15m';
+    case 'M30':
+      return '30m';
+    case 'H1':
+      return '1h';
+    case 'H4':
+      return '4h';
+    case 'D1':
+      return '1d';
+  }
+}
+
 export async function fetchCandlesFromProvider(
   symbol: string,
   timeframe: SupportedTimeframe,
@@ -102,6 +119,36 @@ export async function fetchCandlesFromProvider(
         available: false,
         reason: err instanceof Error ? err.message : 'Market data provider request failed',
       };
+    }
+  }
+
+  // Real-time Gold Spot / PAXGUSD 24/7 OHLCV feed for XAU/USD across all timeframes
+  if (symbol === 'XAU/USD') {
+    try {
+      const interval = mapBinanceInterval(timeframe);
+      const safeLimit = Math.min(200, Math.max(20, limit));
+      const res = await fetch(
+        `https://api.binance.com/api/v3/klines?symbol=PAXGUSDT&interval=${interval}&limit=${safeLimit}`,
+        { signal: AbortSignal.timeout(6000) }
+      );
+      if (res.ok) {
+        const rows = (await res.json()) as Array<[number, string, string, string, string, string, number]>;
+        if (Array.isArray(rows) && rows.length > 0) {
+          const nowMs = Date.now();
+          const bars: OhlcvBar[] = rows.map((r) => ({
+            time: Math.floor(r[0] / 1000),
+            open: Number(r[1]),
+            high: Number(r[2]),
+            low: Number(r[3]),
+            close: Number(r[4]),
+            volume: Number(r[5]),
+            isClosed: r[6] <= nowMs,
+          }));
+          return { bars, source: 'Gold Spot Real-Time (PAXG Reference)', available: true };
+        }
+      }
+    } catch {
+      // fall through
     }
   }
 

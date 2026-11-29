@@ -152,7 +152,7 @@ export async function processVerifiedBrokerCommission(commissionId: number) {
     });
 
     const modelApplied = rule?.model ?? 'commission_percentage';
-    const baseRate = rule?.rateValue ?? '70.000000';
+    const baseRate = rule?.rateValue ?? '50.000000';
 
     let cashbackUsd = '0.000000';
     let effectiveRate = baseRate;
@@ -161,14 +161,15 @@ export async function processVerifiedBrokerCommission(commissionId: number) {
 
     if (modelApplied === 'fixed_per_lot') {
       cashbackUsd = mulDec(commission.volumeLots, baseRate);
-      // Cap cashback at confirmed IB commission so platform revenue never goes negative
-      if (cmpDec(cashbackUsd, commission.commissionUsd) > 0) {
-        cashbackUsd = commission.commissionUsd;
+      // Cap cashback strictly at 50% of confirmed partner commission
+      const maxCommissionCap = pctDec(commission.commissionUsd, '50.000000');
+      if (cmpDec(cashbackUsd, maxCommissionCap) > 0) {
+        cashbackUsd = maxCommissionCap;
       }
     } else {
       effectiveRate = addDec(addDec(baseRate, membershipBonusPct), activeBoosterPct);
-      if (cmpDec(effectiveRate, '95.000000') > 0) {
-        effectiveRate = '95.000000';
+      if (cmpDec(effectiveRate, '50.000000') > 0) {
+        effectiveRate = '50.000000';
       }
       cashbackUsd = pctDec(commission.commissionUsd, effectiveRate);
     }

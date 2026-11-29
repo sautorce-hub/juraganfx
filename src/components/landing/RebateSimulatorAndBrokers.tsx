@@ -33,10 +33,10 @@ const FALLBACK_BROKERS: LandingBroker[] = [
     officialUrl: 'https://www.exness.com',
     ibLink: 'https://one.exness-track.com',
     accountTypes: [
-      { id: 101, name: 'Standard', rebateRate: '75', rebateModel: 'commission_percentage', minDeposit: '$10', spreadInfo: 'Mulai 0.2 pip' },
-      { id: 102, name: 'Pro', rebateRate: '75', rebateModel: 'commission_percentage', minDeposit: '$500', spreadInfo: 'Mulai 0.1 pip' },
-      { id: 103, name: 'Raw Spread', rebateRate: '75', rebateModel: 'commission_percentage', minDeposit: '$500', spreadInfo: 'Mulai 0.0 pip + komisi' },
-      { id: 104, name: 'Zero', rebateRate: '75', rebateModel: 'commission_percentage', minDeposit: '$500', spreadInfo: '0.0 pip top 30 pairs' },
+      { id: 101, name: 'Standard', rebateRate: '2.50', rebateModel: 'fixed_per_lot', minDeposit: '$10', spreadInfo: 'Mulai 0.2 pip' },
+      { id: 102, name: 'Pro', rebateRate: '1.80', rebateModel: 'fixed_per_lot', minDeposit: '$500', spreadInfo: 'Mulai 0.1 pip' },
+      { id: 103, name: 'Raw Spread', rebateRate: '1.50', rebateModel: 'fixed_per_lot', minDeposit: '$500', spreadInfo: 'Mulai 0.0 pip + komisi' },
+      { id: 104, name: 'Zero', rebateRate: '1.40', rebateModel: 'fixed_per_lot', minDeposit: '$500', spreadInfo: '0.0 pip top 30 pairs' },
     ],
   },
   {
@@ -49,30 +49,42 @@ const FALLBACK_BROKERS: LandingBroker[] = [
     officialUrl: 'https://www.hfm.com',
     ibLink: 'https://www.hfm.com',
     accountTypes: [
-      { id: 201, name: 'Premium', rebateRate: '75', rebateModel: 'commission_percentage', minDeposit: '$0', spreadInfo: 'Mulai 1.2 pip' },
-      { id: 202, name: 'Pro', rebateRate: '75', rebateModel: 'commission_percentage', minDeposit: '$100', spreadInfo: 'Mulai 0.5 pip' },
-      { id: 203, name: 'Zero', rebateRate: '75', rebateModel: 'commission_percentage', minDeposit: '$0', spreadInfo: 'Mulai 0.0 pip + komisi' },
-      { id: 204, name: 'Cent', rebateRate: '70', rebateModel: 'commission_percentage', minDeposit: '$0', spreadInfo: 'Mulai 1.2 pip (Cent)' },
+      { id: 201, name: 'Premium', rebateRate: '2.40', rebateModel: 'fixed_per_lot', minDeposit: '$0', spreadInfo: 'Mulai 1.2 pip' },
+      { id: 202, name: 'Pro', rebateRate: '1.75', rebateModel: 'fixed_per_lot', minDeposit: '$100', spreadInfo: 'Mulai 0.5 pip' },
+      { id: 203, name: 'Zero', rebateRate: '1.50', rebateModel: 'fixed_per_lot', minDeposit: '$0', spreadInfo: 'Mulai 0.0 pip + komisi' },
+      { id: 204, name: 'Cent', rebateRate: '0.80', rebateModel: 'fixed_per_lot', minDeposit: '$0', spreadInfo: 'Mulai 1.2 pip (Cent)' },
     ],
   },
 ];
 
-// Typical reference IB gross commission per 1.00 standard lot (XAU/USD & major FX blended benchmark for estimation)
+// Realistic retail cashback estimate per 1.00 standard lot capped at 50% max partner commission share
 function estimatePerLotUsd(brokerCode: string, acct: LandingBrokerAccountType | undefined): number {
-  if (!acct) return 6.0;
+  if (!acct) return 2.1;
   const rate = Number(acct.rebateRate || 0);
   if (acct.rebateModel === 'fixed_per_lot') {
-    return rate > 0 ? rate : 5.5;
+    return rate > 0 ? Math.min(3.0, rate) : 2.1;
   }
   const lowerName = acct.name.toLowerCase();
-  let grossIbPoolPerLot = 9.0;
+  let typicalNetPerLot = 2.2;
   if (brokerCode === 'exness') {
-    grossIbPoolPerLot = lowerName.includes('raw') || lowerName.includes('zero') ? 8.2 : lowerName.includes('pro') ? 7.8 : 9.6;
+    typicalNetPerLot = lowerName.includes('zero')
+      ? 1.4
+      : lowerName.includes('raw')
+      ? 1.5
+      : lowerName.includes('pro')
+      ? 1.8
+      : 2.5;
   } else if (brokerCode === 'hfm') {
-    grossIbPoolPerLot = lowerName.includes('cent') ? 3.5 : lowerName.includes('zero') ? 8.0 : lowerName.includes('pro') ? 7.6 : 9.2;
+    typicalNetPerLot = lowerName.includes('cent')
+      ? 0.8
+      : lowerName.includes('zero')
+      ? 1.5
+      : lowerName.includes('pro')
+      ? 1.75
+      : 2.4;
   }
-  const sharePct = Math.min(100, Math.max(0, rate || 75)) / 100;
-  return Number((grossIbPoolPerLot * sharePct).toFixed(2));
+  const pctScale = rate > 0 && rate <= 100 ? Math.min(1, Math.min(50, rate) / 50) : 1;
+  return Number((typicalNetPerLot * pctScale).toFixed(2));
 }
 
 function extractReferralDisplay(url: string, brokerCode: string): string {
@@ -110,7 +122,7 @@ export function RebateSimulatorSection({
     return list.find((a) => a.id === selectedAcctId) || list[0];
   }, [activeBroker, selectedAcctId]);
 
-  const [monthlyLots, setMonthlyLots] = useState<number>(45);
+  const [monthlyLots, setMonthlyLots] = useState<number>(15);
 
   const perLotUsd = useMemo(
     () => estimatePerLotUsd(activeBroker?.code || 'exness', activeAccount),
@@ -120,7 +132,7 @@ export function RebateSimulatorSection({
   const monthlyUsd = monthlyLots * perLotUsd;
   const monthlyIdr = Math.round(monthlyUsd * usdIdrRate);
   const yearlyUsd = monthlyUsd * 12;
-  const sliderPct = Math.min(100, Math.max(0, ((monthlyLots - 1) / (500 - 1)) * 100));
+  const sliderPct = Math.min(100, Math.max(0, ((monthlyLots - 1) / (200 - 1)) * 100));
 
   return (
     <section
@@ -226,7 +238,7 @@ export function RebateSimulatorSection({
                 id="jfx-lot-slider"
                 type="range"
                 min={1}
-                max={500}
+                max={200}
                 step={1}
                 value={monthlyLots}
                 onChange={(e) => setMonthlyLots(Number(e.target.value))}
@@ -238,7 +250,7 @@ export function RebateSimulatorSection({
 
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-1.5">
-                  {[10, 50, 150, 300, 500].map((preset) => (
+                  {[5, 15, 30, 75, 150].map((preset) => (
                     <button
                       key={preset}
                       type="button"
@@ -254,7 +266,7 @@ export function RebateSimulatorSection({
                   ))}
                 </div>
                 <span className="text-[11px] text-slate-400">
-                  Skala 1 – 500 lot standar
+                  Skala 1 – 200 lot standar
                 </span>
               </div>
             </div>
@@ -268,10 +280,7 @@ export function RebateSimulatorSection({
                 </strong>
               </span>
               <span className="font-mono-num">
-                {activeAccount?.rebateModel === 'fixed_per_lot'
-                  ? `Fixed $${Number(activeAccount.rebateRate).toFixed(2)}/lot`
-                  : `${Number(activeAccount?.rebateRate || 75).toFixed(0)}% Cashback Rebate`}{' '}
-                · Min. {activeAccount?.minDeposit || '$10'}
+                Estimasi ~${perLotUsd.toFixed(2)} / lot · Min. {activeAccount?.minDeposit || '$10'}
               </span>
             </div>
           </div>
@@ -288,7 +297,7 @@ export function RebateSimulatorSection({
 
             <div className="relative space-y-4">
               <div className="flex items-center justify-between text-xs text-slate-400">
-                <span>Estimasi Cashback Bulanan</span>
+                <span>Estimasi Cashback Bulanan (Maks. 50%)</span>
                 <span className="font-mono-num text-[#E5B95C]">
                   ~${perLotUsd.toFixed(2)} / lot
                 </span>
@@ -389,12 +398,14 @@ export function BrokerBentoSection({
             const types = broker.accountTypes || [];
             const activeTypeId = selectedTabs[broker.code] ?? types[0]?.id;
             const activeType = types.find((t) => t.id === activeTypeId) || types[0];
-            const maxShare = types.reduce((acc, t) => {
-              if (t.rebateModel === 'commission_percentage') {
-                return Math.max(acc, Number(t.rebateRate || 0));
-              }
-              return acc;
-            }, 0);
+            const estRange = types.reduce(
+              (acc, t) => {
+                const v = estimatePerLotUsd(broker.code, t);
+                return { min: Math.min(acc.min, v), max: Math.max(acc.max, v) };
+              },
+              { min: 99, max: 0 }
+            );
+            const activePerLot = estimatePerLotUsd(broker.code, activeType);
             const referralTarget = broker.ibLink || broker.officialUrl;
             const isCopied = copiedCode === broker.code;
 
@@ -408,13 +419,11 @@ export function BrokerBentoSection({
                   <div className="flex items-start justify-between gap-4">
                     <BrokerLogo code={broker.code} />
                     <div className="text-right shrink-0">
-                      <div className="text-[11px] text-slate-400">Tingkat Cashback</div>
+                      <div className="text-[11px] text-slate-400">Maks. 50% Rebate</div>
                       <div className="font-mono-num text-xs sm:text-sm font-bold text-[#E5B95C] mt-0.5">
-                        {maxShare > 0
-                          ? `Hingga ${maxShare.toFixed(0)}% Cashback`
-                          : activeType
-                          ? `$${Number(activeType.rebateRate).toFixed(2)} / lot`
-                          : 'Rebate Terverifikasi'}
+                        {estRange.max > 0
+                          ? `~$${estRange.min.toFixed(2)} – $${estRange.max.toFixed(2)} / lot`
+                          : 'Maks. 50% Terverifikasi'}
                       </div>
                     </div>
                   </div>
@@ -451,11 +460,9 @@ export function BrokerBentoSection({
                       {activeType && (
                         <div className="grid grid-cols-3 gap-3 rounded-xl bg-[#131722] border border-white/[0.07] p-3.5 text-xs">
                           <div>
-                            <div className="text-slate-400">Cashback</div>
+                            <div className="text-slate-400">Est. Cashback</div>
                             <div className="font-mono-num font-bold text-[#F9ECC4] mt-1">
-                              {activeType.rebateModel === 'commission_percentage'
-                                ? `${Number(activeType.rebateRate).toFixed(0)}% Rebate`
-                                : `$${Number(activeType.rebateRate).toFixed(2)}/lot`}
+                              ~${activePerLot.toFixed(2)}/lot
                             </div>
                           </div>
                           <div>

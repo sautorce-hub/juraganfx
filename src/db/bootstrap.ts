@@ -1484,7 +1484,7 @@ export async function bootstrapDatabase(): Promise<void> {
           minDeposit: '$10',
           spreadInfo: 'From 0.2 pips',
           commissionInfo: 'No commission',
-          rebateRate: '75.000000',
+          rebateRate: '50.000000',
           rebateModel: 'commission_percentage',
         },
         {
@@ -1494,7 +1494,7 @@ export async function bootstrapDatabase(): Promise<void> {
           minDeposit: '$500',
           spreadInfo: 'From 0.0 pips',
           commissionInfo: 'Up to $3.50 / side',
-          rebateRate: '70.000000',
+          rebateRate: '45.000000',
           rebateModel: 'commission_percentage',
         },
         {
@@ -1504,7 +1504,7 @@ export async function bootstrapDatabase(): Promise<void> {
           minDeposit: '$500',
           spreadInfo: 'From 0.0 pips',
           commissionInfo: 'From $0.20 / side',
-          rebateRate: '70.000000',
+          rebateRate: '45.000000',
           rebateModel: 'commission_percentage',
         },
       ])
@@ -1520,7 +1520,7 @@ export async function bootstrapDatabase(): Promise<void> {
           minDeposit: '$0',
           spreadInfo: 'From 1.2 pips',
           commissionInfo: 'No commission',
-          rebateRate: '75.000000',
+          rebateRate: '50.000000',
           rebateModel: 'commission_percentage',
         },
         {
@@ -1530,7 +1530,7 @@ export async function bootstrapDatabase(): Promise<void> {
           minDeposit: '$100',
           spreadInfo: 'From 0.5 pips',
           commissionInfo: 'No commission',
-          rebateRate: '70.000000',
+          rebateRate: '45.000000',
           rebateModel: 'commission_percentage',
         },
         {
@@ -1540,7 +1540,7 @@ export async function bootstrapDatabase(): Promise<void> {
           minDeposit: '$0',
           spreadInfo: 'From 0.0 pips',
           commissionInfo: '$3 / lot / side',
-          rebateRate: '65.000000',
+          rebateRate: '40.000000',
           rebateModel: 'commission_percentage',
         },
       ])
@@ -1551,7 +1551,7 @@ export async function bootstrapDatabase(): Promise<void> {
         brokerId: exness.id,
         accountTypeId: exStd.id,
         model: 'commission_percentage',
-        rateValue: '75.000000',
+        rateValue: '45.000000',
         version: 1,
         isActive: true,
       },
@@ -1559,7 +1559,7 @@ export async function bootstrapDatabase(): Promise<void> {
         brokerId: hfm.id,
         accountTypeId: hfmPrem.id,
         model: 'commission_percentage',
-        rateValue: '75.000000',
+        rateValue: '45.000000',
         version: 1,
         isActive: true,
       },
@@ -1611,6 +1611,21 @@ export async function bootstrapDatabase(): Promise<void> {
         .where(eq(brokers.code, 'hfm'));
     }
   }
+
+  // Enforce global maximum 50% rebate cap across existing percentage-based account types and rules
+  await executeRawSql(`
+    UPDATE broker_account_types
+    SET rebate_rate = CASE
+      WHEN rebate_rate >= 75 THEN 50.000000
+      WHEN rebate_rate >= 70 THEN 45.000000
+      ELSE 40.000000
+    END
+    WHERE rebate_model = 'commission_percentage' AND rebate_rate > 50;
+
+    UPDATE cashback_rules
+    SET rate_value = 45.000000
+    WHERE model = 'commission_percentage' AND rate_value > 50;
+  `);
 
   // Broker integration statuses reflecting actual environment configuration
   await db

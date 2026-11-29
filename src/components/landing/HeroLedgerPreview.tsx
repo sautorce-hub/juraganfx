@@ -25,9 +25,9 @@ const SIMULATED_LEDGER_FLOW: SimulatedLedgerItem[] = [
   {
     id: 'sim-1',
     symbol: 'XAU/USD',
-    broker: 'Exness Raw Spread',
-    lots: '2.50 Lot',
-    cashbackUsd: 18.75,
+    broker: 'Exness Standard',
+    lots: '0.50 Lot',
+    cashbackUsd: 1.25,
     channel: 'Kredit Instan IDR',
     timeLabel: 'T+0 Ledger',
   },
@@ -35,17 +35,17 @@ const SIMULATED_LEDGER_FLOW: SimulatedLedgerItem[] = [
     id: 'sim-2',
     symbol: 'EUR/USD',
     broker: 'HFM Pro',
-    lots: '4.00 Lot',
-    cashbackUsd: 24.0,
+    lots: '1.20 Lot',
+    cashbackUsd: 2.1,
     channel: 'USDT TRC20 Siap',
     timeLabel: 'Terverifikasi',
   },
   {
     id: 'sim-3',
     symbol: 'XAU/USD',
-    broker: 'Exness Standard',
-    lots: '1.50 Lot',
-    cashbackUsd: 15.0,
+    broker: 'Exness Raw Spread',
+    lots: '0.80 Lot',
+    cashbackUsd: 1.2,
     channel: 'Transfer Bank BCA',
     timeLabel: 'T+0 Ledger',
   },
@@ -166,7 +166,7 @@ export function HeroLedgerPreview({
             <div>
               <div className="text-slate-400">Cashback Rebate</div>
               <div className="font-mono-num text-sm sm:text-base font-bold text-[#F9ECC4] mt-0.5">
-                {previewTier === 'diamond' ? 'Hingga 75%' : 'Hingga 65%'}
+                {previewTier === 'diamond' ? 'Maks. 50%' : 'Hingga 45%'}
               </div>
             </div>
             <div>

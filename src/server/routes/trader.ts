@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { Router } from 'express';
+import rateLimit from 'express-rate-limit';
 import { and, desc, eq, gte, ilike, isNull, lte, or, sql } from 'drizzle-orm';
 import QRCode from 'qrcode';
 import { z } from 'zod';
@@ -51,7 +52,8 @@ import {
   getMarketChartHistory,
   getMarketOverviewQuotes,
 } from '../services/marketData.ts';
-import { getStoredCandles, SupportedTimeframe } from '../services/ohlcvProvider.ts';
+import { runPublicChatbotTurn } from '../services/aiAnalysis.ts';
+import { fetchCandlesFromProvider, getStoredCandles, SupportedTimeframe } from '../services/ohlcvProvider.ts';
 import { getSignalPerformanceMetrics } from '../services/signalMonitor.ts';
 import { dispatchTelegramNotification } from '../services/telegram.ts';
 import { parseDec, formatDec } from '../utils/decimal.ts';
@@ -61,6 +63,15 @@ export const traderRouter = Router();
 traderRouter.use(vipIntelligenceRouter);
 
 let publicTickerCache: { fetchedAt: number; payload: unknown } | null = null;
+const publicXauChartCache = new Map<string, { fetchedAt: number; payload: unknown }>();
+
+const publicChatLimiter = rateLimit({
+  windowMs: 10 * 60 * 1000,
+  max: 25,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Terlalu banyak permintaan chat AI. Silakan coba lagi dalam beberapa menit.' },
+});
 
 // Public non-sensitive landing & catalog endpoint
 traderRouter.get('/public/landing', async (_req, res, next) => {
@@ -133,12 +144,12 @@ traderRouter.get('/public/landing', async (_req, res, next) => {
 
 traderRouter.get('/public/ticker', async (_req, res) => {
   try {
-    if (publicTickerCache && Date.now() - publicTickerCache.fetchedAt < 60_000) {
+    if (publicTickerCache && Date.now() - publicTickerCache.fetchedAt < 15_000) {
       return res.json(publicTickerCache.payload);
     }
     const overview = await Promise.race([
       getMarketOverviewQuotes(),
-      new Promise<null>((resolve) => setTimeout(() => resolve(null), 2800)),
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), 3500)),
     ]);
     if (!overview) {
       return res.json({ quotes: [], providerConfigured: false });
@@ -151,6 +162,113 @@ traderRouter.get('/public/ticker', async (_req, res) => {
     return res.json(payload);
   } catch {
     return res.json({ quotes: [], providerConfigured: false });
+  }
+});
+
+const ALLOWED_TIMEFRAMES: SupportedTimeframe[] = ['M5', 'M15', 'M30', 'H1', 'H4', 'D1'];
+
+traderRouter.get('/public/xau-chart', async (req, res) => {
+  try {
+    const rawTf = typeof req.query.timeframe === 'string' ? req.query.timeframe.toUpperCase() : 'M15';
+    const timeframe: SupportedTimeframe = ALLOWED_TIMEFRAMES.includes(rawTf as SupportedTimeframe)
+      ? (rawTf as SupportedTimeframe)
+      : 'M15';
+
+    const cached = publicXauChartCache.get(timeframe);
+    if (cached && Date.now() - cached.fetchedAt < 8_000) {
+      return res.json(cached.payload);
+    }
+
+    const [candleRes, spotRes] = await Promise.all([
+      fetchCandlesFromProvider('XAU/USD', timeframe, 120),
+      fetch('https://api.binance.com/api/v3/ticker/24hr?symbol=PAXGUSDT', {
+        signal: AbortSignal.timeout(4500),
+      })
+        .then(async (r) => (r.ok ? ((await r.json()) as Record<string, string>) : null))
+        .catch(() => null),
+    ]);
+
+    const bars = candleRes.bars || [];
+    const lastBar = bars[bars.length - 1];
+    const price = spotRes?.lastPrice
+      ? Number(spotRes.lastPrice).toFixed(2)
+      : lastBar
+      ? lastBar.close.toFixed(2)
+      : null;
+
+    const payload = {
+      symbol: 'XAU/USD',
+      timeframe,
+      available: candleRes.available && bars.length > 0,
+      source: candleRes.source,
+      reason: candleRes.reason,
+      price,
+      changePct24h: spotRes?.priceChangePercent ? Number(spotRes.priceChangePercent).toFixed(2) : null,
+      high24h: spotRes?.highPrice ? Number(spotRes.highPrice).toFixed(2) : null,
+      low24h: spotRes?.lowPrice ? Number(spotRes.lowPrice).toFixed(2) : null,
+      updatedAt: new Date().toISOString(),
+      candles: bars.map((b) => ({
+        time: b.time,
+        open: b.open,
+        high: b.high,
+        low: b.low,
+        close: b.close,
+      })),
+    };
+
+    if (payload.available) {
+      publicXauChartCache.set(timeframe, { fetchedAt: Date.now(), payload });
+    }
+    return res.json(payload);
+  } catch (err) {
+    return res.json({
+      symbol: 'XAU/USD',
+      timeframe: 'M15',
+      available: false,
+      source: 'unavailable',
+      reason: err instanceof Error ? err.message : 'Gagal memuat chart XAU/USD real-time',
+      price: null,
+      changePct24h: null,
+      high24h: null,
+      low24h: null,
+      updatedAt: new Date().toISOString(),
+      candles: [],
+    });
+  }
+});
+
+const publicChatSchema = z.object({
+  messages: z
+    .array(
+      z.object({
+        role: z.enum(['user', 'assistant']),
+        content: z.string().trim().min(1).max(1000),
+      })
+    )
+    .min(1)
+    .max(12),
+});
+
+traderRouter.post('/public/chat', publicChatLimiter, async (req, res, next) => {
+  try {
+    const { messages } = publicChatSchema.parse(req.body);
+    const [rateInfo, ticker] = await Promise.all([
+      getLatestUsdToIdrRate().catch(() => null),
+      publicTickerCache && Date.now() - publicTickerCache.fetchedAt < 60_000
+        ? Promise.resolve(publicTickerCache.payload as { quotes?: Array<{ symbol: string; price: string | null }> })
+        : Promise.resolve(null),
+    ]);
+    const xauPrice = ticker?.quotes?.find((q) => q.symbol === 'XAU/USD')?.price ?? null;
+    const out = await runPublicChatbotTurn({
+      messages,
+      liveContext: {
+        xauPrice,
+        usdIdrRate: rateInfo?.rate ?? null,
+      },
+    });
+    res.json(out);
+  } catch (err) {
+    next(err);
   }
 });
 

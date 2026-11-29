@@ -76,7 +76,7 @@ function estimatePerLotUsd(brokerCode: string, acct: LandingBrokerAccountType | 
 }
 
 function extractReferralDisplay(url: string, brokerCode: string): string {
-  if (!url) return `IB-${brokerCode.toUpperCase()}-JFX`;
+  if (!url) return `PARTNER-${brokerCode.toUpperCase()}-JFX`;
   try {
     const parsed = new URL(url);
     const tail = parsed.pathname.replace(/^\/+|\/+$/g, '');
@@ -166,13 +166,13 @@ export function RebateSimulatorSection({
                           setSelectedBrokerCode(b.code);
                           setSelectedAcctId(b.accountTypes[0]?.id ?? null);
                         }}
-                        className={`min-h-[40px] px-3 py-2 rounded-lg text-xs font-semibold transition-all whitespace-nowrap ${
+                        className={`min-h-[42px] px-3 py-2 rounded-lg flex items-center justify-center transition-all whitespace-nowrap ${
                           active
-                            ? 'bg-[#1D2332] text-[#F9ECC4] border border-[#E5B95C]/45 shadow-sm'
-                            : 'text-slate-400 hover:text-white border border-transparent'
+                            ? 'bg-[#1D2332] border border-[#E5B95C]/45 shadow-sm'
+                            : 'opacity-70 hover:opacity-100 border border-transparent'
                         }`}
                       >
-                        {b.name}
+                        <BrokerLogo code={b.code} compact className="h-6" />
                       </button>
                     );
                   })}
@@ -270,7 +270,7 @@ export function RebateSimulatorSection({
               <span className="font-mono-num">
                 {activeAccount?.rebateModel === 'fixed_per_lot'
                   ? `Fixed $${Number(activeAccount.rebateRate).toFixed(2)}/lot`
-                  : `${Number(activeAccount?.rebateRate || 75).toFixed(0)}% Bagi Hasil IB`}{' '}
+                  : `${Number(activeAccount?.rebateRate || 75).toFixed(0)}% Cashback Rebate`}{' '}
                 · Min. {activeAccount?.minDeposit || '$10'}
               </span>
             </div>
@@ -408,10 +408,10 @@ export function BrokerBentoSection({
                   <div className="flex items-start justify-between gap-4">
                     <BrokerLogo code={broker.code} />
                     <div className="text-right shrink-0">
-                      <div className="text-[11px] text-slate-400">Tier Komisi Mitra</div>
+                      <div className="text-[11px] text-slate-400">Tingkat Cashback</div>
                       <div className="font-mono-num text-xs sm:text-sm font-bold text-[#E5B95C] mt-0.5">
                         {maxShare > 0
-                          ? `Hingga ${maxShare.toFixed(0)}% Komisi IB`
+                          ? `Hingga ${maxShare.toFixed(0)}% Cashback`
                           : activeType
                           ? `$${Number(activeType.rebateRate).toFixed(2)} / lot`
                           : 'Rebate Terverifikasi'}
@@ -451,10 +451,10 @@ export function BrokerBentoSection({
                       {activeType && (
                         <div className="grid grid-cols-3 gap-3 rounded-xl bg-[#131722] border border-white/[0.07] p-3.5 text-xs">
                           <div>
-                            <div className="text-slate-400">Rebate IB</div>
+                            <div className="text-slate-400">Cashback</div>
                             <div className="font-mono-num font-bold text-[#F9ECC4] mt-1">
                               {activeType.rebateModel === 'commission_percentage'
-                                ? `${Number(activeType.rebateRate).toFixed(0)}% Komisi`
+                                ? `${Number(activeType.rebateRate).toFixed(0)}% Rebate`
                                 : `$${Number(activeType.rebateRate).toFixed(2)}/lot`}
                             </div>
                           </div>
@@ -475,11 +475,11 @@ export function BrokerBentoSection({
                     </div>
                   )}
 
-                  {/* Direct Copy Referral IB Link Box */}
+                  {/* Direct Copy Partner Link Box */}
                   <div className="flex items-center justify-between gap-3 rounded-xl bg-[#07080B] border border-white/[0.07] px-3.5 py-2.5">
                     <div className="min-w-0">
                       <div className="text-[10px] text-slate-400">
-                        Link / Kode Referral IB Resmi
+                        Link / Kode Referral Resmi
                       </div>
                       <div className="font-mono-num text-xs text-slate-200 truncate mt-0.5">
                         {extractReferralDisplay(referralTarget, broker.code)}

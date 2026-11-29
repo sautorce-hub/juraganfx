@@ -46,7 +46,7 @@ export const DICTIONARY = {
     linkAccount: 'Tautkan Akun',
     noData: 'Belum ada data transaksi.',
     riskDisclaimer:
-      'Peringatan Risiko: Trading Forex dan CFD dengan leverage memiliki risiko kerugian tinggi. Juragan FX adalah Introducing Broker (IB), bukan broker eksekusi, dan tidak menerima deposit dana trading maupun menjanjikan keuntungan pasti.',
+      'Peringatan Risiko: Trading Forex dan CFD dengan leverage memiliki risiko kerugian tinggi. Juragan FX adalah platform mitra resmi, bukan broker eksekusi, dan tidak menerima deposit dana trading maupun menjanjikan keuntungan pasti.',
   },
   en: {
     brandTagline: 'Trade Smart. Earn More.',
@@ -92,7 +92,7 @@ export const DICTIONARY = {
     linkAccount: 'Link Account',
     noData: 'No records available yet.',
     riskDisclaimer:
-      'Risk Disclosure: Trading leveraged Forex and CFDs carries high risk of loss. Juragan FX operates solely as an Introducing Broker (IB), not an executing broker, and never accepts trading deposits or guarantees returns.',
+      'Risk Disclosure: Trading leveraged Forex and CFDs carries high risk of loss. Juragan FX operates solely as an independent partner platform, not an executing broker, and never accepts trading deposits or guarantees returns.',
   },
 } as const;
 

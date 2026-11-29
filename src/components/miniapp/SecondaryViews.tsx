@@ -1251,7 +1251,7 @@ export function ProfileTab({
           {lang === 'id' ? 'Kepatuhan & Privasi' : 'Compliance & Privacy'}
         </div>
         <p className="text-[#94A3B8] leading-relaxed">
-          Juragan FX adalah platform Introducing Broker (IB) independen untuk Exness dan HFM, bukan broker eksekusi, dan tidak menerima deposit dana trading.
+          Juragan FX adalah platform mitra resmi independen untuk Exness dan HFM, bukan broker eksekusi, dan tidak menerima deposit dana trading.
         </p>
         <button
           onClick={requestDeletion}

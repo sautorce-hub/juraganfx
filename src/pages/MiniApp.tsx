@@ -621,7 +621,7 @@ export function MiniApp({ onExitToLanding }: { onExitToLanding: () => void }) {
             <h2 className="text-sm font-bold text-[#F8FAFC]">{t.terms}</h2>
             <p>{t.riskDisclaimer}</p>
             <p>
-              Cashback rebates apply strictly to confirmed IB commissions on trading accounts verified under the Juragan FX partner network. Withdrawals require verified payout account ownership and comply with AML screening.
+              Cashback rebates apply strictly to confirmed partner commissions on trading accounts verified under the Juragan FX partner network. Withdrawals require verified payout account ownership and comply with AML screening.
             </p>
           </div>
         )}

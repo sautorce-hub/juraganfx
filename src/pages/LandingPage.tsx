@@ -52,7 +52,7 @@ interface LandingData {
 const FAQS = [
   {
     q: 'Apa itu Juragan FX?',
-    a: 'Juragan FX adalah platform Introducing Broker (IB) multi-broker untuk Exness dan HFM. Kami membantu trader melacak rebate cashback terverifikasi, menghitung risiko posisi, memantau jadwal ekonomi, mengakses sinyal kuantitatif, dan menarik cashback secara transparan.',
+    a: 'Juragan FX adalah platform mitra multi-broker untuk Exness dan HFM. Kami membantu trader melacak rebate cashback terverifikasi, menghitung risiko posisi, memantau jadwal ekonomi, mengakses sinyal kuantitatif, dan menarik cashback secara transparan.',
   },
   {
     q: 'Apakah Juragan FX menerima deposit dana trading?',
@@ -60,11 +60,11 @@ const FAQS = [
   },
   {
     q: 'Bagaimana cashback dihitung dan dicairkan?',
-    a: 'Setelah akun trading MT4/MT5 Anda terverifikasi berada di jaringan mitra Juragan FX, setiap komisi IB yang terkonfirmasi dari broker dihitung sesuai aturan cashback dan dicatat dalam ledger dompet yang dapat ditarik ke bank lokal Indonesia, e-wallet, PayPal, atau USDT.',
+    a: 'Setelah akun trading MT4/MT5 Anda terverifikasi berada di jaringan mitra Juragan FX, setiap pembagian komisi mitra yang terkonfirmasi dari broker dihitung sesuai aturan cashback dan dicatat dalam ledger dompet yang dapat ditarik ke bank lokal Indonesia, e-wallet, PayPal, atau USDT.',
   },
   {
     q: 'Apakah spread atau komisi trading saya bertambah?',
-    a: 'Tidak ada markup tersembunyi dari Juragan FX. Rebate berasal dari pembagian komisi kemitraan standar yang dibayarkan broker kepada Introducing Broker.',
+    a: 'Tidak ada markup tersembunyi dari Juragan FX. Rebate berasal dari pembagian komisi kemitraan standar yang dibayarkan broker kepada mitra resmi.',
   },
 ];
 
@@ -307,7 +307,7 @@ export function LandingPage({
             <div className="lg:col-span-6 space-y-6">
               <div className="space-y-4">
                 <p className="text-xs font-medium tracking-wide text-[#E5B95C]">
-                  Exness · HFM Introducing Broker Desk
+                  Exness · HFM Official Partner Desk
                 </p>
 
                 <h1
@@ -365,11 +365,11 @@ export function LandingPage({
               {/* Count-Up Proof Metrics Strip */}
               <div className="pt-6 border-t border-white/[0.07] grid grid-cols-3 gap-4 sm:gap-6">
                 <div>
-                  <div className="text-[11px] text-slate-400">Bagi Hasil IB</div>
+                  <div className="text-[11px] text-slate-400">Cashback Rebate</div>
                   <div className="text-lg sm:text-xl font-bold text-[#F9ECC4] mt-1">
                     <CountUpNumber target={75} suffix="%" />
                   </div>
-                  <div className="text-[11px] text-slate-500 mt-0.5">Hingga 75% Komisi</div>
+                  <div className="text-[11px] text-slate-500 mt-0.5">Hingga 75% Rebate</div>
                 </div>
 
                 <div>
@@ -484,7 +484,7 @@ export function LandingPage({
                 <span className="text-[11px] text-slate-400">Non-Custodial</span>
               </div>
               <h3 className="text-base sm:text-lg font-semibold text-[#F8FAFC]">
-                02. Verifikasi IB Tanpa Kata Sandi
+                02. Verifikasi Akun Tanpa Kata Sandi
               </h3>
               <p className="text-xs sm:text-sm text-slate-400 leading-relaxed">
                 Kami hanya memverifikasi nomor akun MT4/MT5 melalui jaringan partner resmi Exness dan HFM—tidak pernah meminta kata sandi trading maupun investor, dan tidak pernah menyimpan dana deposit trading Anda.
@@ -661,7 +661,7 @@ export function LandingPage({
             <ShieldCheck className="w-4 h-4 text-[#E5B95C] shrink-0 mt-0.5" />
             <div>
               <strong className="text-[#F8FAFC]">Pengungkapan Risiko & Kepatuhan:</strong>{' '}
-              Perdagangan Forex dan CFD dengan margin memiliki tingkat risiko tinggi dan mungkin tidak sesuai untuk semua investor. Juragan FX bertindak semata-mata sebagai platform Introducing Broker (IB) independen, bukan broker eksekusi, tidak menerima deposit dana trading, dan tidak menjanjikan keuntungan atau akurasi sinyal. Pastikan layanan broker tersedia secara legal di yurisdiksi Anda sebelum mendaftar.
+              Perdagangan Forex dan CFD dengan margin memiliki tingkat risiko tinggi dan mungkin tidak sesuai untuk semua investor. Juragan FX bertindak semata-mata sebagai platform mitra resmi independen, bukan broker eksekusi, tidak menerima deposit dana trading, dan tidak menjanjikan keuntungan atau akurasi sinyal. Pastikan layanan broker tersedia secara legal di yurisdiksi Anda sebelum mendaftar.
             </div>
           </div>
 
@@ -720,7 +720,7 @@ export function LandingPage({
               {legalModal === 'privacy' &&
                 'Juragan FX stores your Telegram ID, profile metadata, linked trading account numbers, and payout details strictly for partner rebate verification, financial ledger accounting, and withdrawal compliance. We never request or store MT4/MT5 trading passwords.'}
               {legalModal === 'terms' &&
-                'Cashback rebates are calculated exclusively from verified Introducing Broker commissions received from partner brokers on eligible verified accounts. Self-referral, multi-account abuse, or wash trading will void eligibility. Withdrawals are subject to AML/compliance review.'}
+                'Cashback rebates are calculated exclusively from verified partner commissions received from partner brokers on eligible verified accounts. Self-referral, multi-account abuse, or wash trading will void eligibility. Withdrawals are subject to AML/compliance review.'}
             </p>
             <button
               type="button"

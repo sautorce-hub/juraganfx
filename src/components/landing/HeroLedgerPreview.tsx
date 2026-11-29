@@ -164,7 +164,7 @@ export function HeroLedgerPreview({
 
           <div className="mt-5 pt-4 border-t border-white/10 grid grid-cols-3 gap-3 text-xs">
             <div>
-              <div className="text-slate-400">Bagi Hasil IB</div>
+              <div className="text-slate-400">Cashback Rebate</div>
               <div className="font-mono-num text-sm sm:text-base font-bold text-[#F9ECC4] mt-0.5">
                 {previewTier === 'diamond' ? 'Hingga 75%' : 'Hingga 65%'}
               </div>

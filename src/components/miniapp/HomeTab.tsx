@@ -376,8 +376,8 @@ export function HomeTab({
           <div className="py-8 text-center space-y-2">
             <p className="text-xs text-[#94A3B8]">
               {lang === 'id'
-                ? 'Grafik akan terisi otomatis setelah akun trading Anda terverifikasi dan komisi IB masuk.'
-                : 'Chart populates automatically once verified trading accounts earn confirmed IB commissions.'}
+                ? 'Grafik akan terisi otomatis setelah akun trading Anda terverifikasi dan komisi mitra masuk.'
+                : 'Chart populates automatically once verified trading accounts earn confirmed partner commissions.'}
             </p>
             <button
               onClick={() => onNavigate('accounts')}

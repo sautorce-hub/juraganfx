@@ -58,32 +58,92 @@ export function JfxLogo({ size = 36 }: { size?: number }) {
   );
 }
 
-export function BrokerLogo({ code, className = 'h-8' }: { code: string; className?: string }) {
-  if (code === 'exness') {
+export function BrokerLogo({
+  code,
+  className = 'h-9',
+  compact = false,
+}: {
+  code: string;
+  className?: string;
+  compact?: boolean;
+}) {
+  const norm = code.toLowerCase();
+  if (norm === 'exness') {
     return (
-      <div className={`inline-flex items-center gap-2 ${className}`}>
-        <svg width="28" height="28" viewBox="0 0 32 32" fill="none" aria-hidden="true">
-          <rect width="32" height="32" rx="8" fill="#FFDE02" />
-          <path d="M9 11H23L17.5 16L23 21H9L14.5 16L9 11Z" fill="#111827" />
+      <div className={`inline-flex items-center gap-2.5 ${className}`} aria-label="Exness">
+        <svg
+          width={compact ? 24 : 34}
+          height={compact ? 24 : 34}
+          viewBox="0 0 36 36"
+          fill="none"
+          xmlns="http://www.w3.org/2000/svg"
+          aria-hidden="true"
+          className="shrink-0"
+        >
+          <rect width="36" height="36" rx="8" fill="#FFDE02" />
+          {/* Geometric EXO 'ex' monogram */}
+          <path
+            d="M16.2 17.8H8.2M8.2 17.8C8.2 14.3 10.1 12.2 12.4 12.2C14.7 12.2 16.3 14.1 16.3 17.4V17.8M8.2 17.8C8.2 21.4 10.1 23.6 12.6 23.6C14.2 23.6 15.4 22.8 16.1 21.8"
+            stroke="#0A0A0A"
+            strokeWidth="2.7"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+          <path
+            d="M19.6 12.5L27.8 23.5M27.8 12.5L19.6 23.5"
+            stroke="#0A0A0A"
+            strokeWidth="2.8"
+            strokeLinecap="round"
+          />
         </svg>
-        <span className="font-bold tracking-tight text-[#F8FAFC] text-base">exness</span>
+        <span
+          className={`font-extrabold tracking-[-0.03em] text-[#FFFFFF] leading-none ${
+            compact ? 'text-sm' : 'text-[19px]'
+          }`}
+        >
+          exness
+        </span>
       </div>
     );
   }
-  if (code === 'hfm') {
+
+  if (norm === 'hfm') {
     return (
-      <div className={`inline-flex items-center gap-2 ${className}`}>
-        <svg width="28" height="28" viewBox="0 0 32 32" fill="none" aria-hidden="true">
-          <rect width="32" height="32" rx="8" fill="#DC2626" />
-          <path d="M8 9V23M8 16H16M16 9V23M20 9H25M20 9V23M20 15.5H24" stroke="#FFFFFF" strokeWidth="2.2" strokeLinecap="round" />
+      <div className={`inline-flex items-center gap-2.5 ${className}`} aria-label="HFM">
+        <svg
+          width={compact ? 24 : 34}
+          height={compact ? 24 : 34}
+          viewBox="0 0 36 36"
+          fill="none"
+          xmlns="http://www.w3.org/2000/svg"
+          aria-hidden="true"
+          className="shrink-0"
+        >
+          {/* HFM Crimson Hexagon Emblem */}
+          <polygon points="18,2 32,10 32,26 18,34 4,26 4,10" fill="#E11D24" />
+          <polygon points="18,2 32,10 32,26 18,34" fill="#C4141B" opacity="0.55" />
+          <path
+            d="M11.2 12V24M11.2 18H17.2M17.2 12V24M20.8 12H25.8M20.8 12V24M20.8 17.6H24.6"
+            stroke="#FFFFFF"
+            strokeWidth="2.35"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
         </svg>
-        <span className="font-bold tracking-tight text-[#F8FAFC] text-base">HFM</span>
+        <span
+          className={`font-extrabold tracking-[0.04em] text-[#FFFFFF] leading-none ${
+            compact ? 'text-sm' : 'text-[19px]'
+          }`}
+        >
+          HFM
+        </span>
       </div>
     );
   }
+
   return (
     <div className={`inline-flex items-center gap-2 ${className}`}>
-      <div className="w-7 h-7 rounded-lg bg-[#D4AF37]/20 border border-[#D4AF37]/40 flex items-center justify-center text-xs font-bold text-[#D4AF37]">
+      <div className="w-7 h-7 rounded-lg bg-[#E5B95C]/20 border border-[#E5B95C]/40 flex items-center justify-center text-xs font-bold text-[#E5B95C]">
         {code.slice(0, 2).toUpperCase()}
       </div>
       <span className="font-semibold text-[#F8FAFC]">{code.toUpperCase()}</span>

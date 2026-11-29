@@ -276,7 +276,7 @@ export function BrokersTab({
             </a>
           ) : (
             <div className="h-11 rounded-xl bg-[#080D15] border border-slate-700 text-[#94A3B8] text-[11px] flex items-center justify-center px-2 text-center">
-              {lang === 'id' ? 'Link IB belum dikonfigurasi admin' : 'IB link pending admin setup'}
+              {lang === 'id' ? 'Link partner belum dikonfigurasi admin' : 'Partner link pending admin setup'}
             </div>
           )}
           <button
@@ -326,7 +326,7 @@ export function BrokersTab({
               </div>
               <div className="text-right font-mono-num font-bold text-[#D4AF37] shrink-0">
                 {t.rebateModel === 'commission_percentage'
-                  ? `${Number(t.rebateRate).toFixed(0)}% IB`
+                  ? `${Number(t.rebateRate).toFixed(0)}% Rebate`
                   : `$${Number(t.rebateRate).toFixed(2)}/lot`}
               </div>
             </div>

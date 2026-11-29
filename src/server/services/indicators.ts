@@ -8,9 +8,24 @@ export interface OhlcvBar {
   isClosed?: boolean;
 }
 
+export interface IndicatorSeriesPoint {
+  time: number;
+  value: number;
+}
+
+export interface IndicatorOverlaySeries {
+  ema20: IndicatorSeriesPoint[];
+  ema50: IndicatorSeriesPoint[];
+  ema200: IndicatorSeriesPoint[];
+  bbUpper: IndicatorSeriesPoint[];
+  bbMiddle: IndicatorSeriesPoint[];
+  bbLower: IndicatorSeriesPoint[];
+}
+
 export interface IndicatorSnapshot {
   lastClose: number;
   prevClose: number;
+  lastCandleTime: number;
   ema9: number | null;
   ema20: number | null;
   ema50: number | null;
@@ -19,12 +34,34 @@ export interface IndicatorSnapshot {
   sma20: number | null;
   sma50: number | null;
   rsi14: number | null;
-  macd: { line: number; signal: number; histogram: number; prevHistogram: number } | null;
+  macd: {
+    line: number;
+    signal: number;
+    histogram: number;
+    prevHistogram: number;
+    crossover: 'bullish' | 'bearish' | 'none';
+  } | null;
   atr14: number | null;
   atrPct: number | null;
-  bollinger: { upper: number; middle: number; lower: number; bandwidthPct: number; prevBandwidthPct: number } | null;
-  adx14: { adx: number; plusDi: number; minusDi: number } | null;
-  stochastic: { k: number; d: number } | null;
+  bollinger: {
+    upper: number;
+    middle: number;
+    lower: number;
+    bandwidthPct: number;
+    prevBandwidthPct: number;
+    percentB: number;
+  } | null;
+  adx14: {
+    adx: number;
+    plusDi: number;
+    minusDi: number;
+    trendStrength: 'strong_trend' | 'moderate_trend' | 'ranging';
+  } | null;
+  stochastic: {
+    k: number;
+    d: number;
+    zone: 'overbought' | 'oversold' | 'neutral';
+  } | null;
   pivots: { p: number; r1: number; r2: number; s1: number; s2: number } | null;
   fibonacci: { high: number; low: number; level382: number; level500: number; level618: number } | null;
   supportLevels: number[];
@@ -39,7 +76,52 @@ export interface IndicatorSnapshot {
   };
   breakout: { bullishBreakout: boolean; bearishBreakout: boolean; rangeHigh: number; rangeLow: number } | null;
   candlestickPatterns: string[];
-  volumeAnalysis: { available: boolean; currentVolume: number | null; avgVolume20: number | null; volumeRatio: number | null };
+  volumeAnalysis: {
+    available: boolean;
+    currentVolume: number | null;
+    avgVolume20: number | null;
+    volumeRatio: number | null;
+    volumeTrend: 'high_spike' | 'above_avg' | 'normal' | 'low' | 'unavailable';
+  };
+  strengthAnalysis: {
+    bullishPct: number;
+    bearishPct: number;
+    dominant: 'bullish' | 'bearish' | 'neutral';
+    trendLabel: string;
+    emaAlignment: string;
+    summary: string;
+  };
+}
+
+function sanitizeOhlcvBars(bars: OhlcvBar[]): OhlcvBar[] {
+  if (!Array.isArray(bars) || bars.length === 0) return [];
+  const map = new Map<number, OhlcvBar>();
+  for (const b of bars) {
+    if (
+      !b ||
+      !Number.isFinite(b.time) ||
+      b.time <= 0 ||
+      !Number.isFinite(b.open) ||
+      !Number.isFinite(b.high) ||
+      !Number.isFinite(b.low) ||
+      !Number.isFinite(b.close) ||
+      b.open <= 0 ||
+      b.high <= 0 ||
+      b.low <= 0 ||
+      b.close <= 0 ||
+      b.high < b.low
+    ) {
+      continue;
+    }
+    map.set(Math.floor(b.time), {
+      ...b,
+      time: Math.floor(b.time),
+      high: Math.max(b.high, b.open, b.close),
+      low: Math.min(b.low, b.open, b.close),
+      volume: b.volume !== null && Number.isFinite(b.volume) && b.volume >= 0 ? b.volume : null,
+    });
+  }
+  return Array.from(map.values()).sort((a, b) => a.time - b.time);
 }
 
 export function calcSma(values: number[], period: number): Array<number | null> {
@@ -82,7 +164,7 @@ export function calcRsi(closes: number[], period = 14): Array<number | null> {
   }
   avgGain /= period;
   avgLoss /= period;
-  out[period] = avgLoss === 0 ? 100 : 100 - 100 / (1 + avgGain / avgLoss);
+  out[period] = avgLoss === 0 ? (avgGain === 0 ? 50 : 100) : 100 - 100 / (1 + avgGain / avgLoss);
 
   for (let i = period + 1; i < closes.length; i++) {
     const diff = closes[i] - closes[i - 1];
@@ -90,7 +172,7 @@ export function calcRsi(closes: number[], period = 14): Array<number | null> {
     const loss = diff < 0 ? Math.abs(diff) : 0;
     avgGain = (avgGain * (period - 1) + gain) / period;
     avgLoss = (avgLoss * (period - 1) + loss) / period;
-    out[i] = avgLoss === 0 ? 100 : 100 - 100 / (1 + avgGain / avgLoss);
+    out[i] = avgLoss === 0 ? (avgGain === 0 ? 50 : 100) : 100 - 100 / (1 + avgGain / avgLoss);
   }
   return out;
 }
@@ -145,7 +227,7 @@ export function calcAtr(bars: OhlcvBar[], period = 14): Array<number | null> {
 
 export function calcBollinger(closes: number[], period = 20, stdDevMult = 2) {
   const sma = calcSma(closes, period);
-  const out: Array<{ upper: number; middle: number; lower: number; bandwidthPct: number } | null> =
+  const out: Array<{ upper: number; middle: number; lower: number; bandwidthPct: number; percentB: number } | null> =
     new Array(closes.length).fill(null);
 
   for (let i = period - 1; i < closes.length; i++) {
@@ -159,7 +241,9 @@ export function calcBollinger(closes: number[], period = 20, stdDevMult = 2) {
     const upper = mid + stdDevMult * sd;
     const lower = mid - stdDevMult * sd;
     const bandwidthPct = mid > 0 ? ((upper - lower) / mid) * 100 : 0;
-    out[i] = { upper, middle: mid, lower, bandwidthPct };
+    const bandWidth = upper - lower;
+    const percentB = bandWidth > 0 ? (closes[i] - lower) / bandWidth : 0.5;
+    out[i] = { upper, middle: mid, lower, bandwidthPct, percentB };
   }
   return out;
 }
@@ -357,8 +441,41 @@ export function analyzeMarketStructure(bars: OhlcvBar[], lookback = 50) {
   };
 }
 
-export function computeIndicatorSnapshot(bars: OhlcvBar[]): IndicatorSnapshot | null {
+export function computeIndicatorSeries(rawBars: OhlcvBar[]): IndicatorOverlaySeries {
+  const bars = sanitizeOhlcvBars(rawBars);
+  const closes = bars.map((b) => b.close);
+  const ema20Arr = calcEma(closes, 20);
+  const ema50Arr = calcEma(closes, 50);
+  const ema200Arr = calcEma(closes, 200);
+  const bbArr = calcBollinger(closes, 20, 2);
+
+  const ema20: IndicatorSeriesPoint[] = [];
+  const ema50: IndicatorSeriesPoint[] = [];
+  const ema200: IndicatorSeriesPoint[] = [];
+  const bbUpper: IndicatorSeriesPoint[] = [];
+  const bbMiddle: IndicatorSeriesPoint[] = [];
+  const bbLower: IndicatorSeriesPoint[] = [];
+
+  for (let i = 0; i < bars.length; i++) {
+    const t = bars[i].time;
+    if (ema20Arr[i] !== null) ema20.push({ time: t, value: ema20Arr[i] as number });
+    if (ema50Arr[i] !== null) ema50.push({ time: t, value: ema50Arr[i] as number });
+    if (ema200Arr[i] !== null) ema200.push({ time: t, value: ema200Arr[i] as number });
+    const bb = bbArr[i];
+    if (bb !== null) {
+      bbUpper.push({ time: t, value: bb.upper });
+      bbMiddle.push({ time: t, value: bb.middle });
+      bbLower.push({ time: t, value: bb.lower });
+    }
+  }
+
+  return { ema20, ema50, ema200, bbUpper, bbMiddle, bbLower };
+}
+
+export function computeIndicatorSnapshot(rawBars: OhlcvBar[]): IndicatorSnapshot | null {
+  const bars = sanitizeOhlcvBars(rawBars);
   if (bars.length < 30) return null;
+
   const closes = bars.map((b) => b.close);
   const lastIdx = bars.length - 1;
   const prevIdx = bars.length - 2;
@@ -377,6 +494,10 @@ export function computeIndicatorSnapshot(bars: OhlcvBar[]): IndicatorSnapshot | 
   const adxArr = calcAdx(bars, 14);
   const stochArr = calcStochastic(bars, 14, 3);
 
+  const ema20 = ema20Arr[lastIdx];
+  const ema50 = ema50Arr[lastIdx];
+  const ema200 = ema200Arr[lastIdx];
+  const rsi14 = rsiArr[lastIdx];
   const atr14 = atrArr[lastIdx];
   const lastClose = closes[lastIdx];
   const atrPct = atr14 !== null && lastClose > 0 ? (atr14 / lastClose) * 100 : null;
@@ -418,32 +539,150 @@ export function computeIndicatorSnapshot(bars: OhlcvBar[]): IndicatorSnapshot | 
   };
 
   const vols = bars.slice(-20).map((b) => b.volume).filter((v): v is number => v !== null && v > 0);
-  const volAvailable = vols.length >= 10 && bars[lastIdx].volume !== null;
+  const volAvailable = vols.length >= 10 && bars[lastIdx].volume !== null && (bars[lastIdx].volume as number) >= 0;
   const avgVol = volAvailable ? vols.reduce((a, b) => a + b, 0) / vols.length : null;
   const curVol = volAvailable ? (bars[lastIdx].volume as number) : null;
+  const volumeRatio = curVol !== null && avgVol && avgVol > 0 ? curVol / avgVol : null;
+  const volumeTrend: IndicatorSnapshot['volumeAnalysis']['volumeTrend'] = !volAvailable || volumeRatio === null
+    ? 'unavailable'
+    : volumeRatio >= 1.5
+    ? 'high_spike'
+    : volumeRatio >= 1.15
+    ? 'above_avg'
+    : volumeRatio < 0.75
+    ? 'low'
+    : 'normal';
 
   const curMacd = macdArr[lastIdx];
   const prevMacd = macdArr[prevIdx];
+  const macdCrossover: 'bullish' | 'bearish' | 'none' =
+    curMacd && prevMacd
+      ? curMacd.histogram > 0 && prevMacd.histogram <= 0
+        ? 'bullish'
+        : curMacd.histogram < 0 && prevMacd.histogram >= 0
+        ? 'bearish'
+        : 'none'
+      : 'none';
+
   const curBb = bbArr[lastIdx];
   const prevBb = bbArr[prevIdx];
+  const curAdx = adxArr[lastIdx];
+  const curStoch = stochArr[lastIdx];
+
+  const adxEnriched: IndicatorSnapshot['adx14'] = curAdx
+    ? {
+        ...curAdx,
+        trendStrength:
+          curAdx.adx >= 25 ? 'strong_trend' : curAdx.adx >= 20 ? 'moderate_trend' : 'ranging',
+      }
+    : null;
+
+  const stochEnriched: IndicatorSnapshot['stochastic'] = curStoch
+    ? {
+        ...curStoch,
+        zone: curStoch.k >= 80 ? 'overbought' : curStoch.k <= 20 ? 'oversold' : 'neutral',
+      }
+    : null;
+
+  // Deterministic Bullish vs Bearish technical votes
+  let bullWeight = 0;
+  let totalWeight = 0;
+
+  if (ema20 !== null && ema50 !== null) {
+    totalWeight += 20;
+    if (lastClose > ema20 && ema20 > ema50) bullWeight += 20;
+    else if (lastClose > ema50) bullWeight += 12;
+    else if (lastClose < ema20 && ema20 < ema50) bullWeight += 0;
+    else bullWeight += 8;
+  }
+  if (ema200 !== null) {
+    totalWeight += 15;
+    if (lastClose > ema200) bullWeight += 15;
+  }
+  if (rsi14 !== null) {
+    totalWeight += 15;
+    if (rsi14 >= 55 && rsi14 < 75) bullWeight += 13;
+    else if (rsi14 > 50) bullWeight += 10;
+    else if (rsi14 <= 45 && rsi14 > 25) bullWeight += 2;
+    else if (rsi14 < 50) bullWeight += 5;
+    else bullWeight += 7.5;
+  }
+  if (curMacd) {
+    totalWeight += 15;
+    if (curMacd.line > curMacd.signal && curMacd.histogram > 0) bullWeight += 15;
+    else if (curMacd.histogram > 0) bullWeight += 10;
+    else if (curMacd.line < curMacd.signal && curMacd.histogram < 0) bullWeight += 0;
+    else bullWeight += 5;
+  }
+  if (curAdx) {
+    totalWeight += 15;
+    if (curAdx.plusDi > curAdx.minusDi) {
+      bullWeight += curAdx.adx >= 20 ? 15 : 10;
+    } else if (curAdx.minusDi > curAdx.plusDi) {
+      bullWeight += curAdx.adx >= 20 ? 0 : 5;
+    } else {
+      bullWeight += 7.5;
+    }
+  }
+  if (curStoch) {
+    totalWeight += 10;
+    if (curStoch.k > curStoch.d && curStoch.k < 80) bullWeight += 8;
+    else if (curStoch.k < curStoch.d && curStoch.k > 20) bullWeight += 2;
+    else bullWeight += 5;
+  }
+  totalWeight += 10;
+  if (structure.trend === 'bullish') bullWeight += 10;
+  else if (structure.trend === 'ranging') bullWeight += 5;
+
+  const bullishPct = totalWeight > 0 ? Math.round((bullWeight / totalWeight) * 100) : 50;
+  const bearishPct = 100 - bullishPct;
+  const dominant: 'bullish' | 'bearish' | 'neutral' =
+    bullishPct >= 58 ? 'bullish' : bearishPct >= 58 ? 'bearish' : 'neutral';
+
+  const emaAlignment =
+    ema20 !== null && ema50 !== null && ema200 !== null
+      ? ema20 > ema50 && ema50 > ema200
+        ? 'Bullish Stack (EMA 20 > 50 > 200)'
+        : ema20 < ema50 && ema50 < ema200
+        ? 'Bearish Stack (EMA 20 < 50 < 200)'
+        : 'Mixed / Transitioning EMA'
+      : ema20 !== null && ema50 !== null
+      ? ema20 > ema50
+        ? 'Short-Term Bullish (EMA 20 > 50)'
+        : 'Short-Term Bearish (EMA 20 < 50)'
+      : 'EMA Warmup';
+
+  const trendLabel =
+    dominant === 'bullish'
+      ? curAdx && curAdx.adx >= 25
+        ? 'Strong Uptrend'
+        : 'Bullish Bias'
+      : dominant === 'bearish'
+      ? curAdx && curAdx.adx >= 25
+        ? 'Strong Downtrend'
+        : 'Bearish Bias'
+      : 'Consolidation / Neutral';
+
+  const summary = `${trendLabel} · ${emaAlignment} · ${structure.structureLabel}`;
 
   return {
     lastClose,
     prevClose: closes[prevIdx],
+    lastCandleTime: bars[lastIdx].time,
     ema9: ema9Arr[lastIdx],
-    ema20: ema20Arr[lastIdx],
-    ema50: ema50Arr[lastIdx],
+    ema20,
+    ema50,
     ema100: ema100Arr[lastIdx],
-    ema200: ema200Arr[lastIdx],
+    ema200,
     sma20: sma20Arr[lastIdx],
     sma50: sma50Arr[lastIdx],
-    rsi14: rsiArr[lastIdx],
-    macd: curMacd && prevMacd ? { ...curMacd, prevHistogram: prevMacd.histogram } : null,
+    rsi14,
+    macd: curMacd && prevMacd ? { ...curMacd, prevHistogram: prevMacd.histogram, crossover: macdCrossover } : null,
     atr14,
     atrPct,
     bollinger: curBb && prevBb ? { ...curBb, prevBandwidthPct: prevBb.bandwidthPct } : null,
-    adx14: adxArr[lastIdx],
-    stochastic: stochArr[lastIdx],
+    adx14: adxEnriched,
+    stochastic: stochEnriched,
     pivots,
     fibonacci,
     supportLevels: structure.supports,
@@ -462,7 +701,16 @@ export function computeIndicatorSnapshot(bars: OhlcvBar[]): IndicatorSnapshot | 
       available: volAvailable,
       currentVolume: curVol,
       avgVolume20: avgVol,
-      volumeRatio: curVol && avgVol ? curVol / avgVol : null,
+      volumeRatio,
+      volumeTrend,
+    },
+    strengthAnalysis: {
+      bullishPct,
+      bearishPct,
+      dominant,
+      trendLabel,
+      emaAlignment,
+      summary,
     },
   };
 }

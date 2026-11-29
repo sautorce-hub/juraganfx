@@ -12,7 +12,7 @@ import { refreshUsdToIdrRate } from './marketData.ts';
 import { runMarketScannerPass } from './marketScanner.ts';
 import { syncAuthorizedEconomicCalendar } from './newsAnalyzer.ts';
 import { syncSupportedInstrumentsCandles } from './ohlcvProvider.ts';
-import { runAutomatedSignalScan } from './signalEngine.ts';
+import { replayRecentHistoricalSignalsIfEmpty, runAutomatedSignalScan } from './signalEngine.ts';
 import { evaluateSignalLifecycleTick } from './signalMonitor.ts';
 import { processNotificationQueue } from './telegram.ts';
 
@@ -147,12 +147,13 @@ export async function runJobByKey(jobKey: string, force = false) {
     }
 
     if (jobKey === 'signal_engine_scan') {
-      const res = await runAutomatedSignalScan();
-      const msg = `Scanned ${res.scannedInstruments} instruments, generated ${res.signalsGenerated} signals, filtered ${res.rejectedReasons.length}.`;
+      const res = await runAutomatedSignalScan({ timeframes: ['H1', 'H4', 'D1'] });
+      await evaluateSignalLifecycleTick();
+      const msg = `Scanned ${res.scannedInstruments} instruments, generated ${res.signalsGenerated}, updated ${res.signalsUpdated}, filtered ${res.rejectedReasons.length}.`;
       await recordJobRun({
         jobKey,
         status: 'success',
-        recordsProcessed: res.signalsGenerated,
+        recordsProcessed: res.signalsGenerated + res.signalsUpdated,
         message: msg,
         startedAt,
         intervalSeconds: job.intervalSeconds,
@@ -175,8 +176,8 @@ export async function runJobByKey(jobKey: string, force = false) {
     }
 
     if (jobKey === 'market_scanner') {
-      const res = await runMarketScannerPass();
-      const msg = `Scanner evaluated ${res.scanned} pairs, stored ${res.opportunitiesDetected} opportunities, triggered ${res.alertsTriggered} alerts.`;
+      const res = await runMarketScannerPass(['M15', 'H1', 'H4', 'D1']);
+      const msg = `Scanner evaluated ${res.scanned} pairs/TFs, stored ${res.opportunitiesDetected} consolidated snapshots, triggered ${res.alertsTriggered} alerts.`;
       await recordJobRun({
         jobKey,
         status: 'success',
@@ -318,12 +319,27 @@ export async function runDueBackgroundJobs() {
   }
 }
 
+export async function warmMarketIntelligenceOnStartup() {
+  if (process.env.NODE_ENV === 'test' || process.env.TEST_USE_MEMORY_DB === 'true') return;
+  try {
+    await syncSupportedInstrumentsCandles();
+    await runMarketScannerPass(['M15', 'H1', 'H4', 'D1']);
+    await replayRecentHistoricalSignalsIfEmpty();
+    await runAutomatedSignalScan({ timeframes: ['H1', 'H4', 'D1'] });
+    await evaluateSignalLifecycleTick();
+  } catch (err) {
+    console.error('Startup market intelligence warmup error:', err);
+  }
+}
+
 export function startBackgroundJobScheduler() {
   if (jobTimer) return;
-  // Run initial check after short delay, then every 60 seconds
+  // Warm market data, scanner matrix, and signal engine cleanly right after boot
   setTimeout(() => {
-    runDueBackgroundJobs().catch((err) => console.error('Background job tick error:', err));
-  }, 3000);
+    warmMarketIntelligenceOnStartup()
+      .then(() => runDueBackgroundJobs())
+      .catch((err) => console.error('Background job tick error:', err));
+  }, 1500);
   jobTimer = setInterval(() => {
     runDueBackgroundJobs().catch((err) => console.error('Background job tick error:', err));
   }, 60_000);

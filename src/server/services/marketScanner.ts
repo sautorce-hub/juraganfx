@@ -3,8 +3,11 @@ import { db } from '../../db/index.ts';
 import { marketAlerts, marketInstruments, marketScannerResults, notifications } from '../../db/schema.ts';
 import { computeIndicatorSnapshot } from './indicators.ts';
 import { getStoredCandles, SupportedTimeframe } from './ohlcvProvider.ts';
+import { analyzeMultiIndicatorSetup } from './signalEngine.ts';
 
-export async function runMarketScannerPass(timeframe: SupportedTimeframe = 'H4'): Promise<{
+export async function runMarketScannerPass(
+  timeframesInput?: SupportedTimeframe | SupportedTimeframe[]
+): Promise<{
   scanned: number;
   opportunitiesDetected: number;
   alertsTriggered: number;
@@ -12,6 +15,12 @@ export async function runMarketScannerPass(timeframe: SupportedTimeframe = 'H4')
   if (process.env.ENABLE_MARKET_SCANNER === 'false') {
     return { scanned: 0, opportunitiesDetected: 0, alertsTriggered: 0 };
   }
+
+  const timeframes: SupportedTimeframe[] = Array.isArray(timeframesInput)
+    ? timeframesInput
+    : timeframesInput
+    ? [timeframesInput]
+    : ['M15', 'H1', 'H4', 'D1'];
 
   const instruments = await db
     .select()
@@ -24,157 +33,219 @@ export async function runMarketScannerPass(timeframe: SupportedTimeframe = 'H4')
   const now = new Date();
 
   for (const inst of instruments) {
-    const { bars } = await getStoredCandles(inst.symbol, timeframe, 120);
-    if (bars.length < 30) continue;
-    scanned++;
+    // Load HTF reference for context
+    const d1Res = await getStoredCandles(inst.symbol, 'D1', 120);
+    const d1Snap = d1Res.bars.length >= 30 ? computeIndicatorSnapshot(d1Res.bars) : null;
+    const h4Res = await getStoredCandles(inst.symbol, 'H4', 120);
+    const h4Snap = h4Res.bars.length >= 30 ? computeIndicatorSnapshot(h4Res.bars) : null;
 
-    const snap = computeIndicatorSnapshot(bars);
-    if (!snap) continue;
+    let latestH4OrAnySnap = h4Snap;
+    let detectedAlertsSetup = false;
+    let firstSummary = '';
 
-    const detected: Array<{
-      setupType: string;
-      direction: 'BULLISH' | 'BEARISH' | 'NEUTRAL';
-      strengthScore: number;
-      summary: string;
-    }> = [];
+    for (const tf of timeframes) {
+      const { bars, source, validation } = await getStoredCandles(inst.symbol, tf, 220);
+      if (bars.length < 30) continue;
 
-    if (snap.ema20 && snap.ema50) {
-      if (snap.ema20 > snap.ema50 && snap.lastClose > snap.ema20 && snap.adx14 && snap.adx14.adx >= 20) {
-        detected.push({
-          setupType: 'trend_alignment',
-          direction: 'BULLISH',
-          strengthScore: Math.min(90, Math.round(55 + snap.adx14.adx)),
-          summary: `${inst.symbol} ${timeframe}: Bullish EMA 20 > EMA 50 trend with ADX ${snap.adx14.adx.toFixed(1)}`,
-        });
-      } else if (snap.ema20 < snap.ema50 && snap.lastClose < snap.ema20 && snap.adx14 && snap.adx14.adx >= 20) {
-        detected.push({
-          setupType: 'trend_alignment',
-          direction: 'BEARISH',
-          strengthScore: Math.min(90, Math.round(55 + snap.adx14.adx)),
-          summary: `${inst.symbol} ${timeframe}: Bearish EMA 20 < EMA 50 trend with ADX ${snap.adx14.adx.toFixed(1)}`,
-        });
+      const snap = computeIndicatorSnapshot(bars);
+      if (!snap) continue;
+      scanned++;
+
+      if (!latestH4OrAnySnap || tf === 'H4') {
+        latestH4OrAnySnap = snap;
       }
-    }
 
-    if (snap.rsi14 !== null) {
-      if (snap.rsi14 >= 70) {
-        detected.push({
-          setupType: 'rsi_overbought',
-          direction: 'BEARISH',
-          strengthScore: Math.min(90, Math.round(snap.rsi14)),
-          summary: `${inst.symbol} ${timeframe}: RSI(14) overbought at ${snap.rsi14.toFixed(1)}`,
-        });
-      } else if (snap.rsi14 <= 30) {
-        detected.push({
-          setupType: 'rsi_oversold',
-          direction: 'BULLISH',
-          strengthScore: Math.min(90, Math.round(100 - snap.rsi14)),
-          summary: `${inst.symbol} ${timeframe}: RSI(14) oversold at ${snap.rsi14.toFixed(1)}`,
-        });
-      }
-    }
+      const htfTrend =
+        tf === 'D1'
+          ? d1Snap?.marketStructure.trend ?? null
+          : tf === 'H4'
+          ? d1Snap?.marketStructure.trend ?? null
+          : h4Snap?.marketStructure.trend ?? d1Snap?.marketStructure.trend ?? null;
 
-    if (snap.breakout?.bullishBreakout) {
-      detected.push({
-        setupType: 'sr_breakout',
-        direction: 'BULLISH',
-        strengthScore: 80,
-        summary: `${inst.symbol} ${timeframe}: Closed breakout above 20-bar high (${snap.breakout.rangeHigh.toFixed(inst.decimals)})`,
-      });
-    } else if (snap.breakout?.bearishBreakout) {
-      detected.push({
-        setupType: 'sr_breakout',
-        direction: 'BEARISH',
-        strengthScore: 80,
-        summary: `${inst.symbol} ${timeframe}: Closed breakdown below 20-bar low (${snap.breakout.rangeLow.toFixed(inst.decimals)})`,
-      });
-    }
-
-    if (snap.bollinger) {
-      if (snap.bollinger.bandwidthPct > snap.bollinger.prevBandwidthPct * 1.12) {
-        detected.push({
-          setupType: 'volatility_expansion',
-          direction: snap.lastClose >= snap.bollinger.middle ? 'BULLISH' : 'BEARISH',
-          strengthScore: 72,
-          summary: `${inst.symbol} ${timeframe}: Bollinger volatility expansion (${snap.bollinger.bandwidthPct.toFixed(2)}% width)`,
-        });
-      } else if (snap.bollinger.bandwidthPct < 0.8) {
-        detected.push({
-          setupType: 'volatility_compression',
-          direction: 'NEUTRAL',
-          strengthScore: 68,
-          summary: `${inst.symbol} ${timeframe}: Bollinger Squeeze compression detected`,
-        });
-      }
-    }
-
-    if (snap.candlestickPatterns.length > 0) {
-      const pStr = snap.candlestickPatterns.join(', ');
-      detected.push({
-        setupType: 'candlestick_pattern',
-        direction: pStr.includes('Bullish') ? 'BULLISH' : pStr.includes('Bearish') ? 'BEARISH' : 'NEUTRAL',
-        strengthScore: 70,
-        summary: `${inst.symbol} ${timeframe}: Detected ${pStr}`,
-      });
-    }
-
-    for (const d of detected) {
-      await db.insert(marketScannerResults).values({
+      const analysis = analyzeMultiIndicatorSetup({
         symbol: inst.symbol,
-        timeframe,
-        setupType: d.setupType,
-        direction: d.direction,
-        strengthScore: d.strengthScore,
-        price: snap.lastClose.toFixed(inst.decimals),
-        summary: d.summary,
-        indicatorsJson: {
-          rsi14: snap.rsi14,
-          ema20: snap.ema20,
-          ema50: snap.ema50,
-          adx: snap.adx14?.adx ?? null,
-          trend: snap.marketStructure.trend,
-        },
-        scannedAt: now,
+        timeframe: tf,
+        bars,
+        snap,
+        htfTrend,
+        decimals: inst.decimals,
+        minRiskReward: 1.5,
+        isStale: validation.isStale,
+        now,
       });
+
+      let setupType = 'multi_indicator_consolidation';
+      if (snap.breakout?.bullishBreakout || snap.breakout?.bearishBreakout) {
+        setupType = 'sr_breakout';
+      } else if (snap.bollinger && snap.bollinger.bandwidthPct > snap.bollinger.prevBandwidthPct * 1.12) {
+        setupType = 'volatility_expansion';
+      } else if (snap.bollinger && snap.bollinger.bandwidthPct < 0.8) {
+        setupType = 'volatility_compression';
+      } else if (snap.rsi14 !== null && (snap.rsi14 >= 70 || snap.rsi14 <= 30)) {
+        setupType = snap.rsi14 >= 70 ? 'rsi_overbought' : 'rsi_oversold';
+      } else if (snap.adx14 && snap.adx14.adx >= 20 && snap.ema20 && snap.ema50) {
+        setupType = 'trend_alignment';
+      } else if (snap.candlestickPatterns.length > 0) {
+        setupType = 'candlestick_pattern';
+      }
+
+      const direction: 'BULLISH' | 'BEARISH' | 'NEUTRAL' =
+        analysis.decision === 'BUY'
+          ? 'BULLISH'
+          : analysis.decision === 'SELL'
+          ? 'BEARISH'
+          : snap.strengthAnalysis.dominant === 'bullish'
+          ? 'BULLISH'
+          : snap.strengthAnalysis.dominant === 'bearish'
+          ? 'BEARISH'
+          : 'NEUTRAL';
+
+      const reasonsText = analysis.reasons.slice(0, 2).join(' · ') || snap.strengthAnalysis.summary;
+      const summary = `${inst.symbol} ${tf} [${analysis.decision}]: ${reasonsText}`;
+      if (!firstSummary) firstSummary = summary;
+      if (analysis.decision !== 'WAIT') detectedAlertsSetup = true;
+
+      const scannerKey = `${inst.symbol}:${tf}`;
+      const payloadJson = {
+        rsi14: snap.rsi14 !== null ? Number(snap.rsi14.toFixed(2)) : null,
+        ema20: snap.ema20 !== null ? Number(snap.ema20.toFixed(inst.decimals)) : null,
+        ema50: snap.ema50 !== null ? Number(snap.ema50.toFixed(inst.decimals)) : null,
+        ema200: snap.ema200 !== null ? Number(snap.ema200.toFixed(inst.decimals)) : null,
+        macd: snap.macd
+          ? {
+              line: Number(snap.macd.line.toFixed(inst.decimals + 1)),
+              signal: Number(snap.macd.signal.toFixed(inst.decimals + 1)),
+              histogram: Number(snap.macd.histogram.toFixed(inst.decimals + 1)),
+              crossover: snap.macd.crossover,
+            }
+          : null,
+        adx: snap.adx14 ? Number(snap.adx14.adx.toFixed(2)) : null,
+        adx14: snap.adx14
+          ? {
+              adx: Number(snap.adx14.adx.toFixed(2)),
+              plusDi: Number(snap.adx14.plusDi.toFixed(2)),
+              minusDi: Number(snap.adx14.minusDi.toFixed(2)),
+              trendStrength: snap.adx14.trendStrength,
+            }
+          : null,
+        atr: snap.atr14 !== null ? Number(snap.atr14.toFixed(inst.decimals)) : null,
+        atr14: snap.atr14 !== null ? Number(snap.atr14.toFixed(inst.decimals)) : null,
+        atrPct: snap.atrPct !== null ? Number(snap.atrPct.toFixed(2)) : null,
+        bollinger: snap.bollinger
+          ? {
+              upper: Number(snap.bollinger.upper.toFixed(inst.decimals)),
+              middle: Number(snap.bollinger.middle.toFixed(inst.decimals)),
+              lower: Number(snap.bollinger.lower.toFixed(inst.decimals)),
+              bandwidthPct: Number(snap.bollinger.bandwidthPct.toFixed(2)),
+              percentB: Number(snap.bollinger.percentB.toFixed(2)),
+            }
+          : null,
+        stochastic: snap.stochastic
+          ? {
+              k: Number(snap.stochastic.k.toFixed(2)),
+              d: Number(snap.stochastic.d.toFixed(2)),
+              zone: snap.stochastic.zone,
+            }
+          : null,
+        supportLevels: snap.supportLevels.map((v) => Number(v.toFixed(inst.decimals))),
+        resistanceLevels: snap.resistanceLevels.map((v) => Number(v.toFixed(inst.decimals))),
+        pivots: snap.pivots,
+        volumeAnalysis: snap.volumeAnalysis,
+        strengthAnalysis: snap.strengthAnalysis,
+        trend: snap.marketStructure.trend,
+        marketStructure: snap.marketStructure.structureLabel,
+        candlestickPatterns: snap.candlestickPatterns,
+        signalDecision: analysis.decision,
+        confidenceScore: analysis.confidenceScore,
+        entryMin: analysis.entryMin,
+        entryMax: analysis.entryMax,
+        stopLoss: analysis.stopLoss,
+        tp1: analysis.tp1,
+        tp2: analysis.tp2,
+        tp3: analysis.tp3,
+        riskReward: analysis.riskReward,
+        reasons: analysis.reasons,
+        waitReasons: analysis.waitReasons,
+        lastCandleAt: validation.lastCandleAt,
+        isStale: validation.isStale,
+        dataSource: source,
+      };
+
+      await db.transaction(async (tx) => {
+        await tx
+          .insert(marketScannerResults)
+          .values({
+            scannerKey,
+            symbol: inst.symbol,
+            timeframe: tf,
+            setupType,
+            direction,
+            strengthScore: analysis.confidenceScore,
+            price: snap.lastClose.toFixed(inst.decimals),
+            summary,
+            indicatorsJson: payloadJson,
+            scannedAt: now,
+          })
+          .onConflictDoUpdate({
+            target: marketScannerResults.scannerKey,
+            set: {
+              symbol: inst.symbol,
+              timeframe: tf,
+              setupType,
+              direction,
+              strengthScore: analysis.confidenceScore,
+              price: snap.lastClose.toFixed(inst.decimals),
+              summary,
+              indicatorsJson: payloadJson,
+              scannedAt: now,
+            },
+          });
+      });
+
       opportunitiesDetected++;
     }
 
-    // Evaluate user alerts for this symbol
-    const activeAlerts = await db
-      .select()
-      .from(marketAlerts)
-      .where(and(eq(marketAlerts.symbol, inst.symbol), eq(marketAlerts.isActive, true)));
+    if (latestH4OrAnySnap) {
+      const activeAlerts = await db
+        .select()
+        .from(marketAlerts)
+        .where(and(eq(marketAlerts.symbol, inst.symbol), eq(marketAlerts.isActive, true)));
 
-    for (const al of activeAlerts) {
-      const target = al.targetValue ? Number(al.targetValue) : null;
-      let fired = false;
-      let msg = '';
-      if (al.conditionType === 'price_above' && target !== null && snap.lastClose >= target) {
-        fired = true;
-        msg = `${inst.symbol} reached ${snap.lastClose.toFixed(inst.decimals)} (above ${target})`;
-      } else if (al.conditionType === 'price_below' && target !== null && snap.lastClose <= target) {
-        fired = true;
-        msg = `${inst.symbol} reached ${snap.lastClose.toFixed(inst.decimals)} (below ${target})`;
-      } else if (al.conditionType === 'rsi_extreme' && snap.rsi14 !== null && (snap.rsi14 >= 70 || snap.rsi14 <= 30)) {
-        fired = true;
-        msg = `${inst.symbol} ${timeframe} RSI extreme: ${snap.rsi14.toFixed(1)}`;
-      } else if (al.conditionType === 'scanner_setup' && detected.length > 0) {
-        fired = true;
-        msg = detected[0].summary;
-      }
+      for (const al of activeAlerts) {
+        const target = al.targetValue ? Number(al.targetValue) : null;
+        let fired = false;
+        let msg = '';
+        if (al.conditionType === 'price_above' && target !== null && latestH4OrAnySnap.lastClose >= target) {
+          fired = true;
+          msg = `${inst.symbol} reached ${latestH4OrAnySnap.lastClose.toFixed(inst.decimals)} (above ${target})`;
+        } else if (al.conditionType === 'price_below' && target !== null && latestH4OrAnySnap.lastClose <= target) {
+          fired = true;
+          msg = `${inst.symbol} reached ${latestH4OrAnySnap.lastClose.toFixed(inst.decimals)} (below ${target})`;
+        } else if (
+          al.conditionType === 'rsi_extreme' &&
+          latestH4OrAnySnap.rsi14 !== null &&
+          (latestH4OrAnySnap.rsi14 >= 70 || latestH4OrAnySnap.rsi14 <= 30)
+        ) {
+          fired = true;
+          msg = `${inst.symbol} RSI extreme: ${latestH4OrAnySnap.rsi14.toFixed(1)}`;
+        } else if (al.conditionType === 'scanner_setup' && detectedAlertsSetup) {
+          fired = true;
+          msg = firstSummary;
+        }
 
-      if (fired) {
-        await db
-          .update(marketAlerts)
-          .set({ isActive: false, triggeredAt: now })
-          .where(eq(marketAlerts.id, al.id));
-        await db.insert(notifications).values({
-          userId: al.userId,
-          title: `Market Alert: ${inst.symbol}`,
-          body: msg,
-          category: 'signal',
-        });
-        alertsTriggered++;
+        if (fired) {
+          await db
+            .update(marketAlerts)
+            .set({ isActive: false, triggeredAt: now })
+            .where(eq(marketAlerts.id, al.id));
+          await db.insert(notifications).values({
+            userId: al.userId,
+            title: `Market Alert: ${inst.symbol}`,
+            body: msg,
+            category: 'signal',
+          });
+          alertsTriggered++;
+        }
       }
     }
   }
@@ -187,11 +258,17 @@ export async function getLatestScannerOverview(filters?: { symbol?: string; time
     .select()
     .from(marketScannerResults)
     .orderBy(desc(marketScannerResults.scannedAt))
-    .limit(120);
+    .limit(200);
 
-  return rows.filter((r) => {
-    if (filters?.symbol && r.symbol !== filters.symbol) return false;
-    if (filters?.timeframe && r.timeframe !== filters.timeframe) return false;
-    return true;
-  });
+  const deduped = new Map<string, (typeof rows)[number]>();
+  for (const r of rows) {
+    if (filters?.symbol && r.symbol !== filters.symbol) continue;
+    if (filters?.timeframe && r.timeframe !== filters.timeframe) continue;
+    const key = r.scannerKey || `${r.symbol}:${r.timeframe}`;
+    if (!deduped.has(key)) {
+      deduped.set(key, r);
+    }
+  }
+
+  return Array.from(deduped.values());
 }

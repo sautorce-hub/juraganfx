@@ -767,9 +767,17 @@ ALTER TABLE trading_signals ADD COLUMN IF NOT EXISTS mae_r NUMERIC(10, 4);
 ALTER TABLE trading_signals ADD COLUMN IF NOT EXISTS realized_r NUMERIC(10, 4);
 ALTER TABLE trading_signals ADD COLUMN IF NOT EXISTS duration_minutes INTEGER;
 ALTER TABLE trading_signals ADD COLUMN IF NOT EXISTS closed_at TIMESTAMPTZ;
+ALTER TABLE trading_signals ADD COLUMN IF NOT EXISTS signal_key TEXT;
+ALTER TABLE trading_signals ADD COLUMN IF NOT EXISTS confidence_reasons_json JSONB DEFAULT '[]'::jsonb;
+ALTER TABLE trading_signals ADD COLUMN IF NOT EXISTS trend_strength_json JSONB;
+ALTER TABLE trading_signals ADD COLUMN IF NOT EXISTS candle_time TIMESTAMPTZ;
 ALTER TABLE trading_signals ADD COLUMN IF NOT EXISTS evaluation_notes TEXT;
 CREATE INDEX IF NOT EXISTS trading_signals_inst_tf_idx ON trading_signals(instrument, timeframe);
 CREATE INDEX IF NOT EXISTS trading_signals_status_idx ON trading_signals(status);
+CREATE INDEX IF NOT EXISTS trading_signals_key_idx ON trading_signals(signal_key);
+CREATE UNIQUE INDEX IF NOT EXISTS trading_signals_active_key_uniq
+  ON trading_signals(signal_key)
+  WHERE signal_key IS NOT NULL AND status IN ('pending_entry', 'active', 'tp1_reached', 'tp2_reached');
 
 ALTER TABLE reward_store_items ADD COLUMN IF NOT EXISTS category TEXT NOT NULL DEFAULT 'booster';
 ALTER TABLE reward_store_items ADD COLUMN IF NOT EXISTS image_url TEXT;
@@ -835,6 +843,7 @@ CREATE TABLE IF NOT EXISTS signal_strategies (
 
 CREATE TABLE IF NOT EXISTS market_scanner_results (
   id SERIAL PRIMARY KEY,
+  scanner_key TEXT,
   symbol TEXT NOT NULL,
   timeframe TEXT NOT NULL,
   setup_type TEXT NOT NULL,
@@ -845,7 +854,13 @@ CREATE TABLE IF NOT EXISTS market_scanner_results (
   indicators_json JSONB NOT NULL DEFAULT '{}'::jsonb,
   scanned_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+ALTER TABLE market_scanner_results ADD COLUMN IF NOT EXISTS scanner_key TEXT;
+DELETE FROM market_scanner_results a
+USING market_scanner_results b
+WHERE a.id < b.id AND a.symbol = b.symbol AND a.timeframe = b.timeframe;
+UPDATE market_scanner_results SET scanner_key = symbol || ':' || timeframe WHERE scanner_key IS NULL;
 CREATE INDEX IF NOT EXISTS scanner_results_sym_tf_idx ON market_scanner_results(symbol, timeframe);
+CREATE UNIQUE INDEX IF NOT EXISTS scanner_results_key_uniq ON market_scanner_results(scanner_key);
 
 CREATE TABLE IF NOT EXISTS market_alerts (
   id SERIAL PRIMARY KEY,
@@ -2080,17 +2095,17 @@ export async function bootstrapDatabase(): Promise<void> {
   // Seed 14 Configurable Market Instruments (strictly honest provider support flags)
   const hasMarketApiKey = Boolean(process.env.MARKET_DATA_API_KEY?.trim());
   const instrumentSeeds = [
-    { symbol: 'XAU/USD', name: 'Gold Spot / USD', category: 'metals', contractSize: '100.0000', pipSize: '0.010000', decimals: 2, providerSymbol: 'XAU/USD', providerSupported: hasMarketApiKey, isEnabled: hasMarketApiKey, sessionRule: '24_5', spreadTypicalPips: '25.00', source: hasMarketApiKey ? 'configured_provider' : 'requires_market_api_key' },
+    { symbol: 'XAU/USD', name: 'Gold Spot / USD', category: 'metals', contractSize: '100.0000', pipSize: '0.010000', decimals: 2, providerSymbol: 'XAU/USD', providerSupported: true, isEnabled: true, sessionRule: '24_7', spreadTypicalPips: '25.00', source: hasMarketApiKey ? 'configured_provider' : 'binance_paxg_spot' },
     { symbol: 'XAG/USD', name: 'Silver Spot / USD', category: 'metals', contractSize: '5000.0000', pipSize: '0.001000', decimals: 3, providerSymbol: 'XAG/USD', providerSupported: hasMarketApiKey, isEnabled: hasMarketApiKey, sessionRule: '24_5', spreadTypicalPips: '20.00', source: hasMarketApiKey ? 'configured_provider' : 'requires_market_api_key' },
-    { symbol: 'EUR/USD', name: 'Euro / US Dollar', category: 'forex', contractSize: '100000.0000', pipSize: '0.000100', decimals: 5, providerSymbol: 'EUR/USD', providerSupported: true, isEnabled: true, sessionRule: '24_5', spreadTypicalPips: '1.00', source: hasMarketApiKey ? 'configured_provider' : 'frankfurter_ecb' },
-    { symbol: 'GBP/USD', name: 'British Pound / USD', category: 'forex', contractSize: '100000.0000', pipSize: '0.000100', decimals: 5, providerSymbol: 'GBP/USD', providerSupported: true, isEnabled: true, sessionRule: '24_5', spreadTypicalPips: '1.20', source: hasMarketApiKey ? 'configured_provider' : 'frankfurter_ecb' },
-    { symbol: 'USD/JPY', name: 'US Dollar / Japanese Yen', category: 'forex', contractSize: '100000.0000', pipSize: '0.010000', decimals: 3, providerSymbol: 'USD/JPY', providerSupported: true, isEnabled: true, sessionRule: '24_5', spreadTypicalPips: '1.20', source: hasMarketApiKey ? 'configured_provider' : 'frankfurter_ecb' },
-    { symbol: 'AUD/USD', name: 'Australian Dollar / USD', category: 'forex', contractSize: '100000.0000', pipSize: '0.000100', decimals: 5, providerSymbol: 'AUD/USD', providerSupported: true, isEnabled: true, sessionRule: '24_5', spreadTypicalPips: '1.30', source: hasMarketApiKey ? 'configured_provider' : 'frankfurter_ecb' },
-    { symbol: 'NZD/USD', name: 'New Zealand Dollar / USD', category: 'forex', contractSize: '100000.0000', pipSize: '0.000100', decimals: 5, providerSymbol: 'NZD/USD', providerSupported: true, isEnabled: true, sessionRule: '24_5', spreadTypicalPips: '1.60', source: hasMarketApiKey ? 'configured_provider' : 'frankfurter_ecb' },
-    { symbol: 'USD/CAD', name: 'US Dollar / Canadian Dollar', category: 'forex', contractSize: '100000.0000', pipSize: '0.000100', decimals: 5, providerSymbol: 'USD/CAD', providerSupported: true, isEnabled: true, sessionRule: '24_5', spreadTypicalPips: '1.50', source: hasMarketApiKey ? 'configured_provider' : 'frankfurter_ecb' },
-    { symbol: 'USD/CHF', name: 'US Dollar / Swiss Franc', category: 'forex', contractSize: '100000.0000', pipSize: '0.000100', decimals: 5, providerSymbol: 'USD/CHF', providerSupported: true, isEnabled: true, sessionRule: '24_5', spreadTypicalPips: '1.40', source: hasMarketApiKey ? 'configured_provider' : 'frankfurter_ecb' },
-    { symbol: 'BTC/USD', name: 'Bitcoin / US Dollar', category: 'crypto', contractSize: '1.0000', pipSize: '1.000000', decimals: 2, providerSymbol: 'bitcoin', providerSupported: true, isEnabled: true, sessionRule: '24_7', spreadTypicalPips: '15.00', source: hasMarketApiKey ? 'configured_provider' : 'coingecko_public' },
-    { symbol: 'ETH/USD', name: 'Ethereum / US Dollar', category: 'crypto', contractSize: '1.0000', pipSize: '0.100000', decimals: 2, providerSymbol: 'ethereum', providerSupported: true, isEnabled: true, sessionRule: '24_7', spreadTypicalPips: '2.00', source: hasMarketApiKey ? 'configured_provider' : 'coingecko_public' },
+    { symbol: 'EUR/USD', name: 'Euro / US Dollar', category: 'forex', contractSize: '100000.0000', pipSize: '0.000100', decimals: 5, providerSymbol: 'EUR/USD', providerSupported: hasMarketApiKey, isEnabled: hasMarketApiKey, sessionRule: '24_5', spreadTypicalPips: '1.00', source: hasMarketApiKey ? 'configured_provider' : 'requires_market_api_key' },
+    { symbol: 'GBP/USD', name: 'British Pound / USD', category: 'forex', contractSize: '100000.0000', pipSize: '0.000100', decimals: 5, providerSymbol: 'GBP/USD', providerSupported: hasMarketApiKey, isEnabled: hasMarketApiKey, sessionRule: '24_5', spreadTypicalPips: '1.20', source: hasMarketApiKey ? 'configured_provider' : 'requires_market_api_key' },
+    { symbol: 'USD/JPY', name: 'US Dollar / Japanese Yen', category: 'forex', contractSize: '100000.0000', pipSize: '0.010000', decimals: 3, providerSymbol: 'USD/JPY', providerSupported: hasMarketApiKey, isEnabled: hasMarketApiKey, sessionRule: '24_5', spreadTypicalPips: '1.20', source: hasMarketApiKey ? 'configured_provider' : 'requires_market_api_key' },
+    { symbol: 'AUD/USD', name: 'Australian Dollar / USD', category: 'forex', contractSize: '100000.0000', pipSize: '0.000100', decimals: 5, providerSymbol: 'AUD/USD', providerSupported: hasMarketApiKey, isEnabled: hasMarketApiKey, sessionRule: '24_5', spreadTypicalPips: '1.30', source: hasMarketApiKey ? 'configured_provider' : 'requires_market_api_key' },
+    { symbol: 'NZD/USD', name: 'New Zealand Dollar / USD', category: 'forex', contractSize: '100000.0000', pipSize: '0.000100', decimals: 5, providerSymbol: 'NZD/USD', providerSupported: hasMarketApiKey, isEnabled: hasMarketApiKey, sessionRule: '24_5', spreadTypicalPips: '1.60', source: hasMarketApiKey ? 'configured_provider' : 'requires_market_api_key' },
+    { symbol: 'USD/CAD', name: 'US Dollar / Canadian Dollar', category: 'forex', contractSize: '100000.0000', pipSize: '0.000100', decimals: 5, providerSymbol: 'USD/CAD', providerSupported: hasMarketApiKey, isEnabled: hasMarketApiKey, sessionRule: '24_5', spreadTypicalPips: '1.50', source: hasMarketApiKey ? 'configured_provider' : 'requires_market_api_key' },
+    { symbol: 'USD/CHF', name: 'US Dollar / Swiss Franc', category: 'forex', contractSize: '100000.0000', pipSize: '0.000100', decimals: 5, providerSymbol: 'USD/CHF', providerSupported: hasMarketApiKey, isEnabled: hasMarketApiKey, sessionRule: '24_5', spreadTypicalPips: '1.40', source: hasMarketApiKey ? 'configured_provider' : 'requires_market_api_key' },
+    { symbol: 'BTC/USD', name: 'Bitcoin / US Dollar', category: 'crypto', contractSize: '1.0000', pipSize: '1.000000', decimals: 2, providerSymbol: 'bitcoin', providerSupported: true, isEnabled: true, sessionRule: '24_7', spreadTypicalPips: '15.00', source: hasMarketApiKey ? 'configured_provider' : 'binance_spot' },
+    { symbol: 'ETH/USD', name: 'Ethereum / US Dollar', category: 'crypto', contractSize: '1.0000', pipSize: '0.100000', decimals: 2, providerSymbol: 'ethereum', providerSupported: true, isEnabled: true, sessionRule: '24_7', spreadTypicalPips: '2.00', source: hasMarketApiKey ? 'configured_provider' : 'binance_spot' },
     { symbol: 'NAS100', name: 'US Tech 100 Index', category: 'indices', contractSize: '1.0000', pipSize: '1.000000', decimals: 2, providerSymbol: 'NDX', providerSupported: hasMarketApiKey, isEnabled: hasMarketApiKey, sessionRule: 'us_indices', spreadTypicalPips: '2.00', source: hasMarketApiKey ? 'configured_provider' : 'requires_market_api_key' },
     { symbol: 'US30', name: 'Wall Street 30 Index', category: 'indices', contractSize: '1.0000', pipSize: '1.000000', decimals: 2, providerSymbol: 'DJI', providerSupported: hasMarketApiKey, isEnabled: hasMarketApiKey, sessionRule: 'us_indices', spreadTypicalPips: '3.00', source: hasMarketApiKey ? 'configured_provider' : 'requires_market_api_key' },
     { symbol: 'SPX500', name: 'S&P 500 Index', category: 'indices', contractSize: '1.0000', pipSize: '0.100000', decimals: 2, providerSymbol: 'SPX', providerSupported: hasMarketApiKey, isEnabled: hasMarketApiKey, sessionRule: 'us_indices', spreadTypicalPips: '0.80', source: hasMarketApiKey ? 'configured_provider' : 'requires_market_api_key' },
@@ -2098,6 +2113,15 @@ export async function bootstrapDatabase(): Promise<void> {
   for (const inst of instrumentSeeds) {
     await db.insert(marketInstruments).values(inst).onConflictDoNothing({ target: marketInstruments.symbol });
   }
+  await db
+    .update(marketInstruments)
+    .set({
+      providerSupported: true,
+      isEnabled: true,
+      sessionRule: '24_7',
+      source: hasMarketApiKey ? 'configured_provider' : 'binance_paxg_spot',
+    })
+    .where(eq(marketInstruments.symbol, 'XAU/USD'));
 
   // Seed 8 Quantitative Signal Strategy Modules
   const strategySeeds = [

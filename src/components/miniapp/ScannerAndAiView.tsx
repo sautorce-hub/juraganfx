@@ -16,12 +16,15 @@ export function MarketScannerView({
       id: number;
       instrument: string;
       timeframe: string;
+      price?: string | null;
       trendState: string;
       setupType: string;
       bias: string;
+      signalDecision?: string;
       confluenceScore: number;
       rsiValue: string | null;
       adxValue: string | null;
+      atrValue?: string | null;
       volatilityState: string;
       nearestSupport: string | null;
       nearestResistance: string | null;
@@ -29,6 +32,7 @@ export function MarketScannerView({
       scannedAt: string;
     }>
   >([]);
+  const [tfFilter, setTfFilter] = useState<'ALL' | 'M15' | 'H1' | 'H4' | 'D1'>('ALL');
   const [alerts, setAlerts] = useState<
     Array<{
       id: number;
@@ -46,10 +50,11 @@ export function MarketScannerView({
   const [newCond, setNewCond] = useState<'price_above' | 'price_below' | 'rsi_overbought' | 'rsi_oversold' | 'breakout'>('price_above');
   const [newThresh, setNewThresh] = useState('2700');
 
-  const load = async () => {
+  const load = async (tf = tfFilter) => {
     try {
+      const q = tf !== 'ALL' ? `?timeframe=${tf}` : '';
       const [sc, al] = await Promise.all([
-        apiRequest<{ results: typeof results }>('/api/scanner'),
+        apiRequest<{ results: typeof results }>(`/api/scanner${q}`),
         apiRequest<{ alerts: typeof alerts }>('/api/alerts'),
       ]);
       setResults(sc.results || []);
@@ -61,8 +66,8 @@ export function MarketScannerView({
   };
 
   useEffect(() => {
-    load();
-  }, []);
+    load(tfFilter);
+  }, [tfFilter]);
 
   const createAlert = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -105,15 +110,27 @@ export function MarketScannerView({
 
   return (
     <div className="space-y-5">
-      <div className="rounded-2xl jfx-glass p-4 space-y-3">
-        <div className="flex items-center justify-between">
+      <div className="rounded-2xl bg-[#0B111C] border border-slate-800 p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <Radar className="w-4 h-4 text-[#D4AF37]" />
             <h3 className="text-sm font-bold text-[#F8FAFC]">
               {lang === 'id' ? 'Pemindai Peluang Multi-Timeframe' : 'Multi-Timeframe Opportunity Scanner'}
             </h3>
           </div>
-          <span className="text-[11px] text-[#94A3B8] font-mono-num">{results.length} setups</span>
+          <div className="flex items-center gap-1.5">
+            {(['ALL', 'M15', 'H1', 'H4', 'D1'] as const).map((tf) => (
+              <button
+                key={tf}
+                onClick={() => setTfFilter(tf)}
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-mono-num font-bold ${
+                  tfFilter === tf ? 'bg-sky-400 text-[#080D15]' : 'bg-[#131C2B] text-[#94A3B8]'
+                }`}
+              >
+                {tf}
+              </button>
+            ))}
+          </div>
         </div>
 
         {results.length === 0 ? (
@@ -123,35 +140,55 @@ export function MarketScannerView({
               : 'No scanner results yet. Trigger OHLCV market sync & scanner pass first.'}
           </p>
         ) : (
-          <div className="divide-y divide-slate-800/80 text-xs">
-            {results.map((r) => (
-              <div key={r.id} className="py-3 space-y-1">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="font-bold text-[#F8FAFC]">
-                    {r.instrument} · {r.timeframe}{' '}
-                    <span
-                      className={
-                        r.bias === 'bullish'
-                          ? 'text-[#10B981]'
-                          : r.bias === 'bearish'
-                          ? 'text-[#EF4444]'
-                          : 'text-[#94A3B8]'
-                      }
-                    >
-                      · {r.bias.toUpperCase()}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+            {results.map((r) => {
+              const sigDec = r.signalDecision || 'WAIT';
+              return (
+                <div
+                  key={`${r.instrument}:${r.timeframe}`}
+                  className="rounded-xl bg-[#080D15] border border-slate-800/90 p-3.5 space-y-2.5"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="font-bold text-[#F8FAFC]">
+                      {r.instrument} · <span className="font-mono-num text-sky-300">{r.timeframe}</span>{' '}
+                      <span
+                        className={
+                          sigDec === 'BUY'
+                            ? 'text-[#10B981]'
+                            : sigDec === 'SELL'
+                            ? 'text-[#EF4444]'
+                            : 'text-[#F3D97E]'
+                        }
+                      >
+                        · {sigDec}
+                      </span>
+                    </div>
+                    <span className="font-mono-num tabular-nums text-[#D4AF37] font-bold">
+                      Score {r.confluenceScore}
                     </span>
                   </div>
-                  <span className="font-mono-num text-[#D4AF37] font-bold">
-                    Confluence {r.confluenceScore}
-                  </span>
+                  <div className="text-[#94A3B8] leading-relaxed">{r.summary}</div>
+                  <div className="grid grid-cols-4 gap-2 pt-2 border-t border-slate-800/80 font-mono-num tabular-nums text-[11px]">
+                    <div>
+                      <span className="text-[#64748B] block text-[10px]">RSI(14)</span>
+                      <span className="text-[#F8FAFC] font-semibold">{r.rsiValue || '—'}</span>
+                    </div>
+                    <div>
+                      <span className="text-[#64748B] block text-[10px]">ADX(14)</span>
+                      <span className="text-[#F8FAFC] font-semibold">{r.adxValue || '—'}</span>
+                    </div>
+                    <div>
+                      <span className="text-[#64748B] block text-[10px]">Support</span>
+                      <span className="text-[#10B981] font-semibold">{r.nearestSupport || '—'}</span>
+                    </div>
+                    <div>
+                      <span className="text-[#64748B] block text-[10px]">Resistance</span>
+                      <span className="text-[#EF4444] font-semibold">{r.nearestResistance || '—'}</span>
+                    </div>
+                  </div>
                 </div>
-                <div className="text-[#94A3B8]">{r.summary}</div>
-                <div className="text-[11px] font-mono-num text-[#94A3B8] tabular-nums">
-                  {r.setupType} · RSI {r.rsiValue || '—'} · ADX {r.adxValue || '—'} · S{' '}
-                  {r.nearestSupport || '—'} / R {r.nearestResistance || '—'}
-                </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </div>

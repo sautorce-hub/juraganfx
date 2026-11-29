@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import { Router } from 'express';
 import rateLimit from 'express-rate-limit';
-import { and, desc, eq, gte, ilike, isNull, lte, or, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, ilike, inArray, isNull, lte, or, sql } from 'drizzle-orm';
 import QRCode from 'qrcode';
 import { z } from 'zod';
 import { db } from '../../db/index.ts';
@@ -16,6 +16,7 @@ import {
   cashbackTransactions,
   economicEvents,
   ledgerEntries,
+  marketInstruments,
   marketWatchlists,
   memberships,
   notifications,
@@ -60,7 +61,14 @@ import {
   getMarketOverviewQuotes,
 } from '../services/marketData.ts';
 import { runPublicChatbotTurn } from '../services/aiAnalysis.ts';
-import { fetchCandlesFromProvider, getStoredCandles, SupportedTimeframe } from '../services/ohlcvProvider.ts';
+import { computeIndicatorSeries } from '../services/indicators.ts';
+import { getLatestScannerOverview } from '../services/marketScanner.ts';
+import {
+  fetchCandlesFromProvider,
+  getMarketFeedHealth,
+  getStoredCandles,
+  SupportedTimeframe,
+} from '../services/ohlcvProvider.ts';
 import { getSignalPerformanceMetrics } from '../services/signalMonitor.ts';
 import { dispatchTelegramNotification } from '../services/telegram.ts';
 import { parseDec, formatDec } from '../utils/decimal.ts';
@@ -445,7 +453,7 @@ traderRouter.get('/dashboard', requireUserAuth, async (req: AuthenticatedRequest
             verifiedTradingAccounts: accounts.filter(
               (a) => a.status === 'verified' && a.partnerNetworkVerified
             ).length,
-            totalReferrals: featureAccess.ibVerified ? userRefs.length : 0,
+            totalReferrals: featureAccess.ibVerified || featureAccess.isVipSuperAdmin ? userRefs.length : 0,
           },
       vip: {
         ...vipSummary,
@@ -470,7 +478,10 @@ traderRouter.get('/dashboard', requireUserAuth, async (req: AuthenticatedRequest
             activeBoosters: [],
             unlockedBadgesCount: 0,
           },
-      cashbackSeries: isDevPreview || !featureAccess.ibVerified ? [] : cashbackSeries,
+      cashbackSeries:
+        isDevPreview || !(featureAccess.ibVerified || featureAccess.isVipSuperAdmin)
+          ? []
+          : cashbackSeries,
       brokers: activeBrokers.map((b) => ({
         ...b,
         accountTypes: acctTypes.filter((t) => t.brokerId === b.id),
@@ -622,7 +633,7 @@ traderRouter.post('/trading-accounts', requireUserAuth, async (req: Authenticate
 traderRouter.get(
   '/wallet',
   requireUserAuth,
-  requireVerifiedIb({ allowEarnedBalance: true }),
+  requireVerifiedIb({ allowEarnedBalance: true, allowVipSuperAdmin: true }),
   requireFeatureGate('withdrawals', { allowEarnedBalance: true }),
   async (req: AuthenticatedRequest, res, next) => {
     try {
@@ -653,7 +664,7 @@ traderRouter.get(
 traderRouter.get(
   '/wallet/ledger',
   requireUserAuth,
-  requireVerifiedIb({ allowEarnedBalance: true }),
+  requireVerifiedIb({ allowEarnedBalance: true, allowVipSuperAdmin: true }),
   async (req: AuthenticatedRequest, res, next) => {
   try {
     if (req.isDevPreview) {
@@ -709,7 +720,7 @@ traderRouter.get(
 traderRouter.get(
   '/wallet/cashback-history',
   requireUserAuth,
-  requireVerifiedIb(),
+  requireVerifiedIb({ allowVipSuperAdmin: true }),
   requireFeatureGate('cashback'),
   async (req: AuthenticatedRequest, res, next) => {
     try {
@@ -733,7 +744,7 @@ traderRouter.get(
 traderRouter.get(
   '/payment-methods',
   requireUserAuth,
-  requireVerifiedIb({ allowEarnedBalance: true }),
+  requireVerifiedIb({ allowEarnedBalance: true, allowVipSuperAdmin: true }),
   async (_req, res, next) => {
     try {
       const methods = await db
@@ -752,7 +763,7 @@ traderRouter.get(
 traderRouter.get(
   '/payout-accounts',
   requireUserAuth,
-  requireVerifiedIb({ allowEarnedBalance: true }),
+  requireVerifiedIb({ allowEarnedBalance: true, allowVipSuperAdmin: true }),
   async (req: AuthenticatedRequest, res, next) => {
     try {
       if (req.isDevPreview) {
@@ -780,7 +791,7 @@ const payoutAccountSchema = z.object({
 traderRouter.post(
   '/payout-accounts',
   requireUserAuth,
-  requireVerifiedIb({ allowEarnedBalance: true }),
+  requireVerifiedIb({ allowEarnedBalance: true, allowVipSuperAdmin: true }),
   async (req: AuthenticatedRequest, res, next) => {
     try {
       if (req.isDevPreview) {
@@ -815,7 +826,7 @@ traderRouter.post(
 traderRouter.delete(
   '/payout-accounts/:id',
   requireUserAuth,
-  requireVerifiedIb({ allowEarnedBalance: true }),
+  requireVerifiedIb({ allowEarnedBalance: true, allowVipSuperAdmin: true }),
   async (req: AuthenticatedRequest, res, next) => {
     try {
       if (req.isDevPreview) {
@@ -835,7 +846,7 @@ traderRouter.delete(
 traderRouter.get(
   '/withdrawals',
   requireUserAuth,
-  requireVerifiedIb({ allowEarnedBalance: true }),
+  requireVerifiedIb({ allowEarnedBalance: true, allowVipSuperAdmin: true }),
   requireFeatureGate('withdrawals', { allowEarnedBalance: true }),
   async (req: AuthenticatedRequest, res, next) => {
     try {
@@ -868,7 +879,7 @@ const submitWithdrawalSchema = z.object({
 traderRouter.post(
   '/withdrawals',
   requireUserAuth,
-  requireVerifiedIb({ allowEarnedBalance: true }),
+  requireVerifiedIb({ allowEarnedBalance: true, allowVipSuperAdmin: true }),
   requireFeatureGate('withdrawals', { allowEarnedBalance: true }),
   async (req: AuthenticatedRequest, res, next) => {
   try {
@@ -929,7 +940,7 @@ traderRouter.post(
 traderRouter.post(
   '/withdrawals/:id/cancel',
   requireUserAuth,
-  requireVerifiedIb({ allowEarnedBalance: true }),
+  requireVerifiedIb({ allowEarnedBalance: true, allowVipSuperAdmin: true }),
   async (req: AuthenticatedRequest, res, next) => {
     try {
       if (req.isDevPreview) {
@@ -955,7 +966,7 @@ traderRouter.post(
 traderRouter.get(
   '/referrals',
   requireUserAuth,
-  requireVerifiedIb(),
+  requireVerifiedIb({ allowVipSuperAdmin: true }),
   requireFeatureGate('referral'),
   async (req: AuthenticatedRequest, res, next) => {
   try {
@@ -1100,24 +1111,64 @@ traderRouter.get(
         snapshot.gates.exclusive_indicators.allowed || snapshot.isVipSuperAdmin;
 
       const instrument = typeof req.query.instrument === 'string' ? req.query.instrument.trim() : '';
-      const timeframe = typeof req.query.timeframe === 'string' ? req.query.timeframe.trim() : '';
+      const timeframe = typeof req.query.timeframe === 'string' ? req.query.timeframe.trim().toUpperCase() : '';
       const status = typeof req.query.status === 'string' ? req.query.status.trim() : '';
+      const bucket = typeof req.query.bucket === 'string' ? req.query.bucket.trim().toLowerCase() : 'all';
 
       const conditions = [eq(tradingSignals.approvalStatus, 'approved')];
       if (instrument) conditions.push(eq(tradingSignals.instrument, instrument));
       if (timeframe) conditions.push(eq(tradingSignals.timeframe, timeframe));
-      if (status) conditions.push(eq(tradingSignals.status, status));
+      if (status) {
+        conditions.push(eq(tradingSignals.status, status));
+      } else if (bucket === 'active') {
+        conditions.push(inArray(tradingSignals.status, ['pending_entry', 'active', 'tp1_reached', 'tp2_reached']));
+      } else if (bucket === 'closed') {
+        conditions.push(
+          inArray(tradingSignals.status, ['tp3_reached', 'sl_reached', 'expired', 'closed', 'outcome_uncertain', 'invalidated', 'cancelled'])
+        );
+      }
 
-      const list = await db
-        .select()
-        .from(tradingSignals)
-        .where(and(...conditions))
-        .orderBy(desc(tradingSignals.publishedAt))
-        .limit(80);
+      const [list, marketHealth, scannerRows, enabledInsts] = await Promise.all([
+        db
+          .select()
+          .from(tradingSignals)
+          .where(and(...conditions))
+          .orderBy(desc(tradingSignals.publishedAt))
+          .limit(bucket === 'recent' ? 20 : 100),
+        getMarketFeedHealth(),
+        getLatestScannerOverview({
+          symbol: instrument || undefined,
+          timeframe: timeframe || undefined,
+        }),
+        db
+          .select({ symbol: marketInstruments.symbol })
+          .from(marketInstruments)
+          .where(and(eq(marketInstruments.isEnabled, true), eq(marketInstruments.providerSupported, true))),
+      ]);
+
+      const waitSetups = scannerRows
+        .map((r) => {
+          const ind = (r.indicatorsJson || {}) as Record<string, unknown>;
+          return {
+            symbol: r.symbol,
+            timeframe: r.timeframe,
+            decision: String(ind.signalDecision || 'WAIT'),
+            confidenceScore: r.strengthScore,
+            price: r.price,
+            trend: String(ind.trend || r.direction.toLowerCase()),
+            reasons: Array.isArray(ind.reasons) ? (ind.reasons as string[]) : [],
+            waitReasons: Array.isArray(ind.waitReasons) ? (ind.waitReasons as string[]) : [],
+            scannedAt: r.scannedAt,
+          };
+        })
+        .filter((item) => item.decision === 'WAIT');
 
       res.json({
         vipSignalAccess,
         effectiveTier: effTier.tier,
+        marketHealth,
+        availableInstruments: enabledInsts.map((i) => i.symbol),
+        waitSetups,
         signals: list.map((sig) => {
           const reqTier = sig.minMembershipTier || (sig.vipOnly ? 'gold' : 'bronze');
           const effectiveMinRank =
@@ -1147,6 +1198,8 @@ traderRouter.get(
                 indicatorsJson: null,
                 marketStructureJson: null,
                 supportingLevelsJson: null,
+                confidenceReasonsJson: null,
+                trendStrengthJson: null,
                 analysis: `Khusus member ${reqTier.toUpperCase()} VIP ke atas atau pemegang Voucher Akses Sinyal VIP.`,
               }
             : {
@@ -1230,10 +1283,15 @@ traderRouter.get(
         });
       }
 
-      const candleRes = await getStoredCandles(sig.instrument, (sig.timeframe || 'H1') as SupportedTimeframe, 150);
+      const candleRes = await getStoredCandles(sig.instrument, (sig.timeframe || 'H1') as SupportedTimeframe, 200);
+      const overlays = candleRes.bars.length >= 20 ? computeIndicatorSeries(candleRes.bars) : null;
       res.json({
         signal: sig,
         source: candleRes.source,
+        isStale: candleRes.validation.isStale,
+        lastCandleAt: candleRes.validation.lastCandleAt,
+        reason: candleRes.validation.reason,
+        overlays,
         candles: candleRes.bars.map((b) => ({
           time: b.time,
           open: b.open,
@@ -1362,7 +1420,7 @@ traderRouter.get('/memberships', requireUserAuth, async (_req, res, next) => {
 traderRouter.get(
   '/leaderboard',
   requireUserAuth,
-  requireVerifiedIb(),
+  requireVerifiedIb({ allowVipSuperAdmin: true }),
   requireFeatureGate('cashback'),
   async (req: AuthenticatedRequest, res, next) => {
     try {

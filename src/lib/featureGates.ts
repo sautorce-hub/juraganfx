@@ -36,6 +36,9 @@ export const STRICT_FINANCIAL_GATES: ReadonlySet<FeatureGateKey> = new Set([
 ]);
 
 export const VIP_SUPER_ADMIN_BYPASS_GATES: ReadonlySet<FeatureGateKey> = new Set([
+  'cashback',
+  'withdrawals',
+  'referral',
   'rewards_loyalty',
   'signals_basic',
   'vip_club',

@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gte, lte } from 'drizzle-orm';
+import { and, desc, eq, gte, lte } from 'drizzle-orm';
 import { db } from '../../db/index.ts';
 import { marketCandles, marketInstruments } from '../../db/schema.ts';
 import { OhlcvBar } from './indicators.ts';
@@ -13,6 +13,103 @@ export const TIMEFRAME_MS: Record<SupportedTimeframe, number> = {
   H4: 4 * 60 * 60 * 1000,
   D1: 24 * 60 * 60 * 1000,
 };
+
+export interface OhlcvValidationReport {
+  validBars: OhlcvBar[];
+  rejectedCount: number;
+  isValid: boolean;
+  isStale: boolean;
+  lastCandleAt: string | null;
+  ageMinutes: number | null;
+  reason: string | null;
+}
+
+export function validateOhlcvBars(
+  bars: OhlcvBar[],
+  timeframe?: SupportedTimeframe,
+  now: Date = new Date()
+): OhlcvValidationReport {
+  if (!Array.isArray(bars) || bars.length === 0) {
+    return {
+      validBars: [],
+      rejectedCount: 0,
+      isValid: false,
+      isStale: true,
+      lastCandleAt: null,
+      ageMinutes: null,
+      reason: 'No OHLCV candle data available',
+    };
+  }
+
+  const deduped = new Map<number, OhlcvBar>();
+  let rejectedCount = 0;
+
+  for (const bar of bars) {
+    if (
+      !bar ||
+      !Number.isFinite(bar.time) ||
+      bar.time <= 0 ||
+      !Number.isFinite(bar.open) ||
+      !Number.isFinite(bar.high) ||
+      !Number.isFinite(bar.low) ||
+      !Number.isFinite(bar.close) ||
+      bar.open <= 0 ||
+      bar.high <= 0 ||
+      bar.low <= 0 ||
+      bar.close <= 0 ||
+      bar.high < bar.low ||
+      bar.high < Math.max(bar.open, bar.close) * 0.999999 ||
+      bar.low > Math.min(bar.open, bar.close) * 1.000001
+    ) {
+      rejectedCount++;
+      continue;
+    }
+    const cleanVol = bar.volume !== null && Number.isFinite(bar.volume) && bar.volume >= 0 ? bar.volume : null;
+    deduped.set(Math.floor(bar.time), {
+      ...bar,
+      time: Math.floor(bar.time),
+      high: Math.max(bar.high, bar.open, bar.close),
+      low: Math.min(bar.low, bar.open, bar.close),
+      volume: cleanVol,
+    });
+  }
+
+  const validBars = Array.from(deduped.values()).sort((a, b) => a.time - b.time);
+  if (validBars.length === 0) {
+    return {
+      validBars: [],
+      rejectedCount,
+      isValid: false,
+      isStale: true,
+      lastCandleAt: null,
+      ageMinutes: null,
+      reason: 'All OHLCV candles failed integrity validation',
+    };
+  }
+
+  const lastBar = validBars[validBars.length - 1];
+  const ageMs = Math.max(0, now.getTime() - lastBar.time * 1000);
+  const ageMinutes = Math.round(ageMs / 60000);
+  const tfMs = timeframe ? TIMEFRAME_MS[timeframe] : TIMEFRAME_MS.H4;
+  // Allow up to 6x timeframe or 72h (weekends for FX) before flagging stale
+  const maxAgeMs = Math.max(tfMs * 6, 72 * 3600 * 1000);
+  const isStale = ageMs > maxAgeMs;
+
+  return {
+    validBars,
+    rejectedCount,
+    isValid: validBars.length >= 30,
+    isStale,
+    lastCandleAt: new Date(lastBar.time * 1000).toISOString(),
+    ageMinutes,
+    reason:
+      validBars.length < 30
+        ? `Insufficient valid candles (${validBars.length}/30 required)`
+        : isStale
+        ? `Market feed is stale (last candle ${ageMinutes}m ago)`
+        : null,
+  };
+}
 
 export function isMarketSessionOpen(sessionRule: string, now = new Date()): boolean {
   if (sessionRule === '24_7') return true;
@@ -67,10 +164,16 @@ function mapBinanceInterval(tf: SupportedTimeframe): string {
   }
 }
 
+const BINANCE_SYMBOL_MAP: Record<string, { pair: string; sourceLabel: string }> = {
+  'XAU/USD': { pair: 'PAXGUSDT', sourceLabel: 'Gold Spot Real-Time (PAXG Reference)' },
+  'BTC/USD': { pair: 'BTCUSDT', sourceLabel: 'Binance Spot Real-Time' },
+  'ETH/USD': { pair: 'ETHUSDT', sourceLabel: 'Binance Spot Real-Time' },
+};
+
 export async function fetchCandlesFromProvider(
   symbol: string,
   timeframe: SupportedTimeframe,
-  limit = 120
+  limit = 220
 ): Promise<{ bars: OhlcvBar[]; source: string; available: boolean; reason?: string }> {
   const provider = (process.env.MARKET_DATA_PROVIDER || 'twelvedata').toLowerCase();
   const apiKey = process.env.MARKET_DATA_API_KEY?.trim();
@@ -100,9 +203,9 @@ export async function fetchCandlesFromProvider(
               isClosed: true,
             }))
             .filter((b) => Number.isFinite(b.close) && b.time > 0);
-          if (bars.length > 0) {
-            bars[bars.length - 1].isClosed = true;
-            return { bars, source: 'twelvedata', available: true };
+          const validated = validateOhlcvBars(bars, timeframe);
+          if (validated.validBars.length > 0) {
+            return { bars: validated.validBars, source: 'twelvedata', available: true };
           }
         }
         return {
@@ -122,20 +225,21 @@ export async function fetchCandlesFromProvider(
     }
   }
 
-  // Real-time Gold Spot / PAXGUSD 24/7 OHLCV feed for XAU/USD across all timeframes
-  if (symbol === 'XAU/USD') {
+  // Real-time OHLCV + Volume via Binance public spot klines (XAU/USD via PAXGUSDT, BTC/USD, ETH/USD)
+  const binanceCfg = BINANCE_SYMBOL_MAP[symbol];
+  if (binanceCfg) {
     try {
       const interval = mapBinanceInterval(timeframe);
-      const safeLimit = Math.min(200, Math.max(20, limit));
+      const safeLimit = Math.min(500, Math.max(40, limit));
       const res = await fetch(
-        `https://api.binance.com/api/v3/klines?symbol=PAXGUSDT&interval=${interval}&limit=${safeLimit}`,
-        { signal: AbortSignal.timeout(6000) }
+        `https://api.binance.com/api/v3/klines?symbol=${binanceCfg.pair}&interval=${interval}&limit=${safeLimit}`,
+        { signal: AbortSignal.timeout(7000) }
       );
       if (res.ok) {
         const rows = (await res.json()) as Array<[number, string, string, string, string, string, number]>;
         if (Array.isArray(rows) && rows.length > 0) {
           const nowMs = Date.now();
-          const bars: OhlcvBar[] = rows.map((r) => ({
+          const rawBars: OhlcvBar[] = rows.map((r) => ({
             time: Math.floor(r[0] / 1000),
             open: Number(r[1]),
             high: Number(r[2]),
@@ -144,11 +248,14 @@ export async function fetchCandlesFromProvider(
             volume: Number(r[5]),
             isClosed: r[6] <= nowMs,
           }));
-          return { bars, source: 'Gold Spot Real-Time (PAXG Reference)', available: true };
+          const validated = validateOhlcvBars(rawBars, timeframe);
+          if (validated.validBars.length > 0) {
+            return { bars: validated.validBars, source: binanceCfg.sourceLabel, available: true };
+          }
         }
       }
     } catch {
-      // fall through
+      // fall through to backup provider if available
     }
   }
 
@@ -163,7 +270,7 @@ export async function fetchCandlesFromProvider(
       if (res.ok) {
         const rows = (await res.json()) as Array<[number, number, number, number, number]>;
         if (Array.isArray(rows) && rows.length > 0) {
-          const bars: OhlcvBar[] = rows.map(([ts, o, h, l, c]) => ({
+          const rawBars: OhlcvBar[] = rows.map(([ts, o, h, l, c]) => ({
             time: Math.floor(ts / 1000),
             open: o,
             high: h,
@@ -172,7 +279,10 @@ export async function fetchCandlesFromProvider(
             volume: null,
             isClosed: true,
           }));
-          return { bars, source: 'coingecko_ohlc', available: true };
+          const validated = validateOhlcvBars(rawBars, timeframe);
+          if (validated.validBars.length > 0) {
+            return { bars: validated.validBars, source: 'coingecko_ohlc', available: true };
+          }
         }
       }
     } catch {
@@ -194,49 +304,54 @@ export async function persistMarketCandles(
   bars: OhlcvBar[],
   source: string
 ): Promise<number> {
+  const validated = validateOhlcvBars(bars, timeframe);
+  if (validated.validBars.length === 0) return 0;
+
   let saved = 0;
-  for (const b of bars) {
-    const openTime = new Date(b.time * 1000);
-    await db
-      .insert(marketCandles)
-      .values({
-        symbol,
-        timeframe,
-        openTime,
-        open: b.open.toFixed(6),
-        high: b.high.toFixed(6),
-        low: b.low.toFixed(6),
-        close: b.close.toFixed(6),
-        volume: b.volume !== null ? b.volume.toFixed(4) : null,
-        isClosed: b.isClosed ?? true,
-        source,
-      })
-      .onConflictDoUpdate({
-        target: [marketCandles.symbol, marketCandles.timeframe, marketCandles.openTime],
-        set: {
+  await db.transaction(async (tx) => {
+    for (const b of validated.validBars) {
+      const openTime = new Date(b.time * 1000);
+      await tx
+        .insert(marketCandles)
+        .values({
+          symbol,
+          timeframe,
+          openTime,
+          open: b.open.toFixed(6),
           high: b.high.toFixed(6),
           low: b.low.toFixed(6),
           close: b.close.toFixed(6),
           volume: b.volume !== null ? b.volume.toFixed(4) : null,
           isClosed: b.isClosed ?? true,
           source,
-        },
-      });
-    saved++;
-  }
+        })
+        .onConflictDoUpdate({
+          target: [marketCandles.symbol, marketCandles.timeframe, marketCandles.openTime],
+          set: {
+            open: b.open.toFixed(6),
+            high: b.high.toFixed(6),
+            low: b.low.toFixed(6),
+            close: b.close.toFixed(6),
+            volume: b.volume !== null ? b.volume.toFixed(4) : null,
+            isClosed: b.isClosed ?? true,
+            source,
+          },
+        });
+      saved++;
+    }
 
-  if (bars.length > 0) {
-    const last = bars[bars.length - 1];
-    await db
+    const last = validated.validBars[validated.validBars.length - 1];
+    await tx
       .update(marketInstruments)
       .set({
         lastPrice: last.close.toFixed(6),
         lastFetchedAt: new Date(),
         source,
         providerSupported: true,
+        isEnabled: true,
       })
       .where(eq(marketInstruments.symbol, symbol));
-  }
+  });
 
   return saved;
 }
@@ -244,10 +359,15 @@ export async function persistMarketCandles(
 export async function getStoredCandles(
   symbol: string,
   timeframe: SupportedTimeframe,
-  limit = 200,
+  limit = 220,
   startDate?: Date,
   endDate?: Date
-): Promise<{ bars: OhlcvBar[]; source: string; fetchedAt: string | null }> {
+): Promise<{
+  bars: OhlcvBar[];
+  source: string;
+  fetchedAt: string | null;
+  validation: OhlcvValidationReport;
+}> {
   const conditions = [eq(marketCandles.symbol, symbol), eq(marketCandles.timeframe, timeframe)];
   if (startDate) conditions.push(gte(marketCandles.openTime, startDate));
   if (endDate) conditions.push(lte(marketCandles.openTime, endDate));
@@ -260,7 +380,7 @@ export async function getStoredCandles(
     .limit(limit);
 
   const ordered = rows.reverse();
-  const bars: OhlcvBar[] = ordered.map((r) => ({
+  const rawBars: OhlcvBar[] = ordered.map((r) => ({
     time: Math.floor(new Date(r.openTime).getTime() / 1000),
     open: Number(r.open),
     high: Number(r.high),
@@ -270,11 +390,13 @@ export async function getStoredCandles(
     isClosed: r.isClosed,
   }));
 
+  const validation = validateOhlcvBars(rawBars, timeframe);
   const latest = ordered[ordered.length - 1];
   return {
-    bars,
+    bars: validation.validBars,
     source: latest?.source || 'market_candles_db',
     fetchedAt: latest ? latest.createdAt.toISOString() : null,
+    validation,
   };
 }
 
@@ -291,17 +413,22 @@ export async function syncSupportedInstrumentsCandles(): Promise<{
   let instrumentsSynced = 0;
   let candlesStored = 0;
   const errors: string[] = [];
+  const hasApiKey = Boolean(process.env.MARKET_DATA_API_KEY?.trim());
 
   for (const inst of instruments) {
-    const tfs: SupportedTimeframe[] = process.env.MARKET_DATA_API_KEY?.trim() ? ['H1', 'H4', 'D1'] : ['H4', 'D1'];
+    const isBuiltInRealtime = Boolean(BINANCE_SYMBOL_MAP[inst.symbol]);
+    if (!hasApiKey && !isBuiltInRealtime) {
+      continue;
+    }
+    const tfs: SupportedTimeframe[] = ['M15', 'H1', 'H4', 'D1'];
     let instHadSuccess = false;
     for (const tf of tfs) {
-      const res = await fetchCandlesFromProvider(inst.symbol, tf, 120);
+      const res = await fetchCandlesFromProvider(inst.symbol, tf, 220);
       if (res.available && res.bars.length > 0) {
         const n = await persistMarketCandles(inst.symbol, tf, res.bars, res.source);
         candlesStored += n;
         instHadSuccess = true;
-      } else if (res.reason && inst.category === 'crypto') {
+      } else if (res.reason) {
         errors.push(`${inst.symbol} ${tf}: ${res.reason}`);
       }
     }
@@ -309,4 +436,25 @@ export async function syncSupportedInstrumentsCandles(): Promise<{
   }
 
   return { instrumentsSynced, candlesStored, errors };
+}
+
+export async function getMarketFeedHealth() {
+  const instruments = await db.select().from(marketInstruments);
+  const supported = instruments.filter((i) => i.isEnabled && i.providerSupported);
+  const withPrices = supported.filter((i) => i.lastFetchedAt !== null);
+  const latestFetch = withPrices
+    .map((i) => i.lastFetchedAt?.getTime() || 0)
+    .sort((a, b) => b - a)[0];
+
+  const staleThresholdMs = 60 * 60 * 1000;
+  const isFresh = Boolean(latestFetch && Date.now() - latestFetch < staleThresholdMs);
+
+  return {
+    connectionStatus: withPrices.length === 0 ? 'unavailable' : isFresh ? 'connected' : 'degraded',
+    supportedCount: supported.length,
+    syncedCount: withPrices.length,
+    lastUpdatedAt: latestFetch ? new Date(latestFetch).toISOString() : null,
+    providerConfigured: Boolean(process.env.MARKET_DATA_API_KEY?.trim()),
+    activeSymbols: supported.map((i) => i.symbol),
+  };
 }

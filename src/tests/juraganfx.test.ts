@@ -22,6 +22,8 @@ import {
   educationalQuizzes,
   ledgerEntries,
   marketCandles,
+  marketInstruments,
+  marketScannerResults,
   membershipHistory,
   memberships,
   notificationQueue,
@@ -65,10 +67,17 @@ import {
   saveFeatureGatesConfig,
   submitUserTradingAccount,
 } from '../server/services/ibVerification.ts';
-import { computeIndicatorSnapshot, OhlcvBar } from '../server/services/indicators.ts';
+import { computeIndicatorSeries, computeIndicatorSnapshot, OhlcvBar } from '../server/services/indicators.ts';
 import { submitWithdrawalRequest, transitionWithdrawalStatus } from '../server/services/ledger.ts';
-import { evaluateStrategyModule, validateSignalCandidate } from '../server/services/signalEngine.ts';
-import { evaluateSignalLifecycleTick } from '../server/services/signalMonitor.ts';
+import { getLatestScannerOverview, runMarketScannerPass } from '../server/services/marketScanner.ts';
+import { persistMarketCandles, validateOhlcvBars } from '../server/services/ohlcvProvider.ts';
+import {
+  analyzeMultiIndicatorSetup,
+  evaluateStrategyModule,
+  runAutomatedSignalScan,
+  validateSignalCandidate,
+} from '../server/services/signalEngine.ts';
+import { evaluateSignalLifecycleTick, getSignalPerformanceMetrics } from '../server/services/signalMonitor.ts';
 import { enqueueNotification, processNotificationQueue, upsertTelegramUser, verifyTelegramInitData } from '../server/services/telegram.ts';
 import {
   createJournalEntry,
@@ -2254,7 +2263,7 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
     const prevKenzId = process.env.TELEGRAM_ADMIN_KENZ_SAA_ID;
     const prevSuperIds = process.env.TELEGRAM_SUPER_ADMIN_IDS;
     const prevEnableAi = process.env.ENABLE_AI_ANALYSIS;
-    const KENZ_NUMERIC_ID = 999888777;
+    const KENZ_NUMERIC_ID = 5336448628;
 
     try {
       const addr = server.address() as { port: number };
@@ -2270,8 +2279,9 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
       });
       expect(badSettingRes.status).toBe(400);
 
-      // Admin settings accepts valid numeric ID and integrationFlags reports kenzSaaAdminConfigured
-      process.env.TELEGRAM_ADMIN_KENZ_SAA_ID = String(KENZ_NUMERIC_ID);
+      // Built-in numeric ID 5336448628 works even without env overrides
+      delete process.env.TELEGRAM_ADMIN_KENZ_SAA_ID;
+      delete process.env.TELEGRAM_SUPER_ADMIN_IDS;
       process.env.ENABLE_AI_ANALYSIS = 'true';
 
       const settingsGetRes = await fetch(`${baseHttp}/api/admin/settings`, {
@@ -2333,13 +2343,25 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
       expect(dashRes.status).toBe(200);
       const dashJson = (await dashRes.json()) as {
         user: { ibStatus: string; isVipSuperAdmin: boolean };
-        featureAccess: { isVipSuperAdmin: boolean; currentTier: string; currentRank: number };
+        featureAccess: {
+          isVipSuperAdmin: boolean;
+          currentTier: string;
+          currentRank: number;
+          gates: Record<string, { allowed: boolean; reason: string }>;
+        };
       };
       expect(dashJson.user.ibStatus).toBe('unverified');
       expect(dashJson.user.isVipSuperAdmin).toBe(true);
       expect(dashJson.featureAccess.isVipSuperAdmin).toBe(true);
       expect(dashJson.featureAccess.currentTier).toBe('diamond');
       expect(dashJson.featureAccess.currentRank).toBeGreaterThanOrEqual(5);
+
+      const gateEntries = Object.entries(dashJson.featureAccess.gates);
+      expect(gateEntries.length).toBe(16);
+      for (const [, gate] of gateEntries) {
+        expect(gate.allowed).toBe(true);
+        expect(gate.reason).toBe('ok');
+      }
 
       const vipRes = await fetch(`${baseHttp}/api/vip`, {
         headers: { Authorization: `Bearer ${kenzAuth.token}` },
@@ -2530,7 +2552,67 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
       await wsJoinedPromise;
       kenzWs.close();
 
-      // 5. Username spoofing MUST FAIL: another Telegram User ID claiming username='kenz_saa'
+      // 5. All 4 previously-locked Diamond features (Referral, Cashback Center, Leaderboard, Wallet) unlock for verified ID 5336448628
+      const refRes = await fetch(`${baseHttp}/api/referrals`, {
+        headers: { Authorization: `Bearer ${kenzAuth.token}` },
+      });
+      expect(refRes.status).toBe(200);
+      const refJson = (await refRes.json()) as { referralCode: string; referralUrl: string };
+      expect(refJson.referralCode).toBeTruthy();
+
+      const cbRes = await fetch(`${baseHttp}/api/wallet/cashback-history`, {
+        headers: { Authorization: `Bearer ${kenzAuth.token}` },
+      });
+      expect(cbRes.status).toBe(200);
+
+      const lbRes = await fetch(`${baseHttp}/api/leaderboard`, {
+        headers: { Authorization: `Bearer ${kenzAuth.token}` },
+      });
+      expect(lbRes.status).toBe(200);
+
+      const walletRes = await fetch(`${baseHttp}/api/wallet`, {
+        headers: { Authorization: `Bearer ${kenzAuth.token}` },
+      });
+      expect(walletRes.status).toBe(200);
+      const walletJson = (await walletRes.json()) as {
+        wallet: { availableBalance: string; pendingBalance: string; lifetimeCashback: string };
+      };
+      // Balances must never be fabricated or modified
+      expect(Number(walletJson.wallet.availableBalance)).toBe(0);
+      expect(Number(walletJson.wallet.pendingBalance)).toBe(0);
+      expect(Number(walletJson.wallet.lifetimeCashback)).toBe(0);
+
+      expect(
+        (await fetch(`${baseHttp}/api/wallet/ledger`, { headers: { Authorization: `Bearer ${kenzAuth.token}` } })).status
+      ).toBe(200);
+      expect(
+        (await fetch(`${baseHttp}/api/payment-methods`, { headers: { Authorization: `Bearer ${kenzAuth.token}` } })).status
+      ).toBe(200);
+      expect(
+        (await fetch(`${baseHttp}/api/payout-accounts`, { headers: { Authorization: `Bearer ${kenzAuth.token}` } })).status
+      ).toBe(200);
+      expect(
+        (await fetch(`${baseHttp}/api/withdrawals`, { headers: { Authorization: `Bearer ${kenzAuth.token}` } })).status
+      ).toBe(200);
+
+      // Attempting a withdrawal with $0 balance is still rejected safely by ledger balance checks
+      const [pmRow] = await db.select().from(paymentMethods).limit(1);
+      if (pmRow) {
+        const unbackedWdRes = await fetch(`${baseHttp}/api/withdrawals`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${kenzAuth.token}` },
+          body: JSON.stringify({
+            paymentMethodId: pmRow.id,
+            accountHolderName: 'Kenz Test',
+            accountNumber: '1234567890',
+            bankOrNetwork: pmRow.name,
+            amountUsd: '50.00',
+          }),
+        });
+        expect(unbackedWdRes.status).toBeGreaterThanOrEqual(400);
+      }
+
+      // 6. Username spoofing MUST FAIL: another Telegram User ID claiming username='kenz_saa'
       const spoofAuth = await fetch(`${baseHttp}/api/auth/telegram`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -2558,6 +2640,23 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
       expect(
         (await fetch(`${baseHttp}/api/concierge`, { headers: { Authorization: `Bearer ${spoofAuth.token}` } })).status
       ).toBe(403);
+      expect(
+        (await fetch(`${baseHttp}/api/referrals`, { headers: { Authorization: `Bearer ${spoofAuth.token}` } })).status
+      ).toBe(403);
+      expect(
+        (await fetch(`${baseHttp}/api/wallet`, { headers: { Authorization: `Bearer ${spoofAuth.token}` } })).status
+      ).toBe(403);
+      expect(
+        (await fetch(`${baseHttp}/api/wallet/cashback-history`, {
+          headers: { Authorization: `Bearer ${spoofAuth.token}` },
+        })).status
+      ).toBe(403);
+      expect(
+        (await fetch(`${baseHttp}/api/leaderboard`, { headers: { Authorization: `Bearer ${spoofAuth.token}` } })).status
+      ).toBe(403);
+      expect(
+        (await fetch(`${baseHttp}/api/withdrawals`, { headers: { Authorization: `Bearer ${spoofAuth.token}` } })).status
+      ).toBe(403);
 
       // Spoofer rejected on WebSocket upgrade
       await new Promise<void>((resolve, reject) => {
@@ -2574,7 +2673,7 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
         sock.on('error', () => resolve());
       });
 
-      // Dev preview sandbox gets isVipSuperAdmin=false and cannot access VIP routes
+      // Dev preview sandbox gets isVipSuperAdmin=false and cannot access VIP routes or super-admin features
       const previewAuth = await fetch(`${baseHttp}/api/auth/dev-preview`, { method: 'POST' })
         .then((r) => r.json() as Promise<{ token: string; isDevPreview: boolean }>);
       expect(previewAuth.isDevPreview).toBe(true);
@@ -2585,25 +2684,14 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
       expect(
         (await fetch(`${baseHttp}/api/exclusive-indicators`, { headers: { Authorization: `Bearer ${previewAuth.token}` } })).status
       ).toBe(403);
+      expect(
+        (await fetch(`${baseHttp}/api/referrals`, { headers: { Authorization: `Bearer ${previewAuth.token}` } })).status
+      ).toBe(403);
+      expect(
+        (await fetch(`${baseHttp}/api/wallet`, { headers: { Authorization: `Bearer ${previewAuth.token}` } })).status
+      ).toBe(403);
 
-      // 6. Financial endpoints & wallet_usd conversion remain strictly IB-verified even for @kenz_saa
-      expect(
-        (await fetch(`${baseHttp}/api/wallet`, { headers: { Authorization: `Bearer ${kenzAuth.token}` } })).status
-      ).toBe(403);
-      expect(
-        (await fetch(`${baseHttp}/api/withdrawals`, { headers: { Authorization: `Bearer ${kenzAuth.token}` } })).status
-      ).toBe(403);
-      expect(
-        (await fetch(`${baseHttp}/api/wallet/cashback-history`, {
-          headers: { Authorization: `Bearer ${kenzAuth.token}` },
-        })).status
-      ).toBe(403);
-      expect(
-        (await fetch(`${baseHttp}/api/referrals`, { headers: { Authorization: `Bearer ${kenzAuth.token}` } })).status
-      ).toBe(403);
-      expect(
-        (await fetch(`${baseHttp}/api/leaderboard`, { headers: { Authorization: `Bearer ${kenzAuth.token}` } })).status
-      ).toBe(403);
+      // 7. Points-to-USD wallet minting remains strictly IB-verified even for @kenz_saa
 
       const storeItems = await db.select().from(rewardStoreItems);
       const usd2 = storeItems.find((i) => i.code === 'wallet_usd_2')!;
@@ -2648,6 +2736,279 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
       else process.env.ENABLE_AI_ANALYSIS = prevEnableAi;
       wss.close();
       await new Promise<void>((resolve, reject) => server.close((e) => (e ? reject(e) : resolve())));
+    }
+  }, 30_000);
+
+  it('computes accurate indicators, blocks stale/invalid OHLCV, prevents duplicate ETH/USD H4 or signal cards, and computes settled-only Diamond analytics', async () => {
+    // 1. Validate OHLCV sanitization & stale handling (never fabricate numbers)
+    const nowSec = Math.floor(Date.now() / 1000);
+    const badAndGoodBars: OhlcvBar[] = [
+      { time: nowSec - 10000, open: 3000, high: 2990, low: 3010, close: 3000, volume: 100, isClosed: true }, // invalid high < low
+      { time: nowSec - 9000, open: -10, high: 10, low: 5, close: 8, volume: 100, isClosed: true }, // invalid negative
+    ];
+    for (let i = 0; i < 220; i++) {
+      const base = 3000 + i * 2.5 + Math.sin(i / 4) * 4;
+      badAndGoodBars.push({
+        time: nowSec - (220 - i) * 4 * 3600,
+        open: base - 1,
+        high: base + 6,
+        low: base - 4,
+        close: base + 2,
+        volume: 1200 + i * 15,
+        isClosed: true,
+      });
+    }
+    const validation = validateOhlcvBars(badAndGoodBars, 'H4');
+    expect(validation.rejectedCount).toBe(2);
+    expect(validation.validBars.length).toBe(220);
+    expect(validation.isValid).toBe(true);
+    expect(validation.isStale).toBe(false);
+
+    const staleReport = validateOhlcvBars(
+      validation.validBars.map((b) => ({ ...b, time: b.time - 20 * 24 * 3600 })),
+      'H4'
+    );
+    expect(staleReport.isStale).toBe(true);
+
+    // 2. Compute complete indicator snapshot & overlay series
+    const snap = computeIndicatorSnapshot(validation.validBars)!;
+    expect(snap).not.toBeNull();
+    expect(snap.rsi14).not.toBeNull();
+    expect(snap.macd).not.toBeNull();
+    expect(snap.adx14).not.toBeNull();
+    expect(snap.adx14!.plusDi).toBeGreaterThan(snap.adx14!.minusDi);
+    expect(snap.atr14).toBeGreaterThan(0);
+    expect(snap.ema20).toBeGreaterThan(snap.ema50!);
+    expect(snap.ema50).toBeGreaterThan(snap.ema200!);
+    expect(snap.bollinger).not.toBeNull();
+    expect(snap.stochastic).not.toBeNull();
+    expect(snap.volumeAnalysis.available).toBe(true);
+    expect(snap.strengthAnalysis.bullishPct).toBeGreaterThan(55);
+
+    const series = computeIndicatorSeries(validation.validBars);
+    expect(series.ema20.length).toBeGreaterThan(150);
+    expect(series.ema50.length).toBeGreaterThan(150);
+    expect(series.ema200.length).toBeGreaterThan(10);
+    expect(series.bbUpper.length).toBeGreaterThan(150);
+
+    // 3. Multi-indicator setup produces BUY on strong trend, SELL on downtrend, and WAIT when stale or choppy
+    const buySetup = analyzeMultiIndicatorSetup({
+      symbol: 'ETH/USD',
+      timeframe: 'H4',
+      bars: validation.validBars,
+      snap,
+      htfTrend: 'bullish',
+      decimals: 2,
+      minRiskReward: 1.5,
+      isStale: false,
+    });
+    expect(buySetup.decision).toBe('BUY');
+    expect(buySetup.confidenceScore).toBeGreaterThanOrEqual(58);
+    expect(buySetup.stopLoss).toBeLessThan(buySetup.entryMin!);
+    expect(buySetup.tp1).toBeGreaterThan(buySetup.entryMax!);
+    expect(buySetup.reasons.length).toBeGreaterThan(0);
+
+    const staleWaitSetup = analyzeMultiIndicatorSetup({
+      symbol: 'ETH/USD',
+      timeframe: 'H4',
+      bars: validation.validBars,
+      snap,
+      htfTrend: 'bullish',
+      decimals: 2,
+      isStale: true,
+    });
+    expect(staleWaitSetup.decision).toBe('WAIT');
+
+    const downBars: OhlcvBar[] = Array.from({ length: 220 }, (_, i) => {
+      const base = 3800 - i * 3.0;
+      return {
+        time: nowSec - (220 - i) * 4 * 3600,
+        open: base + 1,
+        high: base + 4,
+        low: base - 6,
+        close: base - 2,
+        volume: 1500 + i * 10,
+        isClosed: true,
+      };
+    });
+    const downSnap = computeIndicatorSnapshot(downBars)!;
+    const sellSetup = analyzeMultiIndicatorSetup({
+      symbol: 'BTC/USD',
+      timeframe: 'H4',
+      bars: downBars,
+      snap: downSnap,
+      htfTrend: 'bearish',
+      decimals: 2,
+      minRiskReward: 1.5,
+      isStale: false,
+    });
+    expect(sellSetup.decision).toBe('SELL');
+    expect(sellSetup.stopLoss).toBeGreaterThan(sellSetup.entryMax!);
+    expect(sellSetup.tp1).toBeLessThan(sellSetup.entryMin!);
+
+    // 4. Deduplication verification: running scanner twice on ETH/USD H4 never duplicates ETH/USD H4 rows
+    await persistMarketCandles('ETH/USD', 'H4', validation.validBars, 'test_ohlcv');
+    await persistMarketCandles('BTC/USD', 'H4', downBars, 'test_ohlcv');
+    await db.update(marketInstruments).set({ isEnabled: true, providerSupported: true }).where(eq(marketInstruments.symbol, 'ETH/USD'));
+    await db.update(marketInstruments).set({ isEnabled: true, providerSupported: true }).where(eq(marketInstruments.symbol, 'BTC/USD'));
+
+    await runMarketScannerPass(['H4']);
+    await runMarketScannerPass(['H4']);
+    const ethScannerRows = await db
+      .select()
+      .from(marketScannerResults)
+      .where(and(eq(marketScannerResults.symbol, 'ETH/USD'), eq(marketScannerResults.timeframe, 'H4')));
+    expect(ethScannerRows.length).toBe(1);
+    const overview = await getLatestScannerOverview({ symbol: 'ETH/USD', timeframe: 'H4' });
+    expect(overview.length).toBe(1);
+
+    // 5. Signal deduplication + settled-only Diamond VIP Analytics verification
+    await db.delete(tradingSignals);
+    const prevEngineEnv = process.env.ENABLE_SIGNAL_ENGINE;
+    process.env.ENABLE_SIGNAL_ENGINE = 'true';
+    try {
+      const scan1 = await runAutomatedSignalScan({ timeframes: ['H4'], symbols: ['ETH/USD'] });
+      expect(scan1.signalsGenerated).toBe(1);
+      const scan2 = await runAutomatedSignalScan({ timeframes: ['H4'], symbols: ['ETH/USD'] });
+      expect(scan2.signalsGenerated).toBe(0);
+      expect(scan2.signalsUpdated).toBe(1);
+
+      const activeEth = await db
+        .select()
+        .from(tradingSignals)
+        .where(and(eq(tradingSignals.instrument, 'ETH/USD'), eq(tradingSignals.timeframe, 'H4')));
+      expect(activeEth.length).toBe(1);
+      expect(activeEth[0].approvalStatus).toBe('approved');
+      expect(activeEth[0].status).toBe('active');
+
+      // With ONLY 1 active signal and 0 closed signals, Win Rate must strictly be 0% (active excluded!)
+      const activeOnlyPerf = await getSignalPerformanceMetrics();
+      expect(activeOnlyPerf.summary.totalSignals).toBe(1);
+      expect(activeOnlyPerf.summary.activeCount).toBe(1);
+      expect(activeOnlyPerf.summary.closedCount).toBe(0);
+      expect(activeOnlyPerf.summary.winRatePct).toBe(0);
+
+      // Insert 2 settled trades (1 TP3 win +2.5R, 1 SL loss -1R) and confirm active trade still excluded
+      await db.insert(tradingSignals).values([
+        {
+          instrument: 'XAU/USD',
+          direction: 'BUY',
+          timeframe: 'H1',
+          entryRange: '2650.00 - 2652.00',
+          entryMin: '2650.000000',
+          entryMax: '2652.000000',
+          stopLoss: '2640.00',
+          stopLossNum: '2640.000000',
+          tp1: '2665.00',
+          tp1Num: '2665.000000',
+          tp2: '2675.00',
+          tp2Num: '2675.000000',
+          tp3: '2685.00',
+          tp3Num: '2685.000000',
+          riskReward: '1:2.00',
+          strategyCode: 'multi_indicator',
+          confluenceScore: 84,
+          realizedR: '2.5000',
+          status: 'tp3_reached',
+          approvalStatus: 'approved',
+          closedAt: new Date(),
+          analysis: 'Settled TP3 winner',
+        },
+        {
+          instrument: 'BTC/USD',
+          direction: 'SELL',
+          timeframe: 'H4',
+          entryRange: '85000.00 - 85100.00',
+          entryMin: '85000.000000',
+          entryMax: '85100.000000',
+          stopLoss: '85500.00',
+          stopLossNum: '85500.000000',
+          tp1: '84200.00',
+          tp1Num: '84200.000000',
+          riskReward: '1:1.80',
+          strategyCode: 'multi_indicator',
+          confluenceScore: 71,
+          realizedR: '-1.0000',
+          status: 'sl_reached',
+          approvalStatus: 'approved',
+          closedAt: new Date(),
+          analysis: 'Settled SL loss',
+        },
+      ]);
+
+      const settledPerf = await getSignalPerformanceMetrics();
+      expect(settledPerf.summary.totalSignals).toBe(3);
+      expect(settledPerf.summary.activeCount).toBe(1);
+      expect(settledPerf.summary.closedCount).toBe(2);
+      expect(settledPerf.summary.wins).toBe(1);
+      expect(settledPerf.summary.losses).toBe(1);
+      expect(settledPerf.summary.winRatePct).toBe(50);
+      expect(settledPerf.summary.profitFactor).toBe(2.5);
+      expect(settledPerf.summary.expectancyR).toBe(0.75);
+      expect(settledPerf.byPair.some((p) => p.pair === 'XAU/USD' && p.winRatePct === 100)).toBe(true);
+      expect(settledPerf.byTimeframe.some((t) => t.timeframe === 'H1' && t.wins === 1)).toBe(true);
+
+      // 6. Verify HTTP endpoints for Super Admin 5336448628
+      const prevKenzId = process.env.TELEGRAM_ADMIN_KENZ_SAA_ID;
+      process.env.TELEGRAM_ADMIN_KENZ_SAA_ID = '5336448628';
+      const app = createExpressApp();
+      const server = await new Promise<import('node:http').Server>((resolve) => {
+        const s = app.listen(0, '127.0.0.1', () => resolve(s));
+      });
+      try {
+        const addr = server.address() as { port: number };
+        const baseHttp = `http://127.0.0.1:${addr.port}`;
+        const kenzAuth = await fetch(`${baseHttp}/api/auth/telegram`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            initData: buildSignedInitData(
+              { id: 5336448628, first_name: 'Kenz', username: 'kenz_saa' },
+              process.env.TELEGRAM_BOT_TOKEN!
+            ),
+          }),
+        }).then((r) => r.json() as Promise<{ token: string }>);
+
+        const sigHttp = await fetch(`${baseHttp}/api/signals?bucket=active`, {
+          headers: { Authorization: `Bearer ${kenzAuth.token}` },
+        }).then((r) => r.json() as Promise<{ signals: Array<{ id: number; instrument: string }> }>);
+        expect(sigHttp.signals.length).toBe(1);
+        expect(sigHttp.signals[0].instrument).toBe('ETH/USD');
+
+        const chartHttp = await fetch(`${baseHttp}/api/signals/${sigHttp.signals[0].id}/chart`, {
+          headers: { Authorization: `Bearer ${kenzAuth.token}` },
+        }).then((r) => r.json() as Promise<{ candles: unknown[]; overlays: { ema20: unknown[] } | null }>);
+        expect(chartHttp.candles.length).toBeGreaterThan(30);
+        expect(chartHttp.overlays?.ema20?.length).toBeGreaterThan(30);
+
+        const indHttp = await fetch(`${baseHttp}/api/exclusive-indicators`, {
+          headers: { Authorization: `Bearer ${kenzAuth.token}` },
+        }).then((r) => r.json() as Promise<{ quantMatrix: Array<{ symbol: string; timeframe: string }> }>);
+        const ethH4Entries = indHttp.quantMatrix.filter((r) => r.symbol === 'ETH/USD' && r.timeframe === 'H4');
+        expect(ethH4Entries.length).toBe(1);
+
+        const indChartHttp = await fetch(`${baseHttp}/api/exclusive-indicators/chart?symbol=ETH/USD&timeframe=H4`, {
+          headers: { Authorization: `Bearer ${kenzAuth.token}` },
+        }).then((r) => r.json() as Promise<{ available: boolean; snapshot: { rsi14: number }; analysis: { decision: string } }>);
+        expect(indChartHttp.available).toBe(true);
+        expect(indChartHttp.snapshot.rsi14).toBeGreaterThan(0);
+        expect(indChartHttp.analysis.decision).toBe('BUY');
+
+        // Graceful unavailability when instrument has 0 candles (no fabricated values)
+        const emptyChartHttp = await fetch(`${baseHttp}/api/exclusive-indicators/chart?symbol=GBP/USD&timeframe=H4`, {
+          headers: { Authorization: `Bearer ${kenzAuth.token}` },
+        }).then((r) => r.json() as Promise<{ available: boolean; candles: unknown[]; snapshot: unknown }>);
+        expect(emptyChartHttp.available).toBe(false);
+        expect(emptyChartHttp.candles.length).toBe(0);
+        expect(emptyChartHttp.snapshot).toBeNull();
+      } finally {
+        if (prevKenzId === undefined) delete process.env.TELEGRAM_ADMIN_KENZ_SAA_ID;
+        else process.env.TELEGRAM_ADMIN_KENZ_SAA_ID = prevKenzId;
+        await new Promise<void>((resolve, reject) => server.close((e) => (e ? reject(e) : resolve())));
+      }
+    } finally {
+      if (prevEngineEnv === undefined) delete process.env.ENABLE_SIGNAL_ENGINE;
+      else process.env.ENABLE_SIGNAL_ENGINE = prevEngineEnv;
     }
   }, 30_000);
 

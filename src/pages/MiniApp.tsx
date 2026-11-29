@@ -159,7 +159,7 @@ export function MiniApp({ onExitToLanding }: { onExitToLanding: () => void }) {
     const gateKey = VIEW_GATE_MAP[target];
     const gate = gateKey ? featureAccess?.gates?.[gateKey] : undefined;
 
-    if (isVipSuperAdmin && gate?.allowed) {
+    if (isVipSuperAdmin) {
       return { allowed: true };
     }
 
@@ -241,18 +241,27 @@ export function MiniApp({ onExitToLanding }: { onExitToLanding: () => void }) {
       .then(setAuthConfig)
       .catch(() => {});
 
+    const rawInitData = tg?.initData?.trim() || '';
     const existingToken = getUserSessionToken();
     if (existingToken) {
       try {
-        await loadDashboard();
-        setAuthState('authenticated');
-        return;
+        const loaded = await loadDashboard();
+        const tgUserId = tg?.initDataUnsafe?.user?.id ? String(tg.initDataUnsafe.user.id) : null;
+        const mismatchTelegramSession =
+          Boolean(rawInitData) &&
+          (Boolean(loaded.isDevPreview) || (tgUserId !== null && String(loaded.user.telegramId) !== tgUserId));
+
+        if (!mismatchTelegramSession) {
+          setUpgradeModalGate(null);
+          setAuthState('authenticated');
+          return;
+        }
+        setUserSessionToken(null);
       } catch {
         setUserSessionToken(null);
       }
     }
 
-    const rawInitData = tg?.initData?.trim() || '';
     if (rawInitData) {
       try {
         const res = await apiRequest<{ token: string }>('/api/auth/telegram', {
@@ -262,6 +271,7 @@ export function MiniApp({ onExitToLanding }: { onExitToLanding: () => void }) {
         });
         setUserSessionToken(res.token);
         await loadDashboard();
+        setUpgradeModalGate(null);
         hapticResult('success');
         setAuthState('authenticated');
         return;
@@ -526,7 +536,7 @@ export function MiniApp({ onExitToLanding }: { onExitToLanding: () => void }) {
       id: 'wallet',
       label: t.navWallet,
       icon: <Wallet className="w-5 h-5" />,
-      locked: !ibVerified && !featureAccess?.hasEarnedBalance,
+      locked: !hasVipAccess && !featureAccess?.hasEarnedBalance,
     },
     { id: 'profile', label: t.navProfile, icon: <User className="w-5 h-5" /> },
   ];
@@ -648,7 +658,7 @@ export function MiniApp({ onExitToLanding }: { onExitToLanding: () => void }) {
 
       {/* Main Content with Smooth Tab Transition & Dynamic Bottom Nav Clearance */}
       <main
-        key={view}
+        key={`${view}-${dashboard.user.id}-${isVipSuperAdmin ? 'sa' : dashboard.user.ibStatus}`}
         className="flex-1 w-full max-w-5xl mx-auto pt-4 pb-tg-nav jfx-tab-enter"
         style={{
           paddingLeft: 'calc(1rem + var(--jfx-inset-left))',

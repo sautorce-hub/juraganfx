@@ -22,6 +22,7 @@ import type { FeatureGateKey } from '../../lib/featureGates.ts';
 import { Lang } from '../../lib/i18n.ts';
 import { RebateSystemConfig, getVipTierRebateRule } from '../../lib/rebateCatalog.ts';
 import { hapticTap } from '../../lib/telegram.ts';
+import { ExclusiveIndicatorsView } from './ExclusiveIndicatorsView.tsx';
 import { FeatureLockBadge, LockedFeatureView } from './MembershipGateUi.tsx';
 import {
   FeatureAccessSnapshot,
@@ -99,11 +100,17 @@ export function VipClubView({
   const [loading, setLoading] = useState(!initialVip);
 
   useEffect(() => {
+    if (initialVip) {
+      setVip(initialVip);
+    }
+  }, [initialVip]);
+
+  useEffect(() => {
     apiRequest<VipSummaryPayload>('/api/vip')
       .then((res) => setVip(res))
       .catch(() => {})
       .finally(() => setLoading(false));
-  }, []);
+  }, [featureAccess?.isVipSuperAdmin, featureAccess?.ibVerified]);
 
   if (loading || !vip) {
     return (
@@ -665,109 +672,13 @@ export function VipClubView({
   );
 }
 
-export function DiamondIndicatorsView({
-  lang,
-  gate,
-  onNavigate,
-  onOpenUpgradeModal,
-}: {
+export function DiamondIndicatorsView(props: {
   lang: Lang;
   gate?: FeatureGateStatusDto;
   onNavigate: (view: MiniAppView) => void;
   onOpenUpgradeModal: (gate: FeatureGateStatusDto) => void;
 }) {
-  const [data, setData] = useState<{
-    tier: string;
-    instrumentsCount: number;
-    quantMatrix: Array<{
-      symbol: string;
-      timeframe: string;
-      direction: string;
-      confluenceScore: number;
-      rsi14: number | null;
-      adx: number | null;
-      atr: number | null;
-      emaFast: number | null;
-      emaSlow: number | null;
-      setupType: string | null;
-      scannedAt: string;
-    }>;
-  } | null>(null);
-  const [errorCode, setErrorCode] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    apiRequest<NonNullable<typeof data>>('/api/exclusive-indicators')
-      .then(setData)
-      .catch((err: ApiError) => setErrorCode(err.code || 'MEMBERSHIP_TIER_REQUIRED'))
-      .finally(() => setLoading(false));
-  }, []);
-
-  if (loading) return <div className="h-56 rounded-2xl jfx-skeleton" />;
-  if (errorCode || !data) {
-    return (
-      <LockedFeatureView
-        gate={gate}
-        lang={lang}
-        onNavigate={onNavigate}
-        onOpenUpgradeModal={onOpenUpgradeModal}
-      />
-    );
-  }
-
-  return (
-    <div className="space-y-4">
-      <div className="jfx-vip-diamond rounded-2xl p-5 space-y-2">
-        <div className="flex items-center gap-2 text-sky-300 text-xs font-bold uppercase tracking-wider">
-          <Gem className="w-4 h-4" />
-          <span>DIAMOND QUANT VAULT · {data.tier.toUpperCase()}</span>
-        </div>
-        <h2 className="font-display font-bold text-lg text-[#F8FAFC]">
-          {lang === 'id' ? 'Matriks Indikator Kuantitatif Eksklusif' : 'Exclusive Quantitative Indicator Matrix'}
-        </h2>
-        <p className="text-xs text-[#94A3B8]">
-          {lang === 'id'
-            ? `Memantau ${data.instrumentsCount} instrumen aktif dengan metrik RSI, ADX, ATR, dan struktur EMA multi-timeframe.`
-            : `Monitoring ${data.instrumentsCount} active instruments across RSI, ADX, ATR, and EMA multi-timeframe depth.`}
-        </p>
-      </div>
-
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        {data.quantMatrix.length === 0 ? (
-          <div className="rounded-2xl jfx-glass p-4 text-xs text-[#94A3B8]">
-            {lang === 'id' ? 'Menunggu siklus Market Scanner berikutnya.' : 'Waiting for next scanner sweep.'}
-          </div>
-        ) : (
-          data.quantMatrix.map((row, idx) => (
-            <div key={`${row.symbol}-${row.timeframe}-${idx}`} className="rounded-2xl jfx-glass p-4 space-y-2 text-xs">
-              <div className="flex items-center justify-between">
-                <div className="font-bold text-[#F8FAFC]">
-                  {row.symbol} · <span className="text-sky-300">{row.timeframe}</span>
-                </div>
-                <span className="px-2 py-0.5 rounded bg-sky-500/15 text-sky-300 font-bold text-[10px]">
-                  Score {row.confluenceScore} · {row.direction}
-                </span>
-              </div>
-              <div className="grid grid-cols-3 gap-2 font-mono-num text-[11px] bg-[#080D15]/70 rounded-xl p-2.5">
-                <div>
-                  <span className="text-[#94A3B8]">RSI:</span>{' '}
-                  <span className="text-[#F8FAFC]">{row.rsi14 ?? '—'}</span>
-                </div>
-                <div>
-                  <span className="text-[#94A3B8]">ADX:</span>{' '}
-                  <span className="text-[#F8FAFC]">{row.adx ?? '—'}</span>
-                </div>
-                <div>
-                  <span className="text-[#94A3B8]">ATR:</span>{' '}
-                  <span className="text-[#F8FAFC]">{row.atr ?? '—'}</span>
-                </div>
-              </div>
-            </div>
-          ))
-        )}
-      </div>
-    </div>
-  );
+  return <ExclusiveIndicatorsView {...props} />;
 }
 
 export function DiamondConciergeView({

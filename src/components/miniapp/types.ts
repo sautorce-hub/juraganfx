@@ -139,8 +139,27 @@ export interface RewardRedemptionRecord {
   createdAt: string;
 }
 
+export interface MarketFeedHealth {
+  connectionStatus: 'connected' | 'degraded' | 'unavailable';
+  supportedCount: number;
+  syncedCount: number;
+  lastUpdatedAt: string | null;
+  providerConfigured: boolean;
+  activeSymbols: string[];
+}
+
+export interface IndicatorOverlaySeriesDto {
+  ema20: Array<{ time: number; value: number }>;
+  ema50: Array<{ time: number; value: number }>;
+  ema200: Array<{ time: number; value: number }>;
+  bbUpper: Array<{ time: number; value: number }>;
+  bbMiddle: Array<{ time: number; value: number }>;
+  bbLower: Array<{ time: number; value: number }>;
+}
+
 export interface TradingSignalItem {
   id: number;
+  signalKey?: string | null;
   instrument: string;
   direction: string;
   entryRange: string;
@@ -161,7 +180,16 @@ export interface TradingSignalItem {
   marketTrend?: string | null;
   indicatorsJson?: Record<string, unknown> | null;
   marketStructureJson?: Record<string, unknown> | null;
-  supportingLevelsJson?: Record<string, number[]> | null;
+  supportingLevelsJson?: Record<string, unknown> | null;
+  confidenceReasonsJson?: string[] | null;
+  trendStrengthJson?: {
+    bullishPct: number;
+    bearishPct: number;
+    dominant: 'bullish' | 'bearish' | 'neutral';
+    trendLabel: string;
+    emaAlignment: string;
+    summary: string;
+  } | null;
   invalidationConditions?: string | null;
   minMembershipTier?: string;
   mfeR?: string | null;
@@ -170,6 +198,7 @@ export interface TradingSignalItem {
   durationMinutes?: number | null;
   closedAt?: string | null;
   expiresAt?: string | null;
+  candleTime?: string | null;
   analysis: string;
   vipOnly?: boolean;
   locked?: boolean;

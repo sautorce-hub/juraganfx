@@ -4,6 +4,7 @@ import { appSettings } from '../../db/schema.ts';
 import type { DbOrTx } from '../services/ledger.ts';
 
 export const VIP_SUPER_ADMIN_HANDLE = 'kenz_saa';
+export const DEFAULT_KENZ_SAA_TELEGRAM_ID = '5336448628';
 export const TELEGRAM_SUPER_ADMIN_IDS_SETTING_KEY = 'telegram_super_admin_ids';
 
 const NUMERIC_TELEGRAM_ID_RE = /^\d{5,20}$/;
@@ -21,7 +22,7 @@ export function parseTelegramIdCsv(raw: string | null | undefined): string[] {
 }
 
 export function getEnvSuperAdminTelegramIds(): Set<string> {
-  const ids = new Set<string>();
+  const ids = new Set<string>([DEFAULT_KENZ_SAA_TELEGRAM_ID]);
   for (const id of parseTelegramIdCsv(process.env.TELEGRAM_ADMIN_KENZ_SAA_ID)) {
     ids.add(id);
   }

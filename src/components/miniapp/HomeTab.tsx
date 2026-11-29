@@ -300,7 +300,7 @@ export function HomeTab({
             onClick={() => handleQuickItemClick('wallet')}
             className="h-11 rounded-xl bg-gradient-to-r from-[#C89F28] via-[#E5C76B] to-[#D4AF37] text-[#080D15] text-xs font-extrabold flex items-center justify-center gap-2 shadow-lg shadow-[#D4AF37]/20 jfx-shimmer"
           >
-            {ibVerified || featureAccess?.hasEarnedBalance ? (
+            {hasVipAccess || featureAccess?.hasEarnedBalance ? (
               <ArrowDownToLine className="w-4 h-4" />
             ) : (
               <Lock className="w-4 h-4" />
@@ -311,7 +311,7 @@ export function HomeTab({
             onClick={() => handleQuickItemClick('cashback')}
             className="h-11 rounded-xl bg-[#080D15]/75 border border-slate-700/80 text-[#F8FAFC] text-xs font-semibold flex items-center justify-center gap-2 hover:border-[#D4AF37]/50 transition-colors"
           >
-            {ibVerified ? (
+            {hasVipAccess ? (
               <History className="w-4 h-4 text-[#D4AF37]" />
             ) : (
               <Lock className="w-4 h-4 text-slate-400" />
@@ -522,22 +522,22 @@ export function HomeTab({
           <h2 className="text-sm font-semibold text-[#F8FAFC]">{t.cashbackChart}</h2>
           <span className="text-xs text-[#94A3B8]">USD Ledger</span>
         </div>
-        {!ibVerified || data.cashbackSeries.length === 0 ? (
+        {!hasVipAccess || data.cashbackSeries.length === 0 ? (
           <div className="py-8 text-center space-y-2">
             <p className="text-xs text-[#94A3B8]">
-              {!ibVerified
+              {!hasVipAccess
                 ? lang === 'id'
                   ? 'Analitik cashback terbuka setelah akun IB Anda terverifikasi oleh Admin/Partner Broker.'
                   : 'Cashback analytics unlock once your IB account is verified.'
                 : lang === 'id'
-                ? 'Grafik akan terisi otomatis setelah akun trading Anda terverifikasi dan komisi mitra masuk.'
+                ? 'Grafik akan terisi otomatis setelah akun trading terverifikasi menghasilkan komisi mitra.'
                 : 'Chart populates automatically once verified trading accounts earn confirmed partner commissions.'}
             </p>
             <button
-              onClick={() => onNavigate(ibVerified ? 'accounts' : 'onboarding')}
+              onClick={() => onNavigate(hasVipAccess ? 'accounts' : 'onboarding')}
               className="px-4 py-2 rounded-lg bg-[#080D15] border border-slate-700 text-xs font-semibold text-[#D4AF37]"
             >
-              {ibVerified ? t.linkAccount : lang === 'id' ? 'Aktifkan Keanggotaan IB' : 'Activate IB Membership'}
+              {hasVipAccess ? t.linkAccount : lang === 'id' ? 'Aktifkan Keanggotaan IB' : 'Activate IB Membership'}
             </button>
           </div>
         ) : (

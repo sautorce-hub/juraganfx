@@ -151,6 +151,10 @@ export function WalletTab({
   };
 
   useEffect(() => {
+    setSubTab(initialSubTab);
+  }, [initialSubTab]);
+
+  useEffect(() => {
     void loadAll();
   }, [catFilter, search]);
 

@@ -590,6 +590,7 @@ export const tradingSignals = pgTable(
   'trading_signals',
   {
     id: serial('id').primaryKey(),
+    signalKey: text('signal_key'),
     instrument: text('instrument').notNull(),
     direction: text('direction').notNull(), // BUY | SELL
     entryRange: text('entry_range').notNull(),
@@ -610,7 +611,13 @@ export const tradingSignals = pgTable(
     marketTrend: text('market_trend').notNull().default('neutral'),
     indicatorsJson: jsonb('indicators_json').$type<Record<string, unknown>>().default({}),
     marketStructureJson: jsonb('market_structure_json').$type<Record<string, unknown>>().default({}),
-    supportingLevelsJson: jsonb('supporting_levels_json').$type<{ supports?: number[]; resistances?: number[] }>().default({}),
+    supportingLevelsJson: jsonb('supporting_levels_json')
+      .$type<{ supports?: number[]; resistances?: number[]; pivots?: Record<string, number> | null }>()
+      .default({}),
+    confidenceReasonsJson: jsonb('confidence_reasons_json').$type<string[]>().default([]),
+    trendStrengthJson: jsonb('trend_strength_json')
+      .$type<{ bullishPct: number; bearishPct: number; dominant: string; trendLabel: string; emaAlignment?: string; summary: string } | null>(),
+    candleTime: timestamp('candle_time', { withTimezone: true }),
     marketDataAt: timestamp('market_data_at', { withTimezone: true }),
     expiresAt: timestamp('expires_at', { withTimezone: true }),
     invalidationConditions: text('invalidation_conditions'),
@@ -636,6 +643,7 @@ export const tradingSignals = pgTable(
   (table) => [
     index('trading_signals_inst_tf_idx').on(table.instrument, table.timeframe),
     index('trading_signals_status_idx').on(table.status),
+    index('trading_signals_key_idx').on(table.signalKey),
   ]
 );
 
@@ -1021,9 +1029,10 @@ export const marketScannerResults = pgTable(
   'market_scanner_results',
   {
     id: serial('id').primaryKey(),
+    scannerKey: text('scanner_key'),
     symbol: text('symbol').notNull(),
     timeframe: text('timeframe').notNull(),
-    setupType: text('setup_type').notNull(), // ema_crossover | rsi_overbought | rsi_oversold | sr_breakout | volatility_expansion | volatility_compression | trend_reversal | mtf_alignment
+    setupType: text('setup_type').notNull(), // ema_crossover | rsi_overbought | rsi_oversold | sr_breakout | volatility_expansion | volatility_compression | trend_reversal | mtf_alignment | wait_consolidation
     direction: text('direction').notNull(), // BULLISH | BEARISH | NEUTRAL
     strengthScore: integer('strength_score').notNull().default(50),
     price: numeric('price', { precision: 18, scale: 6 }),
@@ -1031,7 +1040,10 @@ export const marketScannerResults = pgTable(
     indicatorsJson: jsonb('indicators_json').$type<Record<string, unknown>>().notNull().default({}),
     scannedAt: timestamp('scanned_at', { withTimezone: true }).notNull().defaultNow(),
   },
-  (table) => [index('scanner_results_sym_tf_idx').on(table.symbol, table.timeframe)]
+  (table) => [
+    index('scanner_results_sym_tf_idx').on(table.symbol, table.timeframe),
+    uniqueIndex('scanner_results_key_uniq').on(table.scannerKey),
+  ]
 );
 
 export const marketAlerts = pgTable(

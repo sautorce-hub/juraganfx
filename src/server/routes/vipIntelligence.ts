@@ -34,6 +34,15 @@ import {
 } from '../services/gamification.ts';
 import { getLatestScannerOverview } from '../services/marketScanner.ts';
 import { getNewsAnalyzerOverview } from '../services/newsAnalyzer.ts';
+import { computeIndicatorSeries, computeIndicatorSnapshot } from '../services/indicators.ts';
+import {
+  fetchCandlesFromProvider,
+  getMarketFeedHealth,
+  getStoredCandles,
+  persistMarketCandles,
+  SupportedTimeframe,
+} from '../services/ohlcvProvider.ts';
+import { analyzeMultiIndicatorSetup } from '../services/signalEngine.ts';
 import {
   acknowledgeRiskAlert,
   createJournalEntry,
@@ -61,27 +70,38 @@ vipIntelligenceRouter.get(
     try {
       const symbol = typeof req.query.instrument === 'string' ? req.query.instrument : undefined;
       const timeframe = typeof req.query.timeframe === 'string' ? req.query.timeframe : undefined;
-      const rows = await getLatestScannerOverview({ symbol, timeframe });
+      const [rows, marketHealth] = await Promise.all([
+        getLatestScannerOverview({ symbol, timeframe }),
+        getMarketFeedHealth(),
+      ]);
       const results = rows.map((r) => {
         const ind = (r.indicatorsJson || {}) as Record<string, unknown>;
+        const supports = Array.isArray(ind.supportLevels) ? (ind.supportLevels as number[]) : [];
+        const resistances = Array.isArray(ind.resistanceLevels) ? (ind.resistanceLevels as number[]) : [];
         return {
           id: r.id,
           instrument: r.symbol,
           timeframe: r.timeframe,
+          price: r.price,
           trendState: String(ind.trend || r.direction.toLowerCase()),
           setupType: r.setupType,
           bias: r.direction.toLowerCase(),
+          signalDecision: String(ind.signalDecision || 'WAIT'),
           confluenceScore: r.strengthScore,
-          rsiValue: ind.rsi14 !== undefined && ind.rsi14 !== null ? Number(ind.rsi14).toFixed(1) : null,
-          adxValue: ind.adx !== undefined && ind.adx !== null ? Number(ind.adx).toFixed(1) : null,
+          rsiValue: ind.rsi14 !== undefined && ind.rsi14 !== null ? Number(ind.rsi14).toFixed(2) : null,
+          adxValue: ind.adx !== undefined && ind.adx !== null ? Number(ind.adx).toFixed(2) : null,
+          atrValue: ind.atr !== undefined && ind.atr !== null ? Number(ind.atr).toFixed(2) : null,
           volatilityState: r.setupType.includes('volatility') ? r.setupType : 'normal',
-          nearestSupport: null,
-          nearestResistance: null,
+          nearestSupport: supports.length > 0 ? String(supports[supports.length - 1]) : null,
+          nearestResistance: resistances.length > 0 ? String(resistances[resistances.length - 1]) : null,
+          reasons: Array.isArray(ind.reasons) ? ind.reasons : [],
+          isStale: Boolean(ind.isStale),
+          lastCandleAt: ind.lastCandleAt || null,
           summary: r.summary,
           scannedAt: r.scannedAt,
         };
       });
-      res.json({ results });
+      res.json({ results, marketHealth });
     } catch (err) {
       next(err);
     }
@@ -817,25 +837,61 @@ vipIntelligenceRouter.get(
   requireFeatureGate('exclusive_indicators'),
   async (req: AuthenticatedRequest, res, next) => {
     try {
-      const snapshot = await resolveFeatureAccess(req);
-      const scannerRows = await getLatestScannerOverview({});
-      const instruments = await db
-        .select()
-        .from(marketInstruments)
-        .where(eq(marketInstruments.isEnabled, true));
+      const symbolFilter = typeof req.query.symbol === 'string' ? req.query.symbol.trim() : undefined;
+      const tfFilter = typeof req.query.timeframe === 'string' ? req.query.timeframe.trim().toUpperCase() : undefined;
 
-      const quantMatrix = scannerRows.slice(0, 12).map((r) => {
+      const [snapshot, scannerRows, instruments, marketHealth] = await Promise.all([
+        resolveFeatureAccess(req),
+        getLatestScannerOverview({ symbol: symbolFilter, timeframe: tfFilter }),
+        db
+          .select()
+          .from(marketInstruments)
+          .where(and(eq(marketInstruments.isEnabled, true), eq(marketInstruments.providerSupported, true))),
+        getMarketFeedHealth(),
+      ]);
+
+      const quantMatrix = scannerRows.map((r) => {
         const ind = (r.indicatorsJson || {}) as Record<string, unknown>;
+        const adx14 = (ind.adx14 || null) as Record<string, unknown> | null;
         return {
           symbol: r.symbol,
           timeframe: r.timeframe,
+          price: r.price,
           direction: r.direction,
+          signalDecision: String(ind.signalDecision || 'WAIT'),
           confluenceScore: r.strengthScore,
           rsi14: ind.rsi14 ?? null,
-          adx: ind.adx ?? null,
-          atr: ind.atr ?? null,
+          adx: ind.adx ?? adx14?.adx ?? null,
+          adx14,
+          atr: ind.atr ?? ind.atr14 ?? null,
+          atrPct: ind.atrPct ?? null,
           emaFast: ind.ema20 ?? ind.emaFast ?? null,
           emaSlow: ind.ema50 ?? ind.emaSlow ?? null,
+          ema20: ind.ema20 ?? ind.emaFast ?? null,
+          ema50: ind.ema50 ?? ind.emaSlow ?? null,
+          ema200: ind.ema200 ?? null,
+          macd: ind.macd ?? null,
+          bollinger: ind.bollinger ?? null,
+          stochastic: ind.stochastic ?? null,
+          supportLevels: Array.isArray(ind.supportLevels) ? ind.supportLevels : [],
+          resistanceLevels: Array.isArray(ind.resistanceLevels) ? ind.resistanceLevels : [],
+          pivots: ind.pivots ?? null,
+          volumeAnalysis: ind.volumeAnalysis ?? null,
+          strengthAnalysis: ind.strengthAnalysis ?? null,
+          marketStructure: ind.marketStructure ?? null,
+          trend: ind.trend ?? r.direction.toLowerCase(),
+          entryMin: ind.entryMin ?? null,
+          entryMax: ind.entryMax ?? null,
+          stopLoss: ind.stopLoss ?? null,
+          tp1: ind.tp1 ?? null,
+          tp2: ind.tp2 ?? null,
+          tp3: ind.tp3 ?? null,
+          riskReward: ind.riskReward ?? null,
+          reasons: Array.isArray(ind.reasons) ? ind.reasons : [],
+          waitReasons: Array.isArray(ind.waitReasons) ? ind.waitReasons : [],
+          lastCandleAt: ind.lastCandleAt ?? null,
+          isStale: Boolean(ind.isStale),
+          dataSource: ind.dataSource ?? null,
           setupType: r.setupType,
           scannedAt: r.scannedAt,
         };
@@ -844,7 +900,129 @@ vipIntelligenceRouter.get(
       res.json({
         tier: snapshot.currentTier,
         instrumentsCount: instruments.length,
+        availableSymbols: instruments.map((i) => i.symbol),
+        marketHealth,
         quantMatrix,
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+vipIntelligenceRouter.get(
+  '/exclusive-indicators/chart',
+  requireUserAuth,
+  requireVerifiedIb({ allowVipSuperAdmin: true }),
+  requireFeatureGate('exclusive_indicators'),
+  async (req: AuthenticatedRequest, res, next) => {
+    try {
+      const symbol = typeof req.query.symbol === 'string' && req.query.symbol.trim()
+        ? req.query.symbol.trim().toUpperCase()
+        : 'XAU/USD';
+      const rawTf = typeof req.query.timeframe === 'string' ? req.query.timeframe.trim().toUpperCase() : 'H4';
+      const allowedTfs: SupportedTimeframe[] = ['M5', 'M15', 'M30', 'H1', 'H4', 'D1'];
+      const timeframe: SupportedTimeframe = allowedTfs.includes(rawTf as SupportedTimeframe)
+        ? (rawTf as SupportedTimeframe)
+        : 'H4';
+
+      const [inst] = await db
+        .select()
+        .from(marketInstruments)
+        .where(eq(marketInstruments.symbol, symbol));
+
+      if (!inst) {
+        return res.status(404).json({ error: `Instrument ${symbol} is not registered.` });
+      }
+
+      let candleData = await getStoredCandles(inst.symbol, timeframe, 220);
+
+      // If no stored bars yet and not in test isolation, attempt one live sync from configured/built-in provider
+      if (candleData.bars.length < 30 && process.env.NODE_ENV !== 'test' && process.env.TEST_USE_MEMORY_DB !== 'true') {
+        const fetched = await fetchCandlesFromProvider(inst.symbol, timeframe, 220);
+        if (fetched.available && fetched.bars.length >= 30) {
+          await persistMarketCandles(inst.symbol, timeframe, fetched.bars, fetched.source);
+          candleData = await getStoredCandles(inst.symbol, timeframe, 220);
+        }
+      }
+
+      const marketHealth = await getMarketFeedHealth();
+      if (candleData.bars.length < 30) {
+        return res.json({
+          available: false,
+          symbol: inst.symbol,
+          timeframe,
+          decimals: inst.decimals,
+          source: candleData.source,
+          isStale: true,
+          reason:
+            candleData.validation.reason ||
+            `No valid OHLCV bars available for ${inst.symbol} ${timeframe}.`,
+          lastCandleAt: candleData.validation.lastCandleAt,
+          candles: [],
+          overlays: null,
+          snapshot: null,
+          analysis: null,
+          marketHealth,
+        });
+      }
+
+      const snap = computeIndicatorSnapshot(candleData.bars);
+      if (!snap) {
+        return res.json({
+          available: false,
+          symbol: inst.symbol,
+          timeframe,
+          decimals: inst.decimals,
+          source: candleData.source,
+          isStale: true,
+          reason: `Insufficient valid candles to compute technical indicators for ${inst.symbol} ${timeframe}.`,
+          lastCandleAt: candleData.validation.lastCandleAt,
+          candles: [],
+          overlays: null,
+          snapshot: null,
+          analysis: null,
+          marketHealth,
+        });
+      }
+
+      const overlays = computeIndicatorSeries(candleData.bars);
+      const htfTf: SupportedTimeframe = timeframe === 'D1' ? 'D1' : timeframe === 'H4' ? 'D1' : 'H4';
+      const htfData = await getStoredCandles(inst.symbol, htfTf, 100);
+      const htfSnap = htfData.bars.length >= 30 ? computeIndicatorSnapshot(htfData.bars) : null;
+      const analysis = analyzeMultiIndicatorSetup({
+        symbol: inst.symbol,
+        timeframe,
+        bars: candleData.bars,
+        snap,
+        htfTrend: htfSnap?.marketStructure.trend ?? null,
+        decimals: inst.decimals,
+        minRiskReward: 1.5,
+        isStale: candleData.validation.isStale,
+      });
+
+      res.json({
+        available: true,
+        symbol: inst.symbol,
+        timeframe,
+        decimals: inst.decimals,
+        source: candleData.source,
+        isStale: candleData.validation.isStale,
+        ageMinutes: candleData.validation.ageMinutes,
+        reason: candleData.validation.reason,
+        lastCandleAt: candleData.validation.lastCandleAt,
+        candles: candleData.bars.map((b) => ({
+          time: b.time,
+          open: b.open,
+          high: b.high,
+          low: b.low,
+          close: b.close,
+          volume: b.volume ?? 0,
+        })),
+        overlays,
+        snapshot: snap,
+        analysis,
+        marketHealth,
       });
     } catch (err) {
       next(err);

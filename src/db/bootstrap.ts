@@ -808,20 +808,24 @@ UPDATE trading_signals a
 SET
   status = 'cancelled',
   closed_at = COALESCE(a.closed_at, NOW()),
-  evaluation_notes = COALESCE(a.evaluation_notes, 'Auto-deduplicated duplicate active signal per instrument/timeframe')
+  evaluation_notes = COALESCE(a.evaluation_notes, 'Auto-deduplicated duplicate active signal per pair')
 FROM trading_signals b
 WHERE a.id < b.id
   AND a.instrument = b.instrument
-  AND a.timeframe = b.timeframe
-  AND a.status IN ('pending_entry', 'active', 'tp1_reached', 'tp2_reached')
-  AND b.status IN ('pending_entry', 'active', 'tp1_reached', 'tp2_reached');
+  AND a.closed_at IS NULL
+  AND b.closed_at IS NULL
+  AND a.status IN ('pending_entry', 'active', 'be_active', 'tp1_reached', 'tp2_reached')
+  AND b.status IN ('pending_entry', 'active', 'be_active', 'tp1_reached', 'tp2_reached');
+
+DROP INDEX IF EXISTS trading_signals_active_key_uniq;
+DROP INDEX IF EXISTS trading_signals_active_inst_tf_uniq;
 
 CREATE UNIQUE INDEX IF NOT EXISTS trading_signals_active_key_uniq
   ON trading_signals(signal_key)
-  WHERE signal_key IS NOT NULL AND status IN ('pending_entry', 'active', 'tp1_reached', 'tp2_reached');
-CREATE UNIQUE INDEX IF NOT EXISTS trading_signals_active_inst_tf_uniq
-  ON trading_signals(instrument, timeframe)
-  WHERE signal_key IS NOT NULL AND status IN ('pending_entry', 'active', 'tp1_reached', 'tp2_reached');
+  WHERE signal_key IS NOT NULL AND closed_at IS NULL AND status IN ('pending_entry', 'active', 'be_active', 'tp1_reached', 'tp2_reached');
+CREATE UNIQUE INDEX IF NOT EXISTS trading_signals_active_instrument_uniq
+  ON trading_signals(instrument)
+  WHERE closed_at IS NULL AND status IN ('pending_entry', 'active', 'be_active', 'tp1_reached', 'tp2_reached');
 
 ALTER TABLE reward_store_items ADD COLUMN IF NOT EXISTS category TEXT NOT NULL DEFAULT 'booster';
 ALTER TABLE reward_store_items ADD COLUMN IF NOT EXISTS image_url TEXT;

@@ -1120,6 +1120,14 @@ adminRouter.post('/signals', requireAdminAuth, requireAdminRole(['content_admin'
 
     res.status(201).json({ signal: created });
   } catch (err) {
+    const pgCode =
+      (err as { code?: string; cause?: { code?: string } } | null)?.code ??
+      (err as { cause?: { code?: string } } | null)?.cause?.code;
+    if (pgCode === '23505' || String(err).includes('trading_signals_active_instrument_uniq')) {
+      return res.status(409).json({
+        error: 'Pair ini sudah memiliki signal aktif. Tidak dapat membuat signal duplikat atau berlawanan.',
+      });
+    }
     next(err);
   }
 });

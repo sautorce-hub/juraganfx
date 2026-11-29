@@ -623,7 +623,9 @@ export function HomeTab({
             </p>
           ) : (
             <div className="divide-y divide-slate-800/80">
-              {data.latestSignals.map((sig) => (
+              {data.latestSignals.map((sig) => {
+                const statusText = (sig.displayStatus || (sig.closedAt ? 'CLOSED' : sig.status)).toUpperCase();
+                return (
                 <div key={sig.id} className="py-2.5 flex items-center justify-between text-xs gap-2">
                   <div>
                     <div className="font-semibold text-[#F8FAFC] flex items-center gap-1.5">
@@ -632,6 +634,7 @@ export function HomeTab({
                       <span className={sig.direction === 'BUY' ? 'text-[#10B981]' : 'text-[#EF4444]'}>
                         {sig.direction}
                       </span>
+                      <span className="font-mono-num text-[11px] text-sky-300">{sig.timeframe}</span>
                       {sig.vipOnly && (
                         <span className="px-1.5 py-0.5 rounded bg-[#D4AF37]/20 text-[#F3D97E] text-[9px] font-bold">
                           VIP AI
@@ -649,9 +652,10 @@ export function HomeTab({
                       )}
                     </div>
                   </div>
-                  <span className="font-mono-num text-[#D4AF37] uppercase shrink-0">{sig.status}</span>
+                  <span className="font-mono-num text-[#D4AF37] uppercase shrink-0">{statusText}</span>
                 </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>

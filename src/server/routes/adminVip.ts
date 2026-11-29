@@ -29,6 +29,7 @@ import { runAndPersistBacktest, getBacktestHistory } from '../services/backteste
 import { revokeUserCommunityAccess, syncAllCommunityAccess } from '../services/community.ts';
 import { cancelAndRefundRedemption, getUserVipSummary } from '../services/gamification.ts';
 import { runJobByKey } from '../services/jobs.ts';
+import { getSignalMaxDurationMs } from '../services/signalEngine.ts';
 import { enqueueNotification, formatSignalTelegramMessage } from '../services/telegram.ts';
 import {
   adminReviewVipQrisOrder,
@@ -366,14 +367,19 @@ adminVipRouter.post(
       if (!existing) return res.status(404).json({ error: 'Signal not found' });
 
       const now = new Date();
+      const expiresAt = new Date(now.getTime() + getSignalMaxDurationMs(existing.instrument));
       const [updated] = await db
         .update(tradingSignals)
         .set({
           approvalStatus: 'approved',
           approvedByAdminId: req.admin!.id,
           approvedAt: now,
-          status: existing.status === 'pending' ? 'active' : existing.status,
+          status:
+            existing.status === 'pending' || existing.status === 'pending_entry'
+              ? 'active'
+              : existing.status,
           publishedAt: now,
+          expiresAt,
           updatedAt: now,
         })
         .where(eq(tradingSignals.id, id))
@@ -423,13 +429,15 @@ adminVipRouter.post(
       const [existing] = await db.select().from(tradingSignals).where(eq(tradingSignals.id, id));
       if (!existing) return res.status(404).json({ error: 'Signal not found' });
 
+      const now = new Date();
       const [updated] = await db
         .update(tradingSignals)
         .set({
           approvalStatus: 'rejected',
           status: 'cancelled',
+          closedAt: existing.closedAt ?? now,
           evaluationNotes: note || 'Rejected during manual review',
-          updatedAt: new Date(),
+          updatedAt: now,
         })
         .where(eq(tradingSignals.id, id))
         .returning();

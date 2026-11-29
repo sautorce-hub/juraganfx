@@ -142,9 +142,10 @@ function fmtStatusLabel(
   }
 }
 
-function fmtSignedPips(val?: number | null): string {
+function fmtSignedPips(val?: number | null, instrument?: string | null): string {
   if (val === null || val === undefined || !Number.isFinite(val)) return '—';
-  return `${val >= 0 ? '+' : ''}${val.toFixed(1)} pips`;
+  const unit = instrument && instrument.toUpperCase().includes('BTC') ? 'pts' : 'pips';
+  return `${val >= 0 ? '+' : ''}${val.toFixed(1)} ${unit}`;
 }
 
 function fmtSignedPct(val?: number | null): string {
@@ -705,7 +706,7 @@ export function SignalsIntelligenceView({
                             {isRunningOpen && s.runningPips !== null && s.runningPips !== undefined ? (
                               <div className={s.runningPips >= 0 ? 'text-[#10B981] font-bold' : 'text-[#EF4444] font-bold'}>
                                 <span>
-                                  {fmtSignedPips(s.runningPips)} ({fmtSignedPct(s.runningPnlPct)})
+                                  {fmtSignedPips(s.runningPips, s.instrument)} ({fmtSignedPct(s.runningPnlPct)})
                                 </span>
                                 <span className="block text-[11px]">{fmtSignedUsd(s.runningUsd)}</span>
                               </div>
@@ -738,7 +739,7 @@ export function SignalsIntelligenceView({
                                 }
                               >
                                 <span>
-                                  {fmtSignedPips(s.realizedPips)} ({fmtSignedPct(s.realizedPnlPct)})
+                                  {fmtSignedPips(s.realizedPips, s.instrument)} ({fmtSignedPct(s.realizedPnlPct)})
                                 </span>
                                 <span className="block text-[11px]">
                                   {fmtSignedUsd(s.realizedUsd)} ·{' '}
@@ -749,25 +750,50 @@ export function SignalsIntelligenceView({
                               </div>
                             ) : (
                               <span className="text-[#CBD5E1] text-[11px] font-sans">
-                                {lang === 'id' ? 'Berjalan' : 'In Progress'}
+                                {isRunningOpen
+                                  ? lang === 'id'
+                                    ? 'Berjalan'
+                                    : 'Running'
+                                  : stMeta.label}
                               </span>
                             )}
                           </div>
                         </div>
 
-                        {/* Break-Even & Conservative Lot Banner when active */}
-                        {s.beActive && s.bePrice !== null && s.bePrice !== undefined && (
+                        {/* Break-Even & System Monitoring Status Banner */}
+                        {s.beActive && s.bePrice !== null && s.bePrice !== undefined ? (
                           <div className="rounded-lg bg-sky-500/10 border border-sky-400/30 px-3 py-2 text-[11px] text-sky-200 flex flex-wrap items-center justify-between gap-2">
                             <span className="font-semibold">
                               BE ACTIVE @ <span className="font-mono-num">{Number(s.bePrice).toFixed(dec)}</span> (+0.5R tercapai)
                             </span>
-                            <span className="text-[10px] text-sky-300/80">
+                            <span className="text-[10px] text-sky-300/85">
                               {lang === 'id'
-                                ? 'SL BE dipantau sistem (bukan eksekusi otomatis API broker)'
+                                ? 'Level BE dipantau sistem (bukan eksekusi otomatis API broker)'
                                 : 'System-monitored BE level (not moved on broker API)'}
                             </span>
                           </div>
-                        )}
+                        ) : isRunningOpen && s.beTriggerPrice !== null && s.beTriggerPrice !== undefined ? (
+                          <div className="rounded-lg bg-[#080D15] border border-slate-800 px-3 py-1.5 text-[11px] text-[#94A3B8] flex flex-wrap items-center justify-between gap-2">
+                            <span>
+                              Auto BE @ Entry{' '}
+                              <span className="font-mono-num text-[#CBD5E1]">
+                                {s.entryPriceUsed !== null && s.entryPriceUsed !== undefined
+                                  ? Number(s.entryPriceUsed).toFixed(dec)
+                                  : s.entryRange}
+                              </span>{' '}
+                              {lang === 'id' ? 'saat +0.5R' : 'at +0.5R'} (
+                              <span className="font-mono-num text-sky-300">
+                                {Number(s.beTriggerPrice).toFixed(dec)}
+                              </span>
+                              )
+                            </span>
+                            <span className="text-[10px] text-[#64748B]">
+                              {lang === 'id'
+                                ? 'Pantauan sistem (non-eksekusi broker)'
+                                : 'System-monitored (no broker execution)'}
+                            </span>
+                          </div>
+                        ) : null}
 
                         {/* Entry / SL / TP1 / TP2 / TP3 / R:R / Lot / Duration */}
                         <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2.5 pt-1 font-mono-num tabular-nums">
@@ -1205,11 +1231,13 @@ export function SignalsIntelligenceView({
                       <div className={`font-bold ${stMeta.cls}`}>{stMeta.label}</div>
                       <div className="text-[11px] text-[#94A3B8]">
                         {s.realizedPips !== null && s.realizedPips !== undefined
-                          ? `${fmtSignedPips(s.realizedPips)} (${fmtSignedPct(s.realizedPnlPct)})`
-                          : s.runningPips !== null && s.runningPips !== undefined
-                          ? `${fmtSignedPips(s.runningPips)} (${fmtSignedPct(s.runningPnlPct)})`
-                          : s.realizedR
-                          ? `R: ${Number(s.realizedR).toFixed(2)}`
+                          ? `${fmtSignedPips(s.realizedPips, s.instrument)} (${fmtSignedPct(s.realizedPnlPct)})`
+                          : !s.closedAt && s.runningPips !== null && s.runningPips !== undefined
+                          ? `${fmtSignedPips(s.runningPips, s.instrument)} (${fmtSignedPct(s.runningPnlPct)})`
+                          : s.realizedR !== null && s.realizedR !== undefined
+                          ? `R: ${Number(s.realizedR).toFixed(2)}R`
+                          : s.closedAt
+                          ? stMeta.label
                           : 'Running'}
                       </div>
                     </div>
@@ -1270,8 +1298,17 @@ export function SignalsIntelligenceView({
                 <div className="text-[#F8FAFC] font-bold">{detailSignal.signal.entryRange}</div>
               </div>
               <div className="p-3 rounded-xl bg-[#080D15] border border-slate-800">
-                <div className="text-[#64748B] text-[10px]">Stop Loss</div>
+                <div className="text-[#64748B] text-[10px]">Stop Loss &amp; BE</div>
                 <div className="text-[#EF4444] font-bold">{detailSignal.signal.stopLoss}</div>
+                {detailSignal.signal.beActive && detailSignal.signal.effectiveStopLoss !== null && detailSignal.signal.effectiveStopLoss !== undefined ? (
+                  <div className="text-[10px] text-sky-300 font-semibold mt-0.5">
+                    BE ACTIVE: {Number(detailSignal.signal.effectiveStopLoss).toFixed(detailSignal.decimals)} (Sistem)
+                  </div>
+                ) : detailSignal.signal.beTriggerPrice !== null && detailSignal.signal.beTriggerPrice !== undefined ? (
+                  <div className="text-[10px] text-[#94A3B8] mt-0.5">
+                    Auto BE @ +0.5R ({Number(detailSignal.signal.beTriggerPrice).toFixed(detailSignal.decimals)})
+                  </div>
+                ) : null}
               </div>
               <div className="p-3 rounded-xl bg-[#080D15] border border-slate-800">
                 <div className="text-[#64748B] text-[10px]">Targets (TP1 / TP2 / TP3)</div>
@@ -1288,6 +1325,22 @@ export function SignalsIntelligenceView({
                   {Number(detailSignal.signal.maeR || 0).toFixed(2)}R · {detailSignal.signal.riskReward}
                 </div>
               </div>
+              <div className="p-3 rounded-xl bg-[#080D15] border border-slate-800">
+                <div className="text-[#64748B] text-[10px]">
+                  {lang === 'id' ? 'Lot Konservatif' : 'Conservative Lot'}
+                </div>
+                <div className="text-[#F8FAFC] font-bold text-[11px]">
+                  {detailSignal.signal.lotBasis || 'Estimasi (0.5%–1.0% Risk)'}
+                </div>
+              </div>
+              <div className="p-3 rounded-xl bg-[#080D15] border border-slate-800">
+                <div className="text-[#64748B] text-[10px]">
+                  {lang === 'id' ? 'Durasi / Batas' : 'Duration / Max'}
+                </div>
+                <div className="text-[#CBD5E1] font-bold">
+                  {fmtDurationWindow(detailSignal.signal.durationMinutes, detailSignal.signal.maxDurationMinutes, lang)}
+                </div>
+              </div>
               {detailSignal.signal.currentPrice && (
                 <div className="p-3 rounded-xl bg-[#080D15] border border-slate-800">
                   <div className="text-[#64748B] text-[10px]">Harga Sekarang</div>
@@ -1302,21 +1355,25 @@ export function SignalsIntelligenceView({
                       detailSignal.signal.runningPips >= 0 ? 'text-[#10B981] font-bold' : 'text-[#EF4444] font-bold'
                     }
                   >
-                    {fmtSignedPips(detailSignal.signal.runningPips)} ({fmtSignedUsd(detailSignal.signal.runningUsd)})
+                    {fmtSignedPips(detailSignal.signal.runningPips, detailSignal.signal.instrument)} ({fmtSignedUsd(detailSignal.signal.runningUsd)})
                   </div>
                 </div>
               )}
               {detailSignal.signal.realizedPips !== null && detailSignal.signal.realizedPips !== undefined && (
                 <div className="p-3 rounded-xl bg-[#080D15] border border-slate-800">
                   <div className="text-[#64748B] text-[10px]">
-                    Pips Didapat ({detailSignal.signal.realizedTargetLabel || 'HIT'})
+                    Hasil ({detailSignal.signal.realizedTargetLabel || 'HIT'})
                   </div>
                   <div
                     className={
-                      detailSignal.signal.realizedPips >= 0 ? 'text-[#10B981] font-bold' : 'text-[#EF4444] font-bold'
+                      detailSignal.signal.realizedPips > 0
+                        ? 'text-[#10B981] font-bold'
+                        : detailSignal.signal.realizedPips < 0
+                        ? 'text-[#EF4444] font-bold'
+                        : 'text-sky-300 font-bold'
                     }
                   >
-                    {fmtSignedPips(detailSignal.signal.realizedPips)} ({fmtSignedUsd(detailSignal.signal.realizedUsd)})
+                    {fmtSignedPips(detailSignal.signal.realizedPips, detailSignal.signal.instrument)} ({fmtSignedUsd(detailSignal.signal.realizedUsd)})
                   </div>
                 </div>
               )}

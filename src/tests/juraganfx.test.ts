@@ -89,11 +89,13 @@ import { getLatestScannerOverview, runMarketScannerPass } from '../server/servic
 import { persistMarketCandles, validateOhlcvBars } from '../server/services/ohlcvProvider.ts';
 import {
   analyzeMultiIndicatorSetup,
+  computeStructuredSlAndRTargets,
   evaluateStrategyModule,
   runAutomatedSignalScan,
   validateSignalCandidate,
 } from '../server/services/signalEngine.ts';
 import {
+  computeConservativePositionLot,
   computeSignalLiveMetrics,
   evaluateSignalLifecycleTick,
   getSignalPerformanceMetrics,
@@ -2317,7 +2319,8 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
       };
       expect(settingsJson.integrationFlags.kenzSaaAdminConfigured).toBe(true);
 
-      // Seed a Diamond-only approved signal with indicator/structure payload
+      // Seed a Diamond-only approved signal with indicator/structure payload (ensure no prior open XAU/USD signal blocks partial unique index)
+      await db.delete(tradingSignals).where(eq(tradingSignals.instrument, 'XAU/USD'));
       const [diamondSig] = await db
         .insert(tradingSignals)
         .values({
@@ -2870,10 +2873,40 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
     expect(sellSetup.stopLoss).toBeGreaterThan(sellSetup.entryMax!);
     expect(sellSetup.tp1).toBeLessThan(sellSetup.entryMin!);
 
-    // 4. Deduplication verification: running scanner twice on ETH/USD H4 never duplicates ETH/USD H4 rows
+    // 4. Scanner deduplication + policy checks: XAU/USD & BTC/USD allowed on M5..H1; ETH/USD & H4/D1 rejected for signal entry
+    const h1XauBars: OhlcvBar[] = Array.from({ length: 220 }, (_, i) => {
+      const base = 2650 + i * 1.4 + Math.sin(i / 4) * 2.2;
+      return {
+        time: nowSec - (220 - i) * 3600,
+        open: base - 0.8,
+        high: base + 3.2,
+        low: base - 2.4,
+        close: base + 1.1,
+        volume: 1400 + i * 12,
+        isClosed: true,
+      };
+    });
+    const h1BtcBars: OhlcvBar[] = Array.from({ length: 220 }, (_, i) => {
+      const base = 88000 - i * 45;
+      return {
+        time: nowSec - (220 - i) * 3600,
+        open: base + 18,
+        high: base + 65,
+        low: base - 85,
+        close: base - 30,
+        volume: 2200 + i * 15,
+        isClosed: true,
+      };
+    });
+
     await persistMarketCandles('ETH/USD', 'H4', validation.validBars, 'test_ohlcv');
+    await persistMarketCandles('XAU/USD', 'H4', validation.validBars, 'test_ohlcv');
+    await persistMarketCandles('XAU/USD', 'M15', h1XauBars.map((b, idx) => ({ ...b, time: nowSec - (220 - idx) * 900 })), 'test_ohlcv');
+    await persistMarketCandles('XAU/USD', 'H1', h1XauBars, 'test_ohlcv');
     await persistMarketCandles('BTC/USD', 'H4', downBars, 'test_ohlcv');
+    await persistMarketCandles('BTC/USD', 'H1', h1BtcBars, 'test_ohlcv');
     await db.update(marketInstruments).set({ isEnabled: true, providerSupported: true }).where(eq(marketInstruments.symbol, 'ETH/USD'));
+    await db.update(marketInstruments).set({ isEnabled: true, providerSupported: true }).where(eq(marketInstruments.symbol, 'XAU/USD'));
     await db.update(marketInstruments).set({ isEnabled: true, providerSupported: true }).where(eq(marketInstruments.symbol, 'BTC/USD'));
 
     await runMarketScannerPass(['H4']);
@@ -2886,24 +2919,61 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
     const overview = await getLatestScannerOverview({ symbol: 'ETH/USD', timeframe: 'H4' });
     expect(overview.length).toBe(1);
 
-    // 5. Signal deduplication + settled-only Diamond VIP Analytics verification
+    // 5. Signal pair/timeframe enforcement, concurrency lock, DB unique guard & settled-only analytics
     await db.delete(tradingSignals);
     const prevEngineEnv = process.env.ENABLE_SIGNAL_ENGINE;
     process.env.ENABLE_SIGNAL_ENGINE = 'true';
     try {
-      const scan1 = await runAutomatedSignalScan({ timeframes: ['H4'], symbols: ['ETH/USD'] });
-      expect(scan1.signalsGenerated).toBe(1);
-      const scan2 = await runAutomatedSignalScan({ timeframes: ['H4'], symbols: ['ETH/USD'] });
-      expect(scan2.signalsGenerated).toBe(0);
-      expect(scan2.signalsUpdated).toBe(1);
+      // H4 & D1 and ETH/USD MUST be rejected for automated signal entry
+      const rejectedH4Scan = await runAutomatedSignalScan({ timeframes: ['H4', 'D1'], symbols: ['XAU/USD'] });
+      expect(rejectedH4Scan.signalsGenerated).toBe(0);
+      expect(rejectedH4Scan.rejectedReasons.some((r) => r.strategy === 'timeframe_policy')).toBe(true);
 
-      const activeEth = await db
+      const rejectedEthScan = await runAutomatedSignalScan({ timeframes: ['H1'], symbols: ['ETH/USD'] });
+      expect(rejectedEthScan.signalsGenerated).toBe(0);
+      expect(rejectedEthScan.rejectedReasons.some((r) => r.strategy === 'pair_policy')).toBe(true);
+
+      // Concurrent scan on XAU/USD H1 must yield strictly 1 active signal (never duplicates)
+      const [scan1, scan2] = await Promise.all([
+        runAutomatedSignalScan({ timeframes: ['H1'], symbols: ['XAU/USD'] }),
+        runAutomatedSignalScan({ timeframes: ['H1'], symbols: ['XAU/USD'] }),
+      ]);
+      expect(scan1.signalsGenerated + scan2.signalsGenerated).toBe(1);
+
+      // Cross-timeframe attempt on XAU/USD (e.g. M15 while H1 is open) must be blocked strictly
+      const crossTfScan = await runAutomatedSignalScan({ timeframes: ['M15'], symbols: ['XAU/USD'] });
+      expect(crossTfScan.signalsGenerated).toBe(0);
+      expect(crossTfScan.rejectedReasons.some((r) => r.strategy === 'single_active_pair_guard')).toBe(true);
+
+      const activeXau = await db
         .select()
         .from(tradingSignals)
-        .where(and(eq(tradingSignals.instrument, 'ETH/USD'), eq(tradingSignals.timeframe, 'H4')));
-      expect(activeEth.length).toBe(1);
-      expect(activeEth[0].approvalStatus).toBe('approved');
-      expect(activeEth[0].status).toBe('active');
+        .where(eq(tradingSignals.instrument, 'XAU/USD'));
+      expect(activeXau.length).toBe(1);
+      expect(activeXau[0].approvalStatus).toBe('approved');
+      expect(activeXau[0].status).toBe('active');
+
+      // PostgreSQL partial unique index must also reject opposite SELL insertion for XAU/USD
+      await expect(
+        db.insert(tradingSignals).values({
+          instrument: 'XAU/USD',
+          direction: 'SELL',
+          timeframe: 'M15',
+          entryRange: '2950.00 - 2951.00',
+          entryMin: '2950.000000',
+          entryMax: '2951.000000',
+          stopLoss: '2960.00',
+          stopLossNum: '2960.000000',
+          tp1: '2940.00',
+          tp1Num: '2940.000000',
+          riskReward: '1:2.00',
+          strategyCode: 'multi_indicator',
+          confluenceScore: 80,
+          status: 'active',
+          approvalStatus: 'approved',
+          analysis: 'Conflicting opposite direction test',
+        })
+      ).rejects.toThrow();
 
       // With ONLY 1 active signal and 0 closed signals, Win Rate must strictly be 0% (active excluded!)
       const activeOnlyPerf = await getSignalPerformanceMetrics();
@@ -2912,7 +2982,7 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
       expect(activeOnlyPerf.summary.closedCount).toBe(0);
       expect(activeOnlyPerf.summary.winRatePct).toBe(0);
 
-      // Insert 2 settled trades (1 TP3 win +2.5R, 1 SL loss -1R) and confirm active trade still excluded
+      // Insert 2 settled trades (1 TP3 win +2.0R, 1 SL loss -1R) and confirm active trade still excluded
       await db.insert(tradingSignals).values([
         {
           instrument: 'XAU/USD',
@@ -2923,16 +2993,16 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
           entryMax: '2652.000000',
           stopLoss: '2640.00',
           stopLossNum: '2640.000000',
-          tp1: '2665.00',
-          tp1Num: '2665.000000',
-          tp2: '2675.00',
-          tp2Num: '2675.000000',
-          tp3: '2685.00',
-          tp3Num: '2685.000000',
+          tp1: '2662.00',
+          tp1Num: '2662.000000',
+          tp2: '2667.50',
+          tp2Num: '2667.500000',
+          tp3: '2673.00',
+          tp3Num: '2673.000000',
           riskReward: '1:2.00',
           strategyCode: 'multi_indicator',
           confluenceScore: 84,
-          realizedR: '2.5000',
+          realizedR: '2.0000',
           status: 'tp3_reached',
           approvalStatus: 'approved',
           closedAt: new Date(),
@@ -2941,15 +3011,15 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
         {
           instrument: 'BTC/USD',
           direction: 'SELL',
-          timeframe: 'H4',
+          timeframe: 'M30',
           entryRange: '85000.00 - 85100.00',
           entryMin: '85000.000000',
           entryMax: '85100.000000',
           stopLoss: '85500.00',
           stopLossNum: '85500.000000',
-          tp1: '84200.00',
-          tp1Num: '84200.000000',
-          riskReward: '1:1.80',
+          tp1: '84600.00',
+          tp1Num: '84600.000000',
+          riskReward: '1:2.00',
           strategyCode: 'multi_indicator',
           confluenceScore: 71,
           realizedR: '-1.0000',
@@ -2967,8 +3037,8 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
       expect(settledPerf.summary.wins).toBe(1);
       expect(settledPerf.summary.losses).toBe(1);
       expect(settledPerf.summary.winRatePct).toBe(50);
-      expect(settledPerf.summary.profitFactor).toBe(2.5);
-      expect(settledPerf.summary.expectancyR).toBe(0.75);
+      expect(settledPerf.summary.profitFactor).toBe(2);
+      expect(settledPerf.summary.expectancyR).toBe(0.5);
       expect(settledPerf.byPair.some((p) => p.pair === 'XAU/USD' && p.winRatePct === 100)).toBe(true);
       expect(settledPerf.byTimeframe.some((t) => t.timeframe === 'H1' && t.wins === 1)).toBe(true);
 
@@ -2995,9 +3065,10 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
 
         const sigHttp = await fetch(`${baseHttp}/api/signals?bucket=active`, {
           headers: { Authorization: `Bearer ${kenzAuth.token}` },
-        }).then((r) => r.json() as Promise<{ signals: Array<{ id: number; instrument: string }> }>);
+        }).then((r) => r.json() as Promise<{ signals: Array<{ id: number; instrument: string; timeframe: string }> }>);
         expect(sigHttp.signals.length).toBe(1);
-        expect(sigHttp.signals[0].instrument).toBe('ETH/USD');
+        expect(sigHttp.signals[0].instrument).toBe('XAU/USD');
+        expect(sigHttp.signals[0].timeframe).toBe('H1');
 
         const chartHttp = await fetch(`${baseHttp}/api/signals/${sigHttp.signals[0].id}/chart`, {
           headers: { Authorization: `Bearer ${kenzAuth.token}` },
@@ -3215,6 +3286,292 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
     expect(sigViewSrc).toContain('grid-cols-3 gap-2');
     expect(sigViewSrc).toContain('Active Signal(s) Pending Settlement');
     expect(activeTp1Sig.id).toBeGreaterThan(0);
+  }, 20_000);
+
+  it('enforces 4h/6h expiry (excluded from WIN/LOSS), +0.5R Break Even -> 0R close, TP1/TP2/TP3 (+1R/+1.5R/+2R), SL, wide-SL rejection, conservative lot, and 5-tier VIP card styling', async () => {
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+
+    // 1. Verify R-unit targets (+1R, +1.5R, +2R) & wide-SL rejection
+    const nowSec = Math.floor(Date.now() / 1000);
+    const cleanTrendBars: OhlcvBar[] = Array.from({ length: 40 }, (_, i) => {
+      const p = 2640 + i * 0.4;
+      return {
+        time: nowSec - (40 - i) * 3600,
+        open: p - 0.5,
+        high: p + 1.5,
+        low: p - 1.5,
+        close: p + 0.5,
+        volume: 1000,
+        isClosed: true,
+      };
+    });
+    const cleanSnap = computeIndicatorSnapshot(cleanTrendBars)!;
+    const rTargets = computeStructuredSlAndRTargets({
+      symbol: 'XAU/USD',
+      direction: 'BUY',
+      price: 2660,
+      atr: 4,
+      bars: cleanTrendBars,
+      snap: cleanSnap,
+      decimals: 2,
+    });
+    expect(rTargets.valid).toBe(true);
+    const entryMidR = (rTargets.entryMin + rTargets.entryMax) / 2;
+    const riskR = Math.abs(entryMidR - rTargets.stopLoss);
+    expect(Number(((rTargets.tp1 - entryMidR) / riskR).toFixed(2))).toBeCloseTo(1.0, 1);
+    expect(Number(((rTargets.tp2 - entryMidR) / riskR).toFixed(2))).toBeCloseTo(1.5, 1);
+    expect(Number(((rTargets.tp3 - entryMidR) / riskR).toFixed(2))).toBeCloseTo(2.0, 1);
+
+    // Wide SL spike (>2.5 ATR / maxPctCap) must be rejected
+    const spikeBars: OhlcvBar[] = [
+      ...cleanTrendBars.slice(0, -1),
+      { time: nowSec - 60, open: 2660, high: 2662, low: 2540, close: 2660, volume: 1000, isClosed: true },
+    ];
+    const wideReject = computeStructuredSlAndRTargets({
+      symbol: 'XAU/USD',
+      direction: 'BUY',
+      price: 2660,
+      atr: 4,
+      bars: spikeBars,
+      snap: cleanSnap,
+      decimals: 2,
+    });
+    expect(wideReject.valid).toBe(false);
+
+    // 2. Verify Break Even (+0.5R -> be_active, effectiveSL == entry -> return to entry -> break_even 0R), TP3, SL, and Expiry
+    await db.delete(tradingSignals);
+    await db.delete(marketCandles);
+    await db.update(marketInstruments).set({ lastPrice: null, lastFetchedAt: null });
+
+    const tStart = Math.floor(Date.now() / 1000) - 2 * 3600;
+    // (a) XAU/USD BUY Break Even scenario: Entry 2650, SL 2640 (risk=10), +0.5R=2655, TP1=2660, TP2=2665, TP3=2670
+    const [beSignal] = await db
+      .insert(tradingSignals)
+      .values({
+        signalKey: 'XAU/USD:M15:BUY:be_test',
+        instrument: 'XAU/USD',
+        direction: 'BUY',
+        timeframe: 'M15',
+        entryRange: '2650.00 - 2650.00',
+        entryMin: '2650.000000',
+        entryMax: '2650.000000',
+        stopLoss: '2640.00',
+        stopLossNum: '2640.000000',
+        tp1: '2660.00',
+        tp1Num: '2660.000000',
+        tp2: '2665.00',
+        tp2Num: '2665.000000',
+        tp3: '2670.00',
+        tp3Num: '2670.000000',
+        riskReward: '1:2.00',
+        strategyCode: 'multi_indicator',
+        confluenceScore: 80,
+        status: 'active',
+        approvalStatus: 'approved',
+        publishedAt: new Date(tStart * 1000),
+        expiresAt: new Date((tStart + 4 * 3600) * 1000),
+        analysis: 'BE +0.5R lifecycle test',
+      })
+      .returning();
+
+    // Candle hits +0.5R (2656 >= 2655) without hitting TP1 (2660) -> activates BE!
+    await persistMarketCandles(
+      'XAU/USD',
+      'M15',
+      [{ time: tStart + 900, open: 2651, high: 2656, low: 2649.5, close: 2654, volume: 500, isClosed: true }],
+      'test_ohlcv'
+    );
+    await evaluateSignalLifecycleTick();
+    const [beActiveRow] = await db.select().from(tradingSignals).where(eq(tradingSignals.id, beSignal.id));
+    expect(beActiveRow.status).toBe('be_active');
+    expect(beActiveRow.closedAt).toBeNull();
+    const beMetrics = computeSignalLiveMetrics(beActiveRow, null);
+    expect(beMetrics.beActive).toBe(true);
+    expect(beMetrics.effectiveStopLoss).toBe(2650);
+    expect(beMetrics.displayStatus).toBe('BE ACTIVE');
+
+    // Subsequent candle returns to entry (low 2649 <= 2650) -> closes as break_even (0R), NOT SL and NOT WIN/LOSS
+    await persistMarketCandles(
+      'XAU/USD',
+      'M15',
+      [{ time: tStart + 1800, open: 2653, high: 2654, low: 2649, close: 2649.5, volume: 500, isClosed: true }],
+      'test_ohlcv'
+    );
+    await evaluateSignalLifecycleTick();
+    const [beClosedRow] = await db.select().from(tradingSignals).where(eq(tradingSignals.id, beSignal.id));
+    expect(beClosedRow.status).toBe('break_even');
+    expect(Number(beClosedRow.realizedR)).toBe(0);
+    expect(beClosedRow.closedAt).not.toBeNull();
+    expect(computeSignalLiveMetrics(beClosedRow, null).displayStatus).toBe('BE CLOSED');
+
+    // (b) Expired XAU/USD (> 4 hours) & Expired BTC/USD (> 6 hours)
+    const fiveHoursAgo = new Date(Date.now() - 5 * 3600 * 1000);
+    const sevenHoursAgo = new Date(Date.now() - 7 * 3600 * 1000);
+    const [expXau, expBtc, tp3Win, slLoss] = await db
+      .insert(tradingSignals)
+      .values([
+        {
+          signalKey: 'XAU/USD:M30:SELL:exp_test',
+          instrument: 'XAU/USD',
+          direction: 'SELL',
+          timeframe: 'M30',
+          entryRange: '2660.00 - 2660.00',
+          entryMin: '2660.000000',
+          entryMax: '2660.000000',
+          stopLoss: '2670.00',
+          stopLossNum: '2670.000000',
+          tp1: '2650.00',
+          tp1Num: '2650.000000',
+          tp2: '2645.00',
+          tp2Num: '2645.000000',
+          tp3: '2640.00',
+          tp3Num: '2640.000000',
+          riskReward: '1:2.00',
+          strategyCode: 'multi_indicator',
+          confluenceScore: 76,
+          status: 'active',
+          approvalStatus: 'approved',
+          publishedAt: fiveHoursAgo,
+          expiresAt: new Date(fiveHoursAgo.getTime() + 4 * 3600 * 1000),
+          analysis: 'XAU 4h expiry test',
+        },
+        {
+          signalKey: 'BTC/USD:H1:BUY:exp_test',
+          instrument: 'BTC/USD',
+          direction: 'BUY',
+          timeframe: 'H1',
+          entryRange: '90000.00 - 90000.00',
+          entryMin: '90000.000000',
+          entryMax: '90000.000000',
+          stopLoss: '89500.00',
+          stopLossNum: '89500.000000',
+          tp1: '90500.00',
+          tp1Num: '90500.000000',
+          tp2: '90750.00',
+          tp2Num: '90750.000000',
+          tp3: '91000.00',
+          tp3Num: '91000.000000',
+          riskReward: '1:2.00',
+          strategyCode: 'multi_indicator',
+          confluenceScore: 78,
+          status: 'active',
+          approvalStatus: 'approved',
+          publishedAt: sevenHoursAgo,
+          expiresAt: new Date(sevenHoursAgo.getTime() + 6 * 3600 * 1000),
+          analysis: 'BTC 6h expiry test',
+        },
+        {
+          signalKey: 'XAU/USD:M15:BUY:tp3_test',
+          instrument: 'XAU/USD',
+          direction: 'BUY',
+          timeframe: 'M15',
+          entryRange: '2620.00 - 2620.00',
+          entryMin: '2620.000000',
+          entryMax: '2620.000000',
+          stopLoss: '2610.00',
+          stopLossNum: '2610.000000',
+          tp1: '2630.00',
+          tp1Num: '2630.000000',
+          tp2: '2635.00',
+          tp2Num: '2635.000000',
+          tp3: '2640.00',
+          tp3Num: '2640.000000',
+          riskReward: '1:2.00',
+          strategyCode: 'multi_indicator',
+          confluenceScore: 85,
+          realizedR: '2.0000',
+          status: 'tp3_reached',
+          approvalStatus: 'approved',
+          publishedAt: new Date(tStart * 1000),
+          closedAt: new Date(),
+          analysis: 'TP3 settled test',
+        },
+        {
+          signalKey: 'BTC/USD:M30:SELL:sl_test',
+          instrument: 'BTC/USD',
+          direction: 'SELL',
+          timeframe: 'M30',
+          entryRange: '92000.00 - 92000.00',
+          entryMin: '92000.000000',
+          entryMax: '92000.000000',
+          stopLoss: '92500.00',
+          stopLossNum: '92500.000000',
+          tp1: '91500.00',
+          tp1Num: '91500.000000',
+          tp2: '91250.00',
+          tp2Num: '91250.000000',
+          tp3: '91000.00',
+          tp3Num: '91000.000000',
+          riskReward: '1:2.00',
+          strategyCode: 'multi_indicator',
+          confluenceScore: 70,
+          realizedR: '-1.0000',
+          status: 'sl_reached',
+          approvalStatus: 'approved',
+          publishedAt: new Date(tStart * 1000),
+          closedAt: new Date(),
+          analysis: 'SL settled test',
+        },
+      ])
+      .returning();
+
+    await evaluateSignalLifecycleTick();
+    const [expXauAfter] = await db.select().from(tradingSignals).where(eq(tradingSignals.id, expXau.id));
+    const [expBtcAfter] = await db.select().from(tradingSignals).where(eq(tradingSignals.id, expBtc.id));
+    expect(expXauAfter.status).toBe('expired');
+    expect(expXauAfter.closedAt).not.toBeNull();
+    expect(Number(expXauAfter.realizedR)).toBe(0);
+    expect(expBtcAfter.status).toBe('expired');
+    expect(expBtcAfter.closedAt).not.toBeNull();
+    expect(Number(expBtcAfter.realizedR)).toBe(0);
+
+    // Performance metrics: ONLY tp3Win and slLoss count in WIN/LOSS (1W/1L = 50%); BE (0R) & EXPIRED excluded!
+    const perfCheck = await getSignalPerformanceMetrics();
+    expect(perfCheck.summary.wins).toBe(1);
+    expect(perfCheck.summary.losses).toBe(1);
+    expect(perfCheck.summary.breakEvenCount).toBe(1);
+    expect(perfCheck.summary.expiredCount).toBe(2);
+    expect(perfCheck.summary.winRatePct).toBe(50);
+    expect(tp3Win.id).toBeGreaterThan(0);
+    expect(slLoss.id).toBeGreaterThan(0);
+
+    // 3. Conservative Lot Sizing (0.5% - 1.0%): exact vs Estimasi fallback
+    const exactLot = computeConservativePositionLot({
+      instrument: 'XAU/USD',
+      entryPrice: 2650,
+      stopLossPrice: 2640, // $10 * 100 contractSize = $1000 per 1.0 lot
+      contractSize: 100,
+      hasContractSpec: true,
+      riskContext: { accountEquityUsd: 10000, maxRiskPerTradePct: 1.0 }, // $100 budget -> 0.10 lot
+    });
+    expect(exactLot.isLotEstimated).toBe(false);
+    expect(exactLot.recommendedLot).toBe(0.1);
+    expect(exactLot.lotBasis).toContain('0.10 lot');
+
+    const estLot = computeConservativePositionLot({
+      instrument: 'XAU/USD',
+      entryPrice: 2650,
+      stopLossPrice: 2640,
+      contractSize: 100,
+      hasContractSpec: false,
+      riskContext: null,
+    });
+    expect(estLot.isLotEstimated).toBe(true);
+    expect(estLot.lotBasis).toContain('Estimasi');
+
+    // 4. Verify all 5 VIP card tiers exist in VipMembershipCard.tsx & index.css
+    const vipCardSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/components/miniapp/VipMembershipCard.tsx'),
+      'utf8'
+    );
+    const indexCssSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/index.css'), 'utf8');
+    for (const tierKey of ['bronze', 'silver', 'gold', 'platinum', 'diamond']) {
+      expect(vipCardSrc).toContain(`jfx-vip-${tierKey}`);
+      expect(vipCardSrc).toContain(`jfx-emboss-${tierKey}`);
+      expect(indexCssSrc).toContain(`.jfx-vip-${tierKey}`);
+      expect(indexCssSrc).toContain(`.jfx-emboss-${tierKey}`);
+    }
   }, 20_000);
 
   it('embeds free TradingView Economic Calendar over HTTPS in WIB timezone without paid API keys or horizontal overflow', async () => {

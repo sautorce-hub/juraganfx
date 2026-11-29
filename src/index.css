@@ -102,13 +102,17 @@
     inset 0 1px 0 rgba(243, 217, 126, 0.24);
 }
 
-/* Metallic VIP Tier Cards */
+/* Luxury Metallic Credit-Card Architecture for ALL 5 VIP Tiers */
 .jfx-vip-card-shell {
   position: relative;
   overflow: hidden;
   border-radius: 1.25rem;
   isolation: isolate;
-  transition: transform 200ms cubic-bezier(0.16, 1, 0.3, 1), border-color 200ms ease;
+  transition: transform 220ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 220ms ease, border-color 220ms ease;
+}
+
+.jfx-vip-card-shell:hover {
+  transform: translateY(-2px);
 }
 
 .jfx-vip-card-shell::before {
@@ -117,62 +121,128 @@
   inset: 0;
   background-image:
     repeating-linear-gradient(
-      96deg,
-      rgba(255, 255, 255, 0.025) 0px,
-      rgba(255, 255, 255, 0.025) 1px,
+      92deg,
+      rgba(255, 255, 255, 0.022) 0px,
+      rgba(255, 255, 255, 0.022) 1px,
       transparent 1px,
-      transparent 4px
+      transparent 3px
+    ),
+    repeating-linear-gradient(
+      178deg,
+      rgba(0, 0, 0, 0.09) 0px,
+      rgba(0, 0, 0, 0.09) 1px,
+      transparent 1px,
+      transparent 5px
     );
   pointer-events: none;
   z-index: 0;
 }
 
 .jfx-vip-bronze {
-  background: linear-gradient(138deg, #3A2316 0%, #1D1410 42%, #4C2D1B 76%, #24160E 100%);
-  border: 1px solid rgba(217, 138, 78, 0.56);
+  background:
+    radial-gradient(ellipse 85% 65% at 88% 12%, rgba(235, 148, 86, 0.22), transparent 62%),
+    radial-gradient(ellipse 65% 55% at 14% 92%, rgba(168, 92, 46, 0.18), transparent 60%),
+    linear-gradient(135deg, #4B2B17 0%, #22140C 38%, #63381E 68%, #28170E 100%);
+  border: 1px solid rgba(226, 152, 96, 0.62);
   box-shadow:
-    0 18px 38px -16px rgba(0, 0, 0, 0.85),
-    0 0 22px -12px rgba(205, 127, 50, 0.28),
-    inset 0 1px 0 rgba(244, 186, 138, 0.32);
+    0 20px 42px -16px rgba(0, 0, 0, 0.88),
+    0 0 26px -12px rgba(217, 138, 78, 0.34),
+    inset 0 1px 0 rgba(248, 200, 162, 0.38),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.45);
 }
 
 .jfx-vip-silver {
-  background: linear-gradient(138deg, #2D3848 0%, #161E29 44%, #3E4D63 76%, #1D2634 100%);
-  border: 1px solid rgba(226, 232, 240, 0.52);
+  background:
+    radial-gradient(ellipse 88% 68% at 86% 14%, rgba(241, 245, 249, 0.22), transparent 60%),
+    radial-gradient(ellipse 70% 55% at 10% 90%, rgba(148, 163, 184, 0.16), transparent 60%),
+    linear-gradient(136deg, #3A475A 0%, #171E29 40%, #566882 70%, #1F2837 100%);
+  border: 1px solid rgba(226, 232, 240, 0.62);
   box-shadow:
-    0 18px 38px -16px rgba(0, 0, 0, 0.85),
-    0 0 22px -12px rgba(203, 213, 225, 0.25),
-    inset 0 1px 0 rgba(255, 255, 255, 0.36);
+    0 20px 42px -16px rgba(0, 0, 0, 0.88),
+    0 0 26px -12px rgba(226, 232, 240, 0.28),
+    inset 0 1px 0 rgba(255, 255, 255, 0.46),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.45);
 }
 
 .jfx-vip-gold {
-  background: linear-gradient(138deg, #423111 0%, #18140C 44%, #574118 76%, #241B0A 100%);
-  border: 1px solid rgba(229, 185, 92, 0.68);
+  background:
+    radial-gradient(ellipse 90% 70% at 88% 12%, rgba(249, 224, 134, 0.24), transparent 60%),
+    radial-gradient(ellipse 68% 58% at 12% 88%, rgba(212, 175, 55, 0.16), transparent 62%),
+    linear-gradient(136deg, #5A4112 0%, #1A1409 42%, #76571A 72%, #291E0B 100%);
+  border: 1px solid rgba(235, 195, 95, 0.72);
   box-shadow:
-    0 20px 44px -16px rgba(0, 0, 0, 0.88),
-    0 0 28px -10px rgba(212, 175, 55, 0.32),
-    inset 0 1px 0 rgba(250, 232, 168, 0.42);
+    0 22px 46px -16px rgba(0, 0, 0, 0.9),
+    0 0 30px -10px rgba(212, 175, 55, 0.36),
+    inset 0 1px 0 rgba(252, 235, 172, 0.48),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.5);
 }
 
 .jfx-vip-platinum {
-  background: linear-gradient(138deg, #2B3442 0%, #131922 42%, #475569 72%, #1E2736 100%);
-  border: 1px solid rgba(224, 238, 255, 0.65);
+  background:
+    radial-gradient(ellipse 90% 72% at 88% 14%, rgba(191, 219, 254, 0.22), transparent 62%),
+    radial-gradient(ellipse 72% 58% at 14% 88%, rgba(148, 163, 184, 0.18), transparent 60%),
+    linear-gradient(136deg, #2B394E 0%, #111722 42%, #475D7D 72%, #192231 100%);
+  border: 1px solid rgba(214, 233, 255, 0.72);
   box-shadow:
-    0 20px 44px -16px rgba(0, 0, 0, 0.88),
-    0 0 30px -10px rgba(186, 214, 255, 0.26),
-    inset 0 1px 0 rgba(241, 248, 255, 0.45);
+    0 22px 48px -16px rgba(0, 0, 0, 0.9),
+    0 0 32px -10px rgba(186, 218, 255, 0.32),
+    inset 0 1px 0 rgba(241, 248, 255, 0.52),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.5);
 }
 
 .jfx-vip-diamond {
   background:
-    radial-gradient(ellipse 90% 70% at 88% 14%, rgba(212, 175, 55, 0.16), transparent 62%),
-    radial-gradient(ellipse 70% 60% at 12% 88%, rgba(243, 217, 126, 0.1), transparent 60%),
-    linear-gradient(138deg, #161922 0%, #090B10 46%, #1D202B 78%, #0B0D12 100%);
-  border: 1px solid rgba(243, 217, 126, 0.72);
+    radial-gradient(ellipse 92% 72% at 88% 12%, rgba(243, 217, 126, 0.22), transparent 60%),
+    radial-gradient(ellipse 68% 60% at 14% 88%, rgba(125, 211, 252, 0.12), transparent 58%),
+    radial-gradient(ellipse 55% 45% at 50% 50%, rgba(212, 175, 55, 0.08), transparent 70%),
+    linear-gradient(138deg, #171A24 0%, #07090E 45%, #232838 78%, #0A0C12 100%);
+  border: 1px solid rgba(243, 217, 126, 0.78);
   box-shadow:
-    0 24px 52px -16px rgba(0, 0, 0, 0.92),
-    0 0 32px -10px rgba(212, 175, 55, 0.34),
-    inset 0 1px 0 rgba(249, 236, 196, 0.48);
+    0 24px 54px -16px rgba(0, 0, 0, 0.94),
+    0 0 36px -10px rgba(212, 175, 55, 0.38),
+    inset 0 1px 0 rgba(250, 236, 190, 0.54),
+    inset 0 -1px 0 rgba(212, 175, 55, 0.18);
+}
+
+/* Embossed Metallic Typography per Tier */
+.jfx-emboss-bronze {
+  background: linear-gradient(180deg, #FBD8BA 0%, #E39F6C 58%, #B46835 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.72));
+}
+
+.jfx-emboss-silver {
+  background: linear-gradient(180deg, #FFFFFF 0%, #DCE4EE 55%, #94A3B8 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.72));
+}
+
+.jfx-emboss-gold {
+  background: linear-gradient(180deg, #FFF3C4 0%, #EAC25E 56%, #B48422 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.75));
+}
+
+.jfx-emboss-platinum {
+  background: linear-gradient(180deg, #F8FBFF 0%, #CFE2FB 54%, #8DA7C9 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.75));
+}
+
+.jfx-emboss-diamond {
+  background: linear-gradient(135deg, #FFF6D6 0%, #F3D97E 40%, #E0F2FE 72%, #D4AF37 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.85));
 }
 
 /* Shimmer & Holographic Sweep Animation (GPU-accelerated transform only) */
@@ -189,13 +259,13 @@
   background: linear-gradient(
     108deg,
     transparent 0%,
-    rgba(255, 255, 255, 0.06) 40%,
-    rgba(243, 217, 126, 0.22) 50%,
-    rgba(255, 255, 255, 0.06) 60%,
+    rgba(255, 255, 255, 0.05) 38%,
+    rgba(243, 217, 126, 0.2) 50%,
+    rgba(255, 255, 255, 0.05) 62%,
     transparent 100%
   );
   transform: translateX(-160%);
-  animation: jfxShimmerSweep 5.2s ease-in-out infinite;
+  animation: jfxShimmerSweep 5.6s ease-in-out infinite;
   pointer-events: none;
   z-index: 1;
 }

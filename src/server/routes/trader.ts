@@ -341,6 +341,7 @@ traderRouter.get('/dashboard', requireUserAuth, async (req: AuthenticatedRequest
       .slice(-14)
       .map(([date, amount]) => ({ date, amount: Number(amount.toFixed(2)) }));
 
+    await evaluateSignalLifecycleTick().catch(() => null);
     const activeBrokers = await db.select().from(brokers).where(eq(brokers.isActive, true)).orderBy(brokers.sortOrder);
     const acctTypes = await db.select().from(brokerAccountTypes).where(eq(brokerAccountTypes.isActive, true));
     const latestSignals = await db
@@ -388,9 +389,16 @@ traderRouter.get('/dashboard', requireUserAuth, async (req: AuthenticatedRequest
             featureAccess.isVipSuperAdmin ||
             userTierRank >= effectiveMinRank ||
             (vipSignalAccess && effectiveMinRank <= getTierRank('gold'));
+          const indJson = (sig.indicatorsJson || null) as Record<string, unknown> | null;
+          const beActive =
+            Boolean(indJson?.beActive) ||
+            ['be_active', 'tp1_reached', 'tp2_reached', 'break_even'].includes(sig.status);
+          const displayStatus = formatSignalDisplayStatus(sig, beActive);
+
           return !tierAllowed
             ? {
                 ...sig,
+                displayStatus,
                 locked: true,
                 entryRange: 'VIP ONLY',
                 entryMin: null,
@@ -410,6 +418,7 @@ traderRouter.get('/dashboard', requireUserAuth, async (req: AuthenticatedRequest
               }
             : {
                 ...sig,
+                displayStatus,
                 locked: false,
                 indicatorsJson: exclusiveIndAllowed ? sig.indicatorsJson : null,
                 marketStructureJson: exclusiveIndAllowed ? sig.marketStructureJson : null,
@@ -1283,6 +1292,7 @@ traderRouter.get(
               realizedTargetLabel: null,
               beActive: false,
               bePrice: null,
+              beTriggerPrice: null,
               effectiveStopLoss: null,
               recommendedLot: null,
               lotRiskPct: 0.75,

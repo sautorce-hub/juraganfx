@@ -16,6 +16,7 @@ import {
   TIMEFRAME_MS,
   validateOhlcvBars,
 } from './ohlcvProvider.ts';
+import { evaluateSignalLifecycleTick } from './signalMonitor.ts';
 
 export interface StrategyCandidate {
   strategyCode: string;
@@ -137,14 +138,18 @@ export function computeStructuredSlAndRTargets(params: {
 }): StructuredSlAndTargetsResult {
   const { direction, price, atr, bars, snap, decimals } = params;
   const spreadPrice = params.spreadPrice ?? 0;
-  const recentBars = bars.slice(-14);
+  const recentBars = bars.slice(-6);
   const swingLow = recentBars.length > 0 ? Math.min(...recentBars.map((b) => b.low)) : price - atr * 1.4;
   const swingHigh = recentBars.length > 0 ? Math.max(...recentBars.map((b) => b.high)) : price + atr * 1.4;
 
   const nearestSup =
-    snap.supportLevels.filter((s) => s < price).sort((a, b) => b - a)[0] ?? swingLow;
+    snap.supportLevels
+      .filter((s) => s < price && price - s <= atr * 2.25)
+      .sort((a, b) => b - a)[0] ?? swingLow;
   const nearestRes =
-    snap.resistanceLevels.filter((r) => r > price).sort((a, b) => a - b)[0] ?? swingHigh;
+    snap.resistanceLevels
+      .filter((r) => r > price && r - price <= atr * 2.25)
+      .sort((a, b) => a - b)[0] ?? swingHigh;
 
   const structureRef =
     direction === 'BUY'
@@ -948,132 +953,141 @@ async function upsertOrInsertSignalTx(params: {
   const { candidate, snap, decimals: dec, now } = params;
   const key = buildSignalKey(params.instrument, params.timeframe, candidate.decision, candidate.strategyCode);
 
-  return await db.transaction(async (tx) => {
-    // Strict 1 active signal per pair across ALL timeframes & directions
-    const activeForPair = await tx
-      .select()
-      .from(tradingSignals)
-      .where(
-        and(
-          eq(tradingSignals.instrument, params.instrument),
-          inArray(tradingSignals.status, [...SIGNAL_OPEN_STATUSES]),
-          sql`${tradingSignals.closedAt} IS NULL`
+  try {
+    return await db.transaction(async (tx) => {
+      // Strict 1 active signal per pair across ALL timeframes & directions
+      const activeForPair = await tx
+        .select()
+        .from(tradingSignals)
+        .where(
+          and(
+            eq(tradingSignals.instrument, params.instrument),
+            inArray(tradingSignals.status, [...SIGNAL_OPEN_STATUSES]),
+            sql`${tradingSignals.closedAt} IS NULL`
+          )
         )
-      )
-      .limit(1);
+        .limit(1);
 
-    const existingActive = activeForPair[0];
-    const reasons = candidate.rawReasons;
-    const analysisText = `${params.strategyName}: ${reasons.join(' | ')}. Market structure: ${snap.marketStructure.structureLabel}. Confidence Score: ${params.confluenceScore}/100.`;
+      const existingActive = activeForPair[0];
+      const reasons = candidate.rawReasons;
+      const analysisText = `${params.strategyName}: ${reasons.join(' | ')}. Market structure: ${snap.marketStructure.structureLabel}. Confidence Score: ${params.confluenceScore}/100.`;
 
-    if (existingActive) {
-      // Only update telemetry in-place if BOTH direction and timeframe match the active signal
-      if (
-        existingActive.direction === candidate.decision &&
-        existingActive.timeframe.toUpperCase() === params.timeframe.toUpperCase()
-      ) {
-        const existingInd = (existingActive.indicatorsJson || null) as Record<string, unknown> | null;
-        await tx
-          .update(tradingSignals)
-          .set({
-            signalKey: existingActive.signalKey || key,
-            confluenceScore: params.confluenceScore,
-            marketTrend: snap.marketStructure.trend,
-            indicatorsJson: buildDetailedSignalIndicatorsJson(snap, candidate, dec, existingInd),
-            marketStructureJson: snap.marketStructure,
-            supportingLevelsJson: {
-              supports: snap.supportLevels,
-              resistances: snap.resistanceLevels,
-              pivots: snap.pivots,
-              fibonacci: snap.fibonacci,
-            },
-            confidenceReasonsJson: reasons,
-            trendStrengthJson: snap.strengthAnalysis,
-            marketDataAt: params.candleTime,
-            candleTime: params.candleTime,
-            analysis: analysisText,
-            updatedAt: now,
-          })
-          .where(eq(tradingSignals.id, existingActive.id));
-        return 'updated';
+      if (existingActive) {
+        // Only update telemetry in-place if BOTH direction and timeframe match the active signal
+        if (
+          existingActive.direction === candidate.decision &&
+          existingActive.timeframe.toUpperCase() === params.timeframe.toUpperCase()
+        ) {
+          const existingInd = (existingActive.indicatorsJson || null) as Record<string, unknown> | null;
+          await tx
+            .update(tradingSignals)
+            .set({
+              signalKey: existingActive.signalKey || key,
+              confluenceScore: params.confluenceScore,
+              marketTrend: snap.marketStructure.trend,
+              indicatorsJson: buildDetailedSignalIndicatorsJson(snap, candidate, dec, existingInd),
+              marketStructureJson: snap.marketStructure,
+              supportingLevelsJson: {
+                supports: snap.supportLevels,
+                resistances: snap.resistanceLevels,
+                pivots: snap.pivots,
+                fibonacci: snap.fibonacci,
+              },
+              confidenceReasonsJson: reasons,
+              trendStrengthJson: snap.strengthAnalysis,
+              marketDataAt: params.candleTime,
+              candleTime: params.candleTime,
+              analysis: analysisText,
+              updatedAt: now,
+            })
+            .where(eq(tradingSignals.id, existingActive.id));
+          return 'updated';
+        }
+        // Opposite direction OR different timeframe while pair already has an active trade -> block strictly
+        return 'skipped';
       }
-      // Opposite direction OR different timeframe while pair already has an active trade -> block strictly
-      return 'skipped';
-    }
 
-    // Check if an exact signal was already created on this exact candle bar
-    const sameCandle = await tx
-      .select({ id: tradingSignals.id })
-      .from(tradingSignals)
-      .where(
-        and(
-          eq(tradingSignals.instrument, params.instrument),
-          eq(tradingSignals.timeframe, params.timeframe),
-          eq(tradingSignals.direction, candidate.decision),
-          eq(tradingSignals.candleTime, params.candleTime)
+      // Check if an exact signal was already created on this exact candle bar
+      const sameCandle = await tx
+        .select({ id: tradingSignals.id })
+        .from(tradingSignals)
+        .where(
+          and(
+            eq(tradingSignals.instrument, params.instrument),
+            eq(tradingSignals.timeframe, params.timeframe),
+            eq(tradingSignals.direction, candidate.decision),
+            eq(tradingSignals.candleTime, params.candleTime)
+          )
         )
-      )
-      .limit(1);
-    if (sameCandle.length > 0) {
+        .limit(1);
+      if (sameCandle.length > 0) {
+        return 'skipped';
+      }
+
+      const [created] = await tx
+        .insert(tradingSignals)
+        .values({
+          signalKey: key,
+          instrument: params.instrument,
+          direction: candidate.decision,
+          entryRange: `${candidate.entryMin.toFixed(dec)} - ${candidate.entryMax.toFixed(dec)}`,
+          entryMin: candidate.entryMin.toFixed(6),
+          entryMax: candidate.entryMax.toFixed(6),
+          stopLoss: candidate.stopLoss.toFixed(dec),
+          stopLossNum: candidate.stopLoss.toFixed(6),
+          tp1: candidate.tp1.toFixed(dec),
+          tp1Num: candidate.tp1.toFixed(6),
+          tp2: candidate.tp2.toFixed(dec),
+          tp2Num: candidate.tp2.toFixed(6),
+          tp3: candidate.tp3.toFixed(dec),
+          tp3Num: candidate.tp3.toFixed(6),
+          riskReward: `1:${candidate.riskReward.toFixed(2)}`,
+          timeframe: params.timeframe,
+          strategyCode: candidate.strategyCode,
+          confluenceScore: params.confluenceScore,
+          marketTrend: snap.marketStructure.trend,
+          indicatorsJson: buildDetailedSignalIndicatorsJson(snap, candidate, dec),
+          marketStructureJson: snap.marketStructure,
+          supportingLevelsJson: {
+            supports: snap.supportLevels,
+            resistances: snap.resistanceLevels,
+            pivots: snap.pivots,
+            fibonacci: snap.fibonacci,
+          },
+          confidenceReasonsJson: reasons,
+          trendStrengthJson: snap.strengthAnalysis,
+          marketDataAt: params.candleTime,
+          candleTime: params.candleTime,
+          publishedAt: now,
+          expiresAt: params.expiresAt,
+          invalidationConditions: candidate.invalidationConditions,
+          analysis: analysisText,
+          vipOnly: true,
+          minMembershipTier: 'gold',
+          publicationMode: params.publicationMode,
+          approvalStatus: params.approvalStatus,
+          status: params.signalStatus,
+        })
+        .returning();
+
+      await tx.insert(signalHistory).values({
+        signalId: created.id,
+        previousStatus: null,
+        newStatus: params.signalStatus,
+        changeNote: `Generated by ${candidate.strategyCode} (${params.publicationMode})`,
+        snapshotJson: { confluenceScore: params.confluenceScore, riskReward: candidate.riskReward },
+      });
+
+      return 'created';
+    });
+  } catch (err) {
+    const pgCode = (err as { code?: string; cause?: { code?: string } } | null)?.code
+      ?? (err as { cause?: { code?: string } } | null)?.cause?.code;
+    if (pgCode === '23505' || String(err).includes('trading_signals_active_instrument_uniq')) {
       return 'skipped';
     }
-
-    const [created] = await tx
-      .insert(tradingSignals)
-      .values({
-        signalKey: key,
-        instrument: params.instrument,
-        direction: candidate.decision,
-        entryRange: `${candidate.entryMin.toFixed(dec)} - ${candidate.entryMax.toFixed(dec)}`,
-        entryMin: candidate.entryMin.toFixed(6),
-        entryMax: candidate.entryMax.toFixed(6),
-        stopLoss: candidate.stopLoss.toFixed(dec),
-        stopLossNum: candidate.stopLoss.toFixed(6),
-        tp1: candidate.tp1.toFixed(dec),
-        tp1Num: candidate.tp1.toFixed(6),
-        tp2: candidate.tp2.toFixed(dec),
-        tp2Num: candidate.tp2.toFixed(6),
-        tp3: candidate.tp3.toFixed(dec),
-        tp3Num: candidate.tp3.toFixed(6),
-        riskReward: `1:${candidate.riskReward.toFixed(2)}`,
-        timeframe: params.timeframe,
-        strategyCode: candidate.strategyCode,
-        confluenceScore: params.confluenceScore,
-        marketTrend: snap.marketStructure.trend,
-        indicatorsJson: buildDetailedSignalIndicatorsJson(snap, candidate, dec),
-        marketStructureJson: snap.marketStructure,
-        supportingLevelsJson: {
-          supports: snap.supportLevels,
-          resistances: snap.resistanceLevels,
-          pivots: snap.pivots,
-          fibonacci: snap.fibonacci,
-        },
-        confidenceReasonsJson: reasons,
-        trendStrengthJson: snap.strengthAnalysis,
-        marketDataAt: params.candleTime,
-        candleTime: params.candleTime,
-        publishedAt: now,
-        expiresAt: params.expiresAt,
-        invalidationConditions: candidate.invalidationConditions,
-        analysis: analysisText,
-        vipOnly: true,
-        minMembershipTier: 'gold',
-        publicationMode: params.publicationMode,
-        approvalStatus: params.approvalStatus,
-        status: params.signalStatus,
-      })
-      .returning();
-
-    await tx.insert(signalHistory).values({
-      signalId: created.id,
-      previousStatus: null,
-      newStatus: params.signalStatus,
-      changeNote: `Generated by ${candidate.strategyCode} (${params.publicationMode})`,
-      snapshotJson: { confluenceScore: params.confluenceScore, riskReward: candidate.riskReward },
-    });
-
-    return 'created';
-  });
+    throw err;
+  }
 }
 
 const TIMEFRAME_PRIORITY_BONUS: Record<string, number> = {
@@ -1106,6 +1120,9 @@ export async function runAutomatedSignalScan(options?: {
   await previousLock;
 
   try {
+    // Expire overdue open signals or update active lifecycles before scanning new entries
+    await evaluateSignalLifecycleTick().catch(() => null);
+
     const requestedTimeframes: SupportedTimeframe[] = options?.timeframes?.length
       ? options.timeframes
       : options?.timeframe
@@ -1384,7 +1401,7 @@ export async function runAutomatedSignalScan(options?: {
               minConfluenceScore: tf === 'M5' ? 74 : 58,
               maxVolatilityAtrPct: 4.5,
               hasActiveDuplicate: existingActive !== null && !isSameDirUpdate,
-              upcomingHighImpactEventTitle: matchingEvent?.title || null,
+              upcomingHighImpactEventTitle: null,
               now,
             });
 

@@ -12,7 +12,7 @@ import {
 } from 'lucide-react';
 import type { FeatureGateKey } from '../../lib/featureGates.ts';
 import { Lang } from '../../lib/i18n.ts';
-import type { VipRebateRule } from '../../lib/rebateCatalog.ts';
+import type { VipTierRebateRule } from '../../lib/rebateCatalog.ts';
 import {
   MiniAppView,
   VipSummaryPayload,
@@ -21,82 +21,117 @@ import {
 
 interface TierVisualTheme {
   shellClass: string;
+  embossClass: string;
   accentText: string;
   kickerText: string;
   subText: string;
   dividerClass: string;
+  ringClass: string;
   chipFill: string;
   chipStroke: string;
   progressTrack: string;
   progressFill: string;
+  ctaButtonClass: string;
+  tierCode: string;
   tierLabel: string;
 }
 
 const TIER_THEMES: Record<string, TierVisualTheme> = {
   bronze: {
     shellClass: 'jfx-vip-bronze',
-    accentText: 'text-[#F1B789]',
-    kickerText: 'text-[#E3A06E]',
-    subText: 'text-[#DFC7B8]',
-    dividerClass: 'border-[#D98A4E]/25',
+    embossClass: 'jfx-emboss-bronze',
+    accentText: 'text-[#F4BA8A]',
+    kickerText: 'text-[#E39F6C]',
+    subText: 'text-[#E1C9B9]',
+    dividerClass: 'border-[#E29860]/25',
+    ringClass: 'ring-1 ring-inset ring-[#F4BA8A]/15',
     chipFill: '#C87E49',
-    chipStroke: '#F5C49E',
-    progressTrack: 'bg-[#2C1A10]/80',
-    progressFill: 'bg-gradient-to-r from-[#B86935] via-[#D98A4E] to-[#F3BA8C]',
-    tierLabel: 'Brushed Bronze Edition',
+    chipStroke: '#F7C9A4',
+    progressTrack: 'bg-[#26140A]/85',
+    progressFill: 'bg-gradient-to-r from-[#B86935] via-[#D98A4E] to-[#F7C9A4]',
+    ctaButtonClass:
+      'bg-[#F4BA8A]/15 hover:bg-[#E29860] hover:text-[#160D08] border-[#F4BA8A]/35 text-[#FDF4EC]',
+    tierCode: 'JFX · TIER 01',
+    tierLabel: 'Brushed Bronze Alloy',
   },
   silver: {
     shellClass: 'jfx-vip-silver',
-    accentText: 'text-[#E2E8F0]',
+    embossClass: 'jfx-emboss-silver',
+    accentText: 'text-[#F1F5F9]',
     kickerText: 'text-[#CBD5E1]',
-    subText: 'text-[#C6D0DE]',
+    subText: 'text-[#C8D3E1]',
     dividerClass: 'border-slate-300/25',
+    ringClass: 'ring-1 ring-inset ring-white/15',
     chipFill: '#94A3B8',
-    chipStroke: '#F1F5F9',
-    progressTrack: 'bg-slate-900/75',
+    chipStroke: '#F8FAFC',
+    progressTrack: 'bg-slate-900/80',
     progressFill: 'bg-gradient-to-r from-slate-400 via-slate-200 to-white',
-    tierLabel: 'Polished Chrome Edition',
+    ctaButtonClass:
+      'bg-white/14 hover:bg-slate-100 hover:text-slate-950 border-slate-200/35 text-white',
+    tierCode: 'JFX · TIER 02',
+    tierLabel: 'Polished Sterling Chrome',
   },
   gold: {
     shellClass: 'jfx-vip-gold',
-    accentText: 'text-[#F7DD8A]',
-    kickerText: 'text-[#E5B95C]',
-    subText: 'text-[#E6D9B8]',
-    dividerClass: 'border-[#E5B95C]/30',
+    embossClass: 'jfx-emboss-gold',
+    accentText: 'text-[#FBE28E]',
+    kickerText: 'text-[#EBC35F]',
+    subText: 'text-[#E8DAB8]',
+    dividerClass: 'border-[#EBC35F]/30',
+    ringClass: 'ring-1 ring-inset ring-[#FBE28E]/18',
     chipFill: '#D4AF37',
-    chipStroke: '#FAE8A8',
+    chipStroke: '#FDF0B8',
     progressTrack: 'bg-[#241B0A]/85',
-    progressFill: 'bg-gradient-to-r from-[#B8891F] via-[#D4AF37] to-[#F7E39E]',
-    tierLabel: 'Champagne Bullion Edition',
+    progressFill: 'bg-gradient-to-r from-[#B8891F] via-[#E5C158] to-[#FFF0B3]',
+    ctaButtonClass:
+      'bg-[#EBC35F]/18 hover:bg-[#EBC35F] hover:text-[#140F06] border-[#FBE28E]/40 text-[#FFF8E1]',
+    tierCode: 'JFX · TIER 03',
+    tierLabel: 'Champagne Bullion Gold',
   },
   platinum: {
     shellClass: 'jfx-vip-platinum',
+    embossClass: 'jfx-emboss-platinum',
     accentText: 'text-[#E8F1FF]',
-    kickerText: 'text-[#C8DCFA]',
-    subText: 'text-[#CBD5E1]',
-    dividerClass: 'border-[#CBE0FF]/28',
-    chipFill: '#B6C7DE',
+    kickerText: 'text-[#C4DCFD]',
+    subText: 'text-[#CBD7E6]',
+    dividerClass: 'border-[#CFE2FB]/28',
+    ringClass: 'ring-1 ring-inset ring-[#DCEBFF]/18',
+    chipFill: '#AEC4E0',
     chipStroke: '#F8FBFF',
-    progressTrack: 'bg-slate-900/80',
-    progressFill: 'bg-gradient-to-r from-[#94A3B8] via-[#E2E8F0] to-[#BFDBFE]',
-    tierLabel: 'Titanium Platinum Edition',
+    progressTrack: 'bg-slate-950/80',
+    progressFill: 'bg-gradient-to-r from-[#94A3B8] via-[#E2E8F0] to-[#93C5FD]',
+    ctaButtonClass:
+      'bg-[#CFE2FB]/16 hover:bg-[#E2EEFF] hover:text-[#0B121D] border-[#DCEBFF]/40 text-[#F8FBFF]',
+    tierCode: 'JFX · TIER 04',
+    tierLabel: 'Machined Titanium Platinum',
   },
   diamond: {
     shellClass: 'jfx-vip-diamond',
+    embossClass: 'jfx-emboss-diamond',
     accentText: 'text-[#F7E093]',
-    kickerText: 'text-[#E5B95C]',
+    kickerText: 'text-[#EBC35F]',
     subText: 'text-[#D6DCE6]',
-    dividerClass: 'border-[#E5B95C]/35',
+    dividerClass: 'border-[#EBC35F]/35',
+    ringClass: 'ring-1 ring-inset ring-[#F7E093]/20',
     chipFill: '#C59A33',
-    chipStroke: '#F9ECC4',
-    progressTrack: 'bg-[#090B10]/90',
-    progressFill: 'bg-gradient-to-r from-[#B8862D] via-[#F3D97E] to-[#FFF3C4]',
-    tierLabel: 'Black Titanium · Diamond Pinnacle',
+    chipStroke: '#FBF0C9',
+    progressTrack: 'bg-[#07090E]/90',
+    progressFill: 'bg-gradient-to-r from-[#B8862D] via-[#F3D97E] to-[#E0F2FE]',
+    ctaButtonClass:
+      'bg-gradient-to-r from-[#EBC35F] to-[#C6932B] hover:brightness-110 border-[#FBE8A6]/60 text-[#080D15]',
+    tierCode: 'JFX · PINNACLE 05',
+    tierLabel: 'Black Titanium · Holographic Diamond',
   },
 };
 
 function getTheme(slug?: string | null): TierVisualTheme {
-  return TIER_THEMES[(slug || 'bronze').toLowerCase()] || TIER_THEMES.bronze;
+  const key = (slug || 'bronze').toLowerCase();
+  if (TIER_THEMES[key]) return TIER_THEMES[key];
+  return {
+    ...TIER_THEMES.gold,
+    tierCode: `JFX · ${key.toUpperCase()}`,
+    tierLabel: 'Exclusive Metallic Edition',
+  };
 }
 
 function TierEmblem({ slug, className }: { slug: string; className?: string }) {
@@ -114,19 +149,125 @@ function TierEmblem({ slug, className }: { slug: string; className?: string }) {
   }
 }
 
-function EmvMetalChip({ fill, stroke }: { fill: string; stroke: string }) {
+function TierCardBackdrop({ slug }: { slug: string }) {
+  const norm = slug.toLowerCase();
+  if (norm === 'diamond') {
+    return (
+      <svg
+        className="pointer-events-none absolute -top-5 -right-5 w-44 h-44 opacity-25"
+        viewBox="0 0 160 160"
+        fill="none"
+        aria-hidden="true"
+      >
+        <polygon points="80,8 148,54 122,140 38,140 12,54" stroke="#F3D97E" strokeWidth="1.2" />
+        <polygon points="80,26 130,60 110,126 50,126 30,60" stroke="#BAE6FD" strokeOpacity="0.65" strokeWidth="0.9" />
+        <line x1="80" y1="8" x2="80" y2="140" stroke="#F9ECC4" strokeOpacity="0.45" strokeWidth="0.7" />
+        <line x1="12" y1="54" x2="148" y2="54" stroke="#F9ECC4" strokeOpacity="0.45" strokeWidth="0.7" />
+        <line x1="30" y1="60" x2="122" y2="140" stroke="#D4AF37" strokeOpacity="0.35" strokeWidth="0.7" />
+      </svg>
+    );
+  }
+  if (norm === 'platinum') {
+    return (
+      <svg
+        className="pointer-events-none absolute -top-6 -right-6 w-44 h-44 opacity-20"
+        viewBox="0 0 160 160"
+        fill="none"
+        aria-hidden="true"
+      >
+        <path d="M20 40 L100 40 L140 80 L100 120 L20 120" stroke="#DCEBFF" strokeWidth="1" />
+        <path d="M40 24 L115 24 L148 57" stroke="#93C5FD" strokeOpacity="0.7" strokeWidth="0.9" />
+        <circle cx="100" cy="80" r="22" stroke="#E2E8F0" strokeOpacity="0.55" strokeWidth="0.9" />
+        <circle cx="100" cy="80" r="38" stroke="#94A3B8" strokeOpacity="0.4" strokeDasharray="4 4" strokeWidth="0.8" />
+      </svg>
+    );
+  }
+  if (norm === 'gold') {
+    return (
+      <svg
+        className="pointer-events-none absolute -top-6 -right-6 w-44 h-44 opacity-20"
+        viewBox="0 0 160 160"
+        fill="none"
+        aria-hidden="true"
+      >
+        <circle cx="106" cy="54" r="46" stroke="#FBE28E" strokeWidth="1" />
+        <circle cx="106" cy="54" r="32" stroke="#D4AF37" strokeWidth="0.9" strokeDasharray="3 3" />
+        <path d="M74 64 L84 42 L106 54 L128 42 L138 64 Z" stroke="#FFF0B3" strokeWidth="1" />
+      </svg>
+    );
+  }
+  if (norm === 'silver') {
+    return (
+      <svg
+        className="pointer-events-none absolute -top-6 -right-6 w-44 h-44 opacity-18"
+        viewBox="0 0 160 160"
+        fill="none"
+        aria-hidden="true"
+      >
+        <path d="M40 130 L130 20" stroke="#F1F5F9" strokeWidth="1" />
+        <path d="M64 138 L144 38" stroke="#CBD5E1" strokeWidth="0.9" />
+        <path d="M88 144 L154 62" stroke="#94A3B8" strokeWidth="0.8" />
+        <circle cx="116" cy="48" r="28" stroke="#E2E8F0" strokeOpacity="0.5" strokeWidth="0.9" />
+      </svg>
+    );
+  }
   return (
     <svg
-      width="36"
-      height="26"
-      viewBox="0 0 36 26"
+      className="pointer-events-none absolute -top-6 -right-6 w-44 h-44 opacity-20"
+      viewBox="0 0 160 160"
       fill="none"
       aria-hidden="true"
-      className="shrink-0 opacity-90"
     >
-      <rect x="0.75" y="0.75" width="34.5" height="24.5" rx="5.25" fill={fill} fillOpacity="0.22" stroke={stroke} strokeOpacity="0.65" strokeWidth="1.2" />
-      <path d="M12 1V25M24 1V25M1 9H12M1 17H12M24 9H35M24 17H35M12 13H24" stroke={stroke} strokeOpacity="0.48" strokeWidth="1" />
+      <circle cx="114" cy="46" r="48" stroke="#E29860" strokeWidth="1" />
+      <circle cx="114" cy="46" r="34" stroke="#F4BA8A" strokeOpacity="0.7" strokeWidth="0.8" />
+      <circle cx="114" cy="46" r="20" stroke="#B86935" strokeOpacity="0.8" strokeWidth="0.8" />
     </svg>
+  );
+}
+
+function EmvMetalChip({ fill, stroke }: { fill: string; stroke: string }) {
+  return (
+    <div className="flex items-center gap-2 shrink-0">
+      <svg
+        width="38"
+        height="28"
+        viewBox="0 0 38 28"
+        fill="none"
+        aria-hidden="true"
+        className="opacity-95"
+      >
+        <rect
+          x="0.75"
+          y="0.75"
+          width="36.5"
+          height="26.5"
+          rx="5.5"
+          fill={fill}
+          fillOpacity="0.28"
+          stroke={stroke}
+          strokeOpacity="0.75"
+          strokeWidth="1.2"
+        />
+        <path
+          d="M13 1.5V26.5M25 1.5V26.5M1.5 9.5H13M1.5 18.5H13M25 9.5H36.5M25 18.5H36.5M13 14H25"
+          stroke={stroke}
+          strokeOpacity="0.55"
+          strokeWidth="1"
+        />
+      </svg>
+      <svg
+        width="14"
+        height="18"
+        viewBox="0 0 14 18"
+        fill="none"
+        aria-hidden="true"
+        className="opacity-60"
+      >
+        <path d="M2.5 12.5C4.2 10.6 4.2 7.4 2.5 5.5" stroke={stroke} strokeWidth="1.2" strokeLinecap="round" />
+        <path d="M6 14.5C8.6 11.4 8.6 6.6 6 3.5" stroke={stroke} strokeWidth="1.2" strokeLinecap="round" />
+        <path d="M9.5 16.5C13 12.2 13 5.8 9.5 1.5" stroke={stroke} strokeWidth="1.2" strokeLinecap="round" />
+      </svg>
+    </div>
   );
 }
 
@@ -158,7 +299,7 @@ export function VipMembershipCard({
   upgradePriceIdr,
 }: {
   tier: VipTierRecord;
-  rebateRule: VipRebateRule;
+  rebateRule: VipTierRebateRule;
   lang: Lang;
   variant: 'hero' | 'tier';
   isCurrent?: boolean;
@@ -170,65 +311,65 @@ export function VipMembershipCard({
 }) {
   const slug = (tier.tier || 'bronze').toLowerCase();
   const theme = getTheme(slug);
-  const isDiamond = slug === 'diamond';
   const minLots = Number(tier.minVolumeLots || 0);
   const aiQuota = vipSummary?.aiDailyQuota ?? tier.aiDailyQuota ?? 5;
 
   return (
     <article
-      className={`jfx-vip-card-shell jfx-shimmer ${theme.shellClass} p-5 flex flex-col justify-between gap-4 text-xs`}
+      className={`jfx-vip-card-shell jfx-shimmer ${theme.shellClass} ${theme.ringClass} p-5 flex flex-col justify-between gap-4 text-xs`}
     >
-      {/* Subtle Diamond Corner Facet Accent (geometric relief only) */}
-      {isDiamond && (
-        <svg
-          className="pointer-events-none absolute -top-6 -right-6 w-40 h-40 opacity-20"
-          viewBox="0 0 160 160"
-          fill="none"
-          aria-hidden="true"
-        >
-          <polygon points="80,10 146,56 122,138 38,138 14,56" stroke="#F3D97E" strokeWidth="1.2" />
-          <polygon points="80,28 128,62 110,124 50,124 32,62" stroke="#D4AF37" strokeWidth="0.9" />
-          <line x1="80" y1="10" x2="80" y2="138" stroke="#F9ECC4" strokeOpacity="0.45" strokeWidth="0.7" />
-          <line x1="14" y1="56" x2="146" y2="56" stroke="#F9ECC4" strokeOpacity="0.45" strokeWidth="0.7" />
-        </svg>
-      )}
+      {/* Tier-specific metallic vector guilloché / diamond facet ornament */}
+      <TierCardBackdrop slug={slug} />
 
       {/* Card Content Layer */}
       <div className="relative z-10 space-y-4">
-        {/* Header Bar: Card Alloy Chip + Tier Identity + Status */}
-        <div className="flex items-start justify-between gap-3">
+        {/* Top Credit-Card Foil Strip: Serial Edition + Active Tier Tag */}
+        <div className="flex items-center justify-between gap-2 text-[10px] font-mono-num tracking-[0.14em] uppercase">
+          <span className={`${theme.kickerText} font-semibold flex items-center gap-1.5`}>
+            <TierEmblem slug={slug} className="w-3.5 h-3.5 shrink-0" />
+            <span>{theme.tierCode}</span>
+          </span>
+          <span className={`${isCurrent ? theme.accentText : theme.subText} font-bold`}>
+            {isCurrent
+              ? lang === 'id'
+                ? '★ TIER AKTIF'
+                : '★ ACTIVE CARD'
+              : theme.tierLabel}
+          </span>
+        </div>
+
+        {/* Main Card Face: EMV Alloy Chip + Embossed Tier Title + Rebate Readout */}
+        <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <EmvMetalChip fill={theme.chipFill} stroke={theme.chipStroke} />
             <div className="min-w-0">
-              <div className={`text-[11px] font-medium tracking-wide ${theme.kickerText} flex items-center gap-1.5`}>
-                <TierEmblem slug={slug} className="w-3.5 h-3.5 shrink-0" />
-                <span className="truncate">{theme.tierLabel}</span>
+              <div className={`text-[10px] font-medium tracking-wide ${theme.subText} truncate`}>
+                {theme.tierLabel}
               </div>
-              <h3 className="text-xl sm:text-2xl font-extrabold tracking-tight text-[#F8FAFC] leading-tight mt-0.5">
+              <h3
+                className={`text-xl sm:text-2xl font-black tracking-tight leading-tight mt-0.5 truncate ${theme.embossClass}`}
+              >
                 {tier.name}
-                {isVipSuperAdmin && variant === 'hero' ? ' · Super Admin' : ''}
+                {isVipSuperAdmin && variant === 'hero' ? ' · Admin' : ''}
               </h3>
             </div>
           </div>
 
-          <div className="text-right shrink-0">
-            {isCurrent && (
-              <span className={`inline-block text-[11px] font-bold tracking-wide ${theme.accentText}`}>
-                {lang === 'id' ? 'TIER AKTIF' : 'ACTIVE TIER'}
-              </span>
-            )}
-            <div className="font-mono-num tabular-nums text-sm sm:text-base font-extrabold text-[#F8FAFC]">
+          <div className="text-right shrink-0 font-mono-num tabular-nums">
+            <div className="text-base sm:text-lg font-extrabold text-[#F8FAFC] leading-none">
               {rebateRule.baseRebatePct}%
-              <span className={`text-[11px] font-medium ml-1 ${theme.subText}`}>Base</span>
+              <span className={`text-[10px] font-medium ml-1 ${theme.subText}`}>Rebate</span>
             </div>
-            <div className={`text-[11px] font-mono-num tabular-nums ${theme.accentText}`}>
+            <div className={`text-[11px] font-semibold mt-1 ${theme.accentText}`}>
               Maks {rebateRule.maxWithBoosterPct}% Booster
             </div>
           </div>
         </div>
 
-        {/* Clean Unboxed Specs Strip with Typographic Dividers */}
-        <div className={`flex flex-wrap items-center gap-x-3 gap-y-1 pt-2.5 border-t ${theme.dividerClass} text-[11px] ${theme.subText} font-mono-num tabular-nums`}>
+        {/* Precision Metallic Spec Strip */}
+        <div
+          className={`flex flex-wrap items-center gap-x-2.5 gap-y-1 pt-2.5 border-t ${theme.dividerClass} text-[11px] ${theme.subText} font-mono-num tabular-nums`}
+        >
           <span>
             {minLots === 0
               ? lang === 'id'
@@ -339,7 +480,7 @@ export function VipMembershipCard({
                 {lang === 'id' ? tier.descriptionId : tier.descriptionEn}
               </p>
             )}
-            <ul className="space-y-1.5 text-[12px] text-[#F8FAFC]/90">
+            <ul className="space-y-1.5 text-[12px] text-[#F8FAFC]/95">
               {(tier.benefitsJson || []).map((benefit, idx) => (
                 <li key={idx} className="flex items-start gap-2">
                   <Check className={`w-3.5 h-3.5 shrink-0 mt-0.5 ${theme.accentText}`} />
@@ -357,7 +498,7 @@ export function VipMembershipCard({
           <button
             type="button"
             onClick={() => onNavigateAction('signals', 'signals_basic')}
-            className="min-h-[42px] px-2 rounded-xl bg-black/35 border border-white/15 text-[#F8FAFC] font-semibold flex items-center justify-center gap-1.5 hover:border-[#D4AF37]/70 transition-colors whitespace-nowrap"
+            className="min-h-[44px] px-2 rounded-xl bg-black/40 border border-white/15 text-[#F8FAFC] font-semibold flex items-center justify-center gap-1.5 hover:border-[#D4AF37]/70 transition-colors whitespace-nowrap"
           >
             <TrendingUp className="w-3.5 h-3.5 text-[#10B981] shrink-0" />
             <span className="truncate">{lang === 'id' ? 'Sinyal' : 'Signals'}</span>
@@ -365,7 +506,7 @@ export function VipMembershipCard({
           <button
             type="button"
             onClick={() => onNavigateAction('vip_chat', 'vip_chat')}
-            className="min-h-[42px] px-2 rounded-xl bg-black/35 border border-white/15 text-[#F8FAFC] font-semibold flex items-center justify-center gap-1.5 hover:border-sky-400/70 transition-colors whitespace-nowrap"
+            className="min-h-[44px] px-2 rounded-xl bg-black/40 border border-white/15 text-[#F8FAFC] font-semibold flex items-center justify-center gap-1.5 hover:border-sky-400/70 transition-colors whitespace-nowrap"
           >
             <MessageSquare className="w-3.5 h-3.5 text-sky-300 shrink-0" />
             <span className="truncate">{lang === 'id' ? 'Chat VIP' : 'VIP Chat'}</span>
@@ -373,7 +514,7 @@ export function VipMembershipCard({
           <button
             type="button"
             onClick={() => onNavigateAction('rewards', 'rewards_loyalty')}
-            className="min-h-[42px] px-2 rounded-xl bg-gradient-to-r from-[#D4AF37] to-[#B8891F] text-[#080D15] font-bold flex items-center justify-center gap-1.5 hover:brightness-110 transition-all whitespace-nowrap"
+            className="min-h-[44px] px-2 rounded-xl bg-gradient-to-r from-[#D4AF37] to-[#B8891F] text-[#080D15] font-bold flex items-center justify-center gap-1.5 hover:brightness-110 transition-all whitespace-nowrap"
           >
             <Gift className="w-3.5 h-3.5 shrink-0" />
             <span className="truncate">{lang === 'id' ? 'Reward' : 'Rewards'}</span>
@@ -394,7 +535,7 @@ export function VipMembershipCard({
           <button
             type="button"
             onClick={() => onUpgradeClick(tier)}
-            className="min-h-[40px] px-4 py-2 rounded-xl bg-white/10 hover:bg-[#D4AF37] hover:text-[#080D15] border border-white/20 text-[#F8FAFC] font-bold text-xs transition-colors whitespace-nowrap shrink-0"
+            className={`min-h-[44px] px-4 py-2 rounded-xl border font-bold text-xs transition-colors whitespace-nowrap shrink-0 ${theme.ctaButtonClass}`}
           >
             {lang === 'id' ? `Pilih ${tier.name}` : `Select ${tier.name}`}
           </button>

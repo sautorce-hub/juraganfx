@@ -291,6 +291,7 @@ export interface TradingSignalItem {
   realizedTargetLabel?: 'TP1' | 'TP2' | 'TP3' | 'SL' | 'BE' | 'EXPIRED' | 'CLOSED' | null;
   beActive?: boolean;
   bePrice?: number | null;
+  beTriggerPrice?: number | null;
   effectiveStopLoss?: number | null;
   recommendedLot?: number | null;
   lotRiskPct?: number;

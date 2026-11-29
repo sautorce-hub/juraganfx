@@ -422,7 +422,7 @@ export async function syncSupportedInstrumentsCandles(): Promise<{
     if (!hasApiKey && !isBuiltInRealtime) {
       continue;
     }
-    const tfs: SupportedTimeframe[] = ['M15', 'H1', 'H4', 'D1'];
+    const tfs: SupportedTimeframe[] = ['M5', 'M15', 'M30', 'H1', 'H4', 'D1'];
     let instHadSuccess = false;
     for (const tf of tfs) {
       const res = await fetchCandlesFromProvider(inst.symbol, tf, 220);

@@ -1,6 +1,5 @@
 import React, { useEffect, useState } from 'react';
 import {
-  Activity,
   ArrowUpRight,
   Award,
   BookOpen,
@@ -9,7 +8,6 @@ import {
   Copy,
   Crown,
   Gem,
-  Gift,
   History,
   Lock,
   MessageSquare,
@@ -17,7 +15,6 @@ import {
   Radar,
   RefreshCw,
   ShieldAlert,
-  ShieldCheck,
   Sparkles,
   TrendingUp,
   XCircle,
@@ -29,6 +26,7 @@ import { RebateSystemConfig, getVipTierRebateRule } from '../../lib/rebateCatalo
 import { hapticTap } from '../../lib/telegram.ts';
 import { ExclusiveIndicatorsView } from './ExclusiveIndicatorsView.tsx';
 import { FeatureLockBadge, LockedFeatureView } from './MembershipGateUi.tsx';
+import { VipMembershipCard } from './VipMembershipCard.tsx';
 import {
   FeatureAccessSnapshot,
   FeatureGateStatusDto,
@@ -58,15 +56,15 @@ export function getVipCardClass(tierSlug?: string | null): string {
 export function getVipBadgeStyle(tierSlug?: string | null): string {
   switch ((tierSlug || '').toLowerCase()) {
     case 'diamond':
-      return 'bg-sky-400/20 text-sky-200 border-sky-400/60';
+      return 'bg-[#0B0E14] text-[#F7E093] border-[#F3D97E]/65';
     case 'platinum':
-      return 'bg-[#F3D97E]/20 text-[#F3D97E] border-[#F3D97E]/50';
+      return 'bg-slate-400/15 text-[#E8F1FF] border-[#CBE0FF]/55';
     case 'gold':
       return 'bg-[#D4AF37]/20 text-[#F3D97E] border-[#D4AF37]/50';
     case 'silver':
       return 'bg-slate-300/15 text-slate-200 border-slate-300/40';
     case 'bronze':
-      return 'bg-amber-700/20 text-amber-300 border-amber-600/40';
+      return 'bg-amber-700/20 text-[#F1B789] border-amber-600/40';
     default:
       return 'bg-slate-800 text-slate-300 border-slate-600';
   }
@@ -181,7 +179,6 @@ export function VipClubView({
   const tiers: VipTierRecord[] = vip.allTiers || [];
   const features = vip.features || current?.featuresJson || {};
   const isDiamond = current?.tier === 'diamond';
-  const isTopTier = current?.tier === 'platinum' || current?.tier === 'diamond';
   const currentRebateRule = getVipTierRebateRule(rebateConfig, current?.tier || 'bronze');
 
   const featureChecklist: Array<{
@@ -325,144 +322,18 @@ export function VipClubView({
         </div>
       )}
 
-      {/* Metallic / Crystal Active VIP Membership Card */}
+      {/* Metallic / Black-Titanium Active VIP Membership Card */}
       {hasVipAccess && current && (
-        <div className={`rounded-2xl p-5 space-y-4 jfx-shimmer ${getVipCardClass(current.tier)}`}>
-          <div className="flex items-start justify-between gap-3">
-            <div className="space-y-1">
-              <div className="flex items-center gap-1.5 text-[11px] uppercase tracking-wider text-[#94A3B8]">
-                {isDiamond ? (
-                  <Gem className="w-3.5 h-3.5 text-sky-300" />
-                ) : (
-                  <Crown className={`w-3.5 h-3.5 ${isTopTier ? 'text-[#F3D97E]' : 'text-[#D4AF37]'}`} />
-                )}
-                <span>{lang === 'id' ? 'VIP Membership Center' : 'VIP Membership Center'}</span>
-              </div>
-              <div className="flex items-center gap-2.5 flex-wrap">
-                <h2 className="text-2xl font-extrabold tracking-tight text-[#F8FAFC]">
-                  {current.name}
-                </h2>
-                <span className="text-xs font-bold tabular-nums text-[#F3D97E]">
-                  {currentRebateRule.baseRebatePct}% Base · Maks {currentRebateRule.maxWithBoosterPct}% Booster
-                </span>
-              </div>
-              <div className="text-[11px] text-[#94A3B8] flex flex-wrap gap-x-2 gap-y-0.5">
-                <span>
-                  {vip.vipOverrideManual
-                    ? lang === 'id'
-                      ? 'Penetapan: Admin'
-                      : 'Mode: Admin Assigned'
-                    : lang === 'id'
-                    ? 'Evaluasi: Volume Terverifikasi'
-                    : 'Mode: Verified Volume'}
-                </span>
-                <span>·</span>
-                <span className="text-sky-300 font-semibold">
-                  AI Quota: {vip.aiDailyQuota ?? current.aiDailyQuota ?? 5}/hr
-                </span>
-                {vip.activationDate && (
-                  <>
-                    <span>·</span>
-                    <span>
-                      {lang === 'id' ? 'Aktif:' : 'Activated:'}{' '}
-                      {new Date(vip.activationDate).toLocaleDateString()}
-                    </span>
-                  </>
-                )}
-                {vip.expirationDate && (
-                  <>
-                    <span>·</span>
-                    <span className="text-[#F3D97E]">
-                      {lang === 'id' ? 'Berlaku s/d:' : 'Expires:'}{' '}
-                      {new Date(vip.expirationDate).toLocaleDateString()}
-                    </span>
-                  </>
-                )}
-              </div>
-            </div>
-
-            <div className="text-right shrink-0">
-              <div className="text-[11px] text-[#94A3B8]">
-                {lang === 'id' ? 'Metrik Broker' : 'Verified Metrics'}
-              </div>
-              <div className="text-sm font-bold font-mono-num text-[#F8FAFC] tabular-nums">
-                {vip.verifiedAccountsCount ?? 0} {lang === 'id' ? 'Akun' : 'Accts'} · {vip.verifiedLots} Lots
-              </div>
-              <div className="text-[11px] font-mono-num text-[#D4AF37] tabular-nums">
-                ${vip.lifetimeCashbackUsd} Cashback · {vip.accountAgeDays ?? 0}d
-              </div>
-            </div>
-          </div>
-
-          {vip.nextTier ? (
-            <div className="rounded-xl bg-[#080D15]/60 border border-white/10 p-3.5 space-y-2.5">
-              <div className="flex items-center justify-between text-xs">
-                <span className="font-semibold text-[#F8FAFC]">
-                  {lang === 'id'
-                    ? `Progres menuju ${vip.nextTier.name}`
-                    : `Progress to ${vip.nextTier.name}`}
-                </span>
-                <span className="font-mono-num font-bold text-[#D4AF37] tabular-nums">
-                  {vip.overallProgressPct}%
-                </span>
-              </div>
-              <div className="h-2.5 rounded-full bg-slate-800/90 overflow-hidden">
-                <div
-                  className={`h-full rounded-full transition-all duration-500 ${
-                    vip.nextTier.tier === 'diamond'
-                      ? 'bg-gradient-to-r from-[#D4AF37] via-sky-300 to-sky-400'
-                      : 'bg-gradient-to-r from-[#B8891F] via-[#D4AF37] to-[#F3D97E]'
-                  }`}
-                  style={{ width: `${vip.overallProgressPct}%` }}
-                />
-              </div>
-              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#94A3B8] tabular-nums">
-                <span>
-                  {lang === 'id'
-                    ? `Kekurangan volume: ${vip.lotsRemainingToNext} Lots terverifikasi lagi`
-                    : `Remaining: ${vip.lotsRemainingToNext} verified lots`}
-                </span>
-                <span className="text-[#10B981]">
-                  {getVipTierRebateRule(rebateConfig, vip.nextTier.tier).baseRebatePct}% Base (Maks{' '}
-                  {getVipTierRebateRule(rebateConfig, vip.nextTier.tier).maxWithBoosterPct}%)
-                </span>
-              </div>
-            </div>
-          ) : (
-            <div className="rounded-xl bg-[#080D15]/60 border border-sky-400/40 p-3 text-xs text-sky-200 flex items-center gap-2">
-              <Gem className="w-4 h-4 shrink-0 text-sky-300" />
-              <span>
-                {lang === 'id'
-                  ? 'Anda berada di tier puncak Diamond VIP dengan rebate dasar 85% (maks. 90% Booster) & seluruh fitur eksklusif terbuka!'
-                  : 'You have unlocked the pinnacle Diamond VIP tier with 85% base rebate (max 90% w/ Booster) & full exclusive access!'}
-              </span>
-            </div>
-          )}
-
-          <div className="grid grid-cols-3 gap-2 text-xs">
-            <button
-              onClick={() => handleFeatureClick('signals', 'signals_basic')}
-              className="h-10 rounded-xl bg-[#080D15]/75 border border-slate-700/80 text-[#F8FAFC] font-semibold flex items-center justify-center gap-1.5 hover:border-[#D4AF37]/60 transition-colors"
-            >
-              <TrendingUp className="w-3.5 h-3.5 text-[#10B981]" />
-              <span className="truncate">{lang === 'id' ? 'Sinyal' : 'Signals'}</span>
-            </button>
-            <button
-              onClick={() => handleFeatureClick('vip_chat', 'vip_chat')}
-              className="h-10 rounded-xl bg-[#080D15]/75 border border-slate-700/80 text-[#F8FAFC] font-semibold flex items-center justify-center gap-1.5 hover:border-sky-400/60 transition-colors"
-            >
-              <MessageSquare className="w-3.5 h-3.5 text-sky-300" />
-              <span className="truncate">{lang === 'id' ? 'Chat VIP' : 'VIP Chat'}</span>
-            </button>
-            <button
-              onClick={() => handleFeatureClick('rewards', 'rewards_loyalty')}
-              className="h-10 rounded-xl bg-[#D4AF37] text-[#080D15] font-bold flex items-center justify-center gap-1.5 hover:bg-[#E5C76B] transition-colors"
-            >
-              <Gift className="w-3.5 h-3.5" />
-              <span className="truncate">{lang === 'id' ? 'Reward' : 'Rewards'}</span>
-            </button>
-          </div>
-        </div>
+        <VipMembershipCard
+          tier={current}
+          rebateRule={currentRebateRule}
+          lang={lang}
+          variant="hero"
+          isCurrent={true}
+          isVipSuperAdmin={isVipSuperAdmin}
+          vipSummary={vip}
+          onNavigateAction={handleFeatureClick}
+        />
       )}
 
       {/* Dual-Method VIP Upgrade Panel (Volume Lot vs Admin-Managed QRIS) */}
@@ -1105,49 +976,45 @@ export function VipClubView({
         </div>
       </div>
 
-      {/* Individual Tier Benefit Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-        {tiers.map((tier) => {
-          const isCurrent = tier.id === current?.id;
-          return (
-            <div
-              key={tier.id}
-              className={`rounded-2xl p-4 space-y-2.5 text-xs ${
-                isCurrent ? getVipCardClass(tier.tier) : 'jfx-glass'
-              }`}
-            >
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  {tier.tier === 'diamond' ? (
-                    <Gem className="w-4 h-4 text-sky-300" />
-                  ) : (
-                    <ShieldCheck className="w-4 h-4 text-[#D4AF37]" />
-                  )}
-                  <span className="text-sm font-bold text-[#F8FAFC]">{tier.name}</span>
-                </div>
-                <span className="font-mono-num font-bold text-[#D4AF37] tabular-nums">
-                  {getVipTierRebateRule(rebateConfig, tier.tier).baseRebatePct}% · Maks{' '}
-                  {getVipTierRebateRule(rebateConfig, tier.tier).maxWithBoosterPct}%
-                </span>
-              </div>
-              <div className="flex items-center justify-between text-[11px] text-sky-300/90">
-                <span>Min. {Number(tier.minVolumeLots).toFixed(0)} Lots</span>
-                <span>AI Quota {tier.aiDailyQuota ?? 5}/hari</span>
-              </div>
-              <p className="text-[11px] text-[#94A3B8]">
-                {lang === 'id' ? tier.descriptionId : tier.descriptionEn}
-              </p>
-              <ul className="space-y-1.5 text-[#F8FAFC]/90 pt-1">
-                {(tier.benefitsJson || []).map((b, idx) => (
-                  <li key={idx} className="flex items-start gap-2">
-                    <Activity className="w-3.5 h-3.5 text-[#D4AF37] shrink-0 mt-0.5" />
-                    <span>{b}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          );
-        })}
+      {/* Individual Metallic Tier Cards (Bronze, Silver, Gold, Platinum, Diamond) */}
+      <div className="space-y-3">
+        <div>
+          <h3 className="text-sm font-bold text-[#F8FAFC]">
+            {lang === 'id' ? 'Koleksi Kartu Level VIP' : 'VIP Membership Tier Collection'}
+          </h3>
+          <p className="text-[11px] text-[#94A3B8]">
+            {lang === 'id'
+              ? 'Setiap level VIP memiliki desain kartu logam & benefit eksklusif mulai dari Bronze hingga Black Titanium Diamond.'
+              : 'Each VIP level unlocks dedicated metallic card prestige and expanding rebate & trading privileges from Bronze to Diamond.'}
+          </p>
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 items-stretch">
+          {tiers.map((tier) => {
+            const isCurrent = tier.id === current?.id;
+            const qrisOpt = upgradeData?.tiers.find((u) => u.tier === tier.tier && u.eligibleForQris);
+            return (
+              <VipMembershipCard
+                key={tier.id}
+                tier={tier}
+                rebateRule={getVipTierRebateRule(rebateConfig, tier.tier)}
+                lang={lang}
+                variant="tier"
+                isCurrent={isCurrent}
+                upgradePriceIdr={qrisOpt?.qrisPriceIdr ?? null}
+                onUpgradeClick={
+                  qrisOpt
+                    ? (selected) => {
+                        hapticTap();
+                        setSelectedTierSlug(selected.tier);
+                        setUpgradeMethod('qris');
+                        window.scrollTo({ top: 0, behavior: 'smooth' });
+                      }
+                    : undefined
+                }
+              />
+            );
+          })}
+        </div>
       </div>
 
       {/* Membership History Audit */}

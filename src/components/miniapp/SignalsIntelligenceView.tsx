@@ -33,6 +33,7 @@ interface PerformanceStatsPayload {
     activeCount: number;
     wins: number;
     losses: number;
+    breakEvenCount?: number;
     expiredCount?: number;
     uncertainCount: number;
     winRatePct: number;
@@ -56,6 +57,7 @@ interface PerformanceStatsPayload {
     active: number;
     wins: number;
     losses: number;
+    breakEvens?: number;
     winRatePct: number;
     netR: number;
     avgR: number;
@@ -68,6 +70,7 @@ interface PerformanceStatsPayload {
     active: number;
     wins: number;
     losses: number;
+    breakEvens?: number;
     winRatePct: number;
     netR: number;
     avgR: number;
@@ -89,14 +92,37 @@ interface WaitSetupItem {
   scannedAt: string;
 }
 
-function fmtStatusLabel(status: string): { label: string; cls: string } {
+function fmtStatusLabel(
+  status: string,
+  opts?: { displayStatus?: string | null; closedAt?: string | null; beActive?: boolean }
+): { label: string; cls: string } {
+  const resolved = (opts?.displayStatus || '').toUpperCase();
+  if (resolved) {
+    if (resolved === 'TP HIT') return { label: 'TP HIT', cls: 'text-[#10B981]' };
+    if (resolved === 'SL HIT') return { label: 'SL HIT', cls: 'text-[#EF4444]' };
+    if (resolved === 'BE CLOSED') return { label: 'BE CLOSED', cls: 'text-sky-300' };
+    if (resolved === 'EXPIRED') return { label: 'EXPIRED', cls: 'text-[#94A3B8]' };
+    if (resolved === 'BE ACTIVE') return { label: 'BE ACTIVE', cls: 'text-sky-300' };
+    if (resolved === 'TP1') return { label: 'TP1', cls: 'text-[#34D399]' };
+    if (resolved === 'TP2') return { label: 'TP2', cls: 'text-[#10B981]' };
+    if (resolved === 'RUNNING') return { label: 'RUNNING', cls: 'text-[#D4AF37]' };
+  }
+
+  if (opts?.closedAt && ['active', 'pending_entry', 'be_active'].includes(status)) {
+    return { label: 'CLOSED', cls: 'text-sky-300' };
+  }
+
   switch (status) {
     case 'tp3_reached':
-      return { label: 'TP3 HIT', cls: 'text-[#10B981]' };
+      return { label: 'TP HIT', cls: 'text-[#10B981]' };
     case 'tp2_reached':
-      return { label: 'TP2 HIT', cls: 'text-[#34D399]' };
+      return { label: opts?.closedAt ? 'TP HIT' : 'TP2', cls: 'text-[#34D399]' };
     case 'tp1_reached':
-      return { label: 'TP1 HIT', cls: 'text-[#6EE7B7]' };
+      return { label: opts?.closedAt ? 'TP HIT' : 'TP1', cls: 'text-[#6EE7B7]' };
+    case 'be_active':
+      return { label: 'BE ACTIVE', cls: 'text-sky-300' };
+    case 'break_even':
+      return { label: 'BE CLOSED', cls: 'text-sky-300' };
     case 'sl_reached':
       return { label: 'SL HIT', cls: 'text-[#EF4444]' };
     case 'expired':
@@ -108,7 +134,9 @@ function fmtStatusLabel(status: string): { label: string; cls: string } {
     case 'pending_entry':
       return { label: 'PENDING', cls: 'text-[#F3D97E]' };
     case 'active':
-      return { label: 'RUNNING', cls: 'text-[#D4AF37]' };
+      return opts?.beActive
+        ? { label: 'BE ACTIVE', cls: 'text-sky-300' }
+        : { label: 'RUNNING', cls: 'text-[#D4AF37]' };
     default:
       return { label: status.toUpperCase(), cls: 'text-[#D4AF37]' };
   }
@@ -119,10 +147,25 @@ function fmtSignedPips(val?: number | null): string {
   return `${val >= 0 ? '+' : ''}${val.toFixed(1)} pips`;
 }
 
+function fmtSignedPct(val?: number | null): string {
+  if (val === null || val === undefined || !Number.isFinite(val)) return '—';
+  return `${val >= 0 ? '+' : ''}${val.toFixed(2)}%`;
+}
+
 function fmtSignedUsd(val?: number | null): string {
   if (val === null || val === undefined || !Number.isFinite(val)) return '—';
   const abs = Math.abs(val).toFixed(2);
   return `${val >= 0 ? '+' : '-'}$${abs}`;
+}
+
+function fmtDurationWindow(durationMinutes?: number | null, maxDurationMinutes?: number | null, lang: Lang = 'id'): string {
+  const mins = Math.max(0, Math.round(durationMinutes ?? 0));
+  const hrs = Math.floor(mins / 60);
+  const rem = mins % 60;
+  const elapsedStr = hrs > 0 ? `${hrs}${lang === 'id' ? 'j' : 'h'} ${rem}m` : `${rem}m`;
+  if (!maxDurationMinutes) return elapsedStr;
+  const maxHrs = Math.round(maxDurationMinutes / 60);
+  return `${elapsedStr} / ${maxHrs}${lang === 'id' ? 'j' : 'h'}`;
 }
 
 export function SignalsIntelligenceView({
@@ -312,11 +355,9 @@ export function SignalsIntelligenceView({
 
   const instruments = [
     'all',
-    ...(availableInstruments.length > 0
-      ? availableInstruments
-      : ['XAU/USD', 'BTC/USD', 'ETH/USD', 'EUR/USD', 'GBP/USD']),
+    ...(availableInstruments.length > 0 ? availableInstruments : ['XAU/USD', 'BTC/USD']),
   ];
-  const timeframes = ['all', 'M15', 'H1', 'H4', 'D1'];
+  const timeframes = ['all', 'M5', 'M15', 'M30', 'H1'];
 
   return (
     <div className="space-y-4">
@@ -480,12 +521,13 @@ export function SignalsIntelligenceView({
             >
               <option value="all">{lang === 'id' ? 'Semua Status' : 'All Statuses'}</option>
               <option value="active">RUNNING</option>
-              <option value="tp1_reached">TP1 HIT</option>
-              <option value="tp2_reached">TP2 HIT</option>
-              <option value="tp3_reached">TP3 HIT</option>
+              <option value="be_active">BE ACTIVE</option>
+              <option value="tp1_reached">TP1</option>
+              <option value="tp2_reached">TP2</option>
+              <option value="tp3_reached">TP HIT</option>
               <option value="sl_reached">SL HIT</option>
+              <option value="break_even">BE CLOSED</option>
               <option value="expired">EXPIRED</option>
-              <option value="closed">CLOSED</option>
             </select>
           </div>
 
@@ -498,9 +540,9 @@ export function SignalsIntelligenceView({
                 </div>
               </div>
               <div className="rounded-xl bg-[#0B111C] border border-slate-800 px-3 py-2">
-                <div className="text-[10px] text-[#64748B] font-sans">Menang / Kalah</div>
+                <div className="text-[10px] text-[#64748B] font-sans">W / L · BE / Exp</div>
                 <div className="text-sm font-extrabold text-[#F8FAFC]">
-                  {perf.summary.wins}W / {perf.summary.losses}L
+                  {perf.summary.wins}W / {perf.summary.losses}L · {perf.summary.breakEvenCount ?? 0} BE · {perf.summary.expiredCount ?? 0} Exp
                 </div>
               </div>
               <div className="rounded-xl bg-[#0B111C] border border-slate-800 px-3 py-2">
@@ -538,9 +580,17 @@ export function SignalsIntelligenceView({
           ) : (
             <div className="space-y-3">
               {signals.map((s) => {
-                const stMeta = fmtStatusLabel(s.status);
+                const stMeta = fmtStatusLabel(s.status, {
+                  displayStatus: s.displayStatus,
+                  closedAt: s.closedAt,
+                  beActive: s.beActive,
+                });
                 const strength = s.trendStrengthJson;
                 const reasons = Array.isArray(s.confidenceReasonsJson) ? s.confidenceReasonsJson : [];
+                const dec = s.decimals ?? 2;
+                const isRunningOpen =
+                  !s.closedAt &&
+                  ['active', 'be_active', 'tp1_reached', 'tp2_reached'].includes(s.status);
                 return (
                   <div
                     key={s.id}
@@ -650,16 +700,18 @@ export function SignalsIntelligenceView({
                           </div>
                           <div>
                             <span className="text-[#64748B] block text-[10px] font-sans">
-                              {lang === 'id' ? `P/L Berjalan (${s.lotBasis || '1.00 lot'})` : `Running P/L (${s.lotBasis || '1.00 lot'})`}
+                              {lang === 'id' ? 'P/L Berjalan (1.00 lot)' : 'Running P/L (1.00 lot)'}
                             </span>
-                            {s.runningPips !== null && s.runningPips !== undefined ? (
+                            {isRunningOpen && s.runningPips !== null && s.runningPips !== undefined ? (
                               <div className={s.runningPips >= 0 ? 'text-[#10B981] font-bold' : 'text-[#EF4444] font-bold'}>
-                                <span>{fmtSignedPips(s.runningPips)}</span>
+                                <span>
+                                  {fmtSignedPips(s.runningPips)} ({fmtSignedPct(s.runningPnlPct)})
+                                </span>
                                 <span className="block text-[11px]">{fmtSignedUsd(s.runningUsd)}</span>
                               </div>
                             ) : (
                               <span className="text-[#64748B] text-[11px] font-sans">
-                                {['active', 'tp1_reached', 'tp2_reached'].includes(s.status) && !s.closedAt
+                                {isRunningOpen
                                   ? lang === 'id'
                                     ? 'Menunggu quote live'
                                     : 'Awaiting quote'
@@ -670,15 +722,30 @@ export function SignalsIntelligenceView({
                           <div>
                             <span className="text-[#64748B] block text-[10px] font-sans">
                               {s.realizedTargetLabel
-                                ? `Pips Didapat (${s.realizedTargetLabel})`
+                                ? `Hasil (${s.realizedTargetLabel})`
                                 : lang === 'id'
                                 ? 'Hasil Terealisasi'
                                 : 'Realized Outcome'}
                             </span>
                             {s.realizedPips !== null && s.realizedPips !== undefined ? (
-                              <div className={s.realizedPips >= 0 ? 'text-[#10B981] font-bold' : 'text-[#EF4444] font-bold'}>
-                                <span>{fmtSignedPips(s.realizedPips)}</span>
-                                <span className="block text-[11px]">{fmtSignedUsd(s.realizedUsd)}</span>
+                              <div
+                                className={
+                                  s.realizedPips > 0
+                                    ? 'text-[#10B981] font-bold'
+                                    : s.realizedPips < 0
+                                    ? 'text-[#EF4444] font-bold'
+                                    : 'text-sky-300 font-bold'
+                                }
+                              >
+                                <span>
+                                  {fmtSignedPips(s.realizedPips)} ({fmtSignedPct(s.realizedPnlPct)})
+                                </span>
+                                <span className="block text-[11px]">
+                                  {fmtSignedUsd(s.realizedUsd)} ·{' '}
+                                  {s.realizedR !== null && s.realizedR !== undefined
+                                    ? `${Number(s.realizedR).toFixed(2)}R`
+                                    : '0.00R'}
+                                </span>
                               </div>
                             ) : (
                               <span className="text-[#CBD5E1] text-[11px] font-sans">
@@ -688,35 +755,63 @@ export function SignalsIntelligenceView({
                           </div>
                         </div>
 
-                        {/* Entry / SL / TP1 / TP2 / TP3 / R:R separated cells */}
-                        <div className="grid grid-cols-2 sm:grid-cols-6 gap-2.5 pt-1 font-mono-num tabular-nums">
-                          <div>
-                            <span className="text-[#64748B] block text-[10px]">Entry Zone</span>
-                            <span className="text-[#F8FAFC] font-bold">{s.entryRange}</span>
+                        {/* Break-Even & Conservative Lot Banner when active */}
+                        {s.beActive && s.bePrice !== null && s.bePrice !== undefined && (
+                          <div className="rounded-lg bg-sky-500/10 border border-sky-400/30 px-3 py-2 text-[11px] text-sky-200 flex flex-wrap items-center justify-between gap-2">
+                            <span className="font-semibold">
+                              BE ACTIVE @ <span className="font-mono-num">{Number(s.bePrice).toFixed(dec)}</span> (+0.5R tercapai)
+                            </span>
+                            <span className="text-[10px] text-sky-300/80">
+                              {lang === 'id'
+                                ? 'SL BE dipantau sistem (bukan eksekusi otomatis API broker)'
+                                : 'System-monitored BE level (not moved on broker API)'}
+                            </span>
                           </div>
+                        )}
+
+                        {/* Entry / SL / TP1 / TP2 / TP3 / R:R / Lot / Duration */}
+                        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2.5 pt-1 font-mono-num tabular-nums">
                           <div>
                             <span className="text-[#64748B] block text-[10px]">Stop Loss</span>
-                            <span className="text-[#EF4444] font-bold">{s.stopLoss}</span>
+                            <span className="text-[#EF4444] font-bold">
+                              {s.stopLoss}
+                              {s.beActive && s.effectiveStopLoss !== null && s.effectiveStopLoss !== undefined && (
+                                <span className="block text-[10px] text-sky-300 font-semibold">
+                                  BE: {Number(s.effectiveStopLoss).toFixed(dec)}
+                                </span>
+                              )}
+                            </span>
                           </div>
                           <div>
-                            <span className="text-[#64748B] block text-[10px]">TP 1</span>
+                            <span className="text-[#64748B] block text-[10px]">TP 1 (+1R)</span>
                             <span className="text-[#10B981] font-bold">{s.tp1}</span>
                           </div>
                           <div>
-                            <span className="text-[#64748B] block text-[10px]">TP 2 / TP 3</span>
-                            <span className="text-[#34D399] font-semibold">
-                              {s.tp2 || '—'} / {s.tp3 || '—'}
-                            </span>
+                            <span className="text-[#64748B] block text-[10px]">TP 2 (+1.5R)</span>
+                            <span className="text-[#34D399] font-semibold">{s.tp2 || '—'}</span>
+                          </div>
+                          <div>
+                            <span className="text-[#64748B] block text-[10px]">TP 3 (+2R)</span>
+                            <span className="text-sky-300 font-semibold">{s.tp3 || '—'}</span>
                           </div>
                           <div>
                             <span className="text-[#64748B] block text-[10px]">R:R Ratio</span>
                             <span className="text-[#D4AF37] font-bold">{s.riskReward}</span>
                           </div>
                           <div>
-                            <span className="text-[#64748B] block text-[10px]">Realized / MFE</span>
-                            <span className="text-[#CBD5E1] font-semibold">
-                              {s.realizedR ? `${Number(s.realizedR).toFixed(2)}R` : 'Open'}{' '}
-                              {s.mfeR ? `(MFE +${Number(s.mfeR).toFixed(2)}R)` : ''}
+                            <span className="text-[#64748B] block text-[10px]">
+                              {lang === 'id' ? 'Lot Konservatif' : 'Position Lot'}
+                            </span>
+                            <span className="text-[#F8FAFC] font-semibold text-[11px]">
+                              {s.lotBasis || 'Estimasi'}
+                            </span>
+                          </div>
+                          <div>
+                            <span className="text-[#64748B] block text-[10px]">
+                              {lang === 'id' ? 'Durasi' : 'Duration'}
+                            </span>
+                            <span className="text-[#CBD5E1] font-semibold text-[11px]">
+                              {fmtDurationWindow(s.durationMinutes, s.maxDurationMinutes, lang)}
                             </span>
                           </div>
                         </div>
@@ -902,7 +997,7 @@ export function SignalsIntelligenceView({
                 {perf.summary.winRatePct.toFixed(2)}%
               </div>
               <div className="text-[10px] text-[#64748B]">
-                {perf.summary.wins}W / {perf.summary.losses}L ({perf.summary.closedCount} settled)
+                {perf.summary.wins}W / {perf.summary.losses}L · {perf.summary.breakEvenCount ?? 0} BE
               </div>
             </div>
 
@@ -912,7 +1007,7 @@ export function SignalsIntelligenceView({
                 {perf.summary.totalSignals}
               </div>
               <div className="text-[10px] text-[#64748B]">
-                Active: {perf.summary.activeCount} · Exp: {perf.summary.expiredCount ?? 0}
+                Active: {perf.summary.activeCount} · BE: {perf.summary.breakEvenCount ?? 0} · Exp: {perf.summary.expiredCount ?? 0}
               </div>
             </div>
 
@@ -1083,7 +1178,11 @@ export function SignalsIntelligenceView({
               </p>
             ) : (
               perf.signals.slice(0, 40).map((s) => {
-                const stMeta = fmtStatusLabel(s.status);
+                const stMeta = fmtStatusLabel(s.status, {
+                  displayStatus: s.displayStatus,
+                  closedAt: s.closedAt,
+                  beActive: s.beActive,
+                });
                 return (
                   <div
                     key={s.id}
@@ -1106,9 +1205,9 @@ export function SignalsIntelligenceView({
                       <div className={`font-bold ${stMeta.cls}`}>{stMeta.label}</div>
                       <div className="text-[11px] text-[#94A3B8]">
                         {s.realizedPips !== null && s.realizedPips !== undefined
-                          ? `${fmtSignedPips(s.realizedPips)} (${fmtSignedUsd(s.realizedUsd)})`
+                          ? `${fmtSignedPips(s.realizedPips)} (${fmtSignedPct(s.realizedPnlPct)})`
                           : s.runningPips !== null && s.runningPips !== undefined
-                          ? `${fmtSignedPips(s.runningPips)} (${fmtSignedUsd(s.runningUsd)})`
+                          ? `${fmtSignedPips(s.runningPips)} (${fmtSignedPct(s.runningPnlPct)})`
                           : s.realizedR
                           ? `R: ${Number(s.realizedR).toFixed(2)}`
                           : 'Running'}

@@ -103,40 +103,79 @@
 }
 
 /* Metallic VIP Tier Cards */
+.jfx-vip-card-shell {
+  position: relative;
+  overflow: hidden;
+  border-radius: 1.25rem;
+  isolation: isolate;
+  transition: transform 200ms cubic-bezier(0.16, 1, 0.3, 1), border-color 200ms ease;
+}
+
+.jfx-vip-card-shell::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background-image:
+    repeating-linear-gradient(
+      96deg,
+      rgba(255, 255, 255, 0.025) 0px,
+      rgba(255, 255, 255, 0.025) 1px,
+      transparent 1px,
+      transparent 4px
+    );
+  pointer-events: none;
+  z-index: 0;
+}
+
 .jfx-vip-bronze {
-  background: linear-gradient(135deg, #271C16 0%, #151B26 50%, #2C1E16 100%);
-  border: 1px solid rgba(205, 127, 50, 0.42);
-  box-shadow: 0 16px 36px -14px rgba(0, 0, 0, 0.75), inset 0 1px 0 rgba(232, 168, 114, 0.22);
+  background: linear-gradient(138deg, #3A2316 0%, #1D1410 42%, #4C2D1B 76%, #24160E 100%);
+  border: 1px solid rgba(217, 138, 78, 0.56);
+  box-shadow:
+    0 18px 38px -16px rgba(0, 0, 0, 0.85),
+    0 0 22px -12px rgba(205, 127, 50, 0.28),
+    inset 0 1px 0 rgba(244, 186, 138, 0.32);
 }
 
 .jfx-vip-silver {
-  background: linear-gradient(135deg, #212A36 0%, #131A24 52%, #2B3645 100%);
-  border: 1px solid rgba(203, 213, 225, 0.45);
-  box-shadow: 0 16px 36px -14px rgba(0, 0, 0, 0.75), inset 0 1px 0 rgba(248, 250, 252, 0.25);
+  background: linear-gradient(138deg, #2D3848 0%, #161E29 44%, #3E4D63 76%, #1D2634 100%);
+  border: 1px solid rgba(226, 232, 240, 0.52);
+  box-shadow:
+    0 18px 38px -16px rgba(0, 0, 0, 0.85),
+    0 0 22px -12px rgba(203, 213, 225, 0.25),
+    inset 0 1px 0 rgba(255, 255, 255, 0.36);
 }
 
 .jfx-vip-gold {
-  background: linear-gradient(135deg, #2F2510 0%, #161D2A 48%, #3B2E12 100%);
-  border: 1px solid rgba(212, 175, 55, 0.58);
-  box-shadow: 0 18px 42px -14px rgba(212, 175, 55, 0.24), inset 0 1px 0 rgba(247, 226, 152, 0.34);
+  background: linear-gradient(138deg, #423111 0%, #18140C 44%, #574118 76%, #241B0A 100%);
+  border: 1px solid rgba(229, 185, 92, 0.68);
+  box-shadow:
+    0 20px 44px -16px rgba(0, 0, 0, 0.88),
+    0 0 28px -10px rgba(212, 175, 55, 0.32),
+    inset 0 1px 0 rgba(250, 232, 168, 0.42);
 }
 
 .jfx-vip-platinum {
-  background: linear-gradient(135deg, #1E293B 0%, #0E141F 45%, #2D2412 100%);
-  border: 1px solid rgba(243, 217, 126, 0.7);
-  box-shadow: 0 20px 44px -14px rgba(212, 175, 55, 0.34), inset 0 1px 0 rgba(255, 245, 200, 0.4);
+  background: linear-gradient(138deg, #2B3442 0%, #131922 42%, #475569 72%, #1E2736 100%);
+  border: 1px solid rgba(224, 238, 255, 0.65);
+  box-shadow:
+    0 20px 44px -16px rgba(0, 0, 0, 0.88),
+    0 0 30px -10px rgba(186, 214, 255, 0.26),
+    inset 0 1px 0 rgba(241, 248, 255, 0.45);
 }
 
 .jfx-vip-diamond {
-  background: linear-gradient(135deg, #0D223A 0%, #091322 48%, #10324E 100%);
-  border: 1px solid rgba(56, 189, 248, 0.62);
+  background:
+    radial-gradient(ellipse 90% 70% at 88% 14%, rgba(212, 175, 55, 0.16), transparent 62%),
+    radial-gradient(ellipse 70% 60% at 12% 88%, rgba(243, 217, 126, 0.1), transparent 60%),
+    linear-gradient(138deg, #161922 0%, #090B10 46%, #1D202B 78%, #0B0D12 100%);
+  border: 1px solid rgba(243, 217, 126, 0.72);
   box-shadow:
-    0 20px 46px -14px rgba(56, 189, 248, 0.32),
-    0 0 28px -10px rgba(125, 211, 252, 0.25),
-    inset 0 1px 0 rgba(186, 230, 253, 0.42);
+    0 24px 52px -16px rgba(0, 0, 0, 0.92),
+    0 0 32px -10px rgba(212, 175, 55, 0.34),
+    inset 0 1px 0 rgba(249, 236, 196, 0.48);
 }
 
-/* Shimmer Sweep Animation (GPU-accelerated transform only) */
+/* Shimmer & Holographic Sweep Animation (GPU-accelerated transform only) */
 .jfx-shimmer {
   position: relative;
   overflow: hidden;
@@ -150,19 +189,20 @@
   background: linear-gradient(
     108deg,
     transparent 0%,
-    rgba(255, 255, 255, 0.08) 42%,
-    rgba(243, 217, 126, 0.28) 50%,
-    rgba(255, 255, 255, 0.08) 58%,
+    rgba(255, 255, 255, 0.06) 40%,
+    rgba(243, 217, 126, 0.22) 50%,
+    rgba(255, 255, 255, 0.06) 60%,
     transparent 100%
   );
   transform: translateX(-160%);
-  animation: jfxShimmerSweep 4.2s ease-in-out infinite;
+  animation: jfxShimmerSweep 5.2s ease-in-out infinite;
   pointer-events: none;
+  z-index: 1;
 }
 
 @keyframes jfxShimmerSweep {
   0% { transform: translateX(-160%); }
-  45%, 100% { transform: translateX(260%); }
+  42%, 100% { transform: translateX(260%); }
 }
 
 /* Smooth Tab View Transition */

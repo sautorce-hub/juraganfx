@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import { Router } from 'express';
-import { count, desc, eq, ilike, sql } from 'drizzle-orm';
+import { and, count, desc, eq, ilike, inArray, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '../../db/index.ts';
 import {
@@ -66,6 +66,12 @@ import {
   saveRebateSystemConfig,
   updateRebateConfigSchema,
 } from '../services/rebateConfig.ts';
+import {
+  getSignalMaxDurationMs,
+  isSignalPairAllowed,
+  isSignalTimeframeAllowed,
+  SIGNAL_OPEN_STATUSES,
+} from '../services/signalEngine.ts';
 import { adminVipRouter } from './adminVip.ts';
 
 export const adminRouter = Router();
@@ -1042,11 +1048,63 @@ adminRouter.post('/signals', requireAdminAuth, requireAdminRole(['content_admin'
       })
       .parse(req.body);
 
+    const instrument = input.instrument.trim().toUpperCase();
+    const timeframe = input.timeframe.trim().toUpperCase();
+
+    if (!isSignalPairAllowed(instrument)) {
+      return res.status(400).json({
+        error: 'Hanya pair XAU/USD dan BTC/USD yang diaktifkan untuk signal.',
+      });
+    }
+    if (!isSignalTimeframeAllowed(timeframe)) {
+      return res.status(400).json({
+        error: 'Timeframe signal hanya diizinkan pada M5, M15, M30, atau H1. Timeframe H4/D1 ke atas ditolak.',
+      });
+    }
+
+    const openForPair = await db
+      .select({ id: tradingSignals.id, direction: tradingSignals.direction, timeframe: tradingSignals.timeframe })
+      .from(tradingSignals)
+      .where(
+        and(
+          eq(tradingSignals.instrument, instrument),
+          inArray(tradingSignals.status, [...SIGNAL_OPEN_STATUSES]),
+          isNull(tradingSignals.closedAt)
+        )
+      )
+      .limit(1);
+
+    if (openForPair.length > 0) {
+      return res.status(409).json({
+        error: `Pair ${instrument} sudah memiliki signal aktif (${openForPair[0].direction} ${openForPair[0].timeframe}). Tunggu signal selesai sebelum membuat signal baru atau berlawanan.`,
+      });
+    }
+
+    const entryParts = input.entryRange.split('-').map((x) => Number(x.trim()));
+    const entryMin = Number.isFinite(entryParts[0]) ? entryParts[0] : null;
+    const entryMax = Number.isFinite(entryParts[1]) ? entryParts[1] : entryMin;
+    const stopLossNum = Number(input.stopLoss);
+    const tp1Num = Number(input.tp1);
+    const tp2Num = input.tp2 ? Number(input.tp2) : null;
+    const tp3Num = input.tp3 ? Number(input.tp3) : null;
+    const now = new Date();
+    const expiresAt = new Date(now.getTime() + getSignalMaxDurationMs(instrument));
+
     const [created] = await db
       .insert(tradingSignals)
       .values({
         ...input,
+        instrument,
+        timeframe,
+        entryMin: entryMin !== null ? entryMin.toFixed(6) : null,
+        entryMax: entryMax !== null ? entryMax.toFixed(6) : null,
+        stopLossNum: Number.isFinite(stopLossNum) ? stopLossNum.toFixed(6) : null,
+        tp1Num: Number.isFinite(tp1Num) ? tp1Num.toFixed(6) : null,
+        tp2Num: tp2Num !== null && Number.isFinite(tp2Num) ? tp2Num.toFixed(6) : null,
+        tp3Num: tp3Num !== null && Number.isFinite(tp3Num) ? tp3Num.toFixed(6) : null,
         status: 'active',
+        publishedAt: now,
+        expiresAt,
         createdByAdminId: req.admin!.id,
       })
       .returning();
@@ -1075,19 +1133,37 @@ adminRouter.patch('/signals/:id', requireAdminAuth, requireAdminRole(['content_a
     const input = z
       .object({
         status: z
-          .enum(['active', 'pending', 'tp1_reached', 'tp2_reached', 'tp3_reached', 'sl_reached', 'cancelled', 'closed'])
+          .enum([
+            'active',
+            'be_active',
+            'pending',
+            'tp1_reached',
+            'tp2_reached',
+            'tp3_reached',
+            'sl_reached',
+            'break_even',
+            'expired',
+            'cancelled',
+            'closed',
+          ])
           .optional(),
         analysis: z.string().optional(),
         changeNote: z.string().max(300).optional(),
       })
       .parse(req.body);
 
+    const terminalStatuses = ['tp3_reached', 'sl_reached', 'break_even', 'expired', 'cancelled', 'closed'];
+    const nextStatus = input.status ?? existing.status;
+    const isTerminal = terminalStatuses.includes(nextStatus);
+    const now = new Date();
+
     const [updated] = await db
       .update(tradingSignals)
       .set({
-        status: input.status ?? existing.status,
+        status: nextStatus,
         analysis: input.analysis ?? existing.analysis,
-        updatedAt: new Date(),
+        closedAt: isTerminal ? existing.closedAt ?? now : existing.closedAt,
+        updatedAt: now,
       })
       .where(eq(tradingSignals.id, id))
       .returning();

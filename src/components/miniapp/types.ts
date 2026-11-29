@@ -284,10 +284,20 @@ export interface TradingSignalItem {
   currentPriceAt?: string | null;
   runningPips?: number | null;
   runningUsd?: number | null;
+  runningPnlPct?: number | null;
   realizedPips?: number | null;
   realizedUsd?: number | null;
-  realizedTargetLabel?: 'TP1' | 'TP2' | 'TP3' | 'SL' | 'CLOSED' | null;
+  realizedPnlPct?: number | null;
+  realizedTargetLabel?: 'TP1' | 'TP2' | 'TP3' | 'SL' | 'BE' | 'EXPIRED' | 'CLOSED' | null;
+  beActive?: boolean;
+  bePrice?: number | null;
+  effectiveStopLoss?: number | null;
+  recommendedLot?: number | null;
+  lotRiskPct?: number;
+  isLotEstimated?: boolean;
   lotBasis?: string;
+  maxDurationMinutes?: number;
+  displayStatus?: string;
 }
 
 export interface DashboardPayload {

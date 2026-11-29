@@ -31,6 +31,7 @@ import {
   tradingSignals,
   userPaymentAccounts,
   userPreferences,
+  userRiskSettings,
   users,
   wallets,
   withdrawals,
@@ -72,9 +73,17 @@ import {
 import {
   computeSignalLiveMetrics,
   evaluateSignalLifecycleTick,
+  formatSignalDisplayStatus,
   getRealTimeQuotesForSymbols,
+  getSignalMaxDurationMinutes,
   getSignalPerformanceMetrics,
 } from '../services/signalMonitor.ts';
+import {
+  isSignalPairAllowed,
+  isSignalTimeframeAllowed,
+  SIGNAL_ALLOWED_PAIRS,
+  SIGNAL_OPEN_STATUSES,
+} from '../services/signalEngine.ts';
 import { dispatchTelegramNotification } from '../services/telegram.ts';
 import { parseDec, formatDec } from '../utils/decimal.ts';
 import { getRebateSystemConfig } from '../services/rebateConfig.ts';
@@ -1128,16 +1137,31 @@ traderRouter.get(
       if (instrument) conditions.push(eq(tradingSignals.instrument, instrument));
       if (timeframe) conditions.push(eq(tradingSignals.timeframe, timeframe));
       if (status) {
-        conditions.push(eq(tradingSignals.status, status));
+        if (status === 'be_active') {
+          conditions.push(inArray(tradingSignals.status, ['be_active', 'tp1_reached', 'tp2_reached']));
+          conditions.push(isNull(tradingSignals.closedAt));
+        } else {
+          conditions.push(eq(tradingSignals.status, status));
+        }
       } else if (bucket === 'active') {
-        conditions.push(inArray(tradingSignals.status, ['pending_entry', 'active', 'tp1_reached', 'tp2_reached']));
+        conditions.push(inArray(tradingSignals.status, [...SIGNAL_OPEN_STATUSES]));
+        conditions.push(isNull(tradingSignals.closedAt));
       } else if (bucket === 'closed') {
         conditions.push(
-          inArray(tradingSignals.status, ['tp3_reached', 'sl_reached', 'expired', 'closed', 'outcome_uncertain', 'invalidated', 'cancelled'])
+          inArray(tradingSignals.status, [
+            'tp3_reached',
+            'sl_reached',
+            'break_even',
+            'expired',
+            'closed',
+            'outcome_uncertain',
+            'invalidated',
+            'cancelled',
+          ])
         );
       }
 
-      const [list, marketHealth, scannerRows, allInstSpecs] = await Promise.all([
+      const [list, marketHealth, scannerRows, allInstSpecs, riskSettingsRows] = await Promise.all([
         db
           .select()
           .from(tradingSignals)
@@ -1159,9 +1183,26 @@ traderRouter.get(
             providerSupported: marketInstruments.providerSupported,
           })
           .from(marketInstruments),
+        req.isDevPreview
+          ? Promise.resolve([])
+          : db
+              .select()
+              .from(userRiskSettings)
+              .where(eq(userRiskSettings.userId, req.user!.id))
+              .limit(1),
       ]);
 
-      const enabledInsts = allInstSpecs.filter((i) => i.isEnabled && i.providerSupported);
+      const riskRow = riskSettingsRows[0];
+      const riskContext = riskRow
+        ? {
+            accountEquityUsd: Number(riskRow.accountEquityUsd),
+            maxRiskPerTradePct: Number(riskRow.maxRiskPerTradePct),
+          }
+        : null;
+
+      const enabledInsts = allInstSpecs.filter(
+        (i) => i.isEnabled && i.providerSupported && isSignalPairAllowed(i.symbol)
+      );
       const instDecimalsMap = new Map(allInstSpecs.map((i) => [i.symbol.toUpperCase(), i.decimals]));
       const instSpecMap = new Map(allInstSpecs.map((i) => [i.symbol.toUpperCase(), i]));
 
@@ -1170,6 +1211,7 @@ traderRouter.get(
         signalSymbols.length > 0 ? await getRealTimeQuotesForSymbols(signalSymbols) : new Map();
 
       const waitSetups = scannerRows
+        .filter((r) => isSignalPairAllowed(r.symbol) && isSignalTimeframeAllowed(r.timeframe))
         .map((r) => {
           const ind = (r.indicatorsJson || {}) as Record<string, unknown>;
           return {
@@ -1191,7 +1233,8 @@ traderRouter.get(
         vipSignalAccess,
         effectiveTier: effTier.tier,
         marketHealth,
-        availableInstruments: enabledInsts.map((i) => i.symbol),
+        availableInstruments:
+          enabledInsts.length > 0 ? enabledInsts.map((i) => i.symbol) : [...SIGNAL_ALLOWED_PAIRS],
         waitSetups,
         signals: list.map((sig) => {
           const reqTier = sig.minMembershipTier || (sig.vipOnly ? 'gold' : 'bronze');
@@ -1233,10 +1276,21 @@ traderRouter.get(
               currentPriceAt: null,
               runningPips: null,
               runningUsd: null,
+              runningPnlPct: null,
               realizedPips: null,
               realizedUsd: null,
+              realizedPnlPct: null,
               realizedTargetLabel: null,
-              lotBasis: '1.00 lot',
+              beActive: false,
+              bePrice: null,
+              effectiveStopLoss: null,
+              recommendedLot: null,
+              lotRiskPct: 0.75,
+              isLotEstimated: true,
+              lotBasis: 'Estimasi (VIP terkunci)',
+              durationMinutes: sig.durationMinutes ?? 0,
+              maxDurationMinutes: getSignalMaxDurationMinutes(sig.instrument),
+              displayStatus: formatSignalDisplayStatus(sig, false),
               analysis: `Khusus member ${reqTier.toUpperCase()} VIP ke atas atau pemegang Voucher Akses Sinyal VIP.`,
             };
           }
@@ -1244,7 +1298,8 @@ traderRouter.get(
           const liveMetrics = computeSignalLiveMetrics(
             sig,
             liveQuotes.get(upperSym) ?? null,
-            instSpecMap.get(upperSym) ?? null
+            instSpecMap.get(upperSym) ?? null,
+            riskContext
           );
 
           return {
@@ -1268,7 +1323,7 @@ traderRouter.get(
   requireUserAuth,
   requireVerifiedIb({ allowVipSuperAdmin: true }),
   requireFeatureGate('signals_basic'),
-  async (req, res, next) => {
+  async (req: AuthenticatedRequest, res, next) => {
     try {
       await evaluateSignalLifecycleTick().catch(() => null);
 
@@ -1290,14 +1345,30 @@ traderRouter.get(
         return res.send([header, ...rows].join('\n'));
       }
 
-      const instSpecs = await db
-        .select({
-          symbol: marketInstruments.symbol,
-          decimals: marketInstruments.decimals,
-          pipSize: marketInstruments.pipSize,
-          contractSize: marketInstruments.contractSize,
-        })
-        .from(marketInstruments);
+      const [instSpecs, riskRows] = await Promise.all([
+        db
+          .select({
+            symbol: marketInstruments.symbol,
+            decimals: marketInstruments.decimals,
+            pipSize: marketInstruments.pipSize,
+            contractSize: marketInstruments.contractSize,
+          })
+          .from(marketInstruments),
+        req.isDevPreview
+          ? Promise.resolve([])
+          : db
+              .select()
+              .from(userRiskSettings)
+              .where(eq(userRiskSettings.userId, req.user!.id))
+              .limit(1),
+      ]);
+      const riskRow = riskRows[0];
+      const riskContext = riskRow
+        ? {
+            accountEquityUsd: Number(riskRow.accountEquityUsd),
+            maxRiskPerTradePct: Number(riskRow.maxRiskPerTradePct),
+          }
+        : null;
       const specMap = new Map(instSpecs.map((i) => [i.symbol.toUpperCase(), i]));
       const syms = Array.from(new Set(stats.signals.map((s) => s.instrument)));
       const quotes = syms.length > 0 ? await getRealTimeQuotesForSymbols(syms) : new Map();
@@ -1307,7 +1378,8 @@ traderRouter.get(
         const metrics = computeSignalLiveMetrics(
           sig,
           quotes.get(upperSym) ?? null,
-          specMap.get(upperSym) ?? null
+          specMap.get(upperSym) ?? null,
+          riskContext
         );
         return {
           ...sig,

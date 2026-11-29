@@ -147,7 +147,10 @@ export async function runJobByKey(jobKey: string, force = false) {
     }
 
     if (jobKey === 'signal_engine_scan') {
-      const res = await runAutomatedSignalScan({ timeframes: ['H1', 'H4', 'D1'] });
+      const res = await runAutomatedSignalScan({
+        timeframes: ['H1', 'M30', 'M15', 'M5'],
+        symbols: ['XAU/USD', 'BTC/USD'],
+      });
       await evaluateSignalLifecycleTick();
       const msg = `Scanned ${res.scannedInstruments} instruments, generated ${res.signalsGenerated}, updated ${res.signalsUpdated}, filtered ${res.rejectedReasons.length}.`;
       await recordJobRun({
@@ -176,7 +179,7 @@ export async function runJobByKey(jobKey: string, force = false) {
     }
 
     if (jobKey === 'market_scanner') {
-      const res = await runMarketScannerPass(['M15', 'H1', 'H4', 'D1']);
+      const res = await runMarketScannerPass(['M5', 'M15', 'M30', 'H1']);
       const msg = `Scanner evaluated ${res.scanned} pairs/TFs, stored ${res.opportunitiesDetected} consolidated snapshots, triggered ${res.alertsTriggered} alerts.`;
       await recordJobRun({
         jobKey,
@@ -323,9 +326,12 @@ export async function warmMarketIntelligenceOnStartup() {
   if (process.env.NODE_ENV === 'test' || process.env.TEST_USE_MEMORY_DB === 'true') return;
   try {
     await syncSupportedInstrumentsCandles();
-    await runMarketScannerPass(['M15', 'H1', 'H4', 'D1']);
+    await runMarketScannerPass(['M5', 'M15', 'M30', 'H1']);
     await replayRecentHistoricalSignalsIfEmpty();
-    await runAutomatedSignalScan({ timeframes: ['H1', 'H4', 'D1'] });
+    await runAutomatedSignalScan({
+      timeframes: ['H1', 'M30', 'M15', 'M5'],
+      symbols: ['XAU/USD', 'BTC/USD'],
+    });
     await evaluateSignalLifecycleTick();
   } catch (err) {
     console.error('Startup market intelligence warmup error:', err);

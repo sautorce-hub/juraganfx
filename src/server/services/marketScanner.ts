@@ -20,7 +20,7 @@ export async function runMarketScannerPass(
     ? timeframesInput
     : timeframesInput
     ? [timeframesInput]
-    : ['M15', 'H1', 'H4', 'D1'];
+    : ['M5', 'M15', 'M30', 'H1'];
 
   const instruments = await db
     .select()

@@ -66,6 +66,37 @@ export interface MultiIndicatorSetupAnalysis {
   invalidationConditions: string;
 }
 
+export const SIGNAL_ALLOWED_PAIRS = ['XAU/USD', 'BTC/USD'] as const;
+export const SIGNAL_ALLOWED_TIMEFRAMES: SupportedTimeframe[] = ['M5', 'M15', 'M30', 'H1'];
+
+export const SIGNAL_MAX_DURATION_MS: Record<string, number> = {
+  'XAU/USD': 4 * 60 * 60 * 1000,
+  'BTC/USD': 6 * 60 * 60 * 1000,
+};
+
+export const SIGNAL_OPEN_STATUSES = [
+  'pending_entry',
+  'active',
+  'be_active',
+  'tp1_reached',
+  'tp2_reached',
+] as const;
+
+export function isSignalPairAllowed(symbol: string): boolean {
+  const norm = symbol.trim().toUpperCase();
+  return (SIGNAL_ALLOWED_PAIRS as readonly string[]).includes(norm);
+}
+
+export function isSignalTimeframeAllowed(timeframe: string): boolean {
+  const norm = timeframe.trim().toUpperCase();
+  return (SIGNAL_ALLOWED_TIMEFRAMES as readonly string[]).includes(norm);
+}
+
+export function getSignalMaxDurationMs(instrument: string): number {
+  const norm = instrument.trim().toUpperCase();
+  return SIGNAL_MAX_DURATION_MS[norm] ?? 4 * 60 * 60 * 1000;
+}
+
 export function buildSignalKey(
   instrument: string,
   timeframe: string,
@@ -78,6 +109,120 @@ export function buildSignalKey(
 function roundPrice(val: number, decimals: number): number {
   const factor = Math.pow(10, decimals);
   return Math.round(val * factor) / factor;
+}
+
+interface StructuredSlAndTargetsResult {
+  valid: boolean;
+  reason?: string;
+  entryMin: number;
+  entryMax: number;
+  stopLoss: number;
+  tp1: number;
+  tp2: number;
+  tp3: number;
+  riskReward: number;
+  slDist: number;
+}
+
+export function computeStructuredSlAndRTargets(params: {
+  symbol?: string;
+  direction: 'BUY' | 'SELL';
+  price: number;
+  atr: number;
+  bars: OhlcvBar[];
+  snap: IndicatorSnapshot;
+  decimals: number;
+  spreadPrice?: number;
+  minRiskReward?: number;
+}): StructuredSlAndTargetsResult {
+  const { direction, price, atr, bars, snap, decimals } = params;
+  const spreadPrice = params.spreadPrice ?? 0;
+  const recentBars = bars.slice(-14);
+  const swingLow = recentBars.length > 0 ? Math.min(...recentBars.map((b) => b.low)) : price - atr * 1.4;
+  const swingHigh = recentBars.length > 0 ? Math.max(...recentBars.map((b) => b.high)) : price + atr * 1.4;
+
+  const nearestSup =
+    snap.supportLevels.filter((s) => s < price).sort((a, b) => b - a)[0] ?? swingLow;
+  const nearestRes =
+    snap.resistanceLevels.filter((r) => r > price).sort((a, b) => a - b)[0] ?? swingHigh;
+
+  const structureRef =
+    direction === 'BUY'
+      ? Math.max(swingLow, nearestSup < price ? nearestSup : swingLow)
+      : Math.min(swingHigh, nearestRes > price ? nearestRes : swingHigh);
+
+  const rawStructDist =
+    direction === 'BUY' ? price - (structureRef - atr * 0.25) : structureRef + atr * 0.25 - price;
+
+  const minFloorDist = Math.max(atr * 1.15, spreadPrice * 3, price * 0.0008);
+  const maxAtrSlDist = atr * 2.5;
+  const normSym = (params.symbol || '').toUpperCase();
+  const maxPctCap = normSym.includes('BTC') ? 0.032 : normSym.includes('XAU') ? 0.018 : 0.025;
+
+  let slDist = rawStructDist > 0 ? rawStructDist : atr * 1.4;
+  if (slDist < minFloorDist) {
+    slDist = Math.max(atr * 1.3, minFloorDist);
+  }
+
+  if (slDist > maxAtrSlDist || (price > 0 && slDist / price > maxPctCap)) {
+    return {
+      valid: false,
+      reason: `Stop Loss (${((slDist / Math.max(price, 1)) * 100).toFixed(2)}%) too wide relative to ATR/structure; signal rejected.`,
+      entryMin: price,
+      entryMax: price,
+      stopLoss: price,
+      tp1: price,
+      tp2: price,
+      tp3: price,
+      riskReward: 0,
+      slDist,
+    };
+  }
+
+  const tp1Dist = slDist * 1.0; // +1R
+  const tp2Dist = slDist * 1.5; // +1.5R
+  const tp3Dist = slDist * 2.0; // +2R
+  const entryPad = Math.min(atr * 0.12, slDist * 0.1);
+
+  const entryMin = roundPrice(price - entryPad, decimals);
+  const entryMax = roundPrice(price + entryPad, decimals);
+  const entryMid = (entryMin + entryMax) / 2;
+
+  const stopLoss = roundPrice(direction === 'BUY' ? entryMid - slDist : entryMid + slDist, decimals);
+  const tp1 = roundPrice(direction === 'BUY' ? entryMid + tp1Dist : entryMid - tp1Dist, decimals);
+  const tp2 = roundPrice(direction === 'BUY' ? entryMid + tp2Dist : entryMid - tp2Dist, decimals);
+  const tp3 = roundPrice(direction === 'BUY' ? entryMid + tp3Dist : entryMid - tp3Dist, decimals);
+
+  const actualRisk = Math.abs(entryMid - stopLoss);
+  const maxRr = actualRisk > 0 ? Number((Math.abs(tp3 - entryMid) / actualRisk).toFixed(2)) : 2.0;
+
+  const reqRr = params.minRiskReward ?? 1.5;
+  if (maxRr < Math.min(reqRr, 1.95)) {
+    return {
+      valid: false,
+      reason: `Risk:Reward 1:${maxRr.toFixed(2)} below viable threshold`,
+      entryMin,
+      entryMax,
+      stopLoss,
+      tp1,
+      tp2,
+      tp3,
+      riskReward: maxRr,
+      slDist: actualRisk,
+    };
+  }
+
+  return {
+    valid: true,
+    entryMin,
+    entryMax,
+    stopLoss,
+    tp1,
+    tp2,
+    tp3,
+    riskReward: maxRr,
+    slDist: actualRisk,
+  };
 }
 
 export function analyzeMultiIndicatorSetup(params: {
@@ -241,6 +386,17 @@ export function analyzeMultiIndicatorSetup(params: {
     }
   }
 
+  const expectedHtf = decision === 'BUY' ? 'bullish' : decision === 'SELL' ? 'bearish' : null;
+  if (decision !== 'WAIT' && timeframe === 'M5') {
+    const adxVal = snap.adx14?.adx ?? 0;
+    if (confidenceScore < 74 || adxVal < 25 || (htfTrend && expectedHtf && htfTrend !== expectedHtf)) {
+      decision = 'WAIT';
+      waitReasons.push(
+        `M5 entry requires high confidence (>= 74%), ADX >= 25, and higher-timeframe trend alignment (conf=${confidenceScore}%, ADX=${adxVal.toFixed(1)}).`
+      );
+    }
+  }
+
   if (decision === 'WAIT') {
     return {
       symbol,
@@ -265,19 +421,43 @@ export function analyzeMultiIndicatorSetup(params: {
     };
   }
 
-  const slDist = Math.max(atr * 1.4, price * 0.0012);
-  const tp1Dist = slDist * Math.max(minRr, 1.6);
-  const tp2Dist = slDist * Math.max(minRr * 1.45, 2.4);
-  const tp3Dist = slDist * Math.max(minRr * 2.0, 3.2);
-  const entryPad = atr * 0.15;
+  const levels = computeStructuredSlAndRTargets({
+    symbol,
+    direction: decision,
+    price,
+    atr,
+    bars,
+    snap,
+    decimals,
+    minRiskReward: minRr,
+  });
 
-  const entryMin = roundPrice(price - entryPad, decimals);
-  const entryMax = roundPrice(price + entryPad, decimals);
-  const stopLoss = roundPrice(decision === 'BUY' ? price - slDist : price + slDist, decimals);
-  const tp1 = roundPrice(decision === 'BUY' ? price + tp1Dist : price - tp1Dist, decimals);
-  const tp2 = roundPrice(decision === 'BUY' ? price + tp2Dist : price - tp2Dist, decimals);
-  const tp3 = roundPrice(decision === 'BUY' ? price + tp3Dist : price - tp3Dist, decimals);
-  const riskReward = Number((tp1Dist / Math.max(slDist, 1e-9)).toFixed(2));
+  if (!levels.valid) {
+    const rejReasons = [levels.reason || 'Risk/Reward or SL structure unsuitable.', ...waitReasons];
+    return {
+      symbol,
+      timeframe,
+      decision: 'WAIT',
+      confidenceScore,
+      entryMin: null,
+      entryMax: null,
+      stopLoss: null,
+      tp1: null,
+      tp2: null,
+      tp3: null,
+      riskReward: null,
+      trendDirection: snap.marketStructure.trend,
+      marketStructure: snap.marketStructure.structureLabel,
+      bullishPct: snap.strengthAnalysis.bullishPct,
+      bearishPct: snap.strengthAnalysis.bearishPct,
+      reasons: [...rejReasons, ...reasons.slice(0, 2)],
+      waitReasons: rejReasons,
+      candleTime: snap.lastCandleTime,
+      invalidationConditions: levels.reason || 'WAIT / NO TRADE — Stop Loss distance too wide or R:R insufficient.',
+    };
+  }
+
+  const { entryMin, entryMax, stopLoss, tp1, tp2, tp3, riskReward } = levels;
 
   return {
     symbol,
@@ -510,20 +690,22 @@ export function evaluateStrategyModule(
 
   if (!dir) return noTrade;
 
-  const entryZonePad = atr * 0.15;
-  const entryMin = roundPrice(price - entryZonePad, decimals);
-  const entryMax = roundPrice(price + entryZonePad, decimals);
-
-  const slDist = atr * atrSlMult;
-  const tp1Dist = atr * atrTp1Mult;
-  const tp2Dist = atr * (atrTp1Mult * 1.5);
-  const tp3Dist = atr * (atrTp1Mult * 2.1);
-
-  const stopLoss = roundPrice(dir === 'BUY' ? price - slDist : price + slDist, decimals);
-  const tp1 = roundPrice(dir === 'BUY' ? price + tp1Dist : price - tp1Dist, decimals);
-  const tp2 = roundPrice(dir === 'BUY' ? price + tp2Dist : price - tp2Dist, decimals);
-  const tp3 = roundPrice(dir === 'BUY' ? price + tp3Dist : price - tp3Dist, decimals);
-  const riskReward = Number((tp1Dist / Math.max(slDist, 1e-9)).toFixed(2));
+  const levels = computeStructuredSlAndRTargets({
+    symbol: typeof params.symbol === 'string' ? params.symbol : undefined,
+    direction: dir,
+    price,
+    atr,
+    bars,
+    snap,
+    decimals,
+  });
+  if (!levels.valid) {
+    return {
+      ...noTrade,
+      rawReasons: [levels.reason || 'Stop Loss too wide relative to structure/ATR'],
+    };
+  }
+  const { entryMin, entryMax, stopLoss, tp1, tp2, tp3, riskReward } = levels;
 
   let trendScore = 0;
   if ((dir === 'BUY' && price > snap.ema50) || (dir === 'SELL' && price < snap.ema50)) trendScore += 15;
@@ -583,10 +765,12 @@ export function evaluateStrategyModule(
 }
 
 export function validateSignalCandidate(params: {
+  instrument?: string;
   candidate: StrategyCandidate;
   snap: IndicatorSnapshot;
   bars: OhlcvBar[];
   timeframe: SupportedTimeframe;
+  htfTrend?: 'bullish' | 'bearish' | 'ranging' | null;
   sessionRule: string;
   spreadTypicalPips: number;
   pipSize: number;
@@ -599,6 +783,14 @@ export function validateSignalCandidate(params: {
 }): SignalValidationResult {
   const reasons: string[] = [];
   const now = params.now || new Date();
+
+  if (params.instrument && !isSignalPairAllowed(params.instrument)) {
+    reasons.push(`Instrument ${params.instrument} is not enabled; only XAU/USD and BTC/USD signals are active`);
+  }
+
+  if (!isSignalTimeframeAllowed(params.timeframe)) {
+    reasons.push(`Timeframe ${params.timeframe} above H1 is prohibited for signal entries`);
+  }
 
   if (params.candidate.decision === 'NO_TRADE') {
     return { passed: false, reasons: ['Strategy returned NO TRADE'], confluenceScore: 0 };
@@ -623,10 +815,22 @@ export function validateSignalCandidate(params: {
     reasons.push(`Volatility ATR% (${params.snap.atrPct.toFixed(2)}%) exceeds max limit`);
   }
 
-  const slDist = Math.abs(params.snap.lastClose - params.candidate.stopLoss);
+  const entryMid = (params.candidate.entryMin + params.candidate.entryMax) / 2;
+  const slDist = Math.abs(entryMid - params.candidate.stopLoss);
   const spreadPrice = params.spreadTypicalPips * params.pipSize;
   if (spreadPrice > 0 && slDist <= spreadPrice * 2.5) {
     reasons.push('Stop Loss distance too narrow relative to typical spread');
+  }
+  const atr = params.snap.atr14 ?? slDist;
+  if (atr > 0 && slDist > atr * 2.6) {
+    reasons.push('Stop Loss distance too wide relative to ATR and market structure');
+  }
+
+  const tp1R = slDist > 0 ? Math.abs(params.candidate.tp1 - entryMid) / slDist : 0;
+  const tp2R = slDist > 0 ? Math.abs(params.candidate.tp2 - entryMid) / slDist : 0;
+  const tp3R = slDist > 0 ? Math.abs(params.candidate.tp3 - entryMid) / slDist : 0;
+  if (tp1R < 0.95 || tp2R < 1.45 || tp3R < Math.max(params.minRiskReward, 1.9)) {
+    reasons.push(`Take Profit R-units (${tp1R.toFixed(2)}R/${tp2R.toFixed(2)}R/${tp3R.toFixed(2)}R) or Risk:Reward below required 1R/1.5R/2R`);
   }
 
   if (params.candidate.riskReward < params.minRiskReward) {
@@ -638,7 +842,7 @@ export function validateSignalCandidate(params: {
   }
 
   if (params.hasActiveDuplicate) {
-    reasons.push('An active or pending signal already exists for this instrument and timeframe');
+    reasons.push('An active or pending signal already exists for this pair (strict 1 active signal per pair)');
   }
 
   const sb = params.candidate.scoreBreakdown;
@@ -646,8 +850,20 @@ export function validateSignalCandidate(params: {
     100,
     sb.trendScore + sb.momentumScore + sb.structureScore + sb.volatilityScore + sb.candlestickScore
   );
-  if (confluenceScore < params.minConfluenceScore) {
-    reasons.push(`Confluence score ${confluenceScore} below minimum ${params.minConfluenceScore}`);
+  const minConf = params.timeframe === 'M5' ? Math.max(params.minConfluenceScore, 74) : params.minConfluenceScore;
+  if (confluenceScore < minConf) {
+    reasons.push(`Confluence score ${confluenceScore} below minimum ${minConf}`);
+  }
+
+  if (params.timeframe === 'M5') {
+    const adx = params.snap.adx14?.adx ?? 0;
+    const expHtf = params.candidate.decision === 'BUY' ? 'bullish' : 'bearish';
+    if (adx < 25) {
+      reasons.push(`M5 requires strong trend (ADX ${adx.toFixed(1)} < 25)`);
+    }
+    if (params.htfTrend && params.htfTrend !== expHtf) {
+      reasons.push(`M5 direction conflicts with higher-timeframe trend (${params.htfTrend})`);
+    }
   }
 
   return {
@@ -660,10 +876,33 @@ export function validateSignalCandidate(params: {
 function buildDetailedSignalIndicatorsJson(
   snap: IndicatorSnapshot,
   candidate: StrategyCandidate,
-  decimals: number
+  decimals: number,
+  existingIndicators?: Record<string, unknown> | null
 ) {
+  const entryMid = (candidate.entryMin + candidate.entryMax) / 2;
+  const preservedBe = existingIndicators
+    ? {
+        beActive: Boolean(existingIndicators.beActive),
+        beActivatedAt: existingIndicators.beActivatedAt ?? null,
+        bePrice: existingIndicators.bePrice ?? entryMid,
+        initialStopLoss: existingIndicators.initialStopLoss ?? candidate.stopLoss,
+        effectiveStopLoss: existingIndicators.effectiveStopLoss ?? candidate.stopLoss,
+      }
+    : {
+        beActive: false,
+        beActivatedAt: null,
+        bePrice: entryMid,
+        initialStopLoss: candidate.stopLoss,
+        effectiveStopLoss: candidate.stopLoss,
+      };
+
   return {
     decimals,
+    ...preservedBe,
+    tp1R: 1.0,
+    tp2R: 1.5,
+    tp3R: 2.0,
+    conservativeRiskRangePct: '0.50-1.00',
     ema20: snap.ema20,
     ema50: snap.ema50,
     ema200: snap.ema200,
@@ -685,6 +924,8 @@ function buildDetailedSignalIndicatorsJson(
   };
 }
 
+let automatedScanMutex: Promise<void> = Promise.resolve();
+
 async function upsertOrInsertSignalTx(params: {
   instrument: string;
   timeframe: SupportedTimeframe;
@@ -700,36 +941,45 @@ async function upsertOrInsertSignalTx(params: {
   strategyName: string;
   now: Date;
 }): Promise<'created' | 'updated' | 'skipped'> {
+  if (!isSignalPairAllowed(params.instrument) || !isSignalTimeframeAllowed(params.timeframe)) {
+    return 'skipped';
+  }
+
   const { candidate, snap, decimals: dec, now } = params;
   const key = buildSignalKey(params.instrument, params.timeframe, candidate.decision, candidate.strategyCode);
 
   return await db.transaction(async (tx) => {
-    const activeForPairTf = await tx
+    // Strict 1 active signal per pair across ALL timeframes & directions
+    const activeForPair = await tx
       .select()
       .from(tradingSignals)
       .where(
         and(
           eq(tradingSignals.instrument, params.instrument),
-          eq(tradingSignals.timeframe, params.timeframe),
-          inArray(tradingSignals.status, ['pending_entry', 'active', 'tp1_reached', 'tp2_reached'])
+          inArray(tradingSignals.status, [...SIGNAL_OPEN_STATUSES]),
+          sql`${tradingSignals.closedAt} IS NULL`
         )
       )
       .limit(1);
 
-    const existingActive = activeForPairTf[0];
+    const existingActive = activeForPair[0];
     const reasons = candidate.rawReasons;
     const analysisText = `${params.strategyName}: ${reasons.join(' | ')}. Market structure: ${snap.marketStructure.structureLabel}. Confidence Score: ${params.confluenceScore}/100.`;
 
     if (existingActive) {
-      // Update active signal analysis / indicators / confidence in-place instead of creating duplicate cards
-      if (existingActive.direction === candidate.decision) {
+      // Only update telemetry in-place if BOTH direction and timeframe match the active signal
+      if (
+        existingActive.direction === candidate.decision &&
+        existingActive.timeframe.toUpperCase() === params.timeframe.toUpperCase()
+      ) {
+        const existingInd = (existingActive.indicatorsJson || null) as Record<string, unknown> | null;
         await tx
           .update(tradingSignals)
           .set({
             signalKey: existingActive.signalKey || key,
             confluenceScore: params.confluenceScore,
             marketTrend: snap.marketStructure.trend,
-            indicatorsJson: buildDetailedSignalIndicatorsJson(snap, candidate, dec),
+            indicatorsJson: buildDetailedSignalIndicatorsJson(snap, candidate, dec, existingInd),
             marketStructureJson: snap.marketStructure,
             supportingLevelsJson: {
               supports: snap.supportLevels,
@@ -747,7 +997,7 @@ async function upsertOrInsertSignalTx(params: {
           .where(eq(tradingSignals.id, existingActive.id));
         return 'updated';
       }
-      // Different direction while another trade on same pair+timeframe is still live -> do not duplicate
+      // Opposite direction OR different timeframe while pair already has an active trade -> block strictly
       return 'skipped';
     }
 
@@ -826,6 +1076,13 @@ async function upsertOrInsertSignalTx(params: {
   });
 }
 
+const TIMEFRAME_PRIORITY_BONUS: Record<string, number> = {
+  H1: 3,
+  M30: 2,
+  M15: 1,
+  M5: 0,
+};
+
 export async function runAutomatedSignalScan(options?: {
   timeframe?: SupportedTimeframe;
   timeframes?: SupportedTimeframe[];
@@ -840,218 +1097,361 @@ export async function runAutomatedSignalScan(options?: {
     return { scannedInstruments: 0, signalsGenerated: 0, signalsUpdated: 0, rejectedReasons: [] };
   }
 
-  const timeframes: SupportedTimeframe[] = options?.timeframes?.length
-    ? options.timeframes
-    : options?.timeframe
-    ? [options.timeframe]
-    : ['H1', 'H4', 'D1'];
+  // Serialize concurrent scanner ticks cleanly to eliminate race duplicates
+  const previousLock = automatedScanMutex;
+  let releaseLock!: () => void;
+  automatedScanMutex = new Promise<void>((resolve) => {
+    releaseLock = resolve;
+  });
+  await previousLock;
 
-  const instruments = await db
-    .select()
-    .from(marketInstruments)
-    .where(and(eq(marketInstruments.isEnabled, true), eq(marketInstruments.providerSupported, true)));
+  try {
+    const requestedTimeframes: SupportedTimeframe[] = options?.timeframes?.length
+      ? options.timeframes
+      : options?.timeframe
+      ? [options.timeframe]
+      : ['H1', 'M30', 'M15', 'M5'];
 
-  const filteredInsts = options?.symbols?.length
-    ? instruments.filter((i) => options.symbols!.includes(i.symbol))
-    : instruments;
+    const rejectedReasons: Array<{ symbol: string; timeframe: string; strategy: string; reasons: string[] }> = [];
+    const allowedTimeframes: SupportedTimeframe[] = [];
+    for (const tf of requestedTimeframes) {
+      if (isSignalTimeframeAllowed(tf)) {
+        if (!allowedTimeframes.includes(tf)) allowedTimeframes.push(tf);
+      } else {
+        rejectedReasons.push({
+          symbol: options?.symbols?.[0] || 'ALL',
+          timeframe: tf,
+          strategy: 'timeframe_policy',
+          reasons: [`Timeframe ${tf} above H1 is prohibited for signal entries (allowed: M5, M15, M30, H1).`],
+        });
+      }
+    }
 
-  const strategies = await db
-    .select()
-    .from(signalStrategies)
-    .where(eq(signalStrategies.isEnabled, true));
+    if (options?.symbols?.length) {
+      for (const sym of options.symbols) {
+        if (!isSignalPairAllowed(sym)) {
+          rejectedReasons.push({
+            symbol: sym,
+            timeframe: allowedTimeframes[0] || 'H1',
+            strategy: 'pair_policy',
+            reasons: [`Pair ${sym} is disabled; only XAU/USD and BTC/USD are active for signals.`],
+          });
+        }
+      }
+    }
 
-  const [pubModeSetting] = await db
-    .select()
-    .from(appSettings)
-    .where(eq(appSettings.key, 'signal_publication_mode'));
-  const publicationMode = pubModeSetting?.value || 'auto_approval';
+    const instruments = await db
+      .select()
+      .from(marketInstruments)
+      .where(and(eq(marketInstruments.isEnabled, true), eq(marketInstruments.providerSupported, true)));
 
-  const now = new Date();
-  const windowStart = new Date(now.getTime() - 45 * 60 * 1000);
-  const windowEnd = new Date(now.getTime() + 90 * 60 * 1000);
-  const highImpactEvents = await db
-    .select()
-    .from(economicEvents)
-    .where(
-      and(
-        eq(economicEvents.impact, 'high'),
-        gte(economicEvents.eventTime, windowStart),
-        lte(economicEvents.eventTime, windowEnd)
-      )
-    );
+    const filteredInsts = instruments.filter((i) => {
+      if (!isSignalPairAllowed(i.symbol)) return false;
+      if (options?.symbols?.length) {
+        return options.symbols.some((s) => s.trim().toUpperCase() === i.symbol.toUpperCase());
+      }
+      return true;
+    });
 
-  let signalsGenerated = 0;
-  let signalsUpdated = 0;
-  const rejectedReasons: Array<{ symbol: string; timeframe: string; strategy: string; reasons: string[] }> = [];
+    if (filteredInsts.length === 0 || allowedTimeframes.length === 0) {
+      return {
+        scannedInstruments: filteredInsts.length,
+        signalsGenerated: 0,
+        signalsUpdated: 0,
+        rejectedReasons,
+      };
+    }
 
-  for (const inst of filteredInsts) {
-    const matchingEvent = highImpactEvents.find((ev) =>
-      inst.symbol.toUpperCase().includes(ev.currency.toUpperCase())
-    );
+    const strategies = await db
+      .select()
+      .from(signalStrategies)
+      .where(eq(signalStrategies.isEnabled, true));
 
-    for (const tf of timeframes) {
-      const { bars, validation: barHealth } = await getStoredCandles(inst.symbol, tf, 220);
-      const closedBars = bars.filter((b) => b.isClosed !== false);
-      if (closedBars.length < 35) continue;
+    const [pubModeSetting] = await db
+      .select()
+      .from(appSettings)
+      .where(eq(appSettings.key, 'signal_publication_mode'));
+    const publicationMode = pubModeSetting?.value || 'auto_approval';
 
-      const snap = computeIndicatorSnapshot(closedBars);
-      if (!snap) continue;
+    const now = new Date();
+    const windowStart = new Date(now.getTime() - 45 * 60 * 1000);
+    const windowEnd = new Date(now.getTime() + 90 * 60 * 1000);
+    const highImpactEvents = await db
+      .select()
+      .from(economicEvents)
+      .where(
+        and(
+          eq(economicEvents.impact, 'high'),
+          gte(economicEvents.eventTime, windowStart),
+          lte(economicEvents.eventTime, windowEnd)
+        )
+      );
 
-      const htfTf: SupportedTimeframe = tf === 'D1' ? 'D1' : tf === 'H4' ? 'D1' : 'H4';
-      const htfData = await getStoredCandles(inst.symbol, htfTf, 100);
-      const htfSnap = htfData.bars.length >= 30 ? computeIndicatorSnapshot(htfData.bars) : null;
-      const htfTrend = htfSnap?.marketStructure.trend ?? null;
+    let signalsGenerated = 0;
+    let signalsUpdated = 0;
 
-      const activeExisting = await db
+    for (const inst of filteredInsts) {
+      const matchingEvent = highImpactEvents.find((ev) =>
+        inst.symbol.toUpperCase().includes(ev.currency.toUpperCase())
+      );
+
+      // Strict 1 active signal per pair across ALL timeframes
+      const activeForPair = await db
         .select()
         .from(tradingSignals)
         .where(
           and(
             eq(tradingSignals.instrument, inst.symbol),
-            eq(tradingSignals.timeframe, tf),
-            inArray(tradingSignals.status, ['pending_entry', 'active', 'tp1_reached', 'tp2_reached'])
+            inArray(tradingSignals.status, [...SIGNAL_OPEN_STATUSES]),
+            sql`${tradingSignals.closedAt} IS NULL`
           )
         );
+      const existingActive = activeForPair[0] ?? null;
+
+      // If pair already has an active signal, only refresh telemetry for its own timeframe
+      const candidateTimeframes = existingActive
+        ? allowedTimeframes.filter((tf) => tf === existingActive.timeframe)
+        : allowedTimeframes;
+
+      if (existingActive && candidateTimeframes.length === 0) {
+        rejectedReasons.push({
+          symbol: inst.symbol,
+          timeframe: allowedTimeframes[0],
+          strategy: 'single_active_pair_guard',
+          reasons: [
+            `Active ${existingActive.direction} (${existingActive.timeframe}) signal already open for ${inst.symbol}; skipping new entry.`,
+          ],
+        });
+        continue;
+      }
 
       const approvalStatus = publicationMode === 'manual' ? 'pending_approval' : 'approved';
       const signalStatus = approvalStatus === 'approved' ? 'active' : 'pending_entry';
-      const candleDate = new Date(closedBars[closedBars.length - 1].time * 1000);
-      const expiresAt = new Date(now.getTime() + Math.max(TIMEFRAME_MS[tf] * 12, 24 * 3600 * 1000));
+      const expiresAt = new Date(now.getTime() + getSignalMaxDurationMs(inst.symbol));
 
-      const scoredCandidates: Array<{
+      // Load HTF H4 context strictly as read-only macro filter (never an entry timeframe)
+      const htfData = await getStoredCandles(inst.symbol, 'H4', 100);
+      const htfSnap = htfData.bars.length >= 30 ? computeIndicatorSnapshot(htfData.bars) : null;
+      const h4Trend = htfSnap?.marketStructure.trend ?? null;
+
+      const bestByPair: Array<{
+        timeframe: SupportedTimeframe;
         candidate: StrategyCandidate;
         confluenceScore: number;
+        rankScore: number;
         strategyName: string;
+        snap: IndicatorSnapshot;
+        candleDate: Date;
       }> = [];
 
-      for (const strat of strategies) {
-        const candidate = evaluateStrategyModule(
-          strat.code,
-          closedBars,
-          snap,
-          htfTrend,
-          inst.decimals,
-          (strat.configJson || {}) as Record<string, unknown>
-        );
-        if (candidate.decision === 'NO_TRADE') continue;
+      for (const tf of candidateTimeframes) {
+        const { bars, validation: barHealth } = await getStoredCandles(inst.symbol, tf, 220);
+        const closedBars = bars.filter((b) => b.isClosed !== false);
+        if (closedBars.length < 35) continue;
 
-        const isSameDirUpdate = activeExisting.some((e) => e.direction === candidate.decision);
-        const validation = validateSignalCandidate({
-          candidate,
-          snap,
-          bars: closedBars,
-          timeframe: tf,
-          sessionRule: inst.sessionRule,
-          spreadTypicalPips: Number(inst.spreadTypicalPips),
-          pipSize: Number(inst.pipSize),
-          minRiskReward: Number(strat.minRiskReward),
-          minConfluenceScore: strat.minConfluenceScore,
-          maxVolatilityAtrPct: Number(strat.maxVolatilityAtrPct),
-          hasActiveDuplicate: !isSameDirUpdate && activeExisting.length > 0,
-          upcomingHighImpactEventTitle: matchingEvent?.title || null,
-          now,
-        });
+        const snap = computeIndicatorSnapshot(closedBars);
+        if (!snap) continue;
 
-        if (!validation.passed) {
-          rejectedReasons.push({
+        const htfTrend =
+          tf === 'M5' || tf === 'M15'
+            ? (await (async () => {
+                const h1Data = await getStoredCandles(inst.symbol, 'H1', 100);
+                const h1Snap = h1Data.bars.length >= 30 ? computeIndicatorSnapshot(h1Data.bars) : null;
+                return h1Snap?.marketStructure.trend ?? h4Trend;
+              })())
+            : h4Trend;
+
+        const candleDate = new Date(closedBars[closedBars.length - 1].time * 1000);
+        const scoredCandidates: Array<{
+          candidate: StrategyCandidate;
+          confluenceScore: number;
+          strategyName: string;
+        }> = [];
+
+        for (const strat of strategies) {
+          const candidate = evaluateStrategyModule(
+            strat.code,
+            closedBars,
+            snap,
+            htfTrend,
+            inst.decimals,
+            { ...((strat.configJson || {}) as Record<string, unknown>), symbol: inst.symbol }
+          );
+          if (candidate.decision === 'NO_TRADE') continue;
+
+          const isSameDirUpdate =
+            existingActive !== null &&
+            existingActive.timeframe === tf &&
+            existingActive.direction === candidate.decision;
+
+          const validation = validateSignalCandidate({
+            instrument: inst.symbol,
+            candidate,
+            snap,
+            bars: closedBars,
+            timeframe: tf,
+            htfTrend,
+            sessionRule: inst.sessionRule,
+            spreadTypicalPips: Number(inst.spreadTypicalPips),
+            pipSize: Number(inst.pipSize),
+            minRiskReward: Number(strat.minRiskReward),
+            minConfluenceScore: strat.minConfluenceScore,
+            maxVolatilityAtrPct: Number(strat.maxVolatilityAtrPct),
+            hasActiveDuplicate: existingActive !== null && !isSameDirUpdate,
+            upcomingHighImpactEventTitle: matchingEvent?.title || null,
+            now,
+          });
+
+          if (!validation.passed) {
+            rejectedReasons.push({
+              symbol: inst.symbol,
+              timeframe: tf,
+              strategy: strat.code,
+              reasons: validation.reasons,
+            });
+            continue;
+          }
+
+          scoredCandidates.push({
+            candidate,
+            confluenceScore: validation.confluenceScore,
+            strategyName: strat.name,
+          });
+        }
+
+        // Evaluate unified multi-indicator consensus
+        if (!barHealth.isStale && isMarketSessionOpen(inst.sessionRule, now) && !matchingEvent) {
+          const multi = analyzeMultiIndicatorSetup({
             symbol: inst.symbol,
             timeframe: tf,
-            strategy: strat.code,
-            reasons: validation.reasons,
+            bars: closedBars,
+            snap,
+            htfTrend,
+            decimals: inst.decimals,
+            minRiskReward: 1.5,
+            isStale: barHealth.isStale,
+            upcomingHighImpactEventTitle: null,
+            now,
           });
-          continue;
+
+          if (
+            multi.decision !== 'WAIT' &&
+            multi.entryMin !== null &&
+            multi.entryMax !== null &&
+            multi.stopLoss !== null &&
+            multi.tp1 !== null &&
+            multi.tp2 !== null &&
+            multi.tp3 !== null &&
+            multi.riskReward !== null
+          ) {
+            const consensusCandidate: StrategyCandidate = {
+              strategyCode: 'multi_indicator',
+              decision: multi.decision,
+              entryMin: multi.entryMin,
+              entryMax: multi.entryMax,
+              stopLoss: multi.stopLoss,
+              tp1: multi.tp1,
+              tp2: multi.tp2,
+              tp3: multi.tp3,
+              riskReward: multi.riskReward,
+              rawReasons: multi.reasons,
+              scoreBreakdown: {
+                trendScore: Math.round(multi.confidenceScore * 0.35),
+                momentumScore: Math.round(multi.confidenceScore * 0.25),
+                structureScore: Math.round(multi.confidenceScore * 0.2),
+                volatilityScore: Math.round(multi.confidenceScore * 0.1),
+                candlestickScore: Math.round(multi.confidenceScore * 0.1),
+              },
+              invalidationConditions: multi.invalidationConditions,
+            };
+
+            const isSameDirUpdate =
+              existingActive !== null &&
+              existingActive.timeframe === tf &&
+              existingActive.direction === consensusCandidate.decision;
+
+            const multiValidation = validateSignalCandidate({
+              instrument: inst.symbol,
+              candidate: consensusCandidate,
+              snap,
+              bars: closedBars,
+              timeframe: tf,
+              htfTrend,
+              sessionRule: inst.sessionRule,
+              spreadTypicalPips: Number(inst.spreadTypicalPips),
+              pipSize: Number(inst.pipSize),
+              minRiskReward: 1.5,
+              minConfluenceScore: tf === 'M5' ? 74 : 58,
+              maxVolatilityAtrPct: 4.5,
+              hasActiveDuplicate: existingActive !== null && !isSameDirUpdate,
+              upcomingHighImpactEventTitle: matchingEvent?.title || null,
+              now,
+            });
+
+            if (multiValidation.passed) {
+              scoredCandidates.push({
+                candidate: consensusCandidate,
+                confluenceScore: multi.confidenceScore,
+                strategyName: 'Multi-Indicator Quant Confluence',
+              });
+            } else {
+              rejectedReasons.push({
+                symbol: inst.symbol,
+                timeframe: tf,
+                strategy: 'multi_indicator',
+                reasons: multiValidation.reasons,
+              });
+            }
+          }
         }
 
-        scoredCandidates.push({
-          candidate,
-          confluenceScore: validation.confluenceScore,
-          strategyName: strat.name,
-        });
-      }
-
-      // Always evaluate unified multi-indicator consensus and pick strongest validated setup
-      if (!barHealth.isStale && isMarketSessionOpen(inst.sessionRule, now) && !matchingEvent) {
-        const multi = analyzeMultiIndicatorSetup({
-          symbol: inst.symbol,
-          timeframe: tf,
-          bars: closedBars,
-          snap,
-          htfTrend,
-          decimals: inst.decimals,
-          minRiskReward: 1.5,
-          isStale: barHealth.isStale,
-          upcomingHighImpactEventTitle: null,
-          now,
-        });
-
-        if (
-          multi.decision !== 'WAIT' &&
-          multi.entryMin !== null &&
-          multi.entryMax !== null &&
-          multi.stopLoss !== null &&
-          multi.tp1 !== null &&
-          multi.tp2 !== null &&
-          multi.tp3 !== null &&
-          multi.riskReward !== null
-        ) {
-          const consensusCandidate: StrategyCandidate = {
-            strategyCode: 'multi_indicator',
-            decision: multi.decision,
-            entryMin: multi.entryMin,
-            entryMax: multi.entryMax,
-            stopLoss: multi.stopLoss,
-            tp1: multi.tp1,
-            tp2: multi.tp2,
-            tp3: multi.tp3,
-            riskReward: multi.riskReward,
-            rawReasons: multi.reasons,
-            scoreBreakdown: {
-              trendScore: Math.round(multi.confidenceScore * 0.35),
-              momentumScore: Math.round(multi.confidenceScore * 0.25),
-              structureScore: Math.round(multi.confidenceScore * 0.2),
-              volatilityScore: Math.round(multi.confidenceScore * 0.1),
-              candlestickScore: Math.round(multi.confidenceScore * 0.1),
-            },
-            invalidationConditions: multi.invalidationConditions,
-          };
-          scoredCandidates.push({
-            candidate: consensusCandidate,
-            confluenceScore: multi.confidenceScore,
-            strategyName: 'Multi-Indicator Quant Confluence',
+        if (scoredCandidates.length > 0) {
+          scoredCandidates.sort((a, b) => b.confluenceScore - a.confluenceScore);
+          const best = scoredCandidates[0];
+          bestByPair.push({
+            timeframe: tf,
+            candidate: best.candidate,
+            confluenceScore: best.confluenceScore,
+            rankScore: best.confluenceScore + (TIMEFRAME_PRIORITY_BONUS[tf] ?? 0),
+            strategyName: best.strategyName,
+            snap,
+            candleDate,
           });
         }
       }
 
-      if (scoredCandidates.length > 0) {
-        scoredCandidates.sort((a, b) => b.confluenceScore - a.confluenceScore);
-        const best = scoredCandidates[0];
+      if (bestByPair.length > 0) {
+        bestByPair.sort((a, b) => b.rankScore - a.rankScore);
+        const chosen = bestByPair[0];
         const action = await upsertOrInsertSignalTx({
           instrument: inst.symbol,
-          timeframe: tf,
+          timeframe: chosen.timeframe,
           decimals: inst.decimals,
-          candidate: best.candidate,
-          confluenceScore: best.confluenceScore,
-          snap,
-          candleTime: candleDate,
+          candidate: chosen.candidate,
+          confluenceScore: chosen.confluenceScore,
+          snap: chosen.snap,
+          candleTime: chosen.candleDate,
           expiresAt,
           publicationMode,
           approvalStatus,
           signalStatus,
-          strategyName: best.strategyName,
+          strategyName: chosen.strategyName,
           now,
         });
         if (action === 'created') signalsGenerated++;
         else if (action === 'updated') signalsUpdated++;
       }
     }
-  }
 
-  return {
-    scannedInstruments: filteredInsts.length,
-    signalsGenerated,
-    signalsUpdated,
-    rejectedReasons,
-  };
+    return {
+      scannedInstruments: filteredInsts.length,
+      signalsGenerated,
+      signalsUpdated,
+      rejectedReasons,
+    };
+  } finally {
+    releaseLock();
+  }
 }
 
 /**
@@ -1073,10 +1473,13 @@ export async function replayRecentHistoricalSignalsIfEmpty(): Promise<number> {
     .from(marketInstruments)
     .where(and(eq(marketInstruments.isEnabled, true), eq(marketInstruments.providerSupported, true)));
 
-  let inserted = 0;
-  const replayTfs: SupportedTimeframe[] = ['H1', 'H4'];
+  const allowedInstruments = instruments.filter((i) => isSignalPairAllowed(i.symbol));
 
-  for (const inst of instruments) {
+  let inserted = 0;
+  const replayTfs: SupportedTimeframe[] = ['H1', 'M30', 'M15'];
+
+  for (const inst of allowedInstruments) {
+    const maxDurationMs = getSignalMaxDurationMs(inst.symbol);
     for (const tf of replayTfs) {
       const { bars } = await getStoredCandles(inst.symbol, tf, 220);
       const valid = validateOhlcvBars(bars, tf).validBars.filter((b) => b.isClosed !== false);
@@ -1125,30 +1528,57 @@ export async function replayRecentHistoricalSignalsIfEmpty(): Promise<number> {
         let evalNote: string | null = null;
         let mfeR = 0;
         let maeR = 0;
+        let beActive = false;
         let closedAt: Date | null = null;
         let durationMinutes: number | null = null;
         const pubDate = new Date(valid[i].time * 1000);
+        const expiresAt = new Date(pubDate.getTime() + maxDurationMs);
 
         for (let k = i + 1; k < valid.length; k++) {
           const bar = valid[k];
+          const barDate = new Date(bar.time * 1000);
+          if (barDate >= expiresAt) {
+            finalStatus = 'expired';
+            realizedR = realizedR ?? 0;
+            evalNote = `Signal expired after max duration (${Math.round(maxDurationMs / 3600000)}h).`;
+            closedAt = expiresAt;
+            openLockUntilIdx = k;
+            break;
+          }
+
           const fav = setup.decision === 'BUY' ? (bar.high - entryMid) / risk : (entryMid - bar.low) / risk;
           const adv = setup.decision === 'BUY' ? (entryMid - bar.low) / risk : (bar.high - entryMid) / risk;
           if (fav > mfeR) mfeR = fav;
           if (adv > maeR) maeR = adv;
 
-          const hitSl = setup.decision === 'BUY' ? bar.low <= setup.stopLoss : bar.high >= setup.stopLoss;
+          if (!beActive && fav >= 0.5) {
+            beActive = true;
+          }
+
+          const hitInitialSl = setup.decision === 'BUY' ? bar.low <= setup.stopLoss : bar.high >= setup.stopLoss;
+          const hitEntryBe = setup.decision === 'BUY' ? bar.low <= entryMid : bar.high >= entryMid;
           const hitTp1 = setup.decision === 'BUY' ? bar.high >= setup.tp1 : bar.low <= setup.tp1;
           const hitTp2 = setup.decision === 'BUY' ? bar.high >= setup.tp2 : bar.low <= setup.tp2;
           const hitTp3 = setup.decision === 'BUY' ? bar.high >= setup.tp3 : bar.low <= setup.tp3;
 
-          if (hitSl && (hitTp1 || hitTp2 || hitTp3) && finalStatus === 'active') {
+          if (hitInitialSl && (hitTp1 || hitTp2 || hitTp3) && finalStatus === 'active') {
             finalStatus = 'outcome_uncertain';
             evalNote = 'Both SL and TP touched in same candle.';
-            closedAt = new Date(bar.time * 1000);
+            closedAt = barDate;
             openLockUntilIdx = k;
             break;
           }
-          if (hitSl) {
+
+          if (finalStatus === 'be_active' && hitEntryBe) {
+            realizedR = 0;
+            finalStatus = 'break_even';
+            evalNote = 'Price returned to entry while Break Even active — BE CLOSED (0R).';
+            closedAt = barDate;
+            openLockUntilIdx = k;
+            break;
+          }
+
+          if (hitInitialSl) {
             if (finalStatus === 'tp2_reached') {
               realizedR = Number((Math.abs(setup.tp2 - entryMid) / risk).toFixed(2));
               finalStatus = 'closed';
@@ -1157,36 +1587,49 @@ export async function replayRecentHistoricalSignalsIfEmpty(): Promise<number> {
               realizedR = 0.5;
               finalStatus = 'closed';
               evalNote = 'TP1 banked before trailing SL (+0.50R)';
+            } else if (beActive) {
+              realizedR = 0;
+              finalStatus = 'break_even';
+              evalNote = 'Break Even protected entry (0R).';
             } else {
               realizedR = -1;
               finalStatus = 'sl_reached';
               evalNote = 'Stop Loss hit (-1.00R)';
             }
-            closedAt = new Date(bar.time * 1000);
+            closedAt = barDate;
             openLockUntilIdx = k;
             break;
           }
+
           if (hitTp3) {
             finalStatus = 'tp3_reached';
             realizedR = Number((Math.abs(setup.tp3 - entryMid) / risk).toFixed(2));
             evalNote = `TP3 reached (+${realizedR}R)`;
-            closedAt = new Date(bar.time * 1000);
+            closedAt = barDate;
             openLockUntilIdx = k;
             break;
           } else if (hitTp2 && finalStatus !== 'tp2_reached') {
             finalStatus = 'tp2_reached';
             realizedR = Number((Math.abs(setup.tp2 - entryMid) / risk).toFixed(2));
-          } else if (hitTp1 && finalStatus === 'active') {
+          } else if (hitTp1 && (finalStatus === 'active' || finalStatus === 'be_active')) {
             finalStatus = 'tp1_reached';
             realizedR = Number((Math.abs(setup.tp1 - entryMid) / risk).toFixed(2));
+          } else if (beActive && finalStatus === 'active') {
+            finalStatus = 'be_active';
           }
         }
 
         if (closedAt) {
           durationMinutes = Math.max(5, Math.round((closedAt.getTime() - pubDate.getTime()) / 60000));
+        } else if (new Date() >= expiresAt) {
+          finalStatus = 'expired';
+          realizedR = 0;
+          closedAt = expiresAt;
+          durationMinutes = Math.round(maxDurationMs / 60000);
+          evalNote = `Signal expired after max duration (${Math.round(maxDurationMs / 3600000)}h).`;
         }
 
-        // Skip appending another active duplicate for the same pair+timeframe if not settled
+        // Strict 1 active signal per pair across ALL timeframes if not settled
         if (!closedAt) {
           const existingOpen = await db
             .select({ id: tradingSignals.id })
@@ -1194,8 +1637,8 @@ export async function replayRecentHistoricalSignalsIfEmpty(): Promise<number> {
             .where(
               and(
                 eq(tradingSignals.instrument, inst.symbol),
-                eq(tradingSignals.timeframe, tf),
-                inArray(tradingSignals.status, ['pending_entry', 'active', 'tp1_reached', 'tp2_reached'])
+                inArray(tradingSignals.status, [...SIGNAL_OPEN_STATUSES]),
+                sql`${tradingSignals.closedAt} IS NULL`
               )
             )
             .limit(1);
@@ -1227,6 +1670,13 @@ export async function replayRecentHistoricalSignalsIfEmpty(): Promise<number> {
             marketTrend: setup.trendDirection,
             indicatorsJson: {
               decimals: dec,
+              beActive,
+              bePrice: entryMid,
+              initialStopLoss: setup.stopLoss,
+              effectiveStopLoss: beActive ? entryMid : setup.stopLoss,
+              tp1R: 1.0,
+              tp2R: 1.5,
+              tp3R: 2.0,
               ema20: snap.ema20,
               ema50: snap.ema50,
               ema200: snap.ema200,
@@ -1258,7 +1708,7 @@ export async function replayRecentHistoricalSignalsIfEmpty(): Promise<number> {
             candleTime: pubDate,
             publishedAt: pubDate,
             closedAt,
-            expiresAt: new Date(pubDate.getTime() + Math.max(TIMEFRAME_MS[tf] * 18, 48 * 3600 * 1000)),
+            expiresAt,
             mfeR: mfeR.toFixed(4),
             maeR: maeR.toFixed(4),
             realizedR: realizedR !== null ? realizedR.toFixed(4) : null,

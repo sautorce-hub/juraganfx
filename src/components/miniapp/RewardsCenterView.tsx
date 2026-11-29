@@ -129,11 +129,17 @@ interface RewardsOverviewPayload {
 export function RewardsCenterView({
   lang,
   referralCode,
+  membershipTierName,
+  membershipStatus,
+  brokerConnected,
   onNavigate,
   onUpdated,
 }: {
   lang: Lang;
   referralCode: string;
+  membershipTierName?: string | null;
+  membershipStatus?: 'active' | 'inactive' | 'expired';
+  brokerConnected?: boolean;
   onNavigate: (view: MiniAppView) => void;
   onUpdated: () => void;
 }) {
@@ -155,7 +161,11 @@ export function RewardsCenterView({
 
   useEffect(() => {
     load().catch((err) => {
-      setGateError(err instanceof Error ? err.message : 'Pusat Reward terkunci sampai akun IB diverifikasi.');
+      setGateError(
+        err instanceof Error
+          ? err.message
+          : 'Beli membership VIP untuk mulai mengumpulkan JFX Points, klaim misi harian, dan menukar reward.'
+      );
     });
   }, []);
 
@@ -321,16 +331,39 @@ export function RewardsCenterView({
   };
 
   if (gateError) {
+    const isExpired = membershipStatus === 'expired';
     return (
       <div className="rounded-2xl jfx-glass-gold border border-[#D4AF37]/40 p-5 space-y-3 text-xs">
-        <div className="font-bold text-[#F3D97E]">Pusat Reward & Misi Terkunci</div>
+        <div className="font-bold text-[#F3D97E]">
+          {isExpired
+            ? lang === 'id'
+              ? 'Membership Kedaluwarsa'
+              : 'Membership Expired'
+            : lang === 'id'
+            ? 'Membership Belum Aktif'
+            : 'Membership Not Active'}
+        </div>
         <p className="text-[#CBD5E1]">{gateError}</p>
-        <button
-          onClick={() => onNavigate('onboarding')}
-          className="px-4 py-2 rounded-xl bg-gradient-to-r from-[#D4AF37] to-[#B6891B] text-[#070B12] font-bold"
-        >
-          Aktifkan Keanggotaan IB
-        </button>
+        <div className="flex flex-wrap gap-2">
+          <button
+            onClick={() => onNavigate('vip')}
+            className="px-4 py-2 rounded-xl bg-gradient-to-r from-[#D4AF37] to-[#B6891B] text-[#070B12] font-bold"
+          >
+            {isExpired
+              ? lang === 'id'
+                ? 'Perpanjang Membership VIP'
+                : 'Renew VIP Membership'
+              : lang === 'id'
+              ? 'Beli Membership VIP'
+              : 'Buy VIP Membership'}
+          </button>
+          <button
+            onClick={() => onNavigate('onboarding')}
+            className="px-3.5 py-2 rounded-xl bg-[#080D15] border border-[#D4AF37]/35 text-[#F3D97E] font-semibold"
+          >
+            {lang === 'id' ? 'Hubungkan Broker (Opsional)' : 'Connect Broker (Optional)'}
+          </button>
+        </div>
       </div>
     );
   }
@@ -364,6 +397,35 @@ export function RewardsCenterView({
           {toast.text}
         </div>
       )}
+
+      {/* Active Membership & Broker Status Strip */}
+      <div className="flex flex-wrap items-center gap-2 text-[11px]">
+        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#10B981]/15 border border-[#10B981]/40 text-[#6EE7B7] font-semibold">
+          <CheckCircle2 className="w-3.5 h-3.5" />
+          <span>
+            {lang === 'id'
+              ? `Membership: Aktif${membershipTierName && membershipTierName !== 'Unverified' ? ` (${membershipTierName})` : ''}`
+              : `Membership: Active${membershipTierName && membershipTierName !== 'Unverified' ? ` (${membershipTierName})` : ''}`}
+          </span>
+        </span>
+        {brokerConnected !== undefined && (
+          <span
+            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border font-medium ${
+              brokerConnected
+                ? 'bg-sky-500/15 border-sky-400/35 text-sky-200'
+                : 'bg-[#0B111C] border-slate-700 text-[#94A3B8]'
+            }`}
+          >
+            {brokerConnected
+              ? lang === 'id'
+                ? 'Broker: Terhubung'
+                : 'Broker: Connected'
+              : lang === 'id'
+              ? 'Broker: Belum Terhubung (Opsional)'
+              : 'Broker: Not Connected (Optional)'}
+          </span>
+        )}
+      </div>
 
       {/* Points Balance Glass Card */}
       <div className="rounded-2xl jfx-glass-gold p-5 space-y-4">

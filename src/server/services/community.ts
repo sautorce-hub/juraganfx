@@ -31,7 +31,7 @@ export async function getCommunitiesForUser(userId: number) {
   const eff = await getUserEffectiveTier(db, userId);
   const userRank = eff.rank;
   const gateAllowed =
-    (snapshot.ibVerified || snapshot.isVipSuperAdmin) && snapshot.gates.vip_community.allowed;
+    (snapshot.hasActiveMembership || snapshot.isVipSuperAdmin) && snapshot.gates.vip_community.allowed;
 
   const list = await db
     .select()
@@ -84,9 +84,9 @@ export async function createExpiringCommunityInvite(userId: number, communityId:
   }
 
   const snapshot = await getUserFeatureAccessSnapshot(db, userId);
-  if (!snapshot.ibVerified && !snapshot.isVipSuperAdmin) {
+  if (!snapshot.hasActiveMembership && !snapshot.isVipSuperAdmin) {
     throw Object.assign(
-      new Error('Verifikasi akun trading IB Juragan FX diperlukan untuk mengakses komunitas VIP.'),
+      new Error('Membership VIP Juragan FX diperlukan untuk mengakses komunitas VIP.'),
       { statusCode: 403 }
     );
   }

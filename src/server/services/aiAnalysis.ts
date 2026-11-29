@@ -190,9 +190,9 @@ async function verifyAiAccessAndQuota(
   if (userId !== null) {
     const eff = await getUserEffectiveTier(db, userId);
     isVipSuperAdmin = Boolean(eff.isVipSuperAdmin);
-    if (!eff.ibVerified && !isVipSuperAdmin) {
+    if (eff.rank === 0 && !isVipSuperAdmin) {
       throw new LedgerError(
-        'Verifikasi akun trading IB Juragan FX diperlukan untuk menggunakan fitur analisis AI.',
+        'Membership Juragan FX aktif diperlukan untuk menggunakan fitur analisis AI.',
         403
       );
     }

@@ -2,6 +2,7 @@ export const MEMBERSHIP_TIER_ORDER = ['bronze', 'silver', 'gold', 'platinum', 'd
 
 export type MembershipTierSlug = (typeof MEMBERSHIP_TIER_ORDER)[number];
 export type IbVerificationStatus = 'unverified' | 'pending' | 'verified' | 'rejected' | 'revoked';
+export type MembershipStatus = 'active' | 'inactive' | 'expired';
 
 export const TIER_RANK_MAP: Record<MembershipTierSlug, number> = {
   bronze: 1,
@@ -34,6 +35,10 @@ export const STRICT_FINANCIAL_GATES: ReadonlySet<FeatureGateKey> = new Set([
   'withdrawals',
   'referral',
 ]);
+
+export function isBrokerRequiredGate(key: FeatureGateKey): boolean {
+  return STRICT_FINANCIAL_GATES.has(key);
+}
 
 export const VIP_SUPER_ADMIN_BYPASS_GATES: ReadonlySet<FeatureGateKey> = new Set([
   'cashback',

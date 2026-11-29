@@ -1,5 +1,5 @@
 import type { RebateSystemConfig } from '../../lib/rebateCatalog.ts';
-import type { FeatureGateKey, IbVerificationStatus, MembershipTierSlug } from '../../lib/featureGates.ts';
+import type { FeatureGateKey, IbVerificationStatus, MembershipStatus, MembershipTierSlug } from '../../lib/featureGates.ts';
 
 export type MiniAppView =
   | 'home'
@@ -35,7 +35,7 @@ export type MiniAppView =
 export interface FeatureGateStatusDto {
   key: FeatureGateKey;
   allowed: boolean;
-  reason: 'ok' | 'ib_unverified' | 'tier_insufficient';
+  reason: 'ok' | 'ib_unverified' | 'membership_inactive' | 'membership_expired' | 'tier_insufficient';
   labelId: string;
   labelEn: string;
   descriptionId: string;
@@ -52,6 +52,10 @@ export interface FeatureGateStatusDto {
 
 export interface FeatureAccessSnapshot {
   ibVerified: boolean;
+  brokerConnected?: boolean;
+  hasActiveMembership?: boolean;
+  membershipStatus?: MembershipStatus;
+  membershipExpiresAt?: string | null;
   isVipSuperAdmin?: boolean;
   ibStatus: IbVerificationStatus;
   ibStatusReason: string | null;
@@ -145,6 +149,9 @@ export interface VipUpgradeTierOption {
 
 export interface VipUpgradeOptionsPayload {
   ibVerified: boolean;
+  brokerConnected?: boolean;
+  hasActiveMembership?: boolean;
+  membershipStatus?: MembershipStatus;
   isVipSuperAdmin: boolean;
   currentTier: string;
   currentRank: number;
@@ -168,6 +175,11 @@ export interface VipUpgradeOptionsPayload {
 
 export interface VipSummaryPayload {
   ibVerified?: boolean;
+  brokerConnected?: boolean;
+  hasActiveMembership?: boolean;
+  membershipStatus?: MembershipStatus;
+  membershipExpiresAt?: string | null;
+  membershipActivatedAt?: string | null;
   isVipSuperAdmin?: boolean;
   vipAccess?: boolean;
   ibStatus?: IbVerificationStatus;
@@ -343,6 +355,10 @@ export interface DashboardPayload {
     referralCode: string;
     ibStatus?: IbVerificationStatus;
     ibVerified?: boolean;
+    brokerConnected?: boolean;
+    hasActiveMembership?: boolean;
+    membershipStatus?: MembershipStatus;
+    membershipExpiresAt?: string | null;
     isVipSuperAdmin?: boolean;
     ibStatusReason?: string | null;
     membershipTier: string;

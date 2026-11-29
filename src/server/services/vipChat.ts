@@ -101,10 +101,10 @@ export async function assertVipRoomAccess(userId: number, roomCode: string) {
   }
 
   const snapshot = await getUserFeatureAccessSnapshot(db, userId);
-  const hasVipAccess = snapshot.ibVerified || snapshot.isVipSuperAdmin;
+  const hasVipAccess = snapshot.hasActiveMembership || snapshot.isVipSuperAdmin;
   if (!hasVipAccess) {
     throw new LedgerError(
-      'Verifikasi akun trading IB Juragan FX diperlukan untuk mengakses VIP Live Chat.',
+      'Membership VIP Juragan FX diperlukan untuk mengakses VIP Live Chat.',
       403
     );
   }
@@ -148,7 +148,7 @@ export async function getVipChatRoomsForUser(userId: number) {
     .groupBy(vipChatMessages.roomId);
 
   const countMap = new Map(counts.map((c) => [c.roomId, c]));
-  const gateAllowed = (snapshot.ibVerified || snapshot.isVipSuperAdmin) && snapshot.gates.vip_chat.allowed;
+  const gateAllowed = (snapshot.hasActiveMembership || snapshot.isVipSuperAdmin) && snapshot.gates.vip_chat.allowed;
 
   return {
     ibVerified: snapshot.ibVerified,

@@ -999,10 +999,16 @@ export function ProfileTab({
                     : 'AI Studio Preview'}
                 </span>
                 <span>·</span>
-                {data.user.isVipSuperAdmin || data.featureAccess?.isVipSuperAdmin || (data.user.ibVerified !== false && data.featureAccess?.ibVerified !== false) ? (
+                {Boolean(
+                  data.user.isVipSuperAdmin ||
+                    data.featureAccess?.isVipSuperAdmin ||
+                    data.featureAccess?.hasActiveMembership ||
+                    data.vip?.hasActiveMembership
+                ) ? (
                   <span
                     className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${getVipBadgeStyle(
-                      data.vip?.currentTier?.tier || (data.user.isVipSuperAdmin || data.featureAccess?.isVipSuperAdmin ? 'diamond' : undefined)
+                      data.vip?.currentTier?.tier ||
+                        (data.user.isVipSuperAdmin || data.featureAccess?.isVipSuperAdmin ? 'diamond' : undefined)
                     )}`}
                   >
                     {data.user.isVipSuperAdmin || data.featureAccess?.isVipSuperAdmin
@@ -1011,7 +1017,13 @@ export function ProfileTab({
                   </span>
                 ) : (
                   <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold border bg-[#111827] border-[#D4AF37]/25 text-[#CBD5E1]">
-                    {getIbStatusBadge(data.featureAccess?.ibStatus || data.user.ibStatus || 'unverified', lang).label}
+                    {data.featureAccess?.membershipStatus === 'expired'
+                      ? lang === 'id'
+                        ? 'Membership Kedaluwarsa'
+                        : 'Membership Expired'
+                      : lang === 'id'
+                      ? 'Membership: Belum Aktif'
+                      : 'Membership: Inactive'}
                   </span>
                 )}
                 {!data.isDevPreview && (
@@ -1026,31 +1038,85 @@ export function ProfileTab({
             <button
               onClick={() => {
                 hapticTap();
-                const hasVip =
-                  Boolean(data.user.isVipSuperAdmin || data.featureAccess?.isVipSuperAdmin) ||
-                  (data.user.ibVerified !== false && data.featureAccess?.ibVerified !== false);
-                onNavigate(hasVip ? 'vip' : 'onboarding');
+                onNavigate('vip');
               }}
               className="px-3 py-1.5 rounded-xl bg-[#080D15]/80 border border-[#D4AF37]/40 text-[11px] font-bold text-[#F3D97E] shrink-0"
             >
-              {Boolean(data.user.isVipSuperAdmin || data.featureAccess?.isVipSuperAdmin) ||
-              (data.user.ibVerified !== false && data.featureAccess?.ibVerified !== false)
+              {Boolean(
+                data.user.isVipSuperAdmin ||
+                  data.featureAccess?.isVipSuperAdmin ||
+                  data.featureAccess?.hasActiveMembership ||
+                  data.vip?.hasActiveMembership
+              )
                 ? 'VIP Club'
                 : lang === 'id'
-                ? 'Aktivasi'
-                : 'Activate'}
+                ? 'Beli VIP'
+                : 'Buy VIP'}
             </button>
           )}
         </div>
 
-        {/* Membership Activation Status Row */}
+        {/* Separated Membership Status Row */}
         <div className="rounded-xl bg-[#080D15]/60 border border-white/10 p-3 flex items-center justify-between gap-2 text-xs">
           <div>
             <div className="text-[11px] text-[#94A3B8]">
-              {lang === 'id' ? 'Status Keanggotaan Membership' : 'Membership Status'}
+              {lang === 'id' ? 'Status Membership VIP' : 'VIP Membership Status'}
             </div>
             <div className="font-semibold text-[#F8FAFC] mt-0.5">
-              {getIbStatusBadge(data.featureAccess?.ibStatus || data.user.ibStatus || 'unverified', lang).label}
+              {Boolean(
+                data.user.isVipSuperAdmin ||
+                  data.featureAccess?.isVipSuperAdmin ||
+                  data.featureAccess?.hasActiveMembership ||
+                  data.vip?.hasActiveMembership
+              )
+                ? `${lang === 'id' ? 'Aktif' : 'Active'} · ${data.user.membershipTier}`
+                : data.featureAccess?.membershipStatus === 'expired'
+                ? lang === 'id'
+                  ? 'Kedaluwarsa'
+                  : 'Expired'
+                : lang === 'id'
+                ? 'Belum Aktif'
+                : 'Inactive'}
+            </div>
+          </div>
+          {onNavigate && (
+            <button
+              onClick={() => {
+                hapticTap();
+                onNavigate('vip');
+              }}
+              className="px-3 py-1.5 rounded-lg bg-[#D4AF37] text-[#080D15] text-[11px] font-bold"
+            >
+              {Boolean(
+                data.user.isVipSuperAdmin ||
+                  data.featureAccess?.isVipSuperAdmin ||
+                  data.featureAccess?.hasActiveMembership ||
+                  data.vip?.hasActiveMembership
+              )
+                ? 'VIP Club'
+                : lang === 'id'
+                ? 'Beli Membership'
+                : 'Buy Membership'}
+            </button>
+          )}
+        </div>
+
+        {/* Separated Broker & IB Status Row */}
+        <div className="rounded-xl bg-[#080D15]/60 border border-white/10 p-3 flex items-center justify-between gap-2 text-xs">
+          <div>
+            <div className="text-[11px] text-[#94A3B8]">
+              {lang === 'id' ? 'Status Broker & Kemitraan IB' : 'Broker & IB Partnership Status'}
+            </div>
+            <div className="font-semibold text-[#F8FAFC] mt-0.5">
+              Broker:{' '}
+              {data.featureAccess?.brokerConnected || data.user.ibVerified
+                ? lang === 'id'
+                  ? 'Terhubung'
+                  : 'Connected'
+                : lang === 'id'
+                ? 'Belum Terhubung'
+                : 'Not Connected'}{' '}
+              · {getIbStatusBadge(data.featureAccess?.ibStatus || data.user.ibStatus || 'unverified', lang).label}
             </div>
           </div>
           {onNavigate && (
@@ -1061,7 +1127,13 @@ export function ProfileTab({
               }}
               className="px-3 py-1.5 rounded-lg bg-[#D4AF37]/20 border border-[#D4AF37]/40 text-[#F3D97E] text-[11px] font-bold"
             >
-              {lang === 'id' ? 'Hubungkan Broker' : 'Connect Broker'}
+              {data.featureAccess?.brokerConnected || data.user.ibVerified
+                ? lang === 'id'
+                  ? 'Kelola Broker'
+                  : 'Manage Broker'
+                : lang === 'id'
+                ? 'Hubungkan Broker'
+                : 'Connect Broker'}
             </button>
           )}
         </div>

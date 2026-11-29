@@ -15,7 +15,6 @@ import {
   AuthenticatedRequest,
   requireFeatureGate,
   requireUserAuth,
-  requireVerifiedIb,
   resolveFeatureAccess,
 } from '../middleware/auth.ts';
 import {
@@ -71,7 +70,6 @@ export const vipIntelligenceRouter = Router();
 vipIntelligenceRouter.get(
   '/scanner',
   requireUserAuth,
-  requireVerifiedIb({ allowVipSuperAdmin: true }),
   requireFeatureGate('market_scanner'),
   async (req, res, next) => {
     try {
@@ -118,7 +116,6 @@ vipIntelligenceRouter.get(
 vipIntelligenceRouter.get(
   '/alerts',
   requireUserAuth,
-  requireVerifiedIb({ allowVipSuperAdmin: true }),
   requireFeatureGate('market_scanner'),
   async (req: AuthenticatedRequest, res, next) => {
     try {
@@ -148,7 +145,6 @@ vipIntelligenceRouter.get(
 vipIntelligenceRouter.post(
   '/alerts',
   requireUserAuth,
-  requireVerifiedIb({ allowVipSuperAdmin: true }),
   requireFeatureGate('market_scanner'),
   async (req: AuthenticatedRequest, res, next) => {
     try {
@@ -209,7 +205,6 @@ vipIntelligenceRouter.post(
 vipIntelligenceRouter.delete(
   '/alerts/:id',
   requireUserAuth,
-  requireVerifiedIb({ allowVipSuperAdmin: true }),
   requireFeatureGate('market_scanner'),
   async (req: AuthenticatedRequest, res, next) => {
     try {
@@ -414,7 +409,6 @@ async function buildAndRunMarketOutlook(
 vipIntelligenceRouter.get(
   '/ai-analysis/outlook',
   requireUserAuth,
-  requireVerifiedIb({ allowVipSuperAdmin: true }),
   requireFeatureGate('ai_outlook'),
   async (req: AuthenticatedRequest, res, next) => {
     try {
@@ -439,7 +433,6 @@ vipIntelligenceRouter.get(
 vipIntelligenceRouter.post(
   '/ai-analysis/outlook',
   requireUserAuth,
-  requireVerifiedIb({ allowVipSuperAdmin: true }),
   requireFeatureGate('ai_outlook'),
   async (req: AuthenticatedRequest, res, next) => {
     try {
@@ -470,7 +463,6 @@ vipIntelligenceRouter.post(
 vipIntelligenceRouter.get(
   '/news-analyzer',
   requireUserAuth,
-  requireVerifiedIb({ allowVipSuperAdmin: true }),
   requireFeatureGate('news_analyzer'),
   async (req: AuthenticatedRequest, res, next) => {
     const startMs = Date.now();
@@ -538,7 +530,6 @@ vipIntelligenceRouter.get(
 vipIntelligenceRouter.post(
   '/news-analyzer/briefing',
   requireUserAuth,
-  requireVerifiedIb({ allowVipSuperAdmin: true }),
   requireFeatureGate('news_analyzer'),
   requireFeatureGate('ai_outlook'),
   async (req: AuthenticatedRequest, res, next) => {
@@ -599,7 +590,6 @@ vipIntelligenceRouter.post(
 vipIntelligenceRouter.get(
   '/journal',
   requireUserAuth,
-  requireVerifiedIb({ allowVipSuperAdmin: true }),
   requireFeatureGate('trading_journal'),
   async (req: AuthenticatedRequest, res, next) => {
     try {
@@ -641,7 +631,6 @@ vipIntelligenceRouter.get(
 vipIntelligenceRouter.post(
   '/journal',
   requireUserAuth,
-  requireVerifiedIb({ allowVipSuperAdmin: true }),
   requireFeatureGate('trading_journal'),
   async (req: AuthenticatedRequest, res, next) => {
     try {
@@ -715,7 +704,6 @@ vipIntelligenceRouter.post(
 vipIntelligenceRouter.post(
   '/journal/import',
   requireUserAuth,
-  requireVerifiedIb({ allowVipSuperAdmin: true }),
   requireFeatureGate('trading_journal'),
   async (req: AuthenticatedRequest, res, next) => {
     try {
@@ -748,7 +736,6 @@ vipIntelligenceRouter.post(
 vipIntelligenceRouter.post(
   '/journal/ai-review',
   requireUserAuth,
-  requireVerifiedIb({ allowVipSuperAdmin: true }),
   requireFeatureGate('trading_journal'),
   requireFeatureGate('ai_outlook'),
   async (req: AuthenticatedRequest, res, next) => {
@@ -776,7 +763,6 @@ vipIntelligenceRouter.post(
 vipIntelligenceRouter.delete(
   '/journal/:id',
   requireUserAuth,
-  requireVerifiedIb({ allowVipSuperAdmin: true }),
   requireFeatureGate('trading_journal'),
   async (req: AuthenticatedRequest, res, next) => {
     try {
@@ -795,7 +781,6 @@ vipIntelligenceRouter.delete(
 vipIntelligenceRouter.get(
   '/risk-guardian',
   requireUserAuth,
-  requireVerifiedIb({ allowVipSuperAdmin: true }),
   requireFeatureGate('risk_guardian'),
   async (req: AuthenticatedRequest, res, next) => {
     try {
@@ -810,7 +795,6 @@ vipIntelligenceRouter.get(
 vipIntelligenceRouter.put(
   '/risk-guardian',
   requireUserAuth,
-  requireVerifiedIb({ allowVipSuperAdmin: true }),
   requireFeatureGate('risk_guardian'),
   async (req: AuthenticatedRequest, res, next) => {
     try {
@@ -841,7 +825,6 @@ vipIntelligenceRouter.put(
 vipIntelligenceRouter.post(
   '/risk-guardian/alerts/:id/ack',
   requireUserAuth,
-  requireVerifiedIb({ allowVipSuperAdmin: true }),
   requireFeatureGate('risk_guardian'),
   async (req: AuthenticatedRequest, res, next) => {
     try {
@@ -858,7 +841,6 @@ vipIntelligenceRouter.post(
 vipIntelligenceRouter.get(
   '/community',
   requireUserAuth,
-  requireVerifiedIb({ allowVipSuperAdmin: true }),
   requireFeatureGate('vip_community'),
   async (req: AuthenticatedRequest, res, next) => {
     try {
@@ -873,7 +855,6 @@ vipIntelligenceRouter.get(
 vipIntelligenceRouter.post(
   '/community/:id/invite',
   requireUserAuth,
-  requireVerifiedIb({ allowVipSuperAdmin: true }),
   requireFeatureGate('vip_community'),
   async (req: AuthenticatedRequest, res, next) => {
     try {
@@ -893,7 +874,6 @@ vipIntelligenceRouter.post(
 vipIntelligenceRouter.post(
   '/rewards/quizzes/:id/submit',
   requireUserAuth,
-  requireVerifiedIb({ allowVipSuperAdmin: true }),
   requireFeatureGate('rewards_loyalty'),
   async (req: AuthenticatedRequest, res, next) => {
     try {
@@ -913,7 +893,6 @@ vipIntelligenceRouter.post(
 vipIntelligenceRouter.post(
   '/rewards/articles/:id/complete',
   requireUserAuth,
-  requireVerifiedIb({ allowVipSuperAdmin: true }),
   requireFeatureGate('rewards_loyalty'),
   async (req: AuthenticatedRequest, res, next) => {
     try {
@@ -932,7 +911,6 @@ vipIntelligenceRouter.post(
 vipIntelligenceRouter.post(
   '/rewards/redemptions/:id/cancel',
   requireUserAuth,
-  requireVerifiedIb({ allowVipSuperAdmin: true }),
   requireFeatureGate('rewards_loyalty'),
   async (req: AuthenticatedRequest, res, next) => {
     try {
@@ -962,7 +940,6 @@ vipIntelligenceRouter.post(
 vipIntelligenceRouter.get(
   '/vip-chat/rooms',
   requireUserAuth,
-  requireVerifiedIb({ allowVipSuperAdmin: true }),
   requireFeatureGate('vip_chat'),
   async (req: AuthenticatedRequest, res, next) => {
     try {
@@ -977,7 +954,6 @@ vipIntelligenceRouter.get(
 vipIntelligenceRouter.get(
   '/vip-chat/rooms/:roomCode/messages',
   requireUserAuth,
-  requireVerifiedIb({ allowVipSuperAdmin: true }),
   requireFeatureGate('vip_chat'),
   async (req: AuthenticatedRequest, res, next) => {
     try {
@@ -995,7 +971,6 @@ vipIntelligenceRouter.get(
 vipIntelligenceRouter.post(
   '/vip-chat/rooms/:roomCode/messages',
   requireUserAuth,
-  requireVerifiedIb({ allowVipSuperAdmin: true }),
   requireFeatureGate('vip_chat'),
   async (req: AuthenticatedRequest, res, next) => {
     try {
@@ -1025,7 +1000,6 @@ vipIntelligenceRouter.post(
 vipIntelligenceRouter.delete(
   '/vip-chat/messages/:id',
   requireUserAuth,
-  requireVerifiedIb({ allowVipSuperAdmin: true }),
   requireFeatureGate('vip_chat'),
   async (req: AuthenticatedRequest, res, next) => {
     try {
@@ -1050,7 +1024,6 @@ vipIntelligenceRouter.delete(
 vipIntelligenceRouter.get(
   '/exclusive-indicators',
   requireUserAuth,
-  requireVerifiedIb({ allowVipSuperAdmin: true }),
   requireFeatureGate('exclusive_indicators'),
   async (req: AuthenticatedRequest, res, next) => {
     try {
@@ -1134,7 +1107,6 @@ vipIntelligenceRouter.get(
 vipIntelligenceRouter.get(
   '/exclusive-indicators/chart',
   requireUserAuth,
-  requireVerifiedIb({ allowVipSuperAdmin: true }),
   requireFeatureGate('exclusive_indicators'),
   async (req: AuthenticatedRequest, res, next) => {
     try {
@@ -1254,7 +1226,6 @@ vipIntelligenceRouter.get(
 vipIntelligenceRouter.get(
   '/concierge',
   requireUserAuth,
-  requireVerifiedIb({ allowVipSuperAdmin: true }),
   requireFeatureGate('priority_concierge'),
   async (req: AuthenticatedRequest, res, next) => {
     try {

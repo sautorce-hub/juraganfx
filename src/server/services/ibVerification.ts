@@ -11,6 +11,7 @@ import {
   notifications,
   tradingAccounts,
   users,
+  vipUpgradeOrders,
   wallets,
 } from '../../db/schema.ts';
 import {
@@ -20,6 +21,7 @@ import {
   FeatureGatesConfig,
   IbVerificationStatus,
   MembershipTierSlug,
+  STRICT_FINANCIAL_GATES,
   VIP_SUPER_ADMIN_BYPASS_GATES,
   computeTierLotShortfall,
   getTierRank,
@@ -204,7 +206,7 @@ export async function isUserIbVerified(
 export interface FeatureGateStatusDto {
   key: FeatureGateKey;
   allowed: boolean;
-  reason: 'ok' | 'ib_unverified' | 'tier_insufficient';
+  reason: 'ok' | 'ib_unverified' | 'membership_inactive' | 'membership_expired' | 'tier_insufficient';
   labelId: string;
   labelEn: string;
   descriptionId: string;
@@ -232,18 +234,22 @@ export async function getUserFeatureAccessSnapshot(
   ]);
 
   const isVipSuperAdmin = Boolean(effective.isVipSuperAdmin);
-  const hasVipAccess = ibState.ibVerified || isVipSuperAdmin;
+  const brokerConnected = ibState.verifiedAccountsCount > 0;
+  const hasActiveMembership = Boolean(effective.hasActiveMembership || isVipSuperAdmin);
+  const membershipStatus: 'active' | 'inactive' | 'expired' = isVipSuperAdmin || hasActiveMembership
+    ? 'active'
+    : effective.membershipStatus;
 
-  const userTierRow = hasVipAccess
-    ? effective.membership || allTiers.find((t) => t.id === ibState.user?.membershipId) || allTiers[0]
+  const userTierRow = hasActiveMembership
+    ? effective.membership || allTiers.find((t) => t.id === ibState.user?.membershipId) || (ibState.ibVerified ? allTiers[0] : null)
     : null;
 
-  const currentTierSlug = hasVipAccess
+  const currentTierSlug = hasActiveMembership
     ? normalizeMembershipTier(effective.tier || userTierRow?.tier || (isVipSuperAdmin ? 'diamond' : 'bronze'))
     : 'unverified';
   const currentRank = isVipSuperAdmin
     ? Math.max(5, effective.rank || getTierRank('diamond'))
-    : ibState.ibVerified
+    : hasActiveMembership
     ? Math.max(1, effective.rank || getTierRank(currentTierSlug))
     : 0;
 
@@ -256,16 +262,28 @@ export async function getUserFeatureAccessSnapshot(
     const reqRank = getTierRank(rule.minTier);
     const requiredLots = Number(reqTierRow?.minVolumeLots ?? 0);
     const lotStats = computeTierLotShortfall(metrics.verifiedLotsNum, requiredLots);
+    const brokerRequired = STRICT_FINANCIAL_GATES.has(key);
 
     let allowed = false;
-    let reason: FeatureGateStatusDto['reason'] = 'ib_unverified';
+    let reason: FeatureGateStatusDto['reason'] = brokerRequired ? 'ib_unverified' : 'membership_inactive';
     if (isVipSuperAdmin && VIP_SUPER_ADMIN_BYPASS_GATES.has(key)) {
       // Super admin bypass grants full VIP & intelligence features without weakening financial gates
       allowed = true;
       reason = 'ok';
-    } else if (!ibState.ibVerified) {
+    } else if (brokerRequired) {
+      if (!ibState.ibVerified) {
+        allowed = false;
+        reason = 'ib_unverified';
+      } else if (currentRank >= reqRank) {
+        allowed = true;
+        reason = 'ok';
+      } else {
+        allowed = false;
+        reason = 'tier_insufficient';
+      }
+    } else if (!hasActiveMembership || currentRank === 0) {
       allowed = false;
-      reason = 'ib_unverified';
+      reason = membershipStatus === 'expired' ? 'membership_expired' : 'membership_inactive';
     } else if (currentRank >= reqRank) {
       allowed = true;
       reason = 'ok';
@@ -309,6 +327,12 @@ export async function getUserFeatureAccessSnapshot(
 
   return {
     ibVerified: ibState.ibVerified,
+    brokerConnected,
+    hasActiveMembership,
+    membershipStatus,
+    membershipExpiresAt: ibState.user?.membershipExpiresAt
+      ? ibState.user.membershipExpiresAt.toISOString()
+      : null,
     isVipSuperAdmin,
     ibStatus: ibState.ibStatus,
     ibStatusReason: ibState.user?.ibStatusReason || null,
@@ -321,8 +345,8 @@ export async function getUserFeatureAccessSnapshot(
     currentRank,
     aiDailyQuota: isVipSuperAdmin
       ? Math.max(999, effective.aiDailyQuota || 999)
-      : ibState.ibVerified
-      ? Math.max(1, userTierRow?.aiDailyQuota ?? 5)
+      : hasActiveMembership
+      ? Math.max(1, userTierRow?.aiDailyQuota ?? effective.aiDailyQuota ?? 5)
       : 0,
     verifiedLots: metrics.verifiedLotsNum,
     gates,
@@ -538,14 +562,48 @@ export async function syncUserIbAndMembershipStatus(
     };
   }
 
-  // Non-verified states MUST NOT retain an active Bronze/Silver/Gold/Platinum/Diamond membership tier
-  const hadMembership = Boolean(user.membershipId);
+  // Non-verified IB states revoke IB-only memberships, while preserving unexpired paid QRIS/standalone memberships.
+  let hasActivePaidMembership = Boolean(
+    user.vipOverrideManual &&
+      user.membershipId &&
+      (!user.membershipExpiresAt || user.membershipExpiresAt > now)
+  );
+  if (hasActivePaidMembership && nextStatus === 'revoked') {
+    const paidQrisRows = await tx
+      .select({ id: vipUpgradeOrders.id })
+      .from(vipUpgradeOrders)
+      .where(and(eq(vipUpgradeOrders.userId, userId), eq(vipUpgradeOrders.status, 'paid_verified')))
+      .limit(1);
+    const hasTimedPaidExpiry = Boolean(user.membershipExpiresAt && user.membershipExpiresAt > now);
+    if (paidQrisRows.length === 0 && !hasTimedPaidExpiry) {
+      hasActivePaidMembership = false;
+    }
+  }
   let prevTierRow: typeof memberships.$inferSelect | undefined;
   if (user.membershipId) {
     const rows = await tx.select().from(memberships).where(eq(memberships.id, user.membershipId));
     prevTierRow = rows[0];
   }
 
+  if (hasActivePaidMembership && prevTierRow) {
+    await tx
+      .update(users)
+      .set({
+        ibStatus: nextStatus,
+        ibStatusReason: statusReason,
+        ibLastCheckedAt: now,
+        updatedAt: now,
+      })
+      .where(eq(users.id, userId));
+
+    return {
+      ibStatus: nextStatus,
+      membershipTier: prevTierRow.tier,
+      revokedOrCleared: false,
+    };
+  }
+
+  const hadMembership = Boolean(user.membershipId);
   await tx
     .update(users)
     .set({
@@ -554,7 +612,7 @@ export async function syncUserIbAndMembershipStatus(
       ibLastCheckedAt: now,
       membershipId: null,
       membershipActivatedAt: null,
-      membershipExpiresAt: null,
+      membershipExpiresAt: user.vipOverrideManual ? user.membershipExpiresAt : null,
       vipOverrideManual: false,
       updatedAt: now,
     })

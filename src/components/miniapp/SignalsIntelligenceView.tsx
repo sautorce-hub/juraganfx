@@ -30,7 +30,21 @@ import {
   TradingSignalItem,
 } from './types.ts';
 
+interface UnitPnlSummary {
+  unit: 'pips' | 'pts';
+  label: string;
+  value: number;
+  pairs: string[];
+}
+
 interface PerformanceStatsPayload {
+  weeklyWinsCount?: number;
+  weeklyLossesCount?: number;
+  weeklyBreakEvenCount?: number;
+  weeklyByUnit?: UnitPnlSummary[];
+  totalByUnit?: UnitPnlSummary[];
+  weekStartIso?: string;
+  weekEndIso?: string;
   summary: {
     totalSignals: number;
     closedCount: number;
@@ -38,6 +52,14 @@ interface PerformanceStatsPayload {
     wins: number;
     losses: number;
     breakEvenCount?: number;
+    weeklyWins?: number;
+    weeklyLosses?: number;
+    weeklyBreakEvenCount?: number;
+    weeklyTotalClosed?: number;
+    weeklyByUnit?: UnitPnlSummary[];
+    totalByUnit?: UnitPnlSummary[];
+    weekStartIso?: string;
+    weekEndIso?: string;
     expiredCount?: number;
     uncertainCount: number;
     winRatePct: number;
@@ -62,6 +84,11 @@ interface PerformanceStatsPayload {
     wins: number;
     losses: number;
     breakEvens?: number;
+    weeklyWins?: number;
+    weeklyLosses?: number;
+    weeklyBreakEvens?: number;
+    weeklyRealizedPips?: number;
+    totalRealizedPips?: number;
     winRatePct: number;
     netR: number;
     avgR: number;
@@ -183,6 +210,26 @@ function fmtSignedPips(
     explicitUnit || (instrument && instrument.toUpperCase().includes('BTC') ? 'pts' : 'pips');
   const sign = val > 0 ? '+' : val < 0 ? '' : '';
   return `${sign}${val.toFixed(1)} ${unit}`;
+}
+
+function fmtPerfUnitPips(
+  val?: number | null,
+  instrument?: string | null,
+  explicitUnit?: 'pips' | 'pts' | null
+): string {
+  if (val === null || val === undefined || !Number.isFinite(val)) return '—';
+  const isPoints =
+    explicitUnit === 'pts' || (!explicitUnit && instrument && instrument.toUpperCase().includes('BTC'));
+  const unitLabel = isPoints ? 'points' : 'pips';
+  if (Math.abs(val) < 0.05) return `0.0 ${unitLabel}`;
+  const sign = val > 0 ? '+' : '';
+  return `${sign}${val.toFixed(1)} ${unitLabel}`;
+}
+
+function perfValColorClass(val: number): string {
+  if (val > 0.04) return 'text-[#10B981]';
+  if (val < -0.04) return 'text-[#EF4444]';
+  return 'text-[#94A3B8]';
 }
 
 function fmtSignedPct(val?: number | null): string {
@@ -690,12 +737,20 @@ export function SignalsIntelligenceView({
           <div className="font-bold text-[#F8FAFC]">{lang === 'id' ? 'Sinyal Terkunci' : 'Signals Locked'}</div>
           <p className="text-[#94A3B8]">{errorMsg}</p>
           {onNavigate && (
-            <button
-              onClick={() => onNavigate('onboarding')}
-              className="px-4 py-2 rounded-xl bg-[#D4AF37] text-[#080D15] font-bold"
-            >
-              {lang === 'id' ? 'Aktivasi Keanggotaan IB' : 'Activate IB Membership'}
-            </button>
+            <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+              <button
+                onClick={() => onNavigate('vip')}
+                className="px-4 py-2 rounded-xl bg-[#D4AF37] text-[#080D15] font-bold"
+              >
+                {lang === 'id' ? 'Beli Membership VIP' : 'Buy VIP Membership'}
+              </button>
+              <button
+                onClick={() => onNavigate('onboarding')}
+                className="px-4 py-2 rounded-xl bg-[#131C2B] border border-slate-700 text-[#CBD5E1] font-semibold"
+              >
+                {lang === 'id' ? 'Hubungkan Broker' : 'Connect Broker'}
+              </button>
+            </div>
           )}
         </div>
       )}
@@ -1353,6 +1408,82 @@ export function SignalsIntelligenceView({
             </div>
           )}
 
+          {/* Weekly & Total Realized P/L Pips/Points Summary Strip (Strictly separated by unit) */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 tabular-nums">
+            <div className="rounded-xl bg-[#0B111C] border border-slate-800 p-3.5 space-y-1.5">
+              <div className="flex items-center justify-between text-[11px] text-[#94A3B8]">
+                <span className="font-semibold">Weekly P/L</span>
+                <span className="text-[10px] text-[#64748B]">Sen–Min WIB</span>
+              </div>
+              {(perf.summary.weeklyByUnit || perf.weeklyByUnit || []).length > 0 ? (
+                <div className="space-y-1">
+                  {(perf.summary.weeklyByUnit || perf.weeklyByUnit || []).map((u) => (
+                    <div key={`wk-${u.unit}`} className="flex items-baseline justify-between gap-2">
+                      <span className="text-[10px] text-[#94A3B8] truncate">{u.pairs.join(', ')}</span>
+                      <span className={`text-base font-extrabold font-mono-num ${perfValColorClass(u.value)}`}>
+                        {fmtPerfUnitPips(u.value, null, u.unit)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="text-lg font-extrabold font-mono-num text-[#94A3B8]">0.0 pips</div>
+              )}
+              <div className="text-[10px] text-[#64748B]">
+                {lang === 'id' ? 'Reset tiap Senin 00:00 WIB' : 'Resets every Mon 00:00 WIB'}
+              </div>
+            </div>
+
+            <div className="rounded-xl bg-[#0B111C] border border-slate-800 p-3.5 space-y-1.5">
+              <div className="flex items-center justify-between text-[11px] text-[#94A3B8]">
+                <span className="font-semibold">Total P/L</span>
+                <span className="text-[10px] text-[#64748B]">All-Time</span>
+              </div>
+              {(perf.summary.totalByUnit || perf.totalByUnit || []).length > 0 ? (
+                <div className="space-y-1">
+                  {(perf.summary.totalByUnit || perf.totalByUnit || []).map((u) => (
+                    <div key={`tot-${u.unit}`} className="flex items-baseline justify-between gap-2">
+                      <span className="text-[10px] text-[#94A3B8] truncate">{u.pairs.join(', ')}</span>
+                      <span className={`text-base font-extrabold font-mono-num ${perfValColorClass(u.value)}`}>
+                        {fmtPerfUnitPips(u.value, null, u.unit)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="text-lg font-extrabold font-mono-num text-[#94A3B8]">0.0 pips</div>
+              )}
+              <div className="text-[10px] text-[#64748B]">
+                {lang === 'id' ? 'Akumulasi seluruh sinyal selesai' : 'Cumulative all settled trades'}
+              </div>
+            </div>
+
+            <div className="rounded-xl bg-[#0B111C] border border-slate-800 p-3.5 space-y-1">
+              <div className="text-[11px] text-[#94A3B8] font-semibold">Weekly Wins / Losses</div>
+              <div className="text-xl font-extrabold font-mono-num text-[#F8FAFC] mt-1">
+                <span className="text-[#10B981]">{perf.summary.weeklyWins ?? perf.weeklyWinsCount ?? 0}W</span>
+                {' / '}
+                <span className="text-[#EF4444]">{perf.summary.weeklyLosses ?? perf.weeklyLossesCount ?? 0}L</span>
+              </div>
+              <div className="text-[10px] text-[#64748B]">
+                BE: {perf.summary.weeklyBreakEvenCount ?? perf.weeklyBreakEvenCount ?? 0} ·{' '}
+                {lang === 'id' ? 'Hanya transaksi selesai' : 'Settled trades only'}
+              </div>
+            </div>
+
+            <div className="rounded-xl bg-[#0B111C] border border-slate-800 p-3.5 space-y-1">
+              <div className="text-[11px] text-[#94A3B8] font-semibold">Total Wins / Losses</div>
+              <div className="text-xl font-extrabold font-mono-num text-[#F8FAFC] mt-1">
+                <span className="text-[#10B981]">{perf.summary.wins}W</span>
+                {' / '}
+                <span className="text-[#EF4444]">{perf.summary.losses}L</span>
+              </div>
+              <div className="text-[10px] text-[#64748B]">
+                BE: {perf.summary.breakEvenCount ?? 0} · Exp: {perf.summary.expiredCount ?? 0}
+              </div>
+            </div>
+          </div>
+
           {/* Primary KPI Strip */}
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 tabular-nums">
             <div className="rounded-xl bg-[#0B111C] border border-slate-800 p-3.5">
@@ -1456,36 +1587,30 @@ export function SignalsIntelligenceView({
                   <thead>
                     <tr className="border-b border-slate-800 text-[10px] uppercase text-[#64748B]">
                       <th className="py-2 pr-2">Pair</th>
-                      <th className="py-2 px-2 text-right">W / L</th>
-                      <th className="py-2 px-2 text-right">Win %</th>
-                      <th className="py-2 px-2 text-right">Total Pips/Pts</th>
-                      <th className="py-2 pl-2 text-right">Net R</th>
+                      <th className="py-2 px-2 text-right">W / L / BE</th>
+                      <th className="py-2 px-2 text-right">Win Rate</th>
+                      <th className="py-2 px-2 text-right">Weekly P/L</th>
+                      <th className="py-2 pl-2 text-right">Total P/L</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-800/70">
                     {perf.byPair.map((row) => {
-                      const realizedVal = row.netRealizedPips ?? 0;
+                      const weeklyVal = row.weeklyRealizedPips ?? 0;
+                      const totalVal = row.totalRealizedPips ?? row.netRealizedPips ?? 0;
                       return (
                         <tr key={row.pair}>
                           <td className="py-2 pr-2 font-sans font-semibold text-[#F8FAFC]">{row.pair}</td>
                           <td className="py-2 px-2 text-right text-[#CBD5E1]">
-                            {row.wins}W / {row.losses}L
+                            {row.wins} / {row.losses} / {row.breakEvens ?? 0}
                           </td>
-                          <td className="py-2 px-2 text-right text-[#10B981] font-bold">{row.winRatePct.toFixed(2)}%</td>
-                          <td
-                            className={`py-2 px-2 text-right font-bold ${
-                              realizedVal >= 0 ? 'text-[#10B981]' : 'text-[#EF4444]'
-                            }`}
-                          >
-                            {fmtSignedPips(realizedVal, row.pair, row.pipUnit)}
+                          <td className="py-2 px-2 text-right text-[#10B981] font-bold">
+                            {row.winRatePct.toFixed(2)}%
                           </td>
-                          <td
-                            className={`py-2 pl-2 text-right font-bold ${
-                              row.netR >= 0 ? 'text-[#10B981]' : 'text-[#EF4444]'
-                            }`}
-                          >
-                            {row.netR >= 0 ? '+' : ''}
-                            {row.netR.toFixed(2)}R
+                          <td className={`py-2 px-2 text-right font-bold ${perfValColorClass(weeklyVal)}`}>
+                            {fmtPerfUnitPips(weeklyVal, row.pair, row.pipUnit)}
+                          </td>
+                          <td className={`py-2 pl-2 text-right font-bold ${perfValColorClass(totalVal)}`}>
+                            {fmtPerfUnitPips(totalVal, row.pair, row.pipUnit)}
                           </td>
                         </tr>
                       );

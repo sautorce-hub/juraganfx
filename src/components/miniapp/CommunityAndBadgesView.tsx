@@ -94,16 +94,16 @@ export function VipCommunityView({
         {onNavigate && (
           <div className="flex flex-wrap justify-center gap-2 pt-1">
             <button
-              onClick={() => onNavigate('onboarding')}
+              onClick={() => onNavigate('vip')}
               className="px-3.5 py-2 rounded-xl bg-[#D4AF37] text-[#080D15] font-bold"
             >
-              {lang === 'id' ? 'Verifikasi IB / Onboarding' : 'Verify IB / Onboarding'}
+              {lang === 'id' ? 'Beli Membership VIP' : 'Buy VIP Membership'}
             </button>
             <button
-              onClick={() => onNavigate('vip')}
+              onClick={() => onNavigate('onboarding')}
               className="px-3.5 py-2 rounded-xl bg-[#080D15] border border-[#D4AF37]/40 text-[#F3D97E] font-bold"
             >
-              {lang === 'id' ? 'Lihat Tier VIP' : 'View VIP Tiers'}
+              {lang === 'id' ? 'Hubungkan Broker (Opsional)' : 'Connect Broker (Optional)'}
             </button>
           </div>
         )}

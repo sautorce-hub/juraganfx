@@ -375,11 +375,11 @@ traderRouter.get('/dashboard', requireUserAuth, async (req: AuthenticatedRequest
     const rateInfo = await getLatestUsdToIdrRate();
 
     const featureAccess = await resolveFeatureAccess(req);
-    const hasVipAccess = featureAccess.ibVerified || featureAccess.isVipSuperAdmin;
+    const hasMembershipAccess = featureAccess.hasActiveMembership || featureAccess.isVipSuperAdmin;
     const vipSummary = await getUserVipSummary(db, userId);
     const effTier = await getUserEffectiveTier(db, userId);
     const rewardsOverview = await getRewardsOverview(db, userId);
-    const vipSignalAccess = hasVipAccess
+    const vipSignalAccess = hasMembershipAccess
       ? await hasActiveVipSignalAccess(db, userId)
       : false;
     const userTierRank = effTier.rank;
@@ -387,7 +387,7 @@ traderRouter.get('/dashboard', requireUserAuth, async (req: AuthenticatedRequest
     const exclusiveIndAllowed =
       featureAccess.gates.exclusive_indicators.allowed || featureAccess.isVipSuperAdmin;
 
-    const formattedSignals = hasVipAccess
+    const formattedSignals = hasMembershipAccess
       ? latestSignals.map((sig) => {
           const baseReqTier = sig.minMembershipTier || (sig.vipOnly ? 'gold' : 'bronze');
           const baseRank = getTierRank(baseReqTier);
@@ -477,12 +477,18 @@ traderRouter.get('/dashboard', requireUserAuth, async (req: AuthenticatedRequest
         referralCode: req.user!.referralCode,
         ibStatus: featureAccess.ibStatus,
         ibVerified: featureAccess.ibVerified,
+        brokerConnected: featureAccess.brokerConnected,
+        hasActiveMembership: featureAccess.hasActiveMembership,
+        membershipStatus: featureAccess.membershipStatus,
+        membershipExpiresAt: featureAccess.membershipExpiresAt,
         isVipSuperAdmin: featureAccess.isVipSuperAdmin,
         ibStatusReason: featureAccess.ibStatusReason,
         membershipTier: featureAccess.isVipSuperAdmin
           ? 'Diamond'
-          : featureAccess.ibVerified
+          : hasMembershipAccess
           ? vipSummary.currentTier?.name || 'Bronze'
+          : featureAccess.membershipStatus === 'expired'
+          ? 'Expired'
           : 'Unverified',
       },
       preferences: prefs,
@@ -506,7 +512,7 @@ traderRouter.get('/dashboard', requireUserAuth, async (req: AuthenticatedRequest
         ...vipSummary,
         vipSignalAccess,
       },
-      rewardPoints: hasVipAccess
+      rewardPoints: hasMembershipAccess
         ? {
             balance: rewardsOverview.pointsBalance,
             lifetime: rewardsOverview.pointsLifetime,
@@ -535,7 +541,7 @@ traderRouter.get('/dashboard', requireUserAuth, async (req: AuthenticatedRequest
       })),
       rebateConfig,
       latestSignals: formattedSignals,
-      upcomingEvents: hasVipAccess ? upcomingEvents : [],
+      upcomingEvents: hasMembershipAccess ? upcomingEvents : [],
       announcements: recentNotifications.filter((n) => n.userId === null || n.category === 'announcement').slice(0, 3),
       unreadNotifications: unreadCount,
       exchangeRate: rateInfo,
@@ -1082,7 +1088,6 @@ traderRouter.get(
 traderRouter.get(
   '/market/overview',
   requireUserAuth,
-  requireVerifiedIb({ allowVipSuperAdmin: true }),
   requireFeatureGate('signals_basic'),
   async (req: AuthenticatedRequest, res, next) => {
     try {
@@ -1104,7 +1109,6 @@ traderRouter.get(
 traderRouter.get(
   '/market/candles',
   requireUserAuth,
-  requireVerifiedIb({ allowVipSuperAdmin: true }),
   requireFeatureGate('signals_basic'),
   async (req, res, next) => {
     try {
@@ -1120,7 +1124,6 @@ traderRouter.get(
 traderRouter.post(
   '/market/watchlist/toggle',
   requireUserAuth,
-  requireVerifiedIb({ allowVipSuperAdmin: true }),
   requireFeatureGate('signals_basic'),
   async (req: AuthenticatedRequest, res, next) => {
     try {
@@ -1145,7 +1148,6 @@ traderRouter.post(
 traderRouter.get(
   '/signals',
   requireUserAuth,
-  requireVerifiedIb({ allowVipSuperAdmin: true }),
   requireFeatureGate('signals_basic'),
   async (req: AuthenticatedRequest, res, next) => {
     try {
@@ -1378,7 +1380,6 @@ traderRouter.get(
 traderRouter.get(
   '/signals/performance',
   requireUserAuth,
-  requireVerifiedIb({ allowVipSuperAdmin: true }),
   requireFeatureGate('signals_basic'),
   async (req: AuthenticatedRequest, res, next) => {
     try {
@@ -1457,7 +1458,6 @@ traderRouter.get(
 traderRouter.get(
   '/signals/:id/chart',
   requireUserAuth,
-  requireVerifiedIb({ allowVipSuperAdmin: true }),
   requireFeatureGate('signals_basic'),
   async (req: AuthenticatedRequest, res, next) => {
     try {
@@ -1522,7 +1522,6 @@ traderRouter.get(
 traderRouter.get(
   '/signals/:id/history',
   requireUserAuth,
-  requireVerifiedIb({ allowVipSuperAdmin: true }),
   requireFeatureGate('signals_basic'),
   async (req, res, next) => {
     try {
@@ -1540,7 +1539,7 @@ traderRouter.get(
 );
 
 // Economic Calendar
-traderRouter.get('/economic-calendar', requireUserAuth, requireVerifiedIb({ allowVipSuperAdmin: true }), async (_req, res, next) => {
+traderRouter.get('/economic-calendar', requireUserAuth, requireFeatureGate('signals_basic'), async (_req, res, next) => {
   try {
     const events = await db
       .select()
@@ -1914,8 +1913,8 @@ traderRouter.post('/profile/deletion-request', requireUserAuth, async (req: Auth
   }
 });
 
-// VIP Membership & Gamification Rewards Center
-traderRouter.get('/vip', requireUserAuth, requireVerifiedIb({ allowVipSuperAdmin: true }), async (req: AuthenticatedRequest, res, next) => {
+// VIP Membership & Gamification Rewards Center (purchasable via QRIS without broker/IB connection)
+traderRouter.get('/vip', requireUserAuth, async (req: AuthenticatedRequest, res, next) => {
   try {
     const featureAccess = await resolveFeatureAccess(req);
     const summary = await getUserVipSummary(db, req.user!.id);
@@ -1929,8 +1928,6 @@ traderRouter.get('/vip', requireUserAuth, requireVerifiedIb({ allowVipSuperAdmin
 traderRouter.get(
   '/vip/upgrade-options',
   requireUserAuth,
-  requireVerifiedIb({ allowVipSuperAdmin: true }),
-  requireFeatureGate('vip_club'),
   async (req: AuthenticatedRequest, res, next) => {
     try {
       const data = await getUserVipUpgradeState(req.user!.id);
@@ -1944,8 +1941,6 @@ traderRouter.get(
 traderRouter.post(
   '/vip/qris-orders',
   requireUserAuth,
-  requireVerifiedIb({ allowVipSuperAdmin: true }),
-  requireFeatureGate('vip_club'),
   async (req: AuthenticatedRequest, res, next) => {
     try {
       if (req.isDevPreview) {
@@ -1953,7 +1948,7 @@ traderRouter.post(
       }
       const input = z
         .object({
-          targetTier: z.enum(['silver', 'gold', 'platinum', 'diamond']),
+          targetTier: z.enum(['bronze', 'silver', 'gold', 'platinum', 'diamond']),
         })
         .parse(req.body);
       const result = await createVipQrisUpgradeOrder(req.user!.id, input.targetTier);
@@ -1967,8 +1962,6 @@ traderRouter.post(
 traderRouter.post(
   '/vip/qris-orders/:id/confirm',
   requireUserAuth,
-  requireVerifiedIb({ allowVipSuperAdmin: true }),
-  requireFeatureGate('vip_club'),
   async (req: AuthenticatedRequest, res, next) => {
     try {
       if (req.isDevPreview) {
@@ -1997,8 +1990,6 @@ traderRouter.post(
 traderRouter.post(
   '/vip/qris-orders/:id/cancel',
   requireUserAuth,
-  requireVerifiedIb({ allowVipSuperAdmin: true }),
-  requireFeatureGate('vip_club'),
   async (req: AuthenticatedRequest, res, next) => {
     try {
       if (req.isDevPreview) {
@@ -2031,7 +2022,6 @@ traderRouter.post('/vip/qris-webhook', async (req, res, next) => {
 traderRouter.get(
   '/rewards',
   requireUserAuth,
-  requireVerifiedIb({ allowVipSuperAdmin: true }),
   requireFeatureGate('rewards_loyalty'),
   async (req: AuthenticatedRequest, res, next) => {
     try {
@@ -2046,7 +2036,6 @@ traderRouter.get(
 traderRouter.post(
   '/rewards/checkin',
   requireUserAuth,
-  requireVerifiedIb({ allowVipSuperAdmin: true }),
   requireFeatureGate('rewards_loyalty'),
   async (req: AuthenticatedRequest, res, next) => {
     try {
@@ -2064,7 +2053,6 @@ traderRouter.post(
 traderRouter.post(
   '/rewards/missions/:code/track-share',
   requireUserAuth,
-  requireVerifiedIb({ allowVipSuperAdmin: true }),
   requireFeatureGate('rewards_loyalty'),
   async (req: AuthenticatedRequest, res, next) => {
     try {
@@ -2082,7 +2070,6 @@ traderRouter.post(
 traderRouter.post(
   '/rewards/missions/:code/claim',
   requireUserAuth,
-  requireVerifiedIb({ allowVipSuperAdmin: true }),
   requireFeatureGate('rewards_loyalty'),
   async (req: AuthenticatedRequest, res, next) => {
     try {
@@ -2100,7 +2087,6 @@ traderRouter.post(
 traderRouter.post(
   '/rewards/store/redeem',
   requireUserAuth,
-  requireVerifiedIb({ allowVipSuperAdmin: true }),
   requireFeatureGate('rewards_loyalty'),
   async (req: AuthenticatedRequest, res, next) => {
     try {

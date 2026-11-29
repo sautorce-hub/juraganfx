@@ -48,7 +48,7 @@ async function authenticateWsRequest(req: IncomingMessage) {
   const snapshot = await getUserFeatureAccessSnapshot(db, user.id);
   const effectiveSuperAdmin = !isDevPreview && snapshot.isVipSuperAdmin;
   const hasVipChatAccess =
-    (snapshot.ibVerified || effectiveSuperAdmin) && snapshot.gates.vip_chat.allowed;
+    (snapshot.hasActiveMembership || effectiveSuperAdmin) && snapshot.gates.vip_chat.allowed;
 
   return {
     userId: user.id,
@@ -59,8 +59,8 @@ async function authenticateWsRequest(req: IncomingMessage) {
     isVipSuperAdmin: effectiveSuperAdmin,
     vipChatAllowed: hasVipChatAccess,
     forbiddenReason:
-      !snapshot.ibVerified && !effectiveSuperAdmin
-        ? 'IB verification required'
+      !snapshot.hasActiveMembership && !effectiveSuperAdmin
+        ? 'Active VIP membership required'
         : !snapshot.gates.vip_chat.allowed
         ? `Requires ${snapshot.gates.vip_chat.minTier.toUpperCase()} VIP membership`
         : null,
@@ -224,7 +224,7 @@ export function attachVipChatWebSocketServer(httpServer: HttpServer) {
               })
             );
             const snapshot = await getUserFeatureAccessSnapshot(db, ws.userId!);
-            const hasAccess = (snapshot.ibVerified || (!ws.isDevPreview && snapshot.isVipSuperAdmin)) && snapshot.gates.vip_chat.allowed;
+            const hasAccess = (snapshot.hasActiveMembership || (!ws.isDevPreview && snapshot.isVipSuperAdmin)) && snapshot.gates.vip_chat.allowed;
             if (!hasAccess) {
               ws.close(4003, 'VIP Chat access revoked');
             }
@@ -265,7 +265,7 @@ export function attachVipChatWebSocketServer(httpServer: HttpServer) {
         );
         if (ws.userId) {
           const snapshot = await getUserFeatureAccessSnapshot(db, ws.userId);
-          const hasAccess = (snapshot.ibVerified || (!ws.isDevPreview && snapshot.isVipSuperAdmin)) && snapshot.gates.vip_chat.allowed;
+          const hasAccess = (snapshot.hasActiveMembership || (!ws.isDevPreview && snapshot.isVipSuperAdmin)) && snapshot.gates.vip_chat.allowed;
           if (!hasAccess) {
             ws.close(4003, 'Access denied');
           }

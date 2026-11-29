@@ -274,7 +274,6 @@ export async function getUserVipUpgradeState(userId: number) {
     const qrisPriceIdr = t.qrisPriceIdr !== null && t.qrisPriceIdr !== undefined ? Number(t.qrisPriceIdr) : null;
     const isHigherThanCurrent = t.rank > currentRank;
     const eligibleForQris =
-      effTier.ibVerified &&
       !effTier.isVipSuperAdmin &&
       isHigherThanCurrent &&
       Boolean(t.qrisEnabled) &&
@@ -327,6 +326,9 @@ export async function getUserVipUpgradeState(userId: number) {
 
   return {
     ibVerified: effTier.ibVerified,
+    brokerConnected: effTier.brokerConnected,
+    hasActiveMembership: effTier.hasActiveMembership,
+    membershipStatus: effTier.membershipStatus,
     isVipSuperAdmin: effTier.isVipSuperAdmin,
     currentTier: effTier.tier,
     currentRank,
@@ -356,14 +358,8 @@ export async function createVipQrisUpgradeOrder(userId: number, targetTierSlug: 
     const [lockedUser] = await tx.select().from(users).where(eq(users.id, userId)).for('update');
     if (!lockedUser) throw new LedgerError('User not found', 404);
 
-    const syncRes = await syncUserVipTier(tx, userId);
+    await syncUserVipTier(tx, userId);
     const effTier = await getUserEffectiveTier(tx, userId);
-    if (!effTier.ibVerified) {
-      throw new LedgerError(
-        'Verifikasi akun trading IB Juragan FX diperlukan sebelum upgrade tier VIP.',
-        403
-      );
-    }
 
     const [targetMembership] = await tx
       .select()
@@ -441,7 +437,7 @@ export async function createVipQrisUpgradeOrder(userId: number, targetTierSlug: 
         userId,
         targetMembershipId: targetMembership.id,
         targetTier: targetMembership.tier,
-        previousTier: syncRes?.tier?.tier || effTier.tier || null,
+        previousTier: effTier.rank > 0 ? effTier.tier : null,
         amountIdr,
         durationDays,
         qrisPayload,

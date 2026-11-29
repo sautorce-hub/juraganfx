@@ -1643,6 +1643,18 @@ function isLossSignal(s: typeof tradingSignals.$inferSelect): boolean {
   return false;
 }
 
+function getWibWeekBounds(now = new Date(), tzOffsetHours = 7): { weekStart: Date; weekEnd: Date } {
+  const localMs = now.getTime() + tzOffsetHours * 3600 * 1000;
+  const local = new Date(localMs);
+  const localDay = local.getUTCDay() || 7;
+  const mondayLocalUtcMs =
+    Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate() - (localDay - 1)) -
+    tzOffsetHours * 3600 * 1000;
+  const weekStart = new Date(mondayLocalUtcMs);
+  const weekEnd = new Date(mondayLocalUtcMs + 7 * 24 * 3600 * 1000);
+  return { weekStart, weekEnd };
+}
+
 export async function getSignalPerformanceMetrics(filters?: {
   instrument?: string;
   strategyCode?: string;
@@ -1660,6 +1672,9 @@ export async function getSignalPerformanceMetrics(filters?: {
       .from(marketInstruments),
   ]);
   const specMap = new Map(instSpecs.map((i) => [i.symbol.toUpperCase(), i]));
+  const { weekStart, weekEnd } = getWibWeekBounds(new Date(), 7);
+  const weekStartMs = weekStart.getTime();
+  const weekEndMs = weekEnd.getTime();
 
   const filtered = all.filter((s) => {
     if (s.approvalStatus === 'rejected') return false;
@@ -1741,9 +1756,13 @@ export async function getSignalPerformanceMetrics(filters?: {
       wins: number;
       losses: number;
       breakEvens: number;
+      weeklyWins: number;
+      weeklyLosses: number;
+      weeklyBreakEvens: number;
       grossWinR: number;
       grossLossR: number;
       netR: number;
+      weeklyRealizedPips: number;
       netRealizedPips: number;
       pipUnit: 'pips' | 'pts';
     }
@@ -1764,11 +1783,19 @@ export async function getSignalPerformanceMetrics(filters?: {
     }
   >();
 
+  let weeklyWins = 0;
+  let weeklyLosses = 0;
+  let weeklyBreakEvenCount = 0;
+
   for (const s of filtered) {
     const won = isWinSignal(s);
     const lost = isLossSignal(s);
     const be = isBreakEvenSignal(s);
     const open = isActiveSignal(s);
+    const closedMs = s.closedAt ? new Date(s.closedAt).getTime() : NaN;
+    const isInCurrentWeek =
+      !open && Number.isFinite(closedMs) && closedMs >= weekStartMs && closedMs < weekEndMs;
+
     const r =
       s.realizedR !== null
         ? Number(s.realizedR)
@@ -1779,8 +1806,19 @@ export async function getSignalPerformanceMetrics(filters?: {
         : 0;
 
     const spec = specMap.get(s.instrument.toUpperCase()) ?? null;
-    const metrics = won || lost ? computeSignalLiveMetrics(s, null, spec, null) : null;
-    const sigRealizedPips = metrics?.realizedPips ?? 0;
+    const metrics = !open && (won || lost) ? computeSignalLiveMetrics(s, null, spec, null) : null;
+    const rawPips = metrics?.realizedPips ?? 0;
+    const sigRealizedPips = won
+      ? Math.abs(rawPips)
+      : lost
+      ? -Math.abs(rawPips)
+      : 0;
+
+    if (isInCurrentWeek) {
+      if (won) weeklyWins++;
+      else if (lost) weeklyLosses++;
+      else if (be) weeklyBreakEvenCount++;
+    }
 
     const stKey = s.strategyCode || 'manual';
     if (!byStrategy[stKey]) byStrategy[stKey] = { total: 0, wins: 0, losses: 0, breakEvens: 0 };
@@ -1803,9 +1841,13 @@ export async function getSignalPerformanceMetrics(filters?: {
       wins: 0,
       losses: 0,
       breakEvens: 0,
+      weeklyWins: 0,
+      weeklyLosses: 0,
+      weeklyBreakEvens: 0,
       grossWinR: 0,
       grossLossR: 0,
       netR: 0,
+      weeklyRealizedPips: 0,
       netRealizedPips: 0,
       pipUnit: getSignalPipUnit(s.instrument),
     };
@@ -1817,13 +1859,24 @@ export async function getSignalPerformanceMetrics(filters?: {
       pairRow.grossWinR += Math.max(0, r);
       pairRow.netR += r;
       pairRow.netRealizedPips += sigRealizedPips;
+      if (isInCurrentWeek) {
+        pairRow.weeklyWins++;
+        pairRow.weeklyRealizedPips += sigRealizedPips;
+      }
     } else if (lost) {
       pairRow.losses++;
       pairRow.grossLossR += Math.abs(r);
       pairRow.netR += r;
       pairRow.netRealizedPips += sigRealizedPips;
+      if (isInCurrentWeek) {
+        pairRow.weeklyLosses++;
+        pairRow.weeklyRealizedPips += sigRealizedPips;
+      }
     } else if (be) {
       pairRow.breakEvens++;
+      if (isInCurrentWeek) {
+        pairRow.weeklyBreakEvens++;
+      }
     }
     pairAcc.set(s.instrument, pairRow);
 
@@ -1859,6 +1912,8 @@ export async function getSignalPerformanceMetrics(filters?: {
 
   const byPair = Array.from(pairAcc.values()).map((row) => {
     const decided = row.wins + row.losses;
+    const weeklyRealizedPips = Number(row.weeklyRealizedPips.toFixed(1));
+    const totalRealizedPips = Number(row.netRealizedPips.toFixed(1));
     return {
       pair: row.pair,
       total: row.total,
@@ -1867,15 +1922,52 @@ export async function getSignalPerformanceMetrics(filters?: {
       wins: row.wins,
       losses: row.losses,
       breakEvens: row.breakEvens,
+      weeklyWins: row.weeklyWins,
+      weeklyLosses: row.weeklyLosses,
+      weeklyBreakEvens: row.weeklyBreakEvens,
       winRatePct: decided > 0 ? Number(((row.wins / decided) * 100).toFixed(2)) : 0,
       netR: Number(row.netR.toFixed(2)),
       avgR: decided > 0 ? Number((row.netR / decided).toFixed(2)) : 0,
-      netRealizedPips: Number(row.netRealizedPips.toFixed(1)),
+      weeklyRealizedPips,
+      totalRealizedPips,
+      netRealizedPips: totalRealizedPips,
       pipUnit: row.pipUnit,
       profitFactor:
         row.grossLossR > 0 ? Number((row.grossWinR / row.grossLossR).toFixed(2)) : row.grossWinR > 0 ? 99.0 : 0,
     };
   });
+
+  const unitGroupMap = new Map<
+    'pips' | 'pts',
+    { unit: 'pips' | 'pts'; label: 'pips' | 'points'; weeklyValue: number; totalValue: number; pairs: string[] }
+  >();
+  for (const row of byPair) {
+    const existing = unitGroupMap.get(row.pipUnit) || {
+      unit: row.pipUnit,
+      label: row.pipUnit === 'pts' ? 'points' : 'pips',
+      weeklyValue: 0,
+      totalValue: 0,
+      pairs: [],
+    };
+    existing.weeklyValue += row.weeklyRealizedPips;
+    existing.totalValue += row.totalRealizedPips;
+    if (!existing.pairs.includes(row.pair)) {
+      existing.pairs.push(row.pair);
+    }
+    unitGroupMap.set(row.pipUnit, existing);
+  }
+  const weeklyByUnit = Array.from(unitGroupMap.values()).map((g) => ({
+    unit: g.unit,
+    label: g.label,
+    value: Number(g.weeklyValue.toFixed(1)),
+    pairs: g.pairs,
+  }));
+  const totalByUnit = Array.from(unitGroupMap.values()).map((g) => ({
+    unit: g.unit,
+    label: g.label,
+    value: Number(g.totalValue.toFixed(1)),
+    pairs: g.pairs,
+  }));
 
   const byTimeframe = Array.from(tfAcc.values()).map((row) => {
     const decided = row.wins + row.losses;
@@ -1916,6 +2008,13 @@ export async function getSignalPerformanceMetrics(filters?: {
     winsCount: wins.length,
     lossesCount: losses.length,
     breakEvenCount: breakEvens.length,
+    weeklyWinsCount: weeklyWins,
+    weeklyLossesCount: weeklyLosses,
+    weeklyBreakEvenCount,
+    weeklyByUnit,
+    totalByUnit,
+    weekStartIso: weekStart.toISOString(),
+    weekEndIso: weekEnd.toISOString(),
     uncertainCount: uncertain.length,
     expiredCount: expired.length,
     winRatePct,
@@ -1936,6 +2035,14 @@ export async function getSignalPerformanceMetrics(filters?: {
       wins: wins.length,
       losses: losses.length,
       breakEvenCount: breakEvens.length,
+      weeklyWins,
+      weeklyLosses,
+      weeklyBreakEvenCount,
+      weeklyTotalClosed: weeklyWins + weeklyLosses + weeklyBreakEvenCount,
+      weeklyByUnit,
+      totalByUnit,
+      weekStartIso: weekStart.toISOString(),
+      weekEndIso: weekEnd.toISOString(),
       expiredCount: expired.length,
       uncertainCount: uncertain.length,
       winRatePct,

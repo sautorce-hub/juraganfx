@@ -47,7 +47,15 @@ export function FeatureLockBadge({
     return (
       <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-[#0B111C]/80 border border-[#D4AF37]/20 text-[9px] font-medium text-[#94A3B8]">
         <Lock className="w-2.5 h-2.5 text-[#B89B5E]" />
-        <span>{lang === 'id' ? 'Khusus Member' : 'Members Only'}</span>
+        <span>{lang === 'id' ? 'Butuh Broker' : 'Broker Needed'}</span>
+      </span>
+    );
+  }
+  if (gate.reason === 'membership_inactive' || gate.reason === 'membership_expired') {
+    return (
+      <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-[#0B111C]/80 border border-[#D4AF37]/25 text-[9px] font-medium text-[#E5C76B]">
+        <Lock className="w-2.5 h-2.5 text-[#D4AF37]" />
+        <span>{gate.reason === 'membership_expired' ? (lang === 'id' ? 'Kedaluwarsa' : 'Expired') : formatMinTierLabel(gate.minTier)}</span>
       </span>
     );
   }
@@ -77,22 +85,25 @@ export function LockedFeatureView({
   onOpenUpgradeModal: (gate: FeatureGateStatusDto) => void;
   onNavigate: (view: MiniAppView) => void;
 }) {
-  const isIbBlock = !gate || gate.reason === 'ib_unverified';
+  const isIbBlock = gate?.reason === 'ib_unverified';
+  const isMembershipInactive = !gate || gate.reason === 'membership_inactive' || gate.reason === 'membership_expired';
+  const isExpired = gate?.reason === 'membership_expired';
+  const isNoActiveBlock = isIbBlock || isMembershipInactive;
   const title = gate ? (lang === 'id' ? gate.labelId : gate.labelEn) : 'Juragan FX Member Feature';
   const desc = gate
     ? lang === 'id'
       ? gate.descriptionId
       : gate.descriptionEn
     : lang === 'id'
-    ? 'Hubungkan akun trading untuk mengaktifkan keanggotaan Anda dan membuka fitur ini.'
-    : 'Link a trading account to activate your membership and unlock this feature.';
+    ? 'Aktifkan membership VIP Juragan FX untuk membuka fitur ini.'
+    : 'Activate Juragan FX VIP membership to unlock this feature.';
 
   return (
     <div className="px-4 py-6">
       <div className="rounded-3xl bg-[#111827] border border-[#D4AF37]/30 p-5 space-y-4">
         <div className="flex items-start gap-3">
           <div className="w-11 h-11 rounded-2xl bg-[#D4AF37]/10 border border-[#D4AF37]/30 flex items-center justify-center shrink-0">
-            {isIbBlock ? (
+            {isNoActiveBlock ? (
               <ShieldAlert className="w-5 h-5 text-[#C9A84C]" />
             ) : (
               <Lock className="w-5 h-5 text-[#B89B5E]" />
@@ -103,8 +114,16 @@ export function LockedFeatureView({
               <span className="text-[10px] font-bold uppercase tracking-wider text-[#C9A84C]">
                 {isIbBlock
                   ? lang === 'id'
-                    ? 'AKTIVASI MEMBERSHIP'
-                    : 'MEMBERSHIP ACTIVATION'
+                    ? 'KONEKSI BROKER / IB DIPERLUKAN'
+                    : 'BROKER / IB CONNECTION REQUIRED'
+                  : isMembershipInactive
+                  ? isExpired
+                    ? lang === 'id'
+                      ? 'MEMBERSHIP KEDALUWARSA'
+                      : 'MEMBERSHIP EXPIRED'
+                    : lang === 'id'
+                    ? 'PILIHAN MEMBERSHIP VIP'
+                    : 'VIP MEMBERSHIP REQUIRED'
                   : `MINIMUM ${formatMinTierLabel(gate?.minTier || '').toUpperCase()}`}
               </span>
               {gate && !isIbBlock && (
@@ -118,7 +137,7 @@ export function LockedFeatureView({
           </div>
         </div>
 
-        {!isIbBlock && gate && (
+        {!isNoActiveBlock && gate && (
           <div className="rounded-2xl bg-[#080D15] border border-slate-800 p-3.5 space-y-2 text-xs">
             <div className="flex items-center justify-between">
               <span className="text-[#94A3B8]">
@@ -136,8 +155,8 @@ export function LockedFeatureView({
             </div>
             <div className="text-[11px] text-[#E5C76B]">
               {lang === 'id'
-                ? `Kekurangan lot untuk membuka ${gate.minTierName}: ${gate.missingLots.toFixed(2)} Lots terverifikasi`
-                : `Lot shortfall to unlock ${gate.minTierName}: ${gate.missingLots.toFixed(2)} verified lots`}
+                ? `Upgrade instan tersedia via QRIS di VIP Club, atau capai ${gate.requiredLots.toFixed(2)} Lots broker.`
+                : `Instant upgrade available via QRIS in VIP Club, or reach ${gate.requiredLots.toFixed(2)} verified lots.`}
             </div>
           </div>
         )}
@@ -148,8 +167,29 @@ export function LockedFeatureView({
               onClick={() => onNavigate('onboarding')}
               className="flex-1 h-11 rounded-xl bg-gradient-to-r from-[#D4AF37] to-[#B6891B] text-[#070B12] font-bold text-xs"
             >
-              {lang === 'id' ? 'Aktifkan Membership Sekarang' : 'Activate Membership Now'}
+              {lang === 'id' ? 'Hubungkan Broker' : 'Connect Broker'}
             </button>
+          ) : isMembershipInactive ? (
+            <>
+              <button
+                onClick={() => onNavigate('vip')}
+                className="flex-1 h-11 rounded-xl bg-gradient-to-r from-[#D4AF37] to-[#B6891B] text-[#070B12] font-bold text-xs"
+              >
+                {isExpired
+                  ? lang === 'id'
+                    ? 'Perpanjang Membership VIP'
+                    : 'Renew VIP Membership'
+                  : lang === 'id'
+                  ? 'Beli Membership VIP'
+                  : 'Buy VIP Membership'}
+              </button>
+              <button
+                onClick={() => onNavigate('onboarding')}
+                className="h-11 px-4 rounded-xl bg-[#080D15] border border-[#D4AF37]/35 text-[#F3D97E] font-semibold text-xs"
+              >
+                {lang === 'id' ? 'Hubungkan Broker (Opsional)' : 'Connect Broker (Optional)'}
+              </button>
+            </>
           ) : (
             gate && (
               <button
@@ -186,6 +226,8 @@ export function UpgradeMembershipModal({
 }) {
   if (!gate) return null;
   const isIbLocked = gate.reason === 'ib_unverified';
+  const isMembershipInactive = gate.reason === 'membership_inactive' || gate.reason === 'membership_expired';
+  const isExpired = gate.reason === 'membership_expired';
 
   return (
     <div
@@ -200,7 +242,7 @@ export function UpgradeMembershipModal({
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-2.5">
             <div className="w-10 h-10 rounded-2xl bg-[#D4AF37]/12 border border-[#D4AF37]/30 flex items-center justify-center shrink-0">
-              {isIbLocked ? (
+              {isIbLocked || isMembershipInactive ? (
                 <Lock className="w-4 h-4 text-[#B89B5E]" />
               ) : (
                 <Award className="w-5 h-5 text-[#F3D97E]" />
@@ -210,8 +252,16 @@ export function UpgradeMembershipModal({
               <div className="text-[10px] font-bold uppercase tracking-widest text-[#C9A84C]">
                 {isIbLocked
                   ? lang === 'id'
-                    ? 'AKTIVASI MEMBERSHIP'
-                    : 'MEMBERSHIP ACTIVATION'
+                    ? 'VERIFIKASI BROKER IB'
+                    : 'IB BROKER VERIFICATION'
+                  : isMembershipInactive
+                  ? isExpired
+                    ? lang === 'id'
+                      ? 'MEMBERSHIP KEDALUWARSA'
+                      : 'MEMBERSHIP EXPIRED'
+                    : lang === 'id'
+                    ? 'PILIH MEMBERSHIP VIP'
+                    : 'CHOOSE VIP MEMBERSHIP'
                   : 'UPGRADE MEMBERSHIP'}
               </div>
               <h3 className="font-display font-bold text-base text-[#F8FAFC]">
@@ -235,12 +285,29 @@ export function UpgradeMembershipModal({
         {isIbLocked ? (
           <div className="rounded-2xl bg-[#080D15]/80 border border-[#D4AF37]/25 p-3.5 text-xs text-[#CBD5E1] space-y-1.5">
             <div className="font-bold text-[#F3D97E]">
-              {lang === 'id' ? 'Keanggotaan Belum Aktif' : 'Membership Not Active'}
+              {lang === 'id' ? 'Koneksi Broker / IB Diperlukan' : 'Broker / IB Connection Required'}
             </div>
             <p className="text-[11px] leading-relaxed text-[#94A3B8]">
               {lang === 'id'
-                ? 'Hubungkan akun trading untuk mengaktifkan keanggotaan Anda dan membuka seluruh fitur member Exness atau HFM Juragan FX.'
-                : 'Link a trading account to activate your membership and unlock all Juragan FX member features.'}
+                ? 'Fitur rebate, penarikan cashback, dan referral membutuhkan akun trading Exness atau HFM yang terverifikasi di bawah IB Admin.'
+                : 'Rebate, cashback withdrawal, and referral features require a verified Exness or HFM trading account under Juragan FX IB.'}
+            </p>
+          </div>
+        ) : isMembershipInactive ? (
+          <div className="rounded-2xl bg-[#080D15]/80 border border-[#D4AF37]/25 p-3.5 text-xs text-[#CBD5E1] space-y-1.5">
+            <div className="font-bold text-[#F3D97E]">
+              {isExpired
+                ? lang === 'id'
+                  ? 'Membership VIP Kedaluwarsa'
+                  : 'VIP Membership Expired'
+                : lang === 'id'
+                ? 'Membership Belum Aktif'
+                : 'Membership Not Active'}
+            </div>
+            <p className="text-[11px] leading-relaxed text-[#94A3B8]">
+              {lang === 'id'
+                ? `Beli membership VIP (${formatMinTierLabel(gate.minTier)}) langsung melalui QRIS tanpa harus menghubungkan akun broker terlebih dahulu, atau hubungkan broker untuk tier gratis.`
+                : `Purchase a VIP membership (${formatMinTierLabel(gate.minTier)}) directly via QRIS without linking a broker account first, or link a broker account for free tier access.`}
             </p>
           </div>
         ) : (
@@ -306,7 +373,7 @@ export function UpgradeMembershipModal({
           </>
         )}
 
-        <div className="flex gap-2 pt-1">
+        <div className="flex flex-wrap gap-2 pt-1">
           {isIbLocked ? (
             <button
               onClick={() => {
@@ -317,6 +384,27 @@ export function UpgradeMembershipModal({
             >
               {lang === 'id' ? 'Hubungkan Broker' : 'Connect Broker'}
             </button>
+          ) : isMembershipInactive ? (
+            <>
+              <button
+                onClick={() => {
+                  onClose();
+                  onNavigate('vip');
+                }}
+                className="flex-1 h-11 rounded-xl bg-gradient-to-r from-[#D4AF37] to-[#B6891B] text-[#070B12] font-bold text-xs"
+              >
+                {lang === 'id' ? 'Beli Membership VIP' : 'Buy VIP Membership'}
+              </button>
+              <button
+                onClick={() => {
+                  onClose();
+                  onNavigate('onboarding');
+                }}
+                className="px-3.5 h-11 rounded-xl bg-[#080D15] border border-[#D4AF37]/35 text-[#F3D97E] font-semibold text-xs"
+              >
+                {lang === 'id' ? 'Hubungkan Broker' : 'Connect Broker'}
+              </button>
+            </>
           ) : (
             <button
               onClick={() => {

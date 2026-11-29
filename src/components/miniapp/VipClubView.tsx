@@ -104,7 +104,9 @@ export function VipClubView({
 }) {
   const [vip, setVip] = useState<VipSummaryPayload | null>(initialVip || null);
   const [loading, setLoading] = useState(!initialVip);
-  const [upgradeMethod, setUpgradeMethod] = useState<'lot' | 'qris'>('lot');
+  const [upgradeMethod, setUpgradeMethod] = useState<'lot' | 'qris'>(
+    featureAccess?.ibVerified === false ? 'qris' : 'lot'
+  );
   const [upgradeData, setUpgradeData] = useState<VipUpgradeOptionsPayload | null>(null);
   const [selectedTierSlug, setSelectedTierSlug] = useState<string>('');
   const [creatingOrder, setCreatingOrder] = useState(false);
@@ -140,8 +142,14 @@ export function VipClubView({
   }, [initialVip]);
 
   useEffect(() => {
+    if (featureAccess && !featureAccess.ibVerified && !featureAccess.isVipSuperAdmin) {
+      setUpgradeMethod('qris');
+    }
+  }, [featureAccess?.ibVerified, featureAccess?.isVipSuperAdmin]);
+
+  useEffect(() => {
     loadVipAndUpgrade().finally(() => setLoading(false));
-  }, [featureAccess?.isVipSuperAdmin, featureAccess?.ibVerified]);
+  }, [featureAccess?.isVipSuperAdmin, featureAccess?.ibVerified, featureAccess?.hasActiveMembership]);
 
   useEffect(() => {
     const status = upgradeData?.activeOrder?.status;
@@ -171,10 +179,14 @@ export function VipClubView({
     );
   }
 
-  const ibVerified =
-    featureAccess?.ibVerified ?? (vip.ibVerified !== false && Boolean(vip.currentTier));
+  const ibVerified = Boolean(featureAccess?.ibVerified ?? vip.ibVerified);
   const isVipSuperAdmin = Boolean(featureAccess?.isVipSuperAdmin || vip.isVipSuperAdmin);
-  const hasVipAccess = ibVerified || isVipSuperAdmin || Boolean(vip.vipAccess);
+  const hasVipAccess = Boolean(
+    featureAccess?.hasActiveMembership ?? vip.hasActiveMembership ?? (isVipSuperAdmin || Boolean(vip.currentTier))
+  );
+  const brokerConnected = Boolean(featureAccess?.brokerConnected ?? vip.brokerConnected ?? ibVerified);
+  const membershipStatus =
+    featureAccess?.membershipStatus ?? vip.membershipStatus ?? (hasVipAccess ? 'active' : 'inactive');
   const current = hasVipAccess ? vip.effectiveTier || vip.currentTier : null;
   const tiers: VipTierRecord[] = vip.allTiers || [];
   const features = vip.features || current?.featuresJson || {};
@@ -274,7 +286,7 @@ export function VipClubView({
       if (gate && onOpenUpgradeModal) {
         onOpenUpgradeModal(gate);
       } else {
-        onNavigate('onboarding');
+        onNavigate('vip');
       }
       return;
     }
@@ -289,36 +301,134 @@ export function VipClubView({
 
   return (
     <div className="space-y-5">
+      {/* Separated Status Strip: Membership, Broker, IB */}
+      <div className="rounded-2xl jfx-glass border border-slate-800 p-3.5 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+        <div className="flex flex-wrap items-center gap-2">
+          <span
+            className={`px-2.5 py-1 rounded-lg border font-bold ${
+              membershipStatus === 'active'
+                ? 'bg-[#10B981]/15 border-[#10B981]/40 text-[#6EE7B7]'
+                : membershipStatus === 'expired'
+                ? 'bg-amber-500/15 border-amber-400/40 text-amber-300'
+                : 'bg-[#111827] border-slate-700 text-[#CBD5E1]'
+            }`}
+          >
+            Membership:{' '}
+            {membershipStatus === 'active'
+              ? lang === 'id'
+                ? `Aktif (${current?.name || 'VIP'})`
+                : `Active (${current?.name || 'VIP'})`
+              : membershipStatus === 'expired'
+              ? lang === 'id'
+                ? 'Kedaluwarsa'
+                : 'Expired'
+              : lang === 'id'
+              ? 'Belum Aktif'
+              : 'Inactive'}
+          </span>
+          <span
+            className={`px-2.5 py-1 rounded-lg border font-semibold ${
+              brokerConnected
+                ? 'bg-sky-500/15 border-sky-400/40 text-sky-300'
+                : 'bg-[#111827] border-slate-700 text-[#94A3B8]'
+            }`}
+          >
+            Broker:{' '}
+            {brokerConnected
+              ? lang === 'id'
+                ? 'Terhubung'
+                : 'Connected'
+              : lang === 'id'
+              ? 'Belum Terhubung'
+              : 'Not Connected'}
+          </span>
+          <span
+            className={`px-2.5 py-1 rounded-lg border font-semibold ${
+              ibVerified
+                ? 'bg-[#D4AF37]/15 border-[#D4AF37]/40 text-[#F3D97E]'
+                : 'bg-[#111827] border-slate-700 text-[#94A3B8]'
+            }`}
+          >
+            IB:{' '}
+            {ibVerified
+              ? lang === 'id'
+                ? 'Terverifikasi'
+                : 'Verified'
+              : lang === 'id'
+              ? 'Belum Terverifikasi'
+              : 'Unverified'}
+          </span>
+        </div>
+        {!brokerConnected && (
+          <button
+            type="button"
+            onClick={() => {
+              hapticTap();
+              onNavigate('onboarding');
+            }}
+            className="text-[#D4AF37] font-semibold hover:underline"
+          >
+            {lang === 'id' ? 'Hubungkan Broker (Opsional) →' : 'Connect Broker (Optional) →'}
+          </button>
+        )}
+      </div>
+
       {/* Membership Activation Callout */}
       {!hasVipAccess && (
         <div className="jfx-glass-gold rounded-2xl p-5 border border-[#D4AF37]/40 space-y-3">
           <div className="flex items-start gap-3">
             <div className="w-10 h-10 rounded-xl bg-[#D4AF37]/12 border border-[#D4AF37]/30 flex items-center justify-center shrink-0">
-              <Lock className="w-4 h-4 text-[#B89B5E]" />
+              <Crown className="w-4 h-4 text-[#F3D97E]" />
             </div>
             <div>
               <div className="text-[10px] font-bold uppercase tracking-widest text-[#C9A84C]">
-                {lang === 'id' ? 'AKTIVASI MEMBERSHIP' : 'MEMBERSHIP ACTIVATION'}
+                {membershipStatus === 'expired'
+                  ? lang === 'id'
+                    ? 'PERPANJANG MEMBERSHIP'
+                    : 'RENEW MEMBERSHIP'
+                  : lang === 'id'
+                  ? 'BELI MEMBERSHIP VIP'
+                  : 'BUY VIP MEMBERSHIP'}
               </div>
               <h2 className="font-display font-bold text-base text-[#F8FAFC] mt-0.5">
-                Aktifkan Keanggotaan Juragan FX
+                {membershipStatus === 'expired'
+                  ? lang === 'id'
+                    ? 'Membership VIP Anda Kedaluwarsa'
+                    : 'Your VIP Membership Expired'
+                  : lang === 'id'
+                  ? 'Aktifkan Membership VIP via QRIS Tanpa Broker'
+                  : 'Activate VIP Membership via QRIS Without Broker'}
               </h2>
               <p className="text-xs text-[#CBD5E1] mt-1 leading-relaxed">
                 {lang === 'id'
-                  ? 'Hubungkan akun trading untuk mengaktifkan keanggotaan Anda, membuka tier Bronze, dan naik hingga Diamond.'
-                  : 'Link a trading account to activate your membership, start at Bronze, and progress to Diamond.'}
+                  ? 'Anda dapat membeli tier Bronze hingga Diamond via QRIS dan langsung menikmati sinyal VIP, AI Outlook, Misi, Reward Store, dan VIP Community tanpa menghubungkan akun broker terlebih dahulu.'
+                  : 'Purchase Bronze through Diamond via QRIS to immediately unlock VIP signals, AI Outlook, Missions, Reward Store, and VIP Community without linking a broker account first.'}
               </p>
             </div>
           </div>
-          <button
-            onClick={() => {
-              hapticTap();
-              onNavigate('onboarding');
-            }}
-            className="w-full h-11 rounded-xl bg-gradient-to-r from-[#D4AF37] to-[#B6891B] text-[#070B12] font-bold text-xs"
-          >
-            {lang === 'id' ? 'Hubungkan Broker' : 'Connect Broker'}
-          </button>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                hapticTap();
+                setUpgradeMethod('qris');
+              }}
+              className="flex-1 min-w-[180px] h-11 rounded-xl bg-gradient-to-r from-[#D4AF37] to-[#B6891B] text-[#070B12] font-bold text-xs flex items-center justify-center gap-1.5"
+            >
+              <QrCode className="w-4 h-4" />
+              <span>{lang === 'id' ? 'Pilih Tier & Bayar QRIS' : 'Choose Tier & Pay QRIS'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                hapticTap();
+                onNavigate('onboarding');
+              }}
+              className="h-11 px-4 rounded-xl bg-[#080D15]/80 border border-slate-700 text-xs font-semibold text-[#F8FAFC]"
+            >
+              {lang === 'id' ? 'Atau Hubungkan Broker' : 'Or Connect Broker'}
+            </button>
+          </div>
         </div>
       )}
 
@@ -336,14 +446,22 @@ export function VipClubView({
         />
       )}
 
-      {/* Dual-Method VIP Upgrade Panel (Volume Lot vs Admin-Managed QRIS) */}
-      {hasVipAccess && !isDiamond && (
+      {/* Dual-Method VIP Purchase / Upgrade Panel (QRIS Direct Purchase or Verified Volume Lot) */}
+      {!isDiamond && (
         <div className="rounded-2xl jfx-glass p-4 space-y-4 border border-[#D4AF37]/25">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h3 className="text-sm font-bold text-[#F8FAFC] flex items-center gap-1.5">
                 <ArrowUpRight className="w-4 h-4 text-[#D4AF37]" />
-                <span>{lang === 'id' ? 'Upgrade Level VIP (2 Metode)' : 'Upgrade VIP Tier (2 Methods)'}</span>
+                <span>
+                  {hasVipAccess
+                    ? lang === 'id'
+                      ? 'Upgrade Level VIP (2 Metode)'
+                      : 'Upgrade VIP Tier (2 Methods)'
+                    : lang === 'id'
+                    ? 'Beli / Aktivasi Membership VIP'
+                    : 'Buy / Activate VIP Membership'}
+                </span>
               </h3>
               <p className="text-[11px] text-[#94A3B8]">
                 {lang === 'id'

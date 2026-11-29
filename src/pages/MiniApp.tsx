@@ -21,7 +21,7 @@ import { PublicAiChatbot } from '../components/landing/PublicAiChatbot.tsx';
 import { BrokersTab, TradingAccountsView } from '../components/miniapp/BrokersAndAccounts.tsx';
 import { BadgesView, VipCommunityView } from '../components/miniapp/CommunityAndBadgesView.tsx';
 import { HomeTab, VIEW_GATE_MAP } from '../components/miniapp/HomeTab.tsx';
-import { getIbStatusBadge, IbOnboardingView } from '../components/miniapp/IbOnboardingView.tsx';
+import { IbOnboardingView } from '../components/miniapp/IbOnboardingView.tsx';
 import { RiskGuardianView, SmartJournalView } from '../components/miniapp/JournalAndRiskView.tsx';
 import { LockedFeatureView, UpgradeMembershipModal } from '../components/miniapp/MembershipGateUi.tsx';
 import { RewardsCenterView } from '../components/miniapp/RewardsCenterView.tsx';
@@ -46,6 +46,7 @@ import {
 } from '../components/miniapp/VipClubView.tsx';
 import { ReferralTab, WalletTab } from '../components/miniapp/WalletAndReferral.tsx';
 import { apiRequest, getUserSessionToken, setUserSessionToken } from '../lib/api.ts';
+import { isBrokerRequiredGate } from '../lib/featureGates.ts';
 import { DICTIONARY, DisplayCurrency, Lang } from '../lib/i18n.ts';
 import {
   bindTelegramLayoutListeners,
@@ -61,6 +62,7 @@ import {
 const PRIMARY_TABS: MiniAppView[] = ['home', 'brokers', 'rewards', 'wallet', 'profile'];
 const UNVERIFIED_ALLOWED_VIEWS = new Set<MiniAppView>([
   'home',
+  'vip',
   'onboarding',
   'brokers',
   'accounts',
@@ -164,26 +166,32 @@ export function MiniApp({ onExitToLanding }: { onExitToLanding: () => void }) {
       return { allowed: true };
     }
 
+    if (target === 'wallet' && featureAccess?.hasEarnedBalance) {
+      return { allowed: true };
+    }
+
+    if (UNVERIFIED_ALLOWED_VIEWS.has(target)) {
+      return { allowed: true };
+    }
+
+    if (gate) {
+      if (!gate.allowed) {
+        return {
+          allowed: false,
+          gate,
+          redirectTo: isBrokerRequiredGate(gate.key) || gate.reason === 'ib_unverified' ? 'onboarding' : 'vip',
+        };
+      }
+      return { allowed: true };
+    }
+
     if (!ibVerified) {
-      if (target === 'wallet' && featureAccess?.hasEarnedBalance) {
-        return { allowed: true };
-      }
-      if (UNVERIFIED_ALLOWED_VIEWS.has(target)) {
-        return { allowed: true };
-      }
       return {
         allowed: false,
-        gate,
         redirectTo: 'onboarding',
       };
     }
 
-    if (gate && !gate.allowed) {
-      if (target === 'wallet' && featureAccess?.hasEarnedBalance) {
-        return { allowed: true };
-      }
-      return { allowed: false, gate };
-    }
     return { allowed: true };
   }, []);
 
@@ -194,10 +202,7 @@ export function MiniApp({ onExitToLanding }: { onExitToLanding: () => void }) {
       if (!check.allowed) {
         if (check.gate) {
           setUpgradeModalGate(check.gate);
-        }
-        if (check.redirectTo && !check.gate) {
-          setView(check.redirectTo);
-        } else if (check.redirectTo && target !== 'home') {
+        } else if (check.redirectTo) {
           setView(check.redirectTo);
         }
         return;
@@ -525,19 +530,23 @@ export function MiniApp({ onExitToLanding }: { onExitToLanding: () => void }) {
   const featureAccess = dashboard.featureAccess;
   const ibVerified = featureAccess ? featureAccess.ibVerified : dashboard.user.ibVerified !== false;
   const isVipSuperAdmin = Boolean(featureAccess?.isVipSuperAdmin || dashboard.user.isVipSuperAdmin);
-  const hasVipAccess = ibVerified || isVipSuperAdmin;
+  const hasMembershipAccess = Boolean(
+    featureAccess?.hasActiveMembership || (featureAccess?.currentRank ?? 0) > 0 || isVipSuperAdmin
+  );
+  const hasBrokerAccess = ibVerified || isVipSuperAdmin;
+  const membershipStatus = featureAccess?.membershipStatus || (hasMembershipAccess ? 'active' : 'inactive');
   const isSecondary = !PRIMARY_TABS.includes(view);
-  const claimableCount = hasVipAccess ? dashboard.rewardPoints?.claimableCount || 0 : 0;
+  const claimableCount = hasMembershipAccess ? dashboard.rewardPoints?.claimableCount || 0 : 0;
 
   const navItems: Array<{ id: MiniAppView; label: string; icon: React.ReactNode; badge?: number; locked?: boolean }> = [
     { id: 'home', label: t.navHome, icon: <Home className="w-5 h-5" /> },
     { id: 'brokers', label: t.navBrokers, icon: <Briefcase className="w-5 h-5" /> },
-    { id: 'rewards', label: t.navRewards, icon: <Gift className="w-5 h-5" />, badge: claimableCount, locked: !hasVipAccess },
+    { id: 'rewards', label: t.navRewards, icon: <Gift className="w-5 h-5" />, badge: claimableCount, locked: !hasMembershipAccess },
     {
       id: 'wallet',
       label: t.navWallet,
       icon: <Wallet className="w-5 h-5" />,
-      locked: !hasVipAccess && !featureAccess?.hasEarnedBalance,
+      locked: !hasBrokerAccess && !featureAccess?.hasEarnedBalance,
     },
     { id: 'profile', label: t.navProfile, icon: <User className="w-5 h-5" /> },
   ];
@@ -591,9 +600,15 @@ export function MiniApp({ onExitToLanding }: { onExitToLanding: () => void }) {
 
   const headerStatusLabel = isVipSuperAdmin
     ? 'Diamond VIP'
-    : ibVerified
+    : hasMembershipAccess
     ? dashboard.user.membershipTier
-    : getIbStatusBadge(dashboard.user.ibStatus || 'unverified', lang).label;
+    : membershipStatus === 'expired'
+    ? lang === 'id'
+      ? 'VIP Kedaluwarsa'
+      : 'VIP Expired'
+    : lang === 'id'
+    ? 'Beli VIP'
+    : 'Buy VIP';
 
   return (
     <div className="min-h-tg-stable flex flex-col text-[#F8FAFC]">
@@ -624,14 +639,14 @@ export function MiniApp({ onExitToLanding }: { onExitToLanding: () => void }) {
 
           <div className="flex items-center gap-1.5 sm:gap-2 text-xs shrink-0">
             <button
-              onClick={() => navigateToView(hasVipAccess ? 'vip' : 'onboarding')}
+              onClick={() => navigateToView('vip')}
               className={`px-2.5 py-1 rounded-lg border font-semibold inline-flex items-center gap-1 whitespace-nowrap shrink-0 ${
-                hasVipAccess
+                hasMembershipAccess
                   ? 'bg-[#D4AF37]/15 border-[#D4AF37]/40 text-[#F3D97E]'
                   : 'bg-[#111827]/90 border-[#D4AF37]/25 text-[#CBD5E1]'
               }`}
             >
-              {hasVipAccess ? (
+              {hasMembershipAccess ? (
                 <Crown className="w-3 h-3 text-[#D4AF37]" />
               ) : (
                 <Lock className="w-3 h-3 text-[#B89B5E]" />
@@ -738,6 +753,9 @@ export function MiniApp({ onExitToLanding }: { onExitToLanding: () => void }) {
             <RewardsCenterView
               lang={lang}
               referralCode={dashboard.user.referralCode}
+              membershipTierName={dashboard.user.membershipTier}
+              membershipStatus={featureAccess?.membershipStatus}
+              brokerConnected={featureAccess?.brokerConnected}
               onNavigate={navigateToView}
               onUpdated={loadDashboard}
             />

@@ -1635,9 +1635,31 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
       expect(dashUnverified.featureAccess.ibVerified).toBe(false);
       expect(dashUnverified.latestSignals).toEqual([]);
 
-      // All protected member endpoints MUST return HTTP 403 IB_VERIFICATION_REQUIRED
-      const lockedEndpoints = [
-        '/api/wallet',
+      // /api/vip must be accessible (200) so users can browse tiers & buy VIP via QRIS without broker/IB
+      const vipInitRes = await fetch(`${baseUrl}/api/vip`, {
+        headers: { Authorization: `Bearer ${authA.token}` },
+      });
+      expect(vipInitRes.status).toBe(200);
+      const vipInitJson = (await vipInitRes.json()) as {
+        membershipStatus?: string;
+        brokerConnected?: boolean;
+      };
+      expect(vipInitJson.membershipStatus).toBe('inactive');
+      expect(vipInitJson.brokerConnected).toBe(false);
+
+      // Broker/financial endpoints MUST return HTTP 403 IB_VERIFICATION_REQUIRED
+      const brokerLockedEndpoints = ['/api/wallet', '/api/referrals', '/api/withdrawals'];
+      for (const ep of brokerLockedEndpoints) {
+        const res = await fetch(`${baseUrl}${ep}`, {
+          headers: { Authorization: `Bearer ${authA.token}` },
+        });
+        expect(res.status).toBe(403);
+        const body = (await res.json()) as { code?: string };
+        expect(body.code).toBe('IB_VERIFICATION_REQUIRED');
+      }
+
+      // Membership-gated endpoints MUST return HTTP 403 MEMBERSHIP_REQUIRED until VIP or IB is activated
+      const membershipLockedEndpoints = [
         '/api/signals',
         '/api/scanner',
         '/api/news-analyzer',
@@ -1645,21 +1667,18 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
         '/api/journal',
         '/api/risk-guardian',
         '/api/rewards',
-        '/api/referrals',
-        '/api/vip',
         '/api/vip-chat/rooms',
         '/api/community',
         '/api/exclusive-indicators',
         '/api/concierge',
-        '/api/withdrawals',
       ];
-      for (const ep of lockedEndpoints) {
+      for (const ep of membershipLockedEndpoints) {
         const res = await fetch(`${baseUrl}${ep}`, {
           headers: { Authorization: `Bearer ${authA.token}` },
         });
         expect(res.status).toBe(403);
         const body = (await res.json()) as { code?: string };
-        expect(body.code).toBe('IB_VERIFICATION_REQUIRED');
+        expect(body.code).toBe('MEMBERSHIP_REQUIRED');
       }
 
       // Seed partner broker_clients: one under Admin IB, one outside IB
@@ -4641,6 +4660,406 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
 
     const beEventsAfter = await getRecentSignalMilestoneEvents({ limit: 30, sinceHours: 24 });
     expect(beEventsAfter.filter((e) => e.signalId === beBtc.id && e.milestoneKey === 'BE_CLOSED').length).toBe(1);
+  }, 20_000);
+
+  it('allows buying and activating VIP membership via verified QRIS without broker/IB connection, unlocks Rewards/Signals/Community, and keeps broker financial gates locked', async () => {
+    const app = createExpressApp();
+    const server = await new Promise<import('node:http').Server>((resolve) => {
+      const s = app.listen(0, '127.0.0.1', () => resolve(s));
+    });
+
+    try {
+      const addr = server.address() as { port: number };
+      const baseUrl = `http://127.0.0.1:${addr.port}`;
+      const { token: adminToken } = await createTestSuperAdminToken();
+
+      const authRes = await fetch(`${baseUrl}/api/auth/telegram`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          initData: buildSignedInitData(
+            { id: 400099, first_name: 'QrisOnlyUser', username: 'qris_only_user' },
+            process.env.TELEGRAM_BOT_TOKEN!
+          ),
+        }),
+      }).then((r) => r.json() as Promise<{ token: string; user: { id: number } }>);
+
+      // Configure QRIS merchant & enable Gold QRIS
+      const sampleStaticQris =
+        '00020101021126580013ID.CO.BRI.WWW0118936000020000001234021000000123450303UMI5204599953033605802ID5910JURAGAN FX6007JAKARTA6304ABCD';
+      await fetch(`${baseUrl}/api/admin/vip/qris-config`, {
+        method: 'PUT',
+        headers: {
+          Authorization: `Bearer ${adminToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          merchantName: 'Juragan FX VIP Desk',
+          qrisStaticString: sampleStaticQris,
+          durationDays: 30,
+        }),
+      });
+      const [goldTier] = await db.select().from(memberships).where(eq(memberships.tier, 'gold'));
+      await db
+        .update(memberships)
+        .set({ qrisEnabled: true, qrisPriceIdr: 250000 })
+        .where(eq(memberships.id, goldTier.id));
+
+      // Before purchase, /api/rewards is 403 MEMBERSHIP_REQUIRED
+      const preRewards = await fetch(`${baseUrl}/api/rewards`, {
+        headers: { Authorization: `Bearer ${authRes.token}` },
+      });
+      expect(preRewards.status).toBe(403);
+      expect(((await preRewards.json()) as { code: string }).code).toBe('MEMBERSHIP_REQUIRED');
+
+      // 1. User without broker creates QRIS Gold order
+      const ordRes = await fetch(`${baseUrl}/api/vip/qris-orders`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${authRes.token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ targetTier: 'gold' }),
+      });
+      expect(ordRes.status).toBe(201);
+      const ordJson = (await ordRes.json()) as { order: { id: number; amountIdr: number } };
+
+      // 2. User submits payment confirmation -> membership MUST STILL remain inactive until verified
+      const confRes = await fetch(`${baseUrl}/api/vip/qris-orders/${ordJson.order.id}/confirm`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${authRes.token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ payerName: 'QrisOnly', paymentReference: 'RRN-UNBROKED-1' }),
+      });
+      expect(confRes.status).toBe(200);
+      expect(
+        (await fetch(`${baseUrl}/api/rewards`, { headers: { Authorization: `Bearer ${authRes.token}` } })).status
+      ).toBe(403);
+
+      // 3. Admin verifies QRIS payment -> Gold VIP activates WITHOUT any broker/IB account
+      const verRes = await fetch(`${baseUrl}/api/admin/vip/qris-orders/${ordJson.order.id}/verify`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${adminToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ action: 'approve', verifiedAmountIdr: ordJson.order.amountIdr }),
+      });
+      expect(verRes.status).toBe(200);
+
+      // Verify separated statuses on dashboard & vip endpoints
+      const dashAfter = await fetch(`${baseUrl}/api/dashboard`, {
+        headers: { Authorization: `Bearer ${authRes.token}` },
+      }).then(
+        (r) =>
+          r.json() as Promise<{
+            featureAccess: {
+              ibVerified: boolean;
+              brokerConnected: boolean;
+              hasActiveMembership: boolean;
+              membershipStatus: string;
+            };
+          }>
+      );
+      expect(dashAfter.featureAccess.hasActiveMembership).toBe(true);
+      expect(dashAfter.featureAccess.membershipStatus).toBe('active');
+      expect(dashAfter.featureAccess.brokerConnected).toBe(false);
+      expect(dashAfter.featureAccess.ibVerified).toBe(false);
+
+      // Rewards, Daily Check-In, Non-USD Store Redeem, Signals, Community, VIP Chat all unlocked!
+      const rewardsRes = await fetch(`${baseUrl}/api/rewards`, {
+        headers: { Authorization: `Bearer ${authRes.token}` },
+      });
+      expect(rewardsRes.status).toBe(200);
+
+      const checkinRes = await fetch(`${baseUrl}/api/rewards/checkin`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${authRes.token}` },
+      });
+      expect(checkinRes.status).toBe(201);
+
+      // Give user points to test non-USD voucher vs USD wallet conversion
+      await db.update(users).set({ rewardPointsBalance: 10000 }).where(eq(users.id, authRes.user.id));
+      const allStore = await db.select().from(rewardStoreItems).where(eq(rewardStoreItems.isActive, true));
+      const nonUsdItem = allStore.find((i) => i.rewardType !== 'wallet_usd');
+      const usdItem = allStore.find((i) => i.rewardType === 'wallet_usd');
+
+      if (nonUsdItem) {
+        const redeemNonUsd = await fetch(`${baseUrl}/api/rewards/store/redeem`, {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${authRes.token}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ itemId: nonUsdItem.id }),
+        });
+        expect(redeemNonUsd.status).toBe(201);
+      }
+
+      if (usdItem) {
+        const redeemUsd = await fetch(`${baseUrl}/api/rewards/store/redeem`, {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${authRes.token}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ itemId: usdItem.id }),
+        });
+        expect(redeemUsd.status).toBe(403);
+        expect(((await redeemUsd.json()) as { code: string }).code).toBe('IB_VERIFICATION_REQUIRED');
+      }
+
+      for (const unlockedEp of ['/api/signals', '/api/vip-chat/rooms', '/api/community', '/api/vip']) {
+        const r = await fetch(`${baseUrl}${unlockedEp}`, {
+          headers: { Authorization: `Bearer ${authRes.token}` },
+        });
+        expect(r.status).toBe(200);
+      }
+
+      // Broker-only financial endpoints remain strictly 403 IB_VERIFICATION_REQUIRED
+      for (const finEp of ['/api/wallet', '/api/withdrawals', '/api/referrals']) {
+        const r = await fetch(`${baseUrl}${finEp}`, {
+          headers: { Authorization: `Bearer ${authRes.token}` },
+        });
+        expect(r.status).toBe(403);
+        expect(((await r.json()) as { code: string }).code).toBe('IB_VERIFICATION_REQUIRED');
+      }
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  }, 25_000);
+
+  it('computes Weekly P/L Pips (Monday-Sunday WIB) and Total P/L Pips from settled trades only, separating pips and points cleanly', async () => {
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    const sigUiSrc = fs.readFileSync(
+      path.join(process.cwd(), 'src/components/miniapp/SignalsIntelligenceView.tsx'),
+      'utf8'
+    );
+
+    // Clear existing signals for an isolated weekly vs total check
+    await db.delete(tradingSignals);
+
+    // Compute a safe current-week timestamp inside current Monday-Sunday WIB window
+    const now = new Date();
+    const wibMs = now.getTime() + 7 * 3600_000;
+    const wibNow = new Date(wibMs);
+    const dayIdx = (wibNow.getUTCDay() + 6) % 7; // Mon=0..Sun=6
+    const wibMondayMs = Date.UTC(wibNow.getUTCFullYear(), wibNow.getUTCMonth(), wibNow.getUTCDate() - dayIdx, 2, 0, 0) - 7 * 3600_000;
+    const thisWeekClosedAt = new Date(wibMondayMs + 3600_000); // Inside current week (Mon 03:00 WIB)
+    const prevWeekClosedAt = new Date(wibMondayMs - 3 * 24 * 3600_000); // Previous week (Fri before)
+
+    await db.insert(tradingSignals).values([
+      // 1. Previous week XAU WIN (+50.0 pips) -> included in Total P/L only, NOT Weekly P/L
+      {
+        instrument: 'XAU/USD',
+        direction: 'BUY',
+        entryRange: '2650.00 - 2650.00',
+        entryMin: '2650.00',
+        entryMax: '2650.00',
+        stopLoss: '2645.00',
+        stopLossNum: '2645.00',
+        tp1: '2655.00',
+        tp1Num: '2655.00',
+        riskReward: '1:1.0',
+        timeframe: 'M15',
+        strategyCode: 'trend_pullback',
+        confluenceScore: 84,
+        approvalStatus: 'approved',
+        status: 'tp1_reached',
+        realizedR: '1.0000',
+        minMembershipTier: 'bronze',
+        analysis: 'Prior week XAU WIN',
+        publishedAt: new Date(prevWeekClosedAt.getTime() - 1800_000),
+        closedAt: prevWeekClosedAt,
+      },
+      // 2. Current week XAU WIN (+60.0 pips)
+      {
+        instrument: 'XAU/USD',
+        direction: 'BUY',
+        entryRange: '2660.00 - 2660.00',
+        entryMin: '2660.00',
+        entryMax: '2660.00',
+        stopLoss: '2654.00',
+        stopLossNum: '2654.00',
+        tp1: '2666.00',
+        tp1Num: '2666.00',
+        riskReward: '1:1.0',
+        timeframe: 'M15',
+        strategyCode: 'trend_pullback',
+        confluenceScore: 85,
+        approvalStatus: 'approved',
+        status: 'tp1_reached',
+        realizedR: '1.0000',
+        minMembershipTier: 'bronze',
+        analysis: 'Current week XAU WIN',
+        publishedAt: new Date(thisWeekClosedAt.getTime() - 1800_000),
+        closedAt: thisWeekClosedAt,
+      },
+      // 3. Current week XAU LOSS (-25.0 pips)
+      {
+        instrument: 'XAU/USD',
+        direction: 'BUY',
+        entryRange: '2670.00 - 2670.00',
+        entryMin: '2670.00',
+        entryMax: '2670.00',
+        stopLoss: '2667.50',
+        stopLossNum: '2667.50',
+        tp1: '2675.00',
+        tp1Num: '2675.00',
+        riskReward: '1:2.0',
+        timeframe: 'M15',
+        strategyCode: 'trend_pullback',
+        confluenceScore: 82,
+        approvalStatus: 'approved',
+        status: 'sl_reached',
+        realizedR: '-1.0000',
+        minMembershipTier: 'bronze',
+        analysis: 'Current week XAU LOSS',
+        publishedAt: new Date(thisWeekClosedAt.getTime() - 1200_000),
+        closedAt: thisWeekClosedAt,
+      },
+      // 4. Current week XAU BREAK EVEN (0 pips)
+      {
+        instrument: 'XAU/USD',
+        direction: 'SELL',
+        entryRange: '2680.00 - 2680.00',
+        entryMin: '2680.00',
+        entryMax: '2680.00',
+        stopLoss: '2685.00',
+        stopLossNum: '2685.00',
+        tp1: '2675.00',
+        tp1Num: '2675.00',
+        riskReward: '1:1.0',
+        timeframe: 'M30',
+        strategyCode: 'trend_pullback',
+        confluenceScore: 80,
+        approvalStatus: 'approved',
+        status: 'break_even',
+        realizedR: '0.0000',
+        minMembershipTier: 'bronze',
+        analysis: 'Current week XAU BE',
+        publishedAt: new Date(thisWeekClosedAt.getTime() - 900_000),
+        closedAt: thisWeekClosedAt,
+      },
+      // 5. Current week XAU EXPIRED (0 pips, excluded from W/L)
+      {
+        instrument: 'XAU/USD',
+        direction: 'BUY',
+        entryRange: '2690.00 - 2690.00',
+        entryMin: '2690.00',
+        entryMax: '2690.00',
+        stopLoss: '2685.00',
+        stopLossNum: '2685.00',
+        tp1: '2695.00',
+        tp1Num: '2695.00',
+        riskReward: '1:1.0',
+        timeframe: 'M15',
+        strategyCode: 'trend_pullback',
+        confluenceScore: 79,
+        approvalStatus: 'approved',
+        status: 'expired',
+        realizedR: '0.0000',
+        minMembershipTier: 'bronze',
+        analysis: 'Current week XAU Expired',
+        publishedAt: new Date(thisWeekClosedAt.getTime() - 600_000),
+        closedAt: thisWeekClosedAt,
+      },
+      // 6. Open RUNNING XAU signal (closedAt = null) -> MUST NOT count in Weekly or Total P/L
+      {
+        instrument: 'XAU/USD',
+        direction: 'BUY',
+        entryRange: '2700.00 - 2700.00',
+        entryMin: '2700.00',
+        entryMax: '2700.00',
+        stopLoss: '2690.00',
+        stopLossNum: '2690.00',
+        tp1: '2710.00',
+        tp1Num: '2710.00',
+        riskReward: '1:1.0',
+        timeframe: 'H1',
+        strategyCode: 'trend_pullback',
+        confluenceScore: 88,
+        approvalStatus: 'approved',
+        status: 'tp1_reached',
+        realizedR: '1.0000',
+        minMembershipTier: 'bronze',
+        analysis: 'Open RUNNING signal excluded from settled P/L',
+        publishedAt: now,
+        closedAt: null,
+      },
+      // 7. Current week BTC/USD WIN (+500.0 points)
+      {
+        instrument: 'BTC/USD',
+        direction: 'BUY',
+        entryRange: '92000.00 - 92000.00',
+        entryMin: '92000.00',
+        entryMax: '92000.00',
+        stopLoss: '91500.00',
+        stopLossNum: '91500.00',
+        tp1: '92500.00',
+        tp1Num: '92500.00',
+        riskReward: '1:1.0',
+        timeframe: 'M15',
+        strategyCode: 'trend_pullback',
+        confluenceScore: 89,
+        approvalStatus: 'approved',
+        status: 'tp1_reached',
+        realizedR: '1.0000',
+        minMembershipTier: 'bronze',
+        analysis: 'Current week BTC WIN',
+        publishedAt: new Date(thisWeekClosedAt.getTime() - 300_000),
+        closedAt: thisWeekClosedAt,
+      },
+    ]);
+
+    const [xauInst] = await db
+      .select()
+      .from(marketInstruments)
+      .where(eq(marketInstruments.symbol, 'XAU/USD'));
+    const xauPip = Number(xauInst?.pipSize || 0.1);
+    const expectedWkXau = Number((3.5 / xauPip).toFixed(1));
+    const expectedTotXau = Number((8.5 / xauPip).toFixed(1));
+
+    const metrics = await getSignalPerformanceMetrics();
+
+    expect(metrics.summary.weeklyWins).toBe(2); // XAU +6.0, BTC +500
+    expect(metrics.summary.weeklyLosses).toBe(1); // XAU -2.5
+    expect(metrics.summary.weeklyBreakEvenCount).toBe(1);
+    expect(metrics.summary.wins).toBe(3); // includes prior week XAU +5.0
+    expect(metrics.summary.losses).toBe(1);
+    expect(metrics.summary.activeCount).toBe(1);
+
+    const xauRow = metrics.byPair.find((r) => r.pair === 'XAU/USD');
+    const btcRow = metrics.byPair.find((r) => r.pair === 'BTC/USD');
+    expect(xauRow).toBeTruthy();
+    expect(btcRow).toBeTruthy();
+
+    expect(xauRow!.pipUnit).toBe('pips');
+    expect(xauRow!.weeklyRealizedPips).toBeCloseTo(expectedWkXau, 1);
+    expect(xauRow!.totalRealizedPips).toBeCloseTo(expectedTotXau, 1);
+    expect(btcRow!.pipUnit).toBe('pts');
+    expect(btcRow!.weeklyRealizedPips).toBeCloseTo(500, 1);
+    expect(btcRow!.totalRealizedPips).toBeCloseTo(500, 1);
+
+    const wkPips = metrics.weeklyByUnit.find((u) => u.unit === 'pips');
+    const wkPts = metrics.weeklyByUnit.find((u) => u.unit === 'pts');
+    const totPips = metrics.totalByUnit.find((u) => u.unit === 'pips');
+    const totPts = metrics.totalByUnit.find((u) => u.unit === 'pts');
+    expect(wkPips?.value).toBeCloseTo(expectedWkXau, 1);
+    expect(wkPts?.value).toBeCloseTo(500, 1);
+    expect(totPips?.value).toBeCloseTo(expectedTotXau, 1);
+    expect(totPts?.value).toBeCloseTo(500, 1);
+
+    // Performance UI assertions
+    expect(sigUiSrc).toContain('Weekly P/L');
+    expect(sigUiSrc).toContain('Total P/L');
+    expect(sigUiSrc).toContain('Weekly Wins / Losses');
+    expect(sigUiSrc).toContain('Total Wins / Losses');
+    expect(sigUiSrc).toContain('W / L / BE');
+    expect(sigUiSrc).toContain('points');
   }, 20_000);
 
   afterAll(async () => {

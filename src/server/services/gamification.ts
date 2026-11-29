@@ -84,10 +84,16 @@ export async function assertIbVerifiedTx(tx: DbOrTx, userId: number) {
 export async function assertVipOrIbAccessTx(tx: DbOrTx, userId: number) {
   const [user] = await tx.select().from(users).where(eq(users.id, userId));
   if (!user) throw new LedgerError('User not found', 404);
-  if (await isUserVipSuperAdmin(tx, user)) {
+  const eff = await getUserEffectiveTier(tx, userId);
+  if (eff.isVipSuperAdmin || eff.rank >= 1) {
     return user;
   }
-  return assertIbVerifiedTx(tx, userId);
+  throw new LedgerError(
+    eff.membershipStatus === 'expired'
+      ? 'Membership VIP Anda telah kedaluwarsa. Perpanjang melalui QRIS atau hubungkan akun broker IB Juragan FX.'
+      : 'Membership Juragan FX belum aktif. Beli membership VIP via QRIS atau hubungkan akun broker IB untuk mengakses fitur ini.',
+    403
+  );
 }
 
 export function getWibTimeContext(now = new Date(), tzOffsetHours = 7) {
@@ -181,6 +187,7 @@ export async function syncUserVipTier(tx: DbOrTx, userId: number) {
   const metrics = await getUserTradingMetrics(tx, userId);
   const now = new Date();
   const isIbVerified = user.ibStatus === 'verified' && metrics.verifiedAccountsCount >= 1;
+  const brokerConnected = metrics.verifiedAccountsCount >= 1;
   const isVipSuperAdmin = await isUserVipSuperAdmin(tx, user);
 
   if (isVipSuperAdmin) {
@@ -192,12 +199,92 @@ export async function syncUserVipTier(tx: DbOrTx, userId: number) {
       metrics,
       activeTiers,
       ibVerified: isIbVerified,
+      brokerConnected,
+      hasActiveMembership: true,
+      membershipStatus: 'active' as const,
       isVipSuperAdmin: true,
     };
   }
 
-  // Hard IB boundary: unverified/pending/rejected/revoked users CANNOT hold any membership tier
+  // Evaluate paid / manual VIP membership independently of IB connection
+  const hasPaidManualEntry = Boolean(user.vipOverrideManual && user.membershipId);
+  const paidManualActive = Boolean(
+    hasPaidManualEntry && (!user.membershipExpiresAt || user.membershipExpiresAt > now)
+  );
+  const paidManualExpired = Boolean(
+    hasPaidManualEntry && user.membershipExpiresAt && user.membershipExpiresAt <= now
+  );
+
   if (!isIbVerified) {
+    if (paidManualActive) {
+      let paidTier = activeTiers.find((t) => t.id === user.membershipId) || activeTiers[0];
+      const activeTempVouchers = await tx
+        .select()
+        .from(rewardRedemptions)
+        .where(
+          and(
+            eq(rewardRedemptions.userId, userId),
+            eq(rewardRedemptions.rewardType, 'temporary_vip'),
+            eq(rewardRedemptions.status, 'active'),
+            gt(rewardRedemptions.expiresAt, now)
+          )
+        );
+      for (const v of activeTempVouchers) {
+        const targetRank = Math.round(Number(v.valueNumeric || 3));
+        const voucherTier = activeTiers.find((t) => t.rank === targetRank);
+        if (voucherTier && voucherTier.rank > paidTier.rank) {
+          paidTier = voucherTier;
+        }
+      }
+      await evaluateUserAchievementsTx(tx, userId, paidTier.tier);
+      return {
+        tier: paidTier,
+        upgraded: false,
+        metrics,
+        activeTiers,
+        ibVerified: false,
+        brokerConnected,
+        hasActiveMembership: true,
+        membershipStatus: 'active' as const,
+        isVipSuperAdmin: false,
+      };
+    }
+
+    if (paidManualExpired) {
+      const prevTier = activeTiers.find((t) => t.id === user.membershipId);
+      await tx
+        .update(users)
+        .set({
+          membershipId: null,
+          vipOverrideManual: false,
+          updatedAt: now,
+        })
+        .where(eq(users.id, userId));
+      if (prevTier) {
+        await tx.insert(membershipHistory).values({
+          userId,
+          previousMembershipId: prevTier.id,
+          newMembershipId: prevTier.id,
+          previousTier: prevTier.tier,
+          newTier: 'expired',
+          reason: `Masa aktif membership ${prevTier.name} telah kedaluwarsa.`,
+          source: 'qris_expired',
+          expiresAt: user.membershipExpiresAt,
+        });
+      }
+      return {
+        tier: null,
+        upgraded: false,
+        metrics,
+        activeTiers,
+        ibVerified: false,
+        brokerConnected,
+        hasActiveMembership: false,
+        membershipStatus: 'expired' as const,
+        isVipSuperAdmin: false,
+      };
+    }
+
     if (user.membershipId || user.vipOverrideManual) {
       await tx
         .update(users)
@@ -210,7 +297,19 @@ export async function syncUserVipTier(tx: DbOrTx, userId: number) {
         })
         .where(eq(users.id, userId));
     }
-    return { tier: null, upgraded: false, metrics, activeTiers, ibVerified: false, isVipSuperAdmin: false };
+
+    const isPreviouslyExpired = Boolean(user.membershipExpiresAt && user.membershipExpiresAt <= now);
+    return {
+      tier: null,
+      upgraded: false,
+      metrics,
+      activeTiers,
+      ibVerified: false,
+      brokerConnected,
+      hasActiveMembership: false,
+      membershipStatus: isPreviouslyExpired ? ('expired' as const) : ('inactive' as const),
+      isVipSuperAdmin: false,
+    };
   }
 
   // Evaluate highest qualified tier strictly from verified broker volume lots (Bronze unlocked on IB verification)
@@ -255,7 +354,7 @@ export async function syncUserVipTier(tx: DbOrTx, userId: number) {
     }
   }
 
-  // Check temporary VIP voucher boost from Reward Store (only for IB-verified users)
+  // Check temporary VIP voucher boost from Reward Store
   const activeTempVouchers = await tx
     .select()
     .from(rewardRedemptions)
@@ -275,14 +374,24 @@ export async function syncUserVipTier(tx: DbOrTx, userId: number) {
     }
   }
 
-  // Check manual/QRIS override or unexpired assignment (only valid when IB verified).
+  // Check manual/QRIS override or unexpired assignment.
   // Preserve manual/QRIS tier when it is >= lot-qualified tier; if verified lots surpass it, auto-upgrade via lot rules.
   let manualOverrideExpiredOrSuperseded = false;
   if (user.vipOverrideManual && user.membershipId) {
     if (!user.membershipExpiresAt || user.membershipExpiresAt > now) {
       const manualTier = activeTiers.find((t) => t.id === user.membershipId) || activeTiers[0];
       if (manualTier.rank >= qualifiedTier.rank) {
-        return { tier: manualTier, upgraded: false, metrics, activeTiers, ibVerified: true, isVipSuperAdmin: false };
+        return {
+          tier: manualTier,
+          upgraded: false,
+          metrics,
+          activeTiers,
+          ibVerified: true,
+          brokerConnected,
+          hasActiveMembership: true,
+          membershipStatus: 'active' as const,
+          isVipSuperAdmin: false,
+        };
       }
       manualOverrideExpiredOrSuperseded = true;
     } else {
@@ -346,7 +455,17 @@ export async function syncUserVipTier(tx: DbOrTx, userId: number) {
 
   await evaluateUserAchievementsTx(tx, userId, qualifiedTier.tier);
 
-  return { tier: qualifiedTier, upgraded, metrics, activeTiers, ibVerified: true, isVipSuperAdmin: false };
+  return {
+    tier: qualifiedTier,
+    upgraded,
+    metrics,
+    activeTiers,
+    ibVerified: true,
+    brokerConnected,
+    hasActiveMembership: true,
+    membershipStatus: 'active' as const,
+    isVipSuperAdmin: false,
+  };
 }
 
 export async function getUserVipSummary(tx: DbOrTx, userId: number) {
@@ -359,9 +478,15 @@ export async function getUserVipSummary(tx: DbOrTx, userId: number) {
     (await tx.select().from(memberships).where(eq(memberships.isActive, true)).orderBy(asc(memberships.rank)));
   const ibVerified = Boolean(syncRes?.ibVerified);
   const isVipSuperAdmin = Boolean(syncRes?.isVipSuperAdmin);
-  const hasVipAccess = ibVerified || isVipSuperAdmin;
-  const currentTier = hasVipAccess ? syncRes?.tier || activeTiers[0] : null;
+  const currentTier = isVipSuperAdmin
+    ? syncRes?.tier || activeTiers[activeTiers.length - 1]
+    : syncRes?.tier || null;
+  const hasVipAccess = Boolean(currentTier) || isVipSuperAdmin;
   const metrics = syncRes?.metrics || (await getUserTradingMetrics(tx, userId));
+  const brokerConnected = metrics.verifiedAccountsCount > 0;
+  const membershipStatus: 'active' | 'inactive' | 'expired' = isVipSuperAdmin || hasVipAccess
+    ? 'active'
+    : (syncRes?.membershipStatus ?? 'inactive');
 
   const nextTier = hasVipAccess
     ? activeTiers.find((t) => t.rank > (currentTier?.rank || 0)) || null
@@ -410,6 +535,9 @@ export async function getUserVipSummary(tx: DbOrTx, userId: number) {
 
   return {
     ibVerified,
+    brokerConnected,
+    hasActiveMembership: hasVipAccess,
+    membershipStatus,
     isVipSuperAdmin,
     vipAccess: hasVipAccess,
     ibStatus: freshUser?.ibStatus || user.ibStatus,
@@ -464,55 +592,11 @@ export async function getActiveCashbackBoosterPct(tx: DbOrTx, userId: number): P
 }
 
 export async function hasActiveVipSignalAccess(tx: DbOrTx, userId: number): Promise<boolean> {
-  const [user] = await tx.select().from(users).where(eq(users.id, userId));
-  if (!user) return false;
-  if (await isUserVipSuperAdmin(tx, user)) return true;
-  if (user.ibStatus !== 'verified') return false;
-
-  const verifiedAccts = await tx
-    .select()
-    .from(tradingAccounts)
-    .where(
-      and(
-        eq(tradingAccounts.userId, userId),
-        eq(tradingAccounts.status, 'verified'),
-        eq(tradingAccounts.partnerNetworkVerified, true)
-      )
-    );
-  if (verifiedAccts.length === 0) return false;
-
-  if (user.membershipId) {
-    const [tier] = await tx.select().from(memberships).where(eq(memberships.id, user.membershipId));
-    if (tier?.vipSignalsAccess) return true;
-  }
-
-  const now = new Date();
-  const activeVouchers = await tx
-    .select()
-    .from(rewardRedemptions)
-    .where(
-      and(
-        eq(rewardRedemptions.userId, userId),
-        eq(rewardRedemptions.rewardType, 'vip_signal_voucher'),
-        eq(rewardRedemptions.status, 'active'),
-        gt(rewardRedemptions.expiresAt, now)
-      )
-    );
-
-  if (activeVouchers.length > 0) return true;
-
-  const activeTempVip = await tx
-    .select()
-    .from(rewardRedemptions)
-    .where(
-      and(
-        eq(rewardRedemptions.userId, userId),
-        eq(rewardRedemptions.rewardType, 'temporary_vip'),
-        eq(rewardRedemptions.status, 'active'),
-        gt(rewardRedemptions.expiresAt, now)
-      )
-    );
-  return activeTempVip.some((v) => Number(v.valueNumeric) >= 3);
+  const eff = await getUserEffectiveTier(tx, userId);
+  if (eff.isVipSuperAdmin) return true;
+  if (eff.rank === 0) return false;
+  if (eff.membership?.vipSignalsAccess || eff.features.premiumSignals) return true;
+  return false;
 }
 
 export async function getUserEffectiveTier(tx: DbOrTx, userId: number) {
@@ -520,6 +604,9 @@ export async function getUserEffectiveTier(tx: DbOrTx, userId: number) {
   if (!user) {
     return {
       ibVerified: false,
+      brokerConnected: false,
+      hasActiveMembership: false,
+      membershipStatus: 'inactive' as 'active' | 'inactive' | 'expired',
       isVipSuperAdmin: false,
       ibStatus: 'unverified',
       tier: 'unverified',
@@ -541,7 +628,8 @@ export async function getUserEffectiveTier(tx: DbOrTx, userId: number) {
       )
     );
 
-  const realIbVerified = user.ibStatus === 'verified' && verifiedAccts.length > 0;
+  const brokerConnected = verifiedAccts.length > 0;
+  const realIbVerified = user.ibStatus === 'verified' && brokerConnected;
   const isVipSuperAdmin = await isUserVipSuperAdmin(tx, user);
 
   if (isVipSuperAdmin) {
@@ -549,6 +637,9 @@ export async function getUserEffectiveTier(tx: DbOrTx, userId: number) {
     const diamondTier = allTiers.find((t) => t.tier === 'diamond') || allTiers[allTiers.length - 1] || null;
     return {
       ibVerified: realIbVerified,
+      brokerConnected,
+      hasActiveMembership: true,
+      membershipStatus: 'active' as const,
       isVipSuperAdmin: true,
       ibStatus: user.ibStatus || 'unverified',
       tier: diamondTier?.tier || 'diamond',
@@ -559,9 +650,21 @@ export async function getUserEffectiveTier(tx: DbOrTx, userId: number) {
     };
   }
 
-  if (!realIbVerified) {
+  const now = new Date();
+  const hasUnexpiredPaidMembership = Boolean(
+    user.vipOverrideManual &&
+      user.membershipId &&
+      (!user.membershipExpiresAt || user.membershipExpiresAt > now)
+  );
+
+  if (!realIbVerified && !hasUnexpiredPaidMembership) {
+    const membershipStatus =
+      user.membershipExpiresAt && user.membershipExpiresAt <= now ? ('expired' as const) : ('inactive' as const);
     return {
       ibVerified: false,
+      brokerConnected,
+      hasActiveMembership: false,
+      membershipStatus,
       isVipSuperAdmin: false,
       ibStatus: user.ibStatus || 'unverified',
       tier: 'unverified',
@@ -573,9 +676,28 @@ export async function getUserEffectiveTier(tx: DbOrTx, userId: number) {
   }
 
   const allTiers = await tx.select().from(memberships).where(eq(memberships.isActive, true)).orderBy(asc(memberships.rank));
-  let matched = (user.membershipId ? allTiers.find((t) => t.id === user.membershipId) : undefined) || allTiers[0];
+  let matched =
+    (user.membershipId ? allTiers.find((t) => t.id === user.membershipId) : undefined) ||
+    (realIbVerified ? allTiers[0] : undefined);
 
-  const now = new Date();
+  if (!matched) {
+    const membershipStatus =
+      user.membershipExpiresAt && user.membershipExpiresAt <= now ? ('expired' as const) : ('inactive' as const);
+    return {
+      ibVerified: realIbVerified,
+      brokerConnected,
+      hasActiveMembership: false,
+      membershipStatus,
+      isVipSuperAdmin: false,
+      ibStatus: user.ibStatus || 'unverified',
+      tier: 'unverified',
+      rank: 0,
+      membership: null,
+      aiDailyQuota: 0,
+      features: {} as Record<string, boolean>,
+    };
+  }
+
   const activeTempVouchers = await tx
     .select()
     .from(rewardRedemptions)
@@ -596,8 +718,23 @@ export async function getUserEffectiveTier(tx: DbOrTx, userId: number) {
   }
 
   const features = { ...((matched?.featuresJson || {}) as Record<string, boolean>) };
-  if (await hasActiveVipSignalAccess(tx, userId)) {
+  if (matched?.vipSignalsAccess) {
     features.premiumSignals = true;
+  } else {
+    const activeVipVouchers = await tx
+      .select()
+      .from(rewardRedemptions)
+      .where(
+        and(
+          eq(rewardRedemptions.userId, userId),
+          eq(rewardRedemptions.rewardType, 'vip_signal_voucher'),
+          eq(rewardRedemptions.status, 'active'),
+          gt(rewardRedemptions.expiresAt, now)
+        )
+      );
+    if (activeVipVouchers.length > 0) {
+      features.premiumSignals = true;
+    }
   }
 
   const journalVouchers = await tx
@@ -616,9 +753,12 @@ export async function getUserEffectiveTier(tx: DbOrTx, userId: number) {
   }
 
   return {
-    ibVerified: true,
+    ibVerified: realIbVerified,
+    brokerConnected,
+    hasActiveMembership: true,
+    membershipStatus: 'active' as const,
     isVipSuperAdmin: false,
-    ibStatus: 'verified',
+    ibStatus: user.ibStatus || 'unverified',
     tier: matched?.tier || 'bronze',
     rank: matched?.rank || 1,
     membership: matched || null,
@@ -775,7 +915,12 @@ export async function evaluateUserAchievementsTx(tx: DbOrTx, userId: number, cur
   if (!u) return [];
   const isVipSuperAdmin = await isUserVipSuperAdmin(tx, u);
   const metrics = await getUserTradingMetrics(tx, userId);
-  if (!isVipSuperAdmin && (u.ibStatus !== 'verified' || metrics.verifiedAccountsCount === 0)) return [];
+  const hasPaidMembership = Boolean(
+    u.vipOverrideManual && u.membershipId && (!u.membershipExpiresAt || u.membershipExpiresAt > new Date())
+  );
+  if (!isVipSuperAdmin && !hasPaidMembership && (u.ibStatus !== 'verified' || metrics.verifiedAccountsCount === 0)) {
+    return [];
+  }
 
   const activeAch = await tx
     .select()
@@ -1648,14 +1793,15 @@ export async function runMembershipAndRewardLifecycle(): Promise<{
   const expiringUsers = await db
     .select()
     .from(users)
-    .where(and(gt(users.id, 0), sql`${users.membershipExpiresAt} IS NOT NULL AND ${users.membershipExpiresAt} <= ${now}`));
+    .where(
+      and(
+        gt(users.id, 0),
+        sql`${users.membershipExpiresAt} IS NOT NULL AND ${users.membershipExpiresAt} <= ${now} AND (${users.membershipId} IS NOT NULL OR ${users.vipOverrideManual} = true)`
+      )
+    );
 
   for (const u of expiringUsers) {
     await db.transaction(async (tx) => {
-      await tx
-        .update(users)
-        .set({ vipOverrideManual: false, membershipExpiresAt: null, updatedAt: now })
-        .where(eq(users.id, u.id));
       await syncUserVipTier(tx, u.id);
       expiredOverrides++;
     });
@@ -1690,7 +1836,8 @@ export async function runMembershipAndRewardLifecycle(): Promise<{
   const tierMap = new Map(allTiers.map((t) => [t.id, t]));
 
   for (const u of allUsers) {
-    if (u.ibStatus !== 'verified' || !u.membershipId) continue;
+    if (!u.membershipId) continue;
+    if (u.membershipExpiresAt && u.membershipExpiresAt <= now) continue;
     const created = new Date(u.createdAt);
     const createdMmDd = `${String(created.getUTCMonth() + 1).padStart(2, '0')}-${String(created.getUTCDate()).padStart(2, '0')}`;
     const tier = u.membershipId ? tierMap.get(u.membershipId) : undefined;

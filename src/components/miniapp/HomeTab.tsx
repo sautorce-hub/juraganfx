@@ -25,7 +25,6 @@ import {
   MessageSquare,
   Radar,
   ShieldAlert,
-  ShieldCheck,
   Sparkles,
   TrendingUp,
   Trophy,
@@ -38,7 +37,7 @@ import { DICTIONARY, DisplayCurrency, formatMoney, Lang } from '../../lib/i18n.t
 import { getVipTierRebateRule } from '../../lib/rebateCatalog.ts';
 import { hapticTap } from '../../lib/telegram.ts';
 import { BrokerLogo } from '../BrandAssets.tsx';
-import { formatIbStatusReason, getIbStatusBadge } from './IbOnboardingView.tsx';
+import { getIbStatusBadge } from './IbOnboardingView.tsx';
 import { FeatureLockBadge } from './MembershipGateUi.tsx';
 import { DashboardPayload, FeatureGateStatusDto, MiniAppView } from './types.ts';
 import { getVipBadgeStyle, getVipCardClass } from './VipClubView.tsx';
@@ -87,11 +86,16 @@ export function HomeTab({
   const { user, wallet, stats, vip, rewardPoints, featureAccess } = data;
   const ibVerified = featureAccess ? featureAccess.ibVerified : user.ibVerified !== false;
   const isVipSuperAdmin = Boolean(featureAccess?.isVipSuperAdmin || user.isVipSuperAdmin);
-  const hasVipAccess = ibVerified || isVipSuperAdmin;
+  const hasMembershipAccess = Boolean(
+    featureAccess?.hasActiveMembership || (featureAccess?.currentRank ?? 0) > 0 || isVipSuperAdmin
+  );
+  const hasBrokerAccess = ibVerified || isVipSuperAdmin;
+  const brokerConnected = Boolean(featureAccess?.brokerConnected ?? ibVerified);
+  const membershipStatus = featureAccess?.membershipStatus || (hasMembershipAccess ? 'active' : 'inactive');
   const ibStatus = featureAccess?.ibStatus || user.ibStatus || (ibVerified ? 'verified' : 'unverified');
   const ibBadge = getIbStatusBadge(ibStatus, lang);
-  const currentTier = hasVipAccess ? vip?.currentTier : null;
-  const claimableCount = hasVipAccess ? rewardPoints?.claimableCount || 0 : 0;
+  const currentTier = hasMembershipAccess ? vip?.currentTier : null;
+  const claimableCount = hasMembershipAccess ? rewardPoints?.claimableCount || 0 : 0;
   const activeRebatePct = currentTier
     ? getVipTierRebateRule(data.rebateConfig, currentTier.tier).baseRebatePct
     : 0;
@@ -131,7 +135,7 @@ export function HomeTab({
         if (onOpenUpgradeModal) {
           onOpenUpgradeModal(gate);
         } else {
-          onNavigate(ibVerified ? 'vip' : 'onboarding');
+          onNavigate(gate.reason === 'ib_unverified' ? 'onboarding' : 'vip');
         }
         return;
       }
@@ -158,24 +162,31 @@ export function HomeTab({
           )}
           <div className="min-w-0">
             <div className="text-xs text-[#94A3B8]">{t.welcome}</div>
-            <div className="text-base font-bold text-[#F8FAFC] truncate flex items-center gap-1.5">
+            <div className="text-base font-bold text-[#F8FAFC] truncate flex items-center gap-1.5 flex-wrap">
               <span className="truncate">
                 {user.firstName} {user.lastName || ''}
               </span>
-              {hasVipAccess ? (
-                <span
+              {hasMembershipAccess ? (
+                <button
+                  onClick={() => onNavigate('vip')}
                   className={`px-2 py-0.5 rounded-full text-[10px] font-bold border shrink-0 ${getVipBadgeStyle(
                     currentTier?.tier || (isVipSuperAdmin ? 'diamond' : undefined)
                   )}`}
                 >
-                  {isVipSuperAdmin ? 'SUPER ADMIN · DIAMOND' : user.membershipTier}
-                </span>
+                  {isVipSuperAdmin ? 'SUPER ADMIN · DIAMOND' : `${user.membershipTier} · Aktif`}
+                </button>
               ) : (
                 <button
-                  onClick={() => onNavigate('onboarding')}
-                  className={`px-2 py-0.5 rounded-full text-[10px] font-bold border shrink-0 ${ibBadge.cls}`}
+                  onClick={() => onNavigate('vip')}
+                  className="px-2 py-0.5 rounded-full text-[10px] font-bold border bg-[#111827] border-[#D4AF37]/30 text-[#CBD5E1] shrink-0"
                 >
-                  {ibBadge.label}
+                  {membershipStatus === 'expired'
+                    ? lang === 'id'
+                      ? 'Membership Kedaluwarsa'
+                      : 'Membership Expired'
+                    : lang === 'id'
+                    ? 'Membership: Belum Aktif'
+                    : 'Membership: Inactive'}
                 </button>
               )}
             </div>
@@ -211,24 +222,55 @@ export function HomeTab({
         </div>
       </div>
 
-      {/* Unverified / Pending / Rejected / Revoked Membership Activation Callout */}
-      {!hasVipAccess && (
+      {/* Unverified / Inactive / Expired Membership Activation Callout */}
+      {!hasMembershipAccess && (
         <div className="rounded-2xl jfx-glass-gold border border-[#D4AF37]/40 p-4 space-y-3">
           <div className="flex items-start justify-between gap-3">
-            <div className="space-y-1">
-              <div className="flex items-center gap-2">
+            <div className="space-y-1.5">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="px-2 py-0.5 rounded-md border border-[#D4AF37]/35 bg-[#080D15]/70 text-[10px] font-semibold text-[#F3D97E]">
+                  Membership:{' '}
+                  {membershipStatus === 'expired'
+                    ? lang === 'id'
+                      ? 'Kedaluwarsa'
+                      : 'Expired'
+                    : lang === 'id'
+                    ? 'Belum Aktif'
+                    : 'Inactive'}
+                </span>
+                <span
+                  className={`px-2 py-0.5 rounded-md border text-[10px] font-semibold ${
+                    brokerConnected
+                      ? 'bg-sky-500/15 border-sky-400/40 text-sky-300'
+                      : 'bg-[#080D15]/70 border-slate-700 text-[#94A3B8]'
+                  }`}
+                >
+                  Broker:{' '}
+                  {brokerConnected
+                    ? lang === 'id'
+                      ? 'Terhubung'
+                      : 'Connected'
+                    : lang === 'id'
+                    ? 'Belum Terhubung'
+                    : 'Not Connected'}
+                </span>
                 <span className={`px-2 py-0.5 rounded-md border text-[10px] font-semibold ${ibBadge.cls}`}>
                   {ibBadge.label}
                 </span>
-                <span className="text-[10px] font-bold uppercase tracking-wider text-[#C9A84C]">
-                  {lang === 'id' ? 'AKTIVASI MEMBERSHIP' : 'MEMBERSHIP ACTIVATION'}
-                </span>
               </div>
               <h2 className="font-display text-base font-bold text-[#F8FAFC]">
-                Aktifkan Keanggotaan Juragan FX
+                {membershipStatus === 'expired'
+                  ? lang === 'id'
+                    ? 'Perpanjang Membership VIP Juragan FX'
+                    : 'Renew Juragan FX VIP Membership'
+                  : lang === 'id'
+                  ? 'Aktifkan Membership VIP Juragan FX'
+                  : 'Activate Juragan FX VIP Membership'}
               </h2>
               <p className="text-xs text-[#CBD5E1] leading-relaxed">
-                {formatIbStatusReason(featureAccess?.ibStatusReason, lang)}
+                {lang === 'id'
+                  ? 'Beli membership VIP langsung via QRIS untuk membuka Sinyal VIP, AI Outlook, Misi & Reward Store tanpa wajib menghubungkan broker. Hubungkan broker tetap opsional untuk cashback & rebate lot.'
+                  : 'Buy VIP membership directly via QRIS to unlock VIP Signals, AI Outlook, Missions & Reward Store without connecting a broker. Broker linking remains optional for cashback & rebates.'}
               </p>
             </div>
           </div>
@@ -237,21 +279,21 @@ export function HomeTab({
             <button
               onClick={() => {
                 hapticTap('medium');
-                onNavigate('onboarding');
+                onNavigate('vip');
               }}
               className="flex-1 min-w-[160px] h-10 px-4 rounded-xl bg-gradient-to-r from-[#D4AF37] to-[#B6891B] text-[#070B12] text-xs font-extrabold flex items-center justify-center gap-1.5"
             >
-              <ShieldCheck className="w-4 h-4" />
-              <span>{lang === 'id' ? 'Aktifkan Keanggotaan' : 'Activate Membership'}</span>
+              <Crown className="w-4 h-4" />
+              <span>{lang === 'id' ? 'Beli Membership VIP' : 'Buy VIP Membership'}</span>
             </button>
             <button
               onClick={() => {
                 hapticTap();
-                onNavigate('brokers');
+                onNavigate('onboarding');
               }}
               className="h-10 px-3.5 rounded-xl bg-[#080D15]/80 border border-slate-700 text-xs font-semibold text-[#F8FAFC]"
             >
-              {lang === 'id' ? 'Hubungkan Broker' : 'Connect Broker'}
+              {lang === 'id' ? 'Hubungkan Broker (Opsional)' : 'Connect Broker (Optional)'}
             </button>
           </div>
         </div>
@@ -300,7 +342,7 @@ export function HomeTab({
             onClick={() => handleQuickItemClick('wallet')}
             className="h-11 rounded-xl bg-gradient-to-r from-[#C89F28] via-[#E5C76B] to-[#D4AF37] text-[#080D15] text-xs font-extrabold flex items-center justify-center gap-2 shadow-lg shadow-[#D4AF37]/20 jfx-shimmer"
           >
-            {hasVipAccess || featureAccess?.hasEarnedBalance ? (
+            {hasBrokerAccess || featureAccess?.hasEarnedBalance ? (
               <ArrowDownToLine className="w-4 h-4" />
             ) : (
               <Lock className="w-4 h-4" />
@@ -311,7 +353,7 @@ export function HomeTab({
             onClick={() => handleQuickItemClick('cashback')}
             className="h-11 rounded-xl bg-[#080D15]/75 border border-slate-700/80 text-[#F8FAFC] text-xs font-semibold flex items-center justify-center gap-2 hover:border-[#D4AF37]/50 transition-colors"
           >
-            {hasVipAccess ? (
+            {hasBrokerAccess ? (
               <History className="w-4 h-4 text-[#D4AF37]" />
             ) : (
               <Lock className="w-4 h-4 text-slate-400" />
@@ -321,8 +363,8 @@ export function HomeTab({
         </div>
       </div>
 
-      {/* Interactive Metallic / Crystal VIP Membership Card (Visible when IB Verified or Super Admin) */}
-      {vip && hasVipAccess && currentTier && (
+      {/* Interactive Metallic / Crystal VIP Membership Card (Visible when Membership Active or Super Admin) */}
+      {vip && hasMembershipAccess && currentTier && (
         <div
           onClick={() => {
             hapticTap();
@@ -404,24 +446,24 @@ export function HomeTab({
         </div>
       )}
 
-      {/* Reward & Daily Check-In Quick Strip (Locked visually if !hasVipAccess) */}
+      {/* Reward & Daily Check-In Quick Strip (Unlocked by Active Membership or Super Admin) */}
       {rewardPoints && (
         <div
           onClick={() => handleQuickItemClick('rewards')}
           className={`cursor-pointer rounded-2xl jfx-glass p-4 flex items-center justify-between gap-3 transition-colors ${
-            hasVipAccess ? 'hover:border-[#D4AF37]/50' : 'opacity-80 hover:border-amber-500/40'
+            hasMembershipAccess ? 'hover:border-[#D4AF37]/50' : 'opacity-80 hover:border-amber-500/40'
           }`}
         >
           <div className="flex items-center gap-3 min-w-0">
             <div className="relative w-10 h-10 rounded-xl bg-[#D4AF37]/12 border border-[#D4AF37]/30 flex items-center justify-center shrink-0">
-              {!hasVipAccess ? (
+              {!hasMembershipAccess ? (
                 <Lock className="w-4 h-4 text-[#B89B5E]" />
               ) : rewardPoints.todayCheckinClaimed ? (
                 <Coins className="w-5 h-5 text-[#D4AF37]" />
               ) : (
                 <Flame className="w-5 h-5 text-[#F3D97E]" />
               )}
-              {hasVipAccess && claimableCount > 0 && (
+              {hasMembershipAccess && claimableCount > 0 && (
                 <span className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-[#D4AF37] text-[#080D15] text-[10px] font-extrabold flex items-center justify-center jfx-badge-pulse tabular-nums">
                   {claimableCount}
                 </span>
@@ -432,14 +474,14 @@ export function HomeTab({
                 <span className="text-xs font-bold text-[#F8FAFC]">
                   {lang === 'id' ? 'Pusat Reward & Misi' : 'Reward Center & Missions'}
                 </span>
-                {hasVipAccess && rewardPoints.activeBoosters.length > 0 && (
+                {hasMembershipAccess && rewardPoints.activeBoosters.length > 0 && (
                   <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-[#10B981]/20 text-[#10B981] text-[10px] font-bold">
                     <Zap className="w-2.5 h-2.5" /> Booster
                   </span>
                 )}
               </div>
               <div className="text-[11px] text-[#94A3B8] truncate tabular-nums">
-                {hasVipAccess ? (
+                {hasMembershipAccess ? (
                   <>
                     <strong className="font-mono-num text-[#F3D97E]">
                       {rewardPoints.balance.toLocaleString()} Pts
@@ -455,20 +497,20 @@ export function HomeTab({
                 ) : (
                   <span>
                     {lang === 'id'
-                      ? 'Khusus Member · Hubungkan broker untuk mulai kumpulkan JFX Points'
-                      : 'Members Only · Connect broker to earn JFX Points'}
+                      ? 'Khusus Member · Beli membership VIP untuk mulai kumpulkan JFX Points'
+                      : 'Members Only · Buy VIP membership to earn JFX Points'}
                   </span>
                 )}
               </div>
             </div>
           </div>
           <span className="px-3 py-1.5 rounded-xl bg-[#D4AF37]/12 border border-[#D4AF37]/30 text-[#CBD5E1] text-[11px] font-semibold shrink-0 flex items-center gap-1">
-            {hasVipAccess ? <Sparkles className="w-3 h-3 text-[#F3D97E]" /> : <Lock className="w-3 h-3 text-[#B89B5E]" />}
+            {hasMembershipAccess ? <Sparkles className="w-3 h-3 text-[#F3D97E]" /> : <Lock className="w-3 h-3 text-[#B89B5E]" />}
             <span>
-              {!hasVipAccess
+              {!hasMembershipAccess
                 ? lang === 'id'
-                  ? 'Khusus Member'
-                  : 'Members Only'
+                  ? 'Beli VIP'
+                  : 'Buy VIP'
                 : claimableCount > 0
                 ? lang === 'id'
                   ? 'Klaim'
@@ -522,22 +564,22 @@ export function HomeTab({
           <h2 className="text-sm font-semibold text-[#F8FAFC]">{t.cashbackChart}</h2>
           <span className="text-xs text-[#94A3B8]">USD Ledger</span>
         </div>
-        {!hasVipAccess || data.cashbackSeries.length === 0 ? (
+        {!hasBrokerAccess || data.cashbackSeries.length === 0 ? (
           <div className="py-8 text-center space-y-2">
             <p className="text-xs text-[#94A3B8]">
-              {!hasVipAccess
+              {!hasBrokerAccess
                 ? lang === 'id'
-                  ? 'Analitik cashback terbuka setelah akun IB Anda terverifikasi oleh Admin/Partner Broker.'
-                  : 'Cashback analytics unlock once your IB account is verified.'
+                  ? 'Analitik cashback terbuka setelah Anda menghubungkan akun broker & akun IB terverifikasi.'
+                  : 'Cashback analytics unlock once your broker/IB account is verified.'
                 : lang === 'id'
                 ? 'Grafik akan terisi otomatis setelah akun trading terverifikasi menghasilkan komisi mitra.'
                 : 'Chart populates automatically once verified trading accounts earn confirmed partner commissions.'}
             </p>
             <button
-              onClick={() => onNavigate(hasVipAccess ? 'accounts' : 'onboarding')}
+              onClick={() => onNavigate(hasBrokerAccess ? 'accounts' : 'onboarding')}
               className="px-4 py-2 rounded-lg bg-[#080D15] border border-slate-700 text-xs font-semibold text-[#D4AF37]"
             >
-              {hasVipAccess ? t.linkAccount : lang === 'id' ? 'Aktifkan Keanggotaan IB' : 'Activate IB Membership'}
+              {hasBrokerAccess ? t.linkAccount : lang === 'id' ? 'Hubungkan Broker' : 'Connect Broker'}
             </button>
           </div>
         ) : (
@@ -608,13 +650,13 @@ export function HomeTab({
               {lang === 'id' ? 'Semua' : 'All'}
             </button>
           </div>
-          {!hasVipAccess ? (
+          {!hasMembershipAccess ? (
             <div className="py-3 text-xs text-[#94A3B8] flex items-center gap-2">
               <Lock className="w-3.5 h-3.5 text-[#B89B5E] shrink-0" />
               <span>
                 {lang === 'id'
-                  ? 'Khusus Member · Hubungkan broker untuk membuka akses sinyal.'
-                  : 'Members Only · Connect broker to unlock signals.'}
+                  ? 'Khusus Member · Beli membership VIP untuk membuka akses sinyal.'
+                  : 'Members Only · Buy VIP membership to unlock signals.'}
               </span>
             </div>
           ) : data.latestSignals.length === 0 ? (
@@ -687,7 +729,7 @@ export function HomeTab({
               {lang === 'id' ? 'Jadwal' : 'Schedule'}
             </button>
           </div>
-          {!hasVipAccess ? (
+          {!hasMembershipAccess ? (
             <div className="py-3 text-xs text-[#94A3B8] flex items-center gap-2">
               <Lock className="w-3.5 h-3.5 text-[#B89B5E] shrink-0" />
               <span>

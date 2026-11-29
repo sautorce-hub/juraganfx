@@ -2,7 +2,7 @@ import { NextFunction, Request, Response } from 'express';
 import { eq } from 'drizzle-orm';
 import { db } from '../../db/index.ts';
 import { adminUsers, userSessions, users } from '../../db/schema.ts';
-import { FeatureGateKey, VIP_SUPER_ADMIN_BYPASS_GATES } from '../../lib/featureGates.ts';
+import { FeatureGateKey, STRICT_FINANCIAL_GATES, VIP_SUPER_ADMIN_BYPASS_GATES } from '../../lib/featureGates.ts';
 import { hashToken, verifySessionToken } from '../utils/crypto.ts';
 import { LedgerError } from '../services/ledger.ts';
 import { getTierRank, getUserEffectiveTier } from '../services/gamification.ts';
@@ -175,7 +175,9 @@ export function requireFeatureGate(
         return next();
       }
 
-      if (!snapshot.ibVerified) {
+      const isBrokerGate = STRICT_FINANCIAL_GATES.has(featureKey);
+
+      if (isBrokerGate && !snapshot.ibVerified) {
         if (options?.allowEarnedBalance && snapshot.hasEarnedBalance) {
           return next();
         }
@@ -185,6 +187,30 @@ export function requireFeatureGate(
           code: 'IB_VERIFICATION_REQUIRED',
           ibStatus: snapshot.ibStatus,
           ibStatusReason: snapshot.ibStatusReason,
+          membershipStatus: snapshot.membershipStatus,
+          brokerConnected: snapshot.brokerConnected,
+          hasEarnedBalance: snapshot.hasEarnedBalance,
+          featureKey,
+          minTier: gate.minTier,
+          minTierName: gate.minTierName,
+          currentTier: snapshot.currentTier,
+        });
+      }
+
+      if (!isBrokerGate && (!snapshot.hasActiveMembership || snapshot.currentRank === 0)) {
+        if (options?.allowEarnedBalance && snapshot.hasEarnedBalance) {
+          return next();
+        }
+        const isExpired = snapshot.membershipStatus === 'expired';
+        return res.status(403).json({
+          error: isExpired
+            ? 'Membership VIP Anda telah kedaluwarsa. Perpanjang melalui QRIS atau hubungkan akun broker IB.'
+            : 'Membership Juragan FX belum aktif. Beli membership VIP via QRIS atau hubungkan akun broker IB.',
+          code: isExpired ? 'MEMBERSHIP_EXPIRED' : 'MEMBERSHIP_REQUIRED',
+          ibStatus: snapshot.ibStatus,
+          ibStatusReason: snapshot.ibStatusReason,
+          membershipStatus: snapshot.membershipStatus,
+          brokerConnected: snapshot.brokerConnected,
           hasEarnedBalance: snapshot.hasEarnedBalance,
           featureKey,
           minTier: gate.minTier,
@@ -213,6 +239,8 @@ export function requireFeatureGate(
         missingLots: gate.missingLots,
         progressPct: gate.progressPct,
         benefits: gate.benefits,
+        membershipStatus: snapshot.membershipStatus,
+        brokerConnected: snapshot.brokerConnected,
       });
     } catch (err) {
       next(err);
@@ -228,16 +256,20 @@ export function requireMembershipTier(minTier: 'bronze' | 'silver' | 'gold' | 'p
       }
       const eff = await getUserEffectiveTier(db, req.user.id);
       const isSuperAdmin = !req.isDevPreview && eff.isVipSuperAdmin;
-      if (!eff.ibVerified && !isSuperAdmin) {
+      if (eff.rank === 0 && !isSuperAdmin) {
+        const isExpired = eff.membershipStatus === 'expired';
         return res.status(403).json({
-          error: 'Verifikasi akun trading IB Juragan FX diperlukan.',
-          code: 'IB_VERIFICATION_REQUIRED',
+          error: isExpired
+            ? 'Membership VIP Anda telah kedaluwarsa.'
+            : 'Membership Juragan FX belum aktif. Beli membership VIP atau hubungkan akun broker IB.',
+          code: isExpired ? 'MEMBERSHIP_EXPIRED' : 'MEMBERSHIP_REQUIRED',
           ibStatus: eff.ibStatus,
+          membershipStatus: eff.membershipStatus,
           requiredTier: minTier,
           currentTier: 'unverified',
         });
       }
-      if (eff.rank < getTierRank(minTier)) {
+      if (!isSuperAdmin && eff.rank < getTierRank(minTier)) {
         return res.status(403).json({
           error: `Feature requires ${minTier.toUpperCase()} VIP membership or higher`,
           code: 'MEMBERSHIP_TIER_REQUIRED',
@@ -260,16 +292,20 @@ export function requireMembershipFeature(featureKey: string) {
       }
       const eff = await getUserEffectiveTier(db, req.user.id);
       const isSuperAdmin = !req.isDevPreview && eff.isVipSuperAdmin;
-      if (!eff.ibVerified && !isSuperAdmin) {
+      if (eff.rank === 0 && !isSuperAdmin) {
+        const isExpired = eff.membershipStatus === 'expired';
         return res.status(403).json({
-          error: 'Verifikasi akun trading IB Juragan FX diperlukan.',
-          code: 'IB_VERIFICATION_REQUIRED',
+          error: isExpired
+            ? 'Membership VIP Anda telah kedaluwarsa.'
+            : 'Membership Juragan FX belum aktif. Beli membership VIP atau hubungkan akun broker IB.',
+          code: isExpired ? 'MEMBERSHIP_EXPIRED' : 'MEMBERSHIP_REQUIRED',
           ibStatus: eff.ibStatus,
+          membershipStatus: eff.membershipStatus,
           requiredFeature: featureKey,
           currentTier: 'unverified',
         });
       }
-      if (!eff.features[featureKey]) {
+      if (!isSuperAdmin && !eff.features[featureKey]) {
         return res.status(403).json({
           error: `Your current membership (${eff.tier.toUpperCase()}) does not include access to ${featureKey}`,
           code: 'MEMBERSHIP_TIER_REQUIRED',

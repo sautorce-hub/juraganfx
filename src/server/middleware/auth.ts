@@ -2,14 +2,19 @@ import { NextFunction, Request, Response } from 'express';
 import { eq } from 'drizzle-orm';
 import { db } from '../../db/index.ts';
 import { adminUsers, userSessions, users } from '../../db/schema.ts';
+import { FeatureGateKey } from '../../lib/featureGates.ts';
 import { hashToken, verifySessionToken } from '../utils/crypto.ts';
 import { LedgerError } from '../services/ledger.ts';
 import { getTierRank, getUserEffectiveTier } from '../services/gamification.ts';
+import { getUserFeatureAccessSnapshot } from '../services/ibVerification.ts';
+
+export type UserFeatureAccessSnapshot = Awaited<ReturnType<typeof getUserFeatureAccessSnapshot>>;
 
 export interface AuthenticatedRequest extends Request {
   user?: typeof users.$inferSelect;
   sessionTokenHash?: string;
   isDevPreview?: boolean;
+  featureAccess?: UserFeatureAccessSnapshot;
 }
 
 export interface AdminRequest extends Request {
@@ -20,6 +25,16 @@ function extractBearer(req: Request): string | null {
   const header = req.headers.authorization;
   if (!header || !header.startsWith('Bearer ')) return null;
   return header.slice('Bearer '.length).trim();
+}
+
+export async function resolveFeatureAccess(req: AuthenticatedRequest): Promise<UserFeatureAccessSnapshot> {
+  if (!req.user) {
+    throw new LedgerError('Authentication required', 401);
+  }
+  if (!req.featureAccess) {
+    req.featureAccess = await getUserFeatureAccessSnapshot(db, req.user.id);
+  }
+  return req.featureAccess;
 }
 
 export async function requireUserAuth(req: AuthenticatedRequest, res: Response, next: NextFunction) {
@@ -101,6 +116,91 @@ export function requireAdminRole(allowedRoles: string[]) {
   };
 }
 
+export function requireVerifiedIb(options?: { allowEarnedBalance?: boolean }) {
+  return async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      if (!req.user) {
+        return res.status(401).json({ error: 'Authentication required' });
+      }
+      const snapshot = await resolveFeatureAccess(req);
+      if (snapshot.ibVerified) {
+        return next();
+      }
+      if (options?.allowEarnedBalance && snapshot.hasEarnedBalance) {
+        return next();
+      }
+      return res.status(403).json({
+        error:
+          'Verifikasi akun trading Exness atau HFM di bawah IB Admin Juragan FX diperlukan untuk mengakses fitur ini.',
+        code: 'IB_VERIFICATION_REQUIRED',
+        ibStatus: snapshot.ibStatus,
+        ibStatusReason: snapshot.ibStatusReason,
+        hasEarnedBalance: snapshot.hasEarnedBalance,
+        currentTier: snapshot.currentTier,
+      });
+    } catch (err) {
+      next(err);
+    }
+  };
+}
+
+export function requireFeatureGate(
+  featureKey: FeatureGateKey,
+  options?: { allowEarnedBalance?: boolean }
+) {
+  return async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      if (!req.user) {
+        return res.status(401).json({ error: 'Authentication required' });
+      }
+      const snapshot = await resolveFeatureAccess(req);
+      const gate = snapshot.gates[featureKey];
+
+      if (!snapshot.ibVerified) {
+        if (options?.allowEarnedBalance && snapshot.hasEarnedBalance) {
+          return next();
+        }
+        return res.status(403).json({
+          error:
+            'Verifikasi akun trading Exness atau HFM di bawah IB Admin Juragan FX diperlukan untuk mengakses fitur ini.',
+          code: 'IB_VERIFICATION_REQUIRED',
+          ibStatus: snapshot.ibStatus,
+          ibStatusReason: snapshot.ibStatusReason,
+          hasEarnedBalance: snapshot.hasEarnedBalance,
+          featureKey,
+          minTier: gate.minTier,
+          minTierName: gate.minTierName,
+          currentTier: snapshot.currentTier,
+        });
+      }
+
+      if (gate.allowed) {
+        return next();
+      }
+
+      if (options?.allowEarnedBalance && snapshot.hasEarnedBalance) {
+        return next();
+      }
+
+      return res.status(403).json({
+        error: `Fitur ${gate.labelId} membutuhkan minimal membership ${gate.minTierName}.`,
+        code: 'MEMBERSHIP_TIER_REQUIRED',
+        featureKey,
+        minTier: gate.minTier,
+        minTierName: gate.minTierName,
+        currentTier: gate.currentTier,
+        currentLots: gate.currentLots,
+        requiredLots: gate.requiredLots,
+        missingLots: gate.missingLots,
+        progressPct: gate.progressPct,
+        benefits: gate.benefits,
+      });
+    } catch (err) {
+      next(err);
+    }
+  };
+}
+
 export function requireMembershipTier(minTier: 'bronze' | 'silver' | 'gold' | 'platinum' | 'diamond') {
   return async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
@@ -108,9 +208,19 @@ export function requireMembershipTier(minTier: 'bronze' | 'silver' | 'gold' | 'p
         return res.status(401).json({ error: 'Authentication required' });
       }
       const eff = await getUserEffectiveTier(db, req.user.id);
+      if (!eff.ibVerified) {
+        return res.status(403).json({
+          error: 'Verifikasi akun trading IB Juragan FX diperlukan.',
+          code: 'IB_VERIFICATION_REQUIRED',
+          ibStatus: eff.ibStatus,
+          requiredTier: minTier,
+          currentTier: 'unverified',
+        });
+      }
       if (eff.rank < getTierRank(minTier)) {
         return res.status(403).json({
           error: `Feature requires ${minTier.toUpperCase()} VIP membership or higher`,
+          code: 'MEMBERSHIP_TIER_REQUIRED',
           requiredTier: minTier,
           currentTier: eff.tier,
         });
@@ -129,9 +239,19 @@ export function requireMembershipFeature(featureKey: string) {
         return res.status(401).json({ error: 'Authentication required' });
       }
       const eff = await getUserEffectiveTier(db, req.user.id);
+      if (!eff.ibVerified) {
+        return res.status(403).json({
+          error: 'Verifikasi akun trading IB Juragan FX diperlukan.',
+          code: 'IB_VERIFICATION_REQUIRED',
+          ibStatus: eff.ibStatus,
+          requiredFeature: featureKey,
+          currentTier: 'unverified',
+        });
+      }
       if (!eff.features[featureKey]) {
         return res.status(403).json({
           error: `Your current membership (${eff.tier.toUpperCase()}) does not include access to ${featureKey}`,
+          code: 'MEMBERSHIP_TIER_REQUIRED',
           requiredFeature: featureKey,
           currentTier: eff.tier,
         });

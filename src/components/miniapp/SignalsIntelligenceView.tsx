@@ -47,6 +47,7 @@ export function SignalsIntelligenceView({
   const [instrumentFilter, setInstrumentFilter] = useState('all');
 
   const [perf, setPerf] = useState<PerformanceStatsPayload | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [detailSignal, setDetailSignal] = useState<{
     signal: TradingSignalItem;
     candles: Array<{ time: number; open: number; high: number; low: number; close: number }>;
@@ -54,6 +55,7 @@ export function SignalsIntelligenceView({
   } | null>(null);
 
   const loadSignals = async () => {
+    setErrorMsg(null);
     const params = new URLSearchParams();
     if (instrumentFilter !== 'all') params.set('instrument', instrumentFilter);
     if (statusFilter !== 'all') params.set('status', statusFilter);
@@ -68,6 +70,7 @@ export function SignalsIntelligenceView({
   };
 
   const loadPerformance = async () => {
+    setErrorMsg(null);
     const params = new URLSearchParams();
     if (instrumentFilter !== 'all') params.set('instrument', instrumentFilter);
     const res = await apiRequest<PerformanceStatsPayload>(`/api/signals/performance?${params.toString()}`);
@@ -75,12 +78,16 @@ export function SignalsIntelligenceView({
   };
 
   useEffect(() => {
-    loadSignals().catch(() => {});
+    loadSignals().catch((err) => {
+      setErrorMsg(err instanceof Error ? err.message : 'Signals locked');
+    });
   }, [instrumentFilter, statusFilter]);
 
   useEffect(() => {
     if (subTab === 'performance') {
-      loadPerformance().catch(() => {});
+      loadPerformance().catch((err) => {
+        setErrorMsg(err instanceof Error ? err.message : 'Performance locked');
+      });
     }
   }, [subTab, instrumentFilter]);
 
@@ -169,7 +176,23 @@ export function SignalsIntelligenceView({
         ))}
       </div>
 
-      {subTab === 'feed' && (
+      {errorMsg && (
+        <div className="rounded-2xl jfx-glass p-5 text-center space-y-2.5 text-xs">
+          <Lock className="w-5 h-5 text-[#D4AF37] mx-auto" />
+          <div className="font-bold text-[#F8FAFC]">{lang === 'id' ? 'Sinyal Terkunci' : 'Signals Locked'}</div>
+          <p className="text-[#94A3B8]">{errorMsg}</p>
+          {onNavigate && (
+            <button
+              onClick={() => onNavigate('onboarding')}
+              className="px-3.5 py-2 rounded-xl bg-[#D4AF37] text-[#080D15] font-bold"
+            >
+              {lang === 'id' ? 'Aktivasi Keanggotaan IB' : 'Activate IB Membership'}
+            </button>
+          )}
+        </div>
+      )}
+
+      {!errorMsg && subTab === 'feed' && (
         <>
           <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
             {['all', 'active', 'tp1_reached', 'tp2_reached', 'tp3_reached', 'sl_reached', 'expired', 'closed'].map(

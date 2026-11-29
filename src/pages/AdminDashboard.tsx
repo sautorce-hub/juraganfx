@@ -13,6 +13,7 @@ import {
   Gift,
   LayoutDashboard,
   LifeBuoy,
+  Lock,
   LogOut,
   Menu,
   RefreshCw,
@@ -21,6 +22,7 @@ import {
   ShieldCheck,
   Sparkles,
   TrendingUp,
+  UserCheck,
   Users,
   Wallet,
   X,
@@ -30,6 +32,13 @@ import { AiCommunityMonitorAdmin } from '../components/admin/AiCommunityMonitorA
 import { SignalBacktestAdmin } from '../components/admin/SignalBacktestAdmin.tsx';
 import { apiRequest, getAdminSessionToken, setAdminSessionToken } from '../lib/api.ts';
 import {
+  DEFAULT_FEATURE_GATE_RULES,
+  MEMBERSHIP_TIER_ORDER,
+  type FeatureGateKey,
+  type FeatureGatesConfig,
+  type MembershipTierSlug,
+} from '../lib/featureGates.ts';
+import {
   DEFAULT_VIP_TIER_REBATE_RULES,
   type CommissionScheme,
   type RebateSystemConfig,
@@ -37,6 +46,7 @@ import {
 
 type AdminSection =
   | 'overview'
+  | 'ib_verification'
   | 'users'
   | 'gamification'
   | 'signals_engine'
@@ -90,6 +100,11 @@ export function AdminDashboard({ onExitToLanding }: { onExitToLanding: () => voi
       email: string | null;
       telegramId: string | null;
       kycStatus: string;
+      ibStatus: string;
+      ibStatusReason?: string | null;
+      verifiedAccountsCount?: number;
+      walletAvailableBalance?: string;
+      walletReservedBalance?: string;
       isBanned: boolean;
       membershipId: number | null;
       vipOverrideManual: boolean;
@@ -106,7 +121,8 @@ export function AdminDashboard({ onExitToLanding }: { onExitToLanding: () => voi
       minVolumeLots: string;
       minLifetimeCashbackUsd: string;
       vipSignalsAccess: boolean;
-      withdrawalPriority: 'standard' | 'fast' | 'priority' | 'instant_vip';
+      withdrawalPriority: 'standard' | 'fast' | 'priority' | 'priority_diamond' | 'instant_vip';
+      aiDailyQuota?: number;
       birthdayBonusPoints: number;
       monthlyBonusPoints: number;
     }>
@@ -122,9 +138,11 @@ export function AdminDashboard({ onExitToLanding }: { onExitToLanding: () => voi
       minVolumeLots: string;
       minLifetimeCashbackUsd: string;
       vipSignalsAccess: boolean;
-      withdrawalPriority: 'standard' | 'fast' | 'priority' | 'instant_vip';
+      withdrawalPriority: 'standard' | 'fast' | 'priority' | 'priority_diamond' | 'instant_vip';
+      aiDailyQuota?: number;
       birthdayBonusPoints: number;
       monthlyBonusPoints: number;
+      benefitsJson?: string[];
       featuresJson?: Record<string, unknown>;
     }>;
     missions: Array<{
@@ -171,6 +189,8 @@ export function AdminDashboard({ onExitToLanding }: { onExitToLanding: () => voi
       createdAt: string;
     }>;
   } | null>(null);
+  const [featureGatesDraft, setFeatureGatesDraft] = useState<FeatureGatesConfig | null>(null);
+  const [savingFeatureGates, setSavingFeatureGates] = useState(false);
   const [cashConversionEnabled, setCashConversionEnabled] = useState(false);
   const [brokersData, setBrokersData] = useState<{
     brokers: Array<{ id: number; code: string; name: string; ibLink: string; officialUrl: string; isActive: boolean }>;
@@ -179,7 +199,67 @@ export function AdminDashboard({ onExitToLanding }: { onExitToLanding: () => voi
   } | null>(null);
   const [rebateDraft, setRebateDraft] = useState<RebateSystemConfig | null>(null);
   const [savingRebateConfig, setSavingRebateConfig] = useState(false);
-  const [accountsList, setAccountsList] = useState<Array<{ id: number; userId: number; brokerName: string; accountNumber: string; platform: string; accountTypeName: string; status: string; partnerNetworkVerified: boolean }>>([]);
+  const [accountsList, setAccountsList] = useState<
+    Array<{
+      id: number;
+      userId: number;
+      brokerName: string;
+      accountNumber: string;
+      platform: string;
+      accountTypeName: string;
+      status: string;
+      partnerNetworkVerified: boolean;
+      verificationSource?: string | null;
+      verificationProof?: string | null;
+      rejectedReason?: string | null;
+      revokedReason?: string | null;
+    }>
+  >([]);
+  const [ibQueue, setIbQueue] = useState<{
+    accounts: Array<{
+      id: number;
+      userId: number;
+      userFirstName: string;
+      userUsername: string | null;
+      userTelegramId: string | null;
+      userIbStatus: string;
+      brokerId: number;
+      brokerCode: string;
+      brokerName: string;
+      accountNumber: string;
+      platform: string;
+      accountTypeName: string;
+      status: string;
+      partnerNetworkVerified: boolean;
+      verificationSource: string | null;
+      verificationProof: string | null;
+      verificationNote: string | null;
+      rejectedReason: string | null;
+      revokedAt: string | null;
+      revokedReason: string | null;
+      verifiedAt: string | null;
+      lastAffiliateCheckAt: string | null;
+      walletAvailableBalance: string;
+      createdAt: string;
+      updatedAt: string;
+    }>;
+    balanceHoldersNeedingSettlement: Array<{
+      userId: number;
+      firstName: string;
+      username: string | null;
+      telegramId: string | null;
+      ibStatus: string;
+      ibStatusReason: string | null;
+      availableBalanceUsd: string;
+      reservedBalanceUsd: string;
+    }>;
+  } | null>(null);
+  const [ibStatusFilter, setIbStatusFilter] = useState<'all' | 'pending' | 'verified' | 'rejected' | 'revoked'>('all');
+  const [ibSearch, setIbSearch] = useState('');
+  const [ibProofMap, setIbProofMap] = useState<Record<number, string>>({});
+  const [ibNoteMap, setIbNoteMap] = useState<Record<number, string>>({});
+  const [settleFormMap, setSettleFormMap] = useState<Record<number, { method: string; txRef: string; note: string; amount: string }>>({});
+  const [runningIbAudit, setRunningIbAudit] = useState(false);
   const [integrationsData, setIntegrationsData] = useState<{
     integrations: Array<{ brokerCode: string; status: string; authMode: string; lastSyncAt: string | null; lastError: string | null }>;
     logs: Array<{ id: number; jobKey: string; brokerCode: string | null; status: string; recordsProcessed: number; errorMessage: string | null; startedAt: string }>;
@@ -267,16 +347,20 @@ export function AdminDashboard({ onExitToLanding }: { onExitToLanding: () => voi
     if (!admin) return;
     if (sec === 'overview') {
       setOverview(await apiRequest('/api/admin/overview', { authMode: 'admin' }));
+    } else if (sec === 'ib_verification') {
+      setIbQueue(await apiRequest('/api/admin/ib-verifications', { authMode: 'admin' }));
     } else if (sec === 'users') {
       const r = await apiRequest<{ users: typeof usersList; memberships: typeof adminMemberships }>('/api/admin/users', { authMode: 'admin' });
       setUsersList(r.users);
       setAdminMemberships(r.memberships || []);
     } else if (sec === 'gamification') {
-      const [gData, sData] = await Promise.all([
+      const [gData, sData, fgData] = await Promise.all([
         apiRequest<NonNullable<typeof gamificationData>>('/api/admin/gamification', { authMode: 'admin' }),
         apiRequest<{ settings: Array<{ key: string; value: string }> }>('/api/admin/settings', { authMode: 'admin' }),
+        apiRequest<{ config: FeatureGatesConfig }>('/api/admin/feature-gates', { authMode: 'admin' }).catch(() => null),
       ]);
       setGamificationData(gData);
+      if (fgData?.config) setFeatureGatesDraft(fgData.config);
       const conv = sData.settings.find((s) => s.key === 'enable_points_cash_conversion')?.value === 'true';
       setCashConversionEnabled(conv);
     } else if (sec === 'brokers') {
@@ -530,6 +614,7 @@ export function AdminDashboard({ onExitToLanding }: { onExitToLanding: () => voi
 
   const navItems: Array<{ id: AdminSection; label: string; icon: React.ReactNode }> = [
     { id: 'overview', label: 'Overview', icon: <LayoutDashboard className="w-4 h-4" /> },
+    { id: 'ib_verification', label: 'Verifikasi IB & Audit', icon: <UserCheck className="w-4 h-4" /> },
     { id: 'users', label: 'Users & VIP', icon: <Users className="w-4 h-4" /> },
     { id: 'gamification', label: 'VIP & Reward Center', icon: <Crown className="w-4 h-4" /> },
     { id: 'signals_engine', label: 'Signal Engine & Backtest', icon: <Cpu className="w-4 h-4" /> },
@@ -661,6 +746,334 @@ export function AdminDashboard({ onExitToLanding }: { onExitToLanding: () => voi
             </div>
           )}
 
+          {/* IB VERIFICATION & AFFILIATION AUDIT */}
+          {section === 'ib_verification' && ibQueue && (
+            <div className="space-y-6 text-xs">
+              <div className="rounded-xl bg-[#17212F] border border-[#D4AF37]/35 p-4 flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h3 className="text-sm font-bold text-[#F8FAFC]">
+                    Antrean Verifikasi IB & Audit Afiliasi Berkala
+                  </h3>
+                  <p className="text-[#94A3B8] mt-0.5">
+                    Verifikasi manual wajib menyertakan bukti afiliasi valid (ID partner/screenshot dashboard Exness/HFM). Akun yang keluar dari IB Admin otomatis dicabut tanpa menghapus saldo sah.
+                  </p>
+                </div>
+                <button
+                  disabled={runningIbAudit}
+                  onClick={async () => {
+                    setRunningIbAudit(true);
+                    try {
+                      const res = await apiRequest<{
+                        result: { checkedAccounts: number; revokedAccounts: number; affectedUsers: number };
+                      }>('/api/admin/ib-audit/run', { method: 'POST', authMode: 'admin' });
+                      setActionMsg(
+                        `Audit IB selesai: ${res.result.checkedAccounts} akun diperiksa, ${res.result.revokedAccounts} dicabut, ${res.result.affectedUsers} pengguna terdampak.`
+                      );
+                      await loadSectionData('ib_verification');
+                    } catch (err) {
+                      setActionMsg(err instanceof Error ? err.message : 'Gagal menjalankan audit IB');
+                    } finally {
+                      setRunningIbAudit(false);
+                    }
+                  }}
+                  className="px-4 py-2 rounded-lg bg-[#D4AF37] text-[#080D15] font-bold inline-flex items-center gap-1.5 disabled:opacity-50"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${runningIbAudit ? 'animate-spin' : ''}`} />
+                  <span>{runningIbAudit ? 'Auditing...' : 'Audit Afiliasi IB Sekarang'}</span>
+                </button>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap gap-1.5">
+                  {(['all', 'pending', 'verified', 'rejected', 'revoked'] as const).map((st) => (
+                    <button
+                      key={st}
+                      onClick={() => setIbStatusFilter(st)}
+                      className={`px-3 py-1.5 rounded-lg uppercase font-semibold ${
+                        ibStatusFilter === st
+                          ? 'bg-[#D4AF37] text-[#080D15]'
+                          : 'bg-[#17212F] text-[#94A3B8] border border-slate-800'
+                      }`}
+                    >
+                      {st} (
+                      {st === 'all'
+                        ? ibQueue.accounts.length
+                        : ibQueue.accounts.filter((a) => a.status === st).length}
+                      )
+                    </button>
+                  ))}
+                </div>
+                <input
+                  value={ibSearch}
+                  onChange={(e) => setIbSearch(e.target.value)}
+                  placeholder="Cari nama, telegram, atau no. akun..."
+                  className="rounded-lg bg-[#080D15] border border-slate-700 px-3 py-1.5 w-full sm:w-64 text-[#F8FAFC]"
+                />
+              </div>
+
+              <div className="space-y-3">
+                {ibQueue.accounts
+                  .filter((a) => ibStatusFilter === 'all' || a.status === ibStatusFilter)
+                  .filter((a) => {
+                    const q = ibSearch.trim().toLowerCase();
+                    if (!q) return true;
+                    return (
+                      a.accountNumber.toLowerCase().includes(q) ||
+                      a.userFirstName.toLowerCase().includes(q) ||
+                      (a.userUsername || '').toLowerCase().includes(q) ||
+                      (a.userTelegramId || '').toLowerCase().includes(q)
+                    );
+                  })
+                  .map((a) => {
+                    const proofVal = ibProofMap[a.id] ?? a.verificationProof ?? '';
+                    const noteVal = ibNoteMap[a.id] ?? a.verificationNote ?? '';
+                    return (
+                      <div key={a.id} className="rounded-xl bg-[#17212F] border border-slate-800 p-4 space-y-3">
+                        <div className="flex flex-wrap items-start justify-between gap-3">
+                          <div>
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <span className="uppercase px-2 py-0.5 rounded bg-[#080D15] border border-[#D4AF37]/40 text-[#D4AF37] font-bold">
+                                {a.brokerName}
+                              </span>
+                              <span className="font-mono-num text-sm font-bold text-[#F8FAFC]">
+                                #{a.accountNumber}
+                              </span>
+                              <span className="text-[#94A3B8]">
+                                {a.platform} · {a.accountTypeName}
+                              </span>
+                              <span
+                                className={`px-2 py-0.5 rounded uppercase font-bold ${
+                                  a.status === 'verified'
+                                    ? 'bg-[#10B981]/20 text-[#10B981]'
+                                    : a.status === 'pending'
+                                    ? 'bg-[#F59E0B]/20 text-[#F59E0B]'
+                                    : 'bg-[#EF4444]/20 text-[#EF4444]'
+                                }`}
+                              >
+                                {a.status}
+                              </span>
+                            </div>
+                            <div className="text-[#94A3B8] mt-1">
+                              Trader #{a.userId}: <strong className="text-[#F8FAFC]">{a.userFirstName}</strong>
+                              {a.userUsername ? ` (@${a.userUsername})` : ''} · TG:{' '}
+                              <span className="font-mono-num">{a.userTelegramId || '—'}</span> · IB User:{' '}
+                              <span className="uppercase text-[#F3D97E]">{a.userIbStatus}</span> · Balance:{' '}
+                              <span className="font-mono-num text-[#10B981]">
+                                ${Number(a.walletAvailableBalance || 0).toFixed(2)}
+                              </span>
+                            </div>
+                            {(a.rejectedReason || a.revokedReason || a.verificationSource) && (
+                              <div className="text-[11px] text-[#94A3B8] mt-1">
+                                Source: <span className="text-[#F8FAFC]">{a.verificationSource || '—'}</span>
+                                {a.rejectedReason ? ` · Ditolak: ${a.rejectedReason}` : ''}
+                                {a.revokedReason ? ` · Dicabut: ${a.revokedReason}` : ''}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          <input
+                            value={proofVal}
+                            onChange={(e) => setIbProofMap((p) => ({ ...p, [a.id]: e.target.value }))}
+                            placeholder="Bukti valid (e.g. Exness Partner Portal #client_id / URL bukti)"
+                            className="rounded-lg bg-[#080D15] border border-slate-700 px-3 py-1.5 text-[#F8FAFC]"
+                          />
+                          <input
+                            value={noteVal}
+                            onChange={(e) => setIbNoteMap((p) => ({ ...p, [a.id]: e.target.value }))}
+                            placeholder="Catatan / Alasan penolakan / pencabutan"
+                            className="rounded-lg bg-[#080D15] border border-slate-700 px-3 py-1.5 text-[#F8FAFC]"
+                          />
+                        </div>
+
+                        <div className="flex flex-wrap gap-2">
+                          <button
+                            onClick={async () => {
+                              if (!proofVal.trim() && !noteVal.trim()) {
+                                setActionMsg('Isi Bukti Valid atau Catatan Admin terlebih dahulu sebelum memverifikasi IB.');
+                                return;
+                              }
+                              try {
+                                await apiRequest(`/api/admin/trading-accounts/${a.id}/verify-ib`, {
+                                  method: 'POST',
+                                  authMode: 'admin',
+                                  body: JSON.stringify({
+                                    status: 'verified',
+                                    verificationSource: 'admin_manual',
+                                    partnerNetworkVerified: true,
+                                    verificationProof: proofVal.trim() || undefined,
+                                    note: noteVal.trim() || undefined,
+                                  }),
+                                });
+                                setActionMsg(`Akun #${a.accountNumber} terverifikasi di bawah IB Admin.`);
+                                await loadSectionData('ib_verification');
+                              } catch (err) {
+                                setActionMsg(err instanceof Error ? err.message : 'Gagal memverifikasi akun');
+                              }
+                            }}
+                            className="px-3 py-1.5 rounded-lg bg-[#10B981]/20 text-[#10B981] font-bold"
+                          >
+                            Verify IB (Manual Proof)
+                          </button>
+                          <button
+                            onClick={async () => {
+                              try {
+                                await apiRequest(`/api/admin/trading-accounts/${a.id}/verify-ib`, {
+                                  method: 'POST',
+                                  authMode: 'admin',
+                                  body: JSON.stringify({
+                                    status: 'rejected',
+                                    verificationSource: 'admin_manual',
+                                    partnerNetworkVerified: false,
+                                    verificationProof: proofVal.trim() || undefined,
+                                    note: noteVal.trim() || 'Akun tidak terdaftar di bawah IB Juragan FX',
+                                  }),
+                                });
+                                setActionMsg(`Akun #${a.accountNumber} ditolak.`);
+                                await loadSectionData('ib_verification');
+                              } catch (err) {
+                                setActionMsg(err instanceof Error ? err.message : 'Gagal menolak akun');
+                              }
+                            }}
+                            className="px-3 py-1.5 rounded-lg bg-[#F59E0B]/20 text-[#F59E0B] font-bold"
+                          >
+                            Reject
+                          </button>
+                          <button
+                            onClick={async () => {
+                              try {
+                                await apiRequest(`/api/admin/trading-accounts/${a.id}/verify-ib`, {
+                                  method: 'POST',
+                                  authMode: 'admin',
+                                  body: JSON.stringify({
+                                    status: 'revoked',
+                                    verificationSource: 'admin_manual',
+                                    partnerNetworkVerified: false,
+                                    verificationProof: proofVal.trim() || undefined,
+                                    note: noteVal.trim() || 'Afiliasi IB tidak lagi aktif di bawah Juragan FX',
+                                  }),
+                                });
+                                setActionMsg(`Status IB akun #${a.accountNumber} dicabut.`);
+                                await loadSectionData('ib_verification');
+                              } catch (err) {
+                                setActionMsg(err instanceof Error ? err.message : 'Gagal mencabut status IB');
+                              }
+                            }}
+                            className="px-3 py-1.5 rounded-lg bg-[#EF4444]/20 text-[#EF4444] font-bold"
+                          >
+                            Revoke IB
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+              </div>
+
+              {/* Balance Holders Needing Settlement */}
+              <div className="rounded-xl bg-[#17212F] border border-slate-800 p-4 space-y-3">
+                <div>
+                  <h4 className="text-sm font-bold text-[#F8FAFC]">
+                    Penyelesaian Saldo Sah Member Non-Aktif / Dicabut
+                  </h4>
+                  <p className="text-[#94A3B8] mt-0.5">
+                    Saldo cashback yang sudah diperoleh tetap dilindungi. Admin dapat mencatat penyelesaian payout final ke pengguna yang status IB-nya dicabut atau belum terverifikasi.
+                  </p>
+                </div>
+                {ibQueue.balanceHoldersNeedingSettlement.length === 0 ? (
+                  <p className="text-[#94A3B8]">Tidak ada pengguna non-verified yang memiliki saldo tertunda untuk diselesaikan.</p>
+                ) : (
+                  <div className="space-y-2.5">
+                    {ibQueue.balanceHoldersNeedingSettlement.map((holder) => {
+                      const form = settleFormMap[holder.userId] || {
+                        method: 'Bank Transfer Manual',
+                        txRef: '',
+                        note: '',
+                        amount: '',
+                      };
+                      return (
+                        <div key={holder.userId} className="rounded-xl bg-[#080D15] border border-slate-800 p-3 space-y-2">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div>
+                              <span className="font-bold text-[#F8FAFC]">
+                                #{holder.userId} · {holder.firstName}
+                              </span>{' '}
+                              <span className="uppercase text-[#EF4444] font-semibold">[{holder.ibStatus}]</span>
+                              <div className="text-[11px] text-[#94A3B8]">
+                                {holder.ibStatusReason || 'Menunggu penyelesaian saldo sah'}
+                              </div>
+                            </div>
+                            <div className="font-mono-num text-right">
+                              <div className="text-sm font-bold text-[#10B981]">
+                                Available: ${Number(holder.availableBalanceUsd).toFixed(2)}
+                              </div>
+                              <div className="text-[10px] text-[#94A3B8]">
+                                Reserved: ${Number(holder.reservedBalanceUsd).toFixed(2)}
+                              </div>
+                            </div>
+                          </div>
+                          <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
+                            <input
+                              value={form.method}
+                              onChange={(e) =>
+                                setSettleFormMap((p) => ({ ...p, [holder.userId]: { ...form, method: e.target.value } }))
+                              }
+                              placeholder="Metode (e.g. BCA / USDT)"
+                              className="rounded-lg bg-[#111827] border border-slate-700 px-2.5 py-1.5"
+                            />
+                            <input
+                              value={form.txRef}
+                              onChange={(e) =>
+                                setSettleFormMap((p) => ({ ...p, [holder.userId]: { ...form, txRef: e.target.value } }))
+                              }
+                              placeholder="No. Referensi TX *"
+                              className="rounded-lg bg-[#111827] border border-slate-700 px-2.5 py-1.5"
+                            />
+                            <input
+                              value={form.amount}
+                              onChange={(e) =>
+                                setSettleFormMap((p) => ({ ...p, [holder.userId]: { ...form, amount: e.target.value } }))
+                              }
+                              placeholder="Nominal USD (kosong = penuh)"
+                              className="rounded-lg bg-[#111827] border border-slate-700 px-2.5 py-1.5 font-mono-num"
+                            />
+                            <button
+                              onClick={async () => {
+                                if (!form.txRef.trim() || !form.method.trim()) {
+                                  setActionMsg('Metode & No. Referensi TX wajib diisi.');
+                                  return;
+                                }
+                                try {
+                                  await apiRequest(`/api/admin/users/${holder.userId}/settle-balance`, {
+                                    method: 'POST',
+                                    authMode: 'admin',
+                                    body: JSON.stringify({
+                                      settlementMethod: form.method.trim(),
+                                      txReference: form.txRef.trim(),
+                                      note: form.note.trim() || undefined,
+                                      amountUsd: form.amount.trim() || undefined,
+                                    }),
+                                  });
+                                  setActionMsg(`Saldo User #${holder.userId} berhasil diselesaikan (${form.txRef}).`);
+                                  await loadSectionData('ib_verification');
+                                } catch (err) {
+                                  setActionMsg(err instanceof Error ? err.message : 'Gagal menyelesaikan saldo');
+                                }
+                              }}
+                              className="rounded-lg bg-[#D4AF37] text-[#080D15] font-bold px-3 py-1.5"
+                            >
+                              Selesaikan Saldo
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
           {/* USERS */}
           {section === 'users' && (
             <div className="rounded-xl bg-[#17212F] border border-slate-800 overflow-x-auto">
@@ -670,6 +1083,8 @@ export function AdminDashboard({ onExitToLanding }: { onExitToLanding: () => voi
                     <th className="p-3">ID</th>
                     <th className="p-3">Name</th>
                     <th className="p-3">Contact</th>
+                    <th className="p-3">IB Status</th>
+                    <th className="p-3">Balance</th>
                     <th className="p-3">Points</th>
                     <th className="p-3">VIP Tier (Auto / Manual)</th>
                     <th className="p-3">KYC</th>
@@ -679,44 +1094,74 @@ export function AdminDashboard({ onExitToLanding }: { onExitToLanding: () => voi
                 <tbody className="divide-y divide-slate-800">
                   {usersList.map((u) => {
                     const selectValue = u.vipOverrideManual && u.membershipId ? String(u.membershipId) : 'auto';
+                    const isIbOk = u.ibStatus === 'verified';
                     return (
                       <tr key={u.id}>
                         <td className="p-3 font-mono-num">#{u.id}</td>
                         <td className="p-3 font-semibold">{u.firstName}</td>
                         <td className="p-3 text-[#94A3B8]">{u.telegramId || u.email || '—'}</td>
+                        <td className="p-3">
+                          <span
+                            className={`px-2 py-0.5 rounded uppercase text-[10px] font-bold ${
+                              u.ibStatus === 'verified'
+                                ? 'bg-[#10B981]/20 text-[#10B981]'
+                                : u.ibStatus === 'pending'
+                                ? 'bg-[#F59E0B]/20 text-[#F59E0B]'
+                                : 'bg-[#EF4444]/20 text-[#EF4444]'
+                            }`}
+                          >
+                            {u.ibStatus || 'unverified'} ({u.verifiedAccountsCount ?? 0})
+                          </span>
+                        </td>
+                        <td className="p-3 font-mono-num text-[#10B981]">
+                          ${Number(u.walletAvailableBalance || 0).toFixed(2)}
+                        </td>
                         <td className="p-3 font-mono-num text-[#D4AF37]">{u.rewardPointsBalance ?? 0} pts</td>
                         <td className="p-3">
                           <select
-                            value={selectValue}
+                            disabled={!isIbOk}
+                            title={isIbOk ? 'Ubah tier VIP' : 'Verifikasi IB terlebih dahulu sebelum menetapkan tier'}
+                            value={isIbOk ? selectValue : 'unverified'}
                             onChange={async (e) => {
                               const val = e.target.value;
-                              if (val === 'auto') {
-                                await apiRequest(`/api/admin/users/${u.id}`, {
-                                  method: 'PATCH',
-                                  authMode: 'admin',
-                                  body: JSON.stringify({ vipOverrideManual: false }),
-                                });
-                                setActionMsg(`User #${u.id} set to Auto VIP Tier evaluation`);
-                              } else {
-                                await apiRequest(`/api/admin/users/${u.id}`, {
-                                  method: 'PATCH',
-                                  authMode: 'admin',
-                                  body: JSON.stringify({ membershipId: Number(val), vipOverrideManual: true }),
-                                });
-                                setActionMsg(`Manual VIP Tier updated for User #${u.id}`);
+                              if (!isIbOk || val === 'unverified') return;
+                              try {
+                                if (val === 'auto') {
+                                  await apiRequest(`/api/admin/users/${u.id}`, {
+                                    method: 'PATCH',
+                                    authMode: 'admin',
+                                    body: JSON.stringify({ vipOverrideManual: false }),
+                                  });
+                                  setActionMsg(`User #${u.id} set to Auto VIP Tier evaluation`);
+                                } else {
+                                  await apiRequest(`/api/admin/users/${u.id}`, {
+                                    method: 'PATCH',
+                                    authMode: 'admin',
+                                    body: JSON.stringify({ membershipId: Number(val), vipOverrideManual: true }),
+                                  });
+                                  setActionMsg(`Manual VIP Tier updated for User #${u.id}`);
+                                }
+                                loadSectionData('users');
+                              } catch (err) {
+                                setActionMsg(err instanceof Error ? err.message : 'Gagal update tier user');
                               }
-                              loadSectionData('users');
                             }}
-                            className="rounded-lg bg-[#080D15] border border-slate-700 px-2.5 py-1.5 text-xs text-[#F8FAFC]"
+                            className="rounded-lg bg-[#080D15] border border-slate-700 px-2.5 py-1.5 text-xs text-[#F8FAFC] disabled:opacity-50"
                           >
-                            <option value="auto">
-                              Auto ({adminMemberships.find((m) => m.id === u.membershipId)?.name || 'Bronze'})
-                            </option>
-                            {adminMemberships.map((m) => (
-                              <option key={m.id} value={String(m.id)}>
-                                Manual: {m.name} (+{Number(m.cashbackBonusPct).toFixed(1)}%)
-                              </option>
-                            ))}
+                            {!isIbOk ? (
+                              <option value="unverified">Locked (IB Unverified)</option>
+                            ) : (
+                              <>
+                                <option value="auto">
+                                  Auto ({adminMemberships.find((m) => m.id === u.membershipId)?.name || 'Bronze'})
+                                </option>
+                                {adminMemberships.map((m) => (
+                                  <option key={m.id} value={String(m.id)}>
+                                    Manual: {m.name} (+{Number(m.cashbackBonusPct).toFixed(1)}%)
+                                  </option>
+                                ))}
+                              </>
+                            )}
                           </select>
                         </td>
                         <td className="p-3 uppercase">{u.kycStatus}</td>
@@ -746,12 +1191,12 @@ export function AdminDashboard({ onExitToLanding }: { onExitToLanding: () => voi
           {/* VIP & REWARD CENTER MANAGEMENT */}
           {section === 'gamification' && gamificationData && (
             <div className="space-y-6 text-xs">
-              {/* 4 VIP Tiers Config */}
+              {/* 5 VIP Tiers Config */}
               <div className="rounded-xl bg-[#17212F] border border-slate-800 p-4 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
                     <Crown className="w-4 h-4 text-[#D4AF37]" />
-                    <h3 className="text-sm font-bold text-[#F8FAFC]">4-Tier VIP Membership Config (Bronze to Platinum)</h3>
+                    <h3 className="text-sm font-bold text-[#F8FAFC]">5-Tier VIP Membership Config (Bronze to Diamond)</h3>
                   </div>
                   <label className="inline-flex items-center gap-2 rounded-lg bg-[#080D15] border border-slate-700 px-3 py-1.5 cursor-pointer">
                     <input
@@ -797,7 +1242,7 @@ export function AdminDashboard({ onExitToLanding }: { onExitToLanding: () => voi
                             #{tier.rank} · {tier.tier}
                           </span>
                         </div>
-                        <div className="grid grid-cols-2 gap-2">
+                        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                           <div>
                             <label className="text-[10px] text-[#94A3B8]">Extra Rebate (%)</label>
                             <input
@@ -823,6 +1268,17 @@ export function AdminDashboard({ onExitToLanding }: { onExitToLanding: () => voi
                             />
                           </div>
                           <div>
+                            <label className="text-[10px] text-[#94A3B8]">AI Quota / Day</label>
+                            <input
+                              id={`tier-aiquota-${tier.id}`}
+                              type="number"
+                              min={1}
+                              max={2000}
+                              defaultValue={tier.aiDailyQuota ?? 2}
+                              className="w-full mt-0.5 rounded-lg bg-[#111827] border border-slate-700 px-2.5 py-1.5 font-mono-num"
+                            />
+                          </div>
+                          <div>
                             <label className="text-[10px] text-[#94A3B8]">Duration Days (0=Perm)</label>
                             <input
                               id={`tier-dur-${tier.id}`}
@@ -841,29 +1297,38 @@ export function AdminDashboard({ onExitToLanding }: { onExitToLanding: () => voi
                               <option value="standard">standard</option>
                               <option value="fast">fast</option>
                               <option value="priority">priority</option>
+                              <option value="priority_diamond">priority_diamond</option>
                               <option value="instant_vip">instant_vip</option>
                             </select>
                           </div>
-                          <div className="grid grid-cols-2 gap-1.5">
-                            <div>
-                              <label className="text-[10px] text-[#94A3B8]">Monthly Pts</label>
-                              <input
-                                id={`tier-mpts-${tier.id}`}
-                                type="number"
-                                defaultValue={tier.monthlyBonusPoints}
-                                className="w-full mt-0.5 rounded-lg bg-[#111827] border border-slate-700 px-2 py-1.5 font-mono-num"
-                              />
-                            </div>
-                            <div>
-                              <label className="text-[10px] text-[#94A3B8]">Bday Pts</label>
-                              <input
-                                id={`tier-bpts-${tier.id}`}
-                                type="number"
-                                defaultValue={tier.birthdayBonusPoints}
-                                className="w-full mt-0.5 rounded-lg bg-[#111827] border border-slate-700 px-2 py-1.5 font-mono-num"
-                              />
-                            </div>
+                          <div>
+                            <label className="text-[10px] text-[#94A3B8]">Monthly Pts</label>
+                            <input
+                              id={`tier-mpts-${tier.id}`}
+                              type="number"
+                              defaultValue={tier.monthlyBonusPoints}
+                              className="w-full mt-0.5 rounded-lg bg-[#111827] border border-slate-700 px-2 py-1.5 font-mono-num"
+                            />
                           </div>
+                          <div>
+                            <label className="text-[10px] text-[#94A3B8]">Bday Pts</label>
+                            <input
+                              id={`tier-bpts-${tier.id}`}
+                              type="number"
+                              defaultValue={tier.birthdayBonusPoints}
+                              className="w-full mt-0.5 rounded-lg bg-[#111827] border border-slate-700 px-2 py-1.5 font-mono-num"
+                            />
+                          </div>
+                        </div>
+
+                        <div>
+                          <label className="text-[10px] text-[#94A3B8]">Benefits (1 baris per poin)</label>
+                          <textarea
+                            id={`tier-benefits-${tier.id}`}
+                            rows={2}
+                            defaultValue={(tier.benefitsJson || []).join('\n')}
+                            className="w-full mt-0.5 rounded-lg bg-[#111827] border border-slate-700 px-2.5 py-1.5 text-[11px]"
+                          />
                         </div>
 
                         <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5 pt-1 text-[11px] text-[#CBD5E1]">
@@ -878,7 +1343,8 @@ export function AdminDashboard({ onExitToLanding }: { onExitToLanding: () => voi
                               ['smartJournal', 'Journal'],
                               ['riskGuardian', 'Risk Guard'],
                               ['vipCommunity', 'VIP Group'],
-                              ['advancedCalculators', 'Adv Calc'],
+                              ['exclusiveIndicators', 'Diamond Ind.'],
+                              ['prioritySupport', 'Concierge'],
                             ] as const
                           ).map(([fKey, fLabel]) => (
                             <label key={fKey} className="inline-flex items-center gap-1.5 cursor-pointer">
@@ -900,11 +1366,17 @@ export function AdminDashboard({ onExitToLanding }: { onExitToLanding: () => voi
                               const cashbackBonusPct = (document.getElementById(`tier-bonus-${tier.id}`) as HTMLInputElement).value;
                               const minVolumeLots = (document.getElementById(`tier-lots-${tier.id}`) as HTMLInputElement).value;
                               const minLifetimeCashbackUsd = (document.getElementById(`tier-cb-${tier.id}`) as HTMLInputElement).value;
+                              const aiDailyQuota = Math.max(1, Number((document.getElementById(`tier-aiquota-${tier.id}`) as HTMLInputElement).value) || 2);
                               const durationDaysNum = Number((document.getElementById(`tier-dur-${tier.id}`) as HTMLInputElement).value);
                               const withdrawalPriority = (document.getElementById(`tier-wd-${tier.id}`) as HTMLSelectElement).value;
                               const monthlyBonusPoints = Number((document.getElementById(`tier-mpts-${tier.id}`) as HTMLInputElement).value);
                               const birthdayBonusPoints = Number((document.getElementById(`tier-bpts-${tier.id}`) as HTMLInputElement).value);
                               const vipSignalsAccess = (document.getElementById(`tier-vipsig-${tier.id}`) as HTMLInputElement).checked;
+                              const benefitsRaw = (document.getElementById(`tier-benefits-${tier.id}`) as HTMLTextAreaElement).value;
+                              const benefitsJson = benefitsRaw
+                                .split('\n')
+                                .map((s) => s.trim())
+                                .filter(Boolean);
                               const updatedFeatures = {
                                 ...features,
                                 marketScanner: (document.getElementById(`tier-feat-${tier.id}-marketScanner`) as HTMLInputElement).checked,
@@ -912,7 +1384,8 @@ export function AdminDashboard({ onExitToLanding }: { onExitToLanding: () => voi
                                 smartJournal: (document.getElementById(`tier-feat-${tier.id}-smartJournal`) as HTMLInputElement).checked,
                                 riskGuardian: (document.getElementById(`tier-feat-${tier.id}-riskGuardian`) as HTMLInputElement).checked,
                                 vipCommunity: (document.getElementById(`tier-feat-${tier.id}-vipCommunity`) as HTMLInputElement).checked,
-                                advancedCalculators: (document.getElementById(`tier-feat-${tier.id}-advancedCalculators`) as HTMLInputElement).checked,
+                                exclusiveIndicators: (document.getElementById(`tier-feat-${tier.id}-exclusiveIndicators`) as HTMLInputElement).checked,
+                                prioritySupport: (document.getElementById(`tier-feat-${tier.id}-prioritySupport`) as HTMLInputElement).checked,
                               };
                               await apiRequest(`/api/admin/memberships/${tier.id}`, {
                                 method: 'PATCH',
@@ -922,11 +1395,13 @@ export function AdminDashboard({ onExitToLanding }: { onExitToLanding: () => voi
                                   cashbackBonusPct,
                                   minVolumeLots,
                                   minLifetimeCashbackUsd,
+                                  aiDailyQuota,
                                   durationDays: durationDaysNum > 0 ? durationDaysNum : 0,
                                   withdrawalPriority,
                                   monthlyBonusPoints,
                                   birthdayBonusPoints,
                                   vipSignalsAccess,
+                                  benefitsJson,
                                   featuresJson: updatedFeatures,
                                 }),
                               });
@@ -943,6 +1418,87 @@ export function AdminDashboard({ onExitToLanding }: { onExitToLanding: () => voi
                   })}
                 </div>
               </div>
+
+              {/* Dynamic Feature Gate Matrix (PostgreSQL) */}
+              {featureGatesDraft && (
+                <div className="rounded-xl bg-[#17212F] border border-[#D4AF37]/35 p-4 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <Lock className="w-4 h-4 text-[#D4AF37]" />
+                      <div>
+                        <h3 className="text-sm font-bold text-[#F8FAFC]">
+                          Matriks Hak Akses Fitur per Level Membership (PostgreSQL)
+                        </h3>
+                        <p className="text-[11px] text-[#94A3B8]">
+                          Atur minimum tier (Bronze–Diamond) untuk setiap fitur langsung dari database tanpa mengubah source code.
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      disabled={savingFeatureGates}
+                      onClick={async () => {
+                        setSavingFeatureGates(true);
+                        try {
+                          const res = await apiRequest<{ config: FeatureGatesConfig }>('/api/admin/feature-gates', {
+                            method: 'PUT',
+                            authMode: 'admin',
+                            body: JSON.stringify({ gates: featureGatesDraft.gates }),
+                          });
+                          setFeatureGatesDraft(res.config);
+                          setActionMsg('Konfigurasi minimum level fitur tersimpan & langsung aktif.');
+                        } catch (err) {
+                          setActionMsg(err instanceof Error ? err.message : 'Gagal menyimpan matriks fitur');
+                        } finally {
+                          setSavingFeatureGates(false);
+                        }
+                      }}
+                      className="px-4 py-2 rounded-lg bg-[#D4AF37] text-[#080D15] font-bold disabled:opacity-50"
+                    >
+                      {savingFeatureGates ? 'Menyimpan...' : 'Simpan Aturan Fitur'}
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                    {(Object.keys(DEFAULT_FEATURE_GATE_RULES) as FeatureGateKey[]).map((key) => {
+                      const gate = featureGatesDraft.gates[key] || DEFAULT_FEATURE_GATE_RULES[key];
+                      return (
+                        <div key={key} className="rounded-lg bg-[#080D15] border border-slate-800 p-3 flex items-center justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="font-bold text-[#F8FAFC] truncate">{gate.labelId}</div>
+                            <div className="text-[10px] text-[#94A3B8] font-mono-num">
+                              {key} · {gate.category}
+                            </div>
+                          </div>
+                          <select
+                            value={gate.minTier}
+                            onChange={(e) => {
+                              const minTier = e.target.value as MembershipTierSlug;
+                              setFeatureGatesDraft((prev) =>
+                                prev
+                                  ? {
+                                      ...prev,
+                                      gates: {
+                                        ...prev.gates,
+                                        [key]: { ...gate, minTier },
+                                      },
+                                    }
+                                  : prev
+                              );
+                            }}
+                            className="rounded-lg bg-[#111827] border border-slate-700 px-2.5 py-1.5 text-xs uppercase font-bold text-[#F3D97E] shrink-0"
+                          >
+                            {MEMBERSHIP_TIER_ORDER.map((t) => (
+                              <option key={t} value={t}>
+                                {t}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
 
               {/* Missions Config & Add */}
               <div className="rounded-xl bg-[#17212F] border border-slate-800 p-4 space-y-4">
@@ -1148,6 +1704,7 @@ export function AdminDashboard({ onExitToLanding }: { onExitToLanding: () => voi
                           <option value="silver">silver</option>
                           <option value="gold">gold</option>
                           <option value="platinum">platinum</option>
+                          <option value="diamond">diamond</option>
                         </select>
                         <label className="inline-flex items-center gap-1">
                           <input id={`store-active-${item.id}`} type="checkbox" defaultChecked={item.isActive} className="accent-[#D4AF37]" />
@@ -1394,19 +1951,19 @@ export function AdminDashboard({ onExitToLanding }: { onExitToLanding: () => voi
                     </div>
                   </div>
 
-                  {/* 4-Tier VIP Rebate & Safe Booster Cap Matrix */}
+                  {/* 5-Tier VIP Rebate & Safe Booster Cap Matrix */}
                   <div className="rounded-xl bg-[#080D15] border border-slate-800 p-4 space-y-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div>
                         <h4 className="text-xs font-bold text-[#F8FAFC]">
-                          Aturan 4 Level VIP & Batas Aman Cashback Booster
+                          Aturan 5 Level VIP (Bronze–Diamond) & Batas Aman Cashback Booster
                         </h4>
                         <p className="text-[11px] text-[#94A3B8]">
                           Atur rebate dasar & batas maksimum total (termasuk Booster) per level agar tidak melebihi komisi partner.
                         </p>
                       </div>
                     </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
                       {(rebateDraft.vipTiers && rebateDraft.vipTiers.length > 0
                         ? rebateDraft.vipTiers
                         : DEFAULT_VIP_TIER_REBATE_RULES
@@ -1589,7 +2146,8 @@ export function AdminDashboard({ onExitToLanding }: { onExitToLanding: () => voi
                     <th className="p-3">Broker</th>
                     <th className="p-3">Account #</th>
                     <th className="p-3">Platform</th>
-                    <th className="p-3">Status</th>
+                    <th className="p-3">Status & Source</th>
+                    <th className="p-3">Bukti / Catatan</th>
                     <th className="p-3">Actions</th>
                   </tr>
                 </thead>
@@ -1599,20 +2157,45 @@ export function AdminDashboard({ onExitToLanding }: { onExitToLanding: () => voi
                       <td className="p-3 font-semibold">{a.brokerName}</td>
                       <td className="p-3 font-mono-num">{a.accountNumber}</td>
                       <td className="p-3">{a.platform} · {a.accountTypeName}</td>
-                      <td className="p-3 uppercase text-[#D4AF37]">{a.status}</td>
+                      <td className="p-3">
+                        <span className="uppercase text-[#D4AF37] font-bold">{a.status}</span>
+                        {a.verificationSource && (
+                          <div className="text-[10px] text-[#94A3B8]">{a.verificationSource}</div>
+                        )}
+                      </td>
+                      <td className="p-3">
+                        <input
+                          value={ibProofMap[a.id] ?? a.verificationProof ?? ''}
+                          onChange={(e) => setIbProofMap((p) => ({ ...p, [a.id]: e.target.value }))}
+                          placeholder="Bukti IB / Alasan..."
+                          className="rounded-lg bg-[#080D15] border border-slate-700 px-2.5 py-1 text-xs text-[#F8FAFC] w-48"
+                        />
+                      </td>
                       <td className="p-3 flex gap-2">
                         <button
                           onClick={async () => {
-                            await apiRequest(`/api/admin/trading-accounts/${a.id}/verify`, {
-                              method: 'PATCH',
-                              authMode: 'admin',
-                              body: JSON.stringify({
-                                status: 'verified',
-                                partnerNetworkVerified: true,
-                                verificationNote: 'Confirmed under Juragan FX IB',
-                              }),
-                            });
-                            loadSectionData('accounts');
+                            const proof = (ibProofMap[a.id] ?? a.verificationProof ?? '').trim();
+                            if (!proof) {
+                              setActionMsg(`Isi bukti valid atau catatan verifikasi untuk akun #${a.accountNumber}`);
+                              return;
+                            }
+                            try {
+                              await apiRequest(`/api/admin/trading-accounts/${a.id}/verify-ib`, {
+                                method: 'POST',
+                                authMode: 'admin',
+                                body: JSON.stringify({
+                                  status: 'verified',
+                                  verificationSource: 'admin_manual',
+                                  partnerNetworkVerified: true,
+                                  verificationProof: proof,
+                                  note: `Verified by Admin (${proof})`,
+                                }),
+                              });
+                              setActionMsg(`Akun #${a.accountNumber} terverifikasi.`);
+                              loadSectionData('accounts');
+                            } catch (err) {
+                              setActionMsg(err instanceof Error ? err.message : 'Gagal verifikasi');
+                            }
                           }}
                           className="px-2.5 py-1 rounded bg-[#10B981]/20 text-[#10B981] font-semibold"
                         >
@@ -1620,15 +2203,18 @@ export function AdminDashboard({ onExitToLanding }: { onExitToLanding: () => voi
                         </button>
                         <button
                           onClick={async () => {
-                            await apiRequest(`/api/admin/trading-accounts/${a.id}/verify`, {
-                              method: 'PATCH',
+                            const reason = (ibProofMap[a.id] ?? '').trim() || 'Account not found under partner network';
+                            await apiRequest(`/api/admin/trading-accounts/${a.id}/verify-ib`, {
+                              method: 'POST',
                               authMode: 'admin',
                               body: JSON.stringify({
                                 status: 'rejected',
+                                verificationSource: 'admin_manual',
                                 partnerNetworkVerified: false,
-                                verificationNote: 'Account not found under partner network',
+                                note: reason,
                               }),
                             });
+                            setActionMsg(`Akun #${a.accountNumber} ditolak.`);
                             loadSectionData('accounts');
                           }}
                           className="px-2.5 py-1 rounded bg-[#EF4444]/20 text-[#EF4444] font-semibold"

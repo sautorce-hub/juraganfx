@@ -121,11 +121,6 @@ export async function upsertTelegramUser(verified: VerifiedTelegramUser, startPa
         }
       }
 
-      const [bronzeTier] = await tx
-        .select()
-        .from(memberships)
-        .where(eq(memberships.tier, 'bronze'));
-
       const [created] = await tx
         .insert(users)
         .values({
@@ -136,8 +131,12 @@ export async function upsertTelegramUser(verified: VerifiedTelegramUser, startPa
           photoUrl: verified.photo_url ?? null,
           referralCode: generateReferralCode(verified.id),
           referredByUserId,
-          membershipId: bronzeTier?.id ?? 1,
-          membershipActivatedAt: new Date(),
+          membershipId: null,
+          membershipActivatedAt: null,
+          ibStatus: 'unverified',
+          ibStatusReason: 'Belum ada akun trading Exness atau HFM terverifikasi di bawah IB Admin.',
+          rewardPointsBalance: 0,
+          rewardPointsLifetime: 0,
         })
         .returning();
 
@@ -166,7 +165,7 @@ export async function upsertTelegramUser(verified: VerifiedTelegramUser, startPa
       await tx.insert(notifications).values({
         userId: userRow.id,
         title: 'Selamat Datang di Juragan FX',
-        body: 'Akun Anda berhasil terdaftar. Tautkan akun trading Exness atau HFM untuk mulai memantau rebate cashback terverifikasi.',
+        body: 'Akun Telegram Anda berhasil terhubung dengan status Unverified. Silakan daftar atau verifikasi akun trading Exness/HFM di bawah IB Juragan FX untuk mengaktifkan keanggotaan Bronze.',
         category: 'registration',
       });
     } else {

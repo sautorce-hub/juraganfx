@@ -3,7 +3,6 @@ import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '../../db/index.ts';
 import {
-  memberships,
   userPreferences,
   userSessions,
   users,
@@ -77,6 +76,8 @@ authRouter.post('/telegram', async (req, res) => {
         email: user.email,
         phone: user.phone,
         referralCode: user.referralCode,
+        ibStatus: user.ibStatus,
+        membershipId: user.membershipId,
       },
     });
   } catch (err) {
@@ -108,11 +109,6 @@ authRouter.post('/dev-preview', async (req, res, next) => {
         return existing[0];
       }
 
-      const [bronzeTier] = await tx
-        .select()
-        .from(memberships)
-        .where(eq(memberships.tier, 'bronze'));
-
       const [created] = await tx
         .insert(users)
         .values({
@@ -121,7 +117,9 @@ authRouter.post('/dev-preview', async (req, res, next) => {
           firstName: 'Preview',
           lastName: 'Trader',
           referralCode: 'JFXPREVIEW',
-          membershipId: bronzeTier?.id ?? 1,
+          membershipId: null,
+          ibStatus: 'unverified',
+          ibStatusReason: 'Preview akun baru belum terverifikasi IB Admin.',
         })
         .returning();
 
@@ -163,6 +161,8 @@ authRouter.post('/dev-preview', async (req, res, next) => {
         email: sandboxUser.email,
         phone: sandboxUser.phone,
         referralCode: sandboxUser.referralCode,
+        ibStatus: sandboxUser.ibStatus,
+        membershipId: sandboxUser.membershipId,
       },
     });
   } catch (err) {
@@ -190,6 +190,8 @@ authRouter.get('/me', requireUserAuth, async (req: AuthenticatedRequest, res, ne
         photoUrl: u.photoUrl,
         referralCode: u.referralCode,
         membershipId: u.membershipId,
+        ibStatus: u.ibStatus,
+        ibStatusReason: u.ibStatusReason,
         kycStatus: u.kycStatus,
         createdAt: u.createdAt,
       },

@@ -1,7 +1,9 @@
 import type { RebateSystemConfig } from '../../lib/rebateCatalog.ts';
+import type { FeatureGateKey, IbVerificationStatus, MembershipTierSlug } from '../../lib/featureGates.ts';
 
 export type MiniAppView =
   | 'home'
+  | 'onboarding'
   | 'brokers'
   | 'rewards'
   | 'wallet'
@@ -18,6 +20,8 @@ export type MiniAppView =
   | 'community'
   | 'vip_chat'
   | 'badges'
+  | 'exclusive_indicators'
+  | 'concierge'
   | 'market'
   | 'calendar'
   | 'calculators'
@@ -27,6 +31,40 @@ export type MiniAppView =
   | 'notifications'
   | 'support'
   | 'terms';
+
+export interface FeatureGateStatusDto {
+  key: FeatureGateKey;
+  allowed: boolean;
+  reason: 'ok' | 'ib_unverified' | 'tier_insufficient';
+  labelId: string;
+  labelEn: string;
+  descriptionId: string;
+  descriptionEn: string;
+  minTier: MembershipTierSlug;
+  minTierName: string;
+  currentTier: string;
+  currentLots: number;
+  requiredLots: number;
+  missingLots: number;
+  progressPct: number;
+  benefits: string[];
+}
+
+export interface FeatureAccessSnapshot {
+  ibVerified: boolean;
+  ibStatus: IbVerificationStatus;
+  ibStatusReason: string | null;
+  ibVerifiedAt: string | null;
+  verifiedAccountsCount: number;
+  hasEarnedBalance: boolean;
+  availableBalanceUsd: number;
+  reservedBalanceUsd: number;
+  currentTier: MembershipTierSlug | 'unverified';
+  currentRank: number;
+  aiDailyQuota: number;
+  verifiedLots: number;
+  gates: Record<FeatureGateKey, FeatureGateStatusDto>;
+}
 
 export interface VipTierRecord {
   id: number;
@@ -41,6 +79,7 @@ export interface VipTierRecord {
   durationDays?: number | null;
   isSubscriptionRequired?: boolean;
   cashbackBonusPct: string;
+  aiDailyQuota?: number;
   minVerifiedAccounts: number;
   minVolumeLots: string;
   minLifetimeCashbackUsd: string;
@@ -54,11 +93,14 @@ export interface VipTierRecord {
 }
 
 export interface VipSummaryPayload {
-  currentTier: VipTierRecord;
-  effectiveTier?: VipTierRecord;
+  ibVerified?: boolean;
+  ibStatus?: IbVerificationStatus;
+  currentTier: VipTierRecord | null;
+  effectiveTier?: VipTierRecord | null;
   nextTier: VipTierRecord | null;
   allTiers: VipTierRecord[];
   vipOverrideManual: boolean;
+  aiDailyQuota?: number;
   activationDate?: string | null;
   expirationDate?: string | null;
   isExpired?: boolean;
@@ -134,6 +176,7 @@ export interface TradingSignalItem {
 
 export interface DashboardPayload {
   isDevPreview?: boolean;
+  featureAccess?: FeatureAccessSnapshot;
   user: {
     id: number;
     telegramId?: string | null;
@@ -144,6 +187,9 @@ export interface DashboardPayload {
     email?: string | null;
     phone?: string | null;
     referralCode: string;
+    ibStatus?: IbVerificationStatus;
+    ibVerified?: boolean;
+    ibStatusReason?: string | null;
     membershipTier: string;
   };
   preferences: {

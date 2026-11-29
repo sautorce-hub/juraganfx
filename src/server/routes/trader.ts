@@ -34,7 +34,13 @@ import {
   wallets,
   withdrawals,
 } from '../../db/schema.ts';
-import { AuthenticatedRequest, requireUserAuth } from '../middleware/auth.ts';
+import {
+  AuthenticatedRequest,
+  requireFeatureGate,
+  requireUserAuth,
+  requireVerifiedIb,
+  resolveFeatureAccess,
+} from '../middleware/auth.ts';
 import {
   claimMissionReward,
   getRewardsOverview,
@@ -46,6 +52,7 @@ import {
   redeemStoreItem,
   trackShareMission,
 } from '../services/gamification.ts';
+import { submitUserTradingAccount } from '../services/ibVerification.ts';
 import { ensureWalletTx, submitWithdrawalRequest, transitionWithdrawalStatus } from '../services/ledger.ts';
 import {
   getLatestUsdToIdrRate,
@@ -334,39 +341,54 @@ traderRouter.get('/dashboard', requireUserAuth, async (req: AuthenticatedRequest
     const unreadCount = recentNotifications.filter((n) => !n.isRead).length;
     const rateInfo = await getLatestUsdToIdrRate();
 
+    const featureAccess = await resolveFeatureAccess(req);
     const vipSummary = await getUserVipSummary(db, userId);
     const effTier = await getUserEffectiveTier(db, userId);
     const rewardsOverview = await getRewardsOverview(db, userId);
-    const vipSignalAccess = await hasActiveVipSignalAccess(db, userId);
+    const vipSignalAccess = featureAccess.ibVerified
+      ? await hasActiveVipSignalAccess(db, userId)
+      : false;
     const userTierRank = effTier.rank;
+    const vipSignalsMinRank = getTierRank(featureAccess.gates.signals_vip.minTier);
+    const exclusiveIndAllowed = featureAccess.gates.exclusive_indicators.allowed;
 
-    const formattedSignals = latestSignals.map((sig) => {
-      const requiredTier = sig.minMembershipTier || (sig.vipOnly ? 'gold' : 'bronze');
-      const tierAllowed =
-        userTierRank >= getTierRank(requiredTier) ||
-        (vipSignalAccess && getTierRank(requiredTier) <= getTierRank('gold'));
-      return !tierAllowed
-        ? {
-            ...sig,
-            locked: true,
-            entryRange: 'VIP ONLY',
-            entryMin: null,
-            entryMax: null,
-            stopLoss: '••••',
-            stopLossNum: null,
-            tp1: '••••',
-            tp1Num: null,
-            tp2: null,
-            tp2Num: null,
-            tp3: null,
-            tp3Num: null,
-            indicatorsJson: null,
-            marketStructureJson: null,
-            supportingLevelsJson: null,
-            analysis: `Memerlukan tier ${requiredTier.toUpperCase()} VIP atau Voucher Akses Sinyal VIP.`,
-          }
-        : { ...sig, locked: false };
-    });
+    const formattedSignals = featureAccess.ibVerified
+      ? latestSignals.map((sig) => {
+          const baseReqTier = sig.minMembershipTier || (sig.vipOnly ? 'gold' : 'bronze');
+          const baseRank = getTierRank(baseReqTier);
+          const effectiveMinRank =
+            baseReqTier !== 'bronze' || sig.vipOnly ? Math.max(baseRank, vipSignalsMinRank) : 1;
+          const tierAllowed =
+            userTierRank >= effectiveMinRank ||
+            (vipSignalAccess && effectiveMinRank <= getTierRank('gold'));
+          return !tierAllowed
+            ? {
+                ...sig,
+                locked: true,
+                entryRange: 'VIP ONLY',
+                entryMin: null,
+                entryMax: null,
+                stopLoss: '••••',
+                stopLossNum: null,
+                tp1: '••••',
+                tp1Num: null,
+                tp2: null,
+                tp2Num: null,
+                tp3: null,
+                tp3Num: null,
+                indicatorsJson: null,
+                marketStructureJson: null,
+                supportingLevelsJson: null,
+                analysis: `Memerlukan tier ${baseReqTier.toUpperCase()} VIP atau Voucher Akses Sinyal VIP.`,
+              }
+            : {
+                ...sig,
+                locked: false,
+                indicatorsJson: exclusiveIndAllowed ? sig.indicatorsJson : null,
+                marketStructureJson: exclusiveIndAllowed ? sig.marketStructureJson : null,
+              };
+        })
+      : [];
 
     const isDevPreview = Boolean(req.isDevPreview);
     const safeWallet = isDevPreview
@@ -384,6 +406,7 @@ traderRouter.get('/dashboard', requireUserAuth, async (req: AuthenticatedRequest
 
     res.json({
       isDevPreview,
+      featureAccess,
       user: {
         id: req.user!.id,
         telegramId: req.user!.telegramId,
@@ -394,7 +417,10 @@ traderRouter.get('/dashboard', requireUserAuth, async (req: AuthenticatedRequest
         email: req.user!.email,
         phone: req.user!.phone,
         referralCode: req.user!.referralCode,
-        membershipTier: vipSummary.currentTier?.name || 'Bronze',
+        ibStatus: featureAccess.ibStatus,
+        ibVerified: featureAccess.ibVerified,
+        ibStatusReason: featureAccess.ibStatusReason,
+        membershipTier: featureAccess.ibVerified ? vipSummary.currentTier?.name || 'Bronze' : 'Unverified',
       },
       preferences: prefs,
       wallet: safeWallet,
@@ -408,30 +434,42 @@ traderRouter.get('/dashboard', requireUserAuth, async (req: AuthenticatedRequest
         : {
             verifiedVolumeLots: formatDec(totalVerifiedLotsUnits),
             totalTradingAccounts: accounts.length,
-            verifiedTradingAccounts: accounts.filter((a) => a.status === 'verified').length,
-            totalReferrals: userRefs.length,
+            verifiedTradingAccounts: accounts.filter(
+              (a) => a.status === 'verified' && a.partnerNetworkVerified
+            ).length,
+            totalReferrals: featureAccess.ibVerified ? userRefs.length : 0,
           },
       vip: {
         ...vipSummary,
         vipSignalAccess,
       },
-      rewardPoints: {
-        balance: rewardsOverview.pointsBalance,
-        lifetime: rewardsOverview.pointsLifetime,
-        claimableCount: rewardsOverview.claimableCount,
-        todayCheckinClaimed: rewardsOverview.checkin.todayClaimed,
-        streakDay: rewardsOverview.checkin.currentStreakDay,
-        activeBoosters: rewardsOverview.activeBoosters,
-        unlockedBadgesCount: rewardsOverview.achievements.filter((a) => a.unlocked).length,
-      },
-      cashbackSeries: isDevPreview ? [] : cashbackSeries,
+      rewardPoints: featureAccess.ibVerified
+        ? {
+            balance: rewardsOverview.pointsBalance,
+            lifetime: rewardsOverview.pointsLifetime,
+            claimableCount: rewardsOverview.claimableCount,
+            todayCheckinClaimed: rewardsOverview.checkin.todayClaimed,
+            streakDay: rewardsOverview.checkin.currentStreakDay,
+            activeBoosters: rewardsOverview.activeBoosters,
+            unlockedBadgesCount: rewardsOverview.achievements.filter((a) => a.unlocked).length,
+          }
+        : {
+            balance: 0,
+            lifetime: 0,
+            claimableCount: 0,
+            todayCheckinClaimed: false,
+            streakDay: 0,
+            activeBoosters: [],
+            unlockedBadgesCount: 0,
+          },
+      cashbackSeries: isDevPreview || !featureAccess.ibVerified ? [] : cashbackSeries,
       brokers: activeBrokers.map((b) => ({
         ...b,
         accountTypes: acctTypes.filter((t) => t.brokerId === b.id),
       })),
       rebateConfig,
       latestSignals: formattedSignals,
-      upcomingEvents,
+      upcomingEvents: featureAccess.ibVerified ? upcomingEvents : [],
       announcements: recentNotifications.filter((n) => n.userId === null || n.category === 'announcement').slice(0, 3),
       unreadNotifications: unreadCount,
       exchangeRate: rateInfo,
@@ -455,6 +493,50 @@ traderRouter.get('/brokers', requireUserAuth, async (_req, res, next) => {
         cashbackRules: rules.filter((r) => r.brokerId === b.id),
       })),
       rebateConfig,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// IB Onboarding & Status endpoint (accessible to unverified/pending/rejected/revoked users)
+traderRouter.get('/ib/onboarding', requireUserAuth, async (req: AuthenticatedRequest, res, next) => {
+  try {
+    const featureAccess = await resolveFeatureAccess(req);
+    const activeBrokers = await db.select().from(brokers).where(eq(brokers.isActive, true)).orderBy(brokers.sortOrder);
+    const types = await db.select().from(brokerAccountTypes).where(eq(brokerAccountTypes.isActive, true));
+    const userAccounts = req.isDevPreview
+      ? []
+      : await db
+          .select()
+          .from(tradingAccounts)
+          .where(eq(tradingAccounts.userId, req.user!.id))
+          .orderBy(desc(tradingAccounts.updatedAt));
+    const [supportHandle] = await db
+      .select()
+      .from(appSettings)
+      .where(eq(appSettings.key, 'telegram_support_handle'));
+    const brokerMap = new Map(activeBrokers.map((b) => [b.id, b]));
+
+    res.json({
+      featureAccess,
+      ibStatus: featureAccess.ibStatus,
+      ibVerified: featureAccess.ibVerified,
+      ibStatusReason: featureAccess.ibStatusReason,
+      ibVerifiedAt: featureAccess.ibVerifiedAt,
+      hasEarnedBalance: featureAccess.hasEarnedBalance,
+      availableBalanceUsd: featureAccess.availableBalanceUsd,
+      reservedBalanceUsd: featureAccess.reservedBalanceUsd,
+      telegramSupportHandle: supportHandle?.value || '@JuraganFXSupport',
+      brokers: activeBrokers.map((b) => ({
+        ...b,
+        accountTypes: types.filter((t) => t.brokerId === b.id),
+      })),
+      accounts: userAccounts.map((a) => ({
+        ...a,
+        brokerCode: brokerMap.get(a.brokerId)?.code || '',
+        brokerName: brokerMap.get(a.brokerId)?.name || '',
+      })),
     });
   } catch (err) {
     next(err);
@@ -508,82 +590,63 @@ traderRouter.post('/trading-accounts', requireUserAuth, async (req: Authenticate
     }
 
     const input = registerAccountSchema.parse(req.body);
-    const [broker] = await db.select().from(brokers).where(eq(brokers.id, input.brokerId));
-    if (!broker || !broker.isActive) {
-      return res.status(404).json({ error: 'Selected broker is unavailable' });
-    }
-
-    // Prevent one trading account from being claimed by multiple users
-    const existing = await db
-      .select()
-      .from(tradingAccounts)
-      .where(
-        and(
-          eq(tradingAccounts.brokerId, input.brokerId),
-          eq(tradingAccounts.accountNumber, input.accountNumber)
-        )
-      );
-    if (existing.length > 0) {
-      return res.status(409).json({
-        error: 'This trading account number is already registered in Juragan FX.',
-      });
-    }
-
-    const [created] = await db
-      .insert(tradingAccounts)
-      .values({
-        userId: req.user!.id,
-        brokerId: input.brokerId,
-        accountNumber: input.accountNumber,
-        platform: input.platform,
-        accountTypeId: input.accountTypeId ?? null,
-        accountTypeName: input.accountTypeName,
-        accountCurrency: input.accountCurrency,
-        status: 'pending',
-        partnerNetworkVerified: false,
-      })
-      .returning();
-
-    await dispatchTelegramNotification({
+    const result = await submitUserTradingAccount({
       userId: req.user!.id,
-      category: 'registration',
-      title: 'Pengajuan Akun Trading Diterima',
-      body: `Akun ${broker.name} (${input.platform}) #${input.accountNumber} berstatus Pending untuk verifikasi jaringan partner.`,
+      brokerId: input.brokerId,
+      accountNumber: input.accountNumber,
+      platform: input.platform,
+      accountTypeId: input.accountTypeId,
+      accountTypeName: input.accountTypeName,
+      accountCurrency: input.accountCurrency,
     });
 
-    res.status(201).json({ account: created });
+    res.status(201).json({
+      account: result.account,
+      ibStatus: result.ibState.ibStatus,
+      membershipTier: result.ibState.membershipTier,
+    });
   } catch (err) {
     next(err);
   }
 });
 
-// Wallet, Ledger, Cashback History
-traderRouter.get('/wallet', requireUserAuth, async (req: AuthenticatedRequest, res, next) => {
-  try {
-    if (req.isDevPreview) {
+// Wallet, Ledger, Cashback History (earned balance remains withdrawable even on revocation/downgrade)
+traderRouter.get(
+  '/wallet',
+  requireUserAuth,
+  requireVerifiedIb({ allowEarnedBalance: true }),
+  requireFeatureGate('withdrawals', { allowEarnedBalance: true }),
+  async (req: AuthenticatedRequest, res, next) => {
+    try {
+      if (req.isDevPreview) {
+        const rateInfo = await getLatestUsdToIdrRate();
+        return res.json({
+          wallet: {
+            id: 0,
+            availableBalance: '0.000000',
+            pendingBalance: '0.000000',
+            reservedBalance: '0.000000',
+            lifetimeCashback: '0.000000',
+            totalWithdrawn: '0.000000',
+          },
+          exchangeRate: rateInfo,
+        });
+      }
+      await ensureWalletTx(db, req.user!.id);
+      const [wallet] = await db.select().from(wallets).where(eq(wallets.userId, req.user!.id));
       const rateInfo = await getLatestUsdToIdrRate();
-      return res.json({
-        wallet: {
-          id: 0,
-          availableBalance: '0.000000',
-          pendingBalance: '0.000000',
-          reservedBalance: '0.000000',
-          lifetimeCashback: '0.000000',
-          totalWithdrawn: '0.000000',
-        },
-        exchangeRate: rateInfo,
-      });
+      res.json({ wallet, exchangeRate: rateInfo });
+    } catch (err) {
+      next(err);
     }
-    await ensureWalletTx(db, req.user!.id);
-    const [wallet] = await db.select().from(wallets).where(eq(wallets.userId, req.user!.id));
-    const rateInfo = await getLatestUsdToIdrRate();
-    res.json({ wallet, exchangeRate: rateInfo });
-  } catch (err) {
-    next(err);
   }
-});
+);
 
-traderRouter.get('/wallet/ledger', requireUserAuth, async (req: AuthenticatedRequest, res, next) => {
+traderRouter.get(
+  '/wallet/ledger',
+  requireUserAuth,
+  requireVerifiedIb({ allowEarnedBalance: true }),
+  async (req: AuthenticatedRequest, res, next) => {
   try {
     if (req.isDevPreview) {
       return res.json({ entries: [], page: 1, limit: 25 });
@@ -635,53 +698,69 @@ traderRouter.get('/wallet/ledger', requireUserAuth, async (req: AuthenticatedReq
   }
 });
 
-traderRouter.get('/wallet/cashback-history', requireUserAuth, async (req: AuthenticatedRequest, res, next) => {
-  try {
-    if (req.isDevPreview) {
-      return res.json({ transactions: [] });
+traderRouter.get(
+  '/wallet/cashback-history',
+  requireUserAuth,
+  requireVerifiedIb(),
+  requireFeatureGate('cashback'),
+  async (req: AuthenticatedRequest, res, next) => {
+    try {
+      if (req.isDevPreview) {
+        return res.json({ transactions: [] });
+      }
+      const txs = await db
+        .select()
+        .from(cashbackTransactions)
+        .where(eq(cashbackTransactions.userId, req.user!.id))
+        .orderBy(desc(cashbackTransactions.createdAt))
+        .limit(100);
+      res.json({ transactions: txs });
+    } catch (err) {
+      next(err);
     }
-    const txs = await db
-      .select()
-      .from(cashbackTransactions)
-      .where(eq(cashbackTransactions.userId, req.user!.id))
-      .orderBy(desc(cashbackTransactions.createdAt))
-      .limit(100);
-    res.json({ transactions: txs });
-  } catch (err) {
-    next(err);
   }
-});
+);
 
 // Payment Methods & Payout Accounts & Withdrawals
-traderRouter.get('/payment-methods', requireUserAuth, async (_req, res, next) => {
-  try {
-    const methods = await db
-      .select()
-      .from(paymentMethods)
-      .where(eq(paymentMethods.isActive, true))
-      .orderBy(paymentMethods.sortOrder);
-    const rateInfo = await getLatestUsdToIdrRate();
-    res.json({ paymentMethods: methods, exchangeRate: rateInfo });
-  } catch (err) {
-    next(err);
-  }
-});
-
-traderRouter.get('/payout-accounts', requireUserAuth, async (req: AuthenticatedRequest, res, next) => {
-  try {
-    if (req.isDevPreview) {
-      return res.json({ accounts: [] });
+traderRouter.get(
+  '/payment-methods',
+  requireUserAuth,
+  requireVerifiedIb({ allowEarnedBalance: true }),
+  async (_req, res, next) => {
+    try {
+      const methods = await db
+        .select()
+        .from(paymentMethods)
+        .where(eq(paymentMethods.isActive, true))
+        .orderBy(paymentMethods.sortOrder);
+      const rateInfo = await getLatestUsdToIdrRate();
+      res.json({ paymentMethods: methods, exchangeRate: rateInfo });
+    } catch (err) {
+      next(err);
     }
-    const accounts = await db
-      .select()
-      .from(userPaymentAccounts)
-      .where(eq(userPaymentAccounts.userId, req.user!.id))
-      .orderBy(desc(userPaymentAccounts.createdAt));
-    res.json({ accounts });
-  } catch (err) {
-    next(err);
   }
-});
+);
+
+traderRouter.get(
+  '/payout-accounts',
+  requireUserAuth,
+  requireVerifiedIb({ allowEarnedBalance: true }),
+  async (req: AuthenticatedRequest, res, next) => {
+    try {
+      if (req.isDevPreview) {
+        return res.json({ accounts: [] });
+      }
+      const accounts = await db
+        .select()
+        .from(userPaymentAccounts)
+        .where(eq(userPaymentAccounts.userId, req.user!.id))
+        .orderBy(desc(userPaymentAccounts.createdAt));
+      res.json({ accounts });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
 
 const payoutAccountSchema = z.object({
   paymentMethodId: z.number().int().positive(),
@@ -690,67 +769,83 @@ const payoutAccountSchema = z.object({
   bankOrNetwork: z.string().trim().min(2).max(60),
 });
 
-traderRouter.post('/payout-accounts', requireUserAuth, async (req: AuthenticatedRequest, res, next) => {
-  try {
-    if (req.isDevPreview) {
-      return res.status(403).json({ error: 'Preview mode cannot modify payout accounts.' });
+traderRouter.post(
+  '/payout-accounts',
+  requireUserAuth,
+  requireVerifiedIb({ allowEarnedBalance: true }),
+  async (req: AuthenticatedRequest, res, next) => {
+    try {
+      if (req.isDevPreview) {
+        return res.status(403).json({ error: 'Preview mode cannot modify payout accounts.' });
+      }
+      const input = payoutAccountSchema.parse(req.body);
+      const [method] = await db
+        .select()
+        .from(paymentMethods)
+        .where(eq(paymentMethods.id, input.paymentMethodId));
+      if (!method || !method.isActive) {
+        return res.status(404).json({ error: 'Payment method not found' });
+      }
+      const [created] = await db
+        .insert(userPaymentAccounts)
+        .values({
+          userId: req.user!.id,
+          paymentMethodId: input.paymentMethodId,
+          accountHolderName: input.accountHolderName,
+          accountNumber: input.accountNumber,
+          bankOrNetwork: input.bankOrNetwork,
+          isVerified: true,
+        })
+        .returning();
+      res.status(201).json({ account: created });
+    } catch (err) {
+      next(err);
     }
-    const input = payoutAccountSchema.parse(req.body);
-    const [method] = await db
-      .select()
-      .from(paymentMethods)
-      .where(eq(paymentMethods.id, input.paymentMethodId));
-    if (!method || !method.isActive) {
-      return res.status(404).json({ error: 'Payment method not found' });
-    }
-    const [created] = await db
-      .insert(userPaymentAccounts)
-      .values({
-        userId: req.user!.id,
-        paymentMethodId: input.paymentMethodId,
-        accountHolderName: input.accountHolderName,
-        accountNumber: input.accountNumber,
-        bankOrNetwork: input.bankOrNetwork,
-        isVerified: true,
-      })
-      .returning();
-    res.status(201).json({ account: created });
-  } catch (err) {
-    next(err);
   }
-});
+);
 
-traderRouter.delete('/payout-accounts/:id', requireUserAuth, async (req: AuthenticatedRequest, res, next) => {
-  try {
-    if (req.isDevPreview) {
-      return res.status(403).json({ error: 'Preview mode cannot modify payout accounts.' });
+traderRouter.delete(
+  '/payout-accounts/:id',
+  requireUserAuth,
+  requireVerifiedIb({ allowEarnedBalance: true }),
+  async (req: AuthenticatedRequest, res, next) => {
+    try {
+      if (req.isDevPreview) {
+        return res.status(403).json({ error: 'Preview mode cannot modify payout accounts.' });
+      }
+      const id = Number(req.params.id);
+      await db
+        .delete(userPaymentAccounts)
+        .where(and(eq(userPaymentAccounts.id, id), eq(userPaymentAccounts.userId, req.user!.id)));
+      res.json({ ok: true });
+    } catch (err) {
+      next(err);
     }
-    const id = Number(req.params.id);
-    await db
-      .delete(userPaymentAccounts)
-      .where(and(eq(userPaymentAccounts.id, id), eq(userPaymentAccounts.userId, req.user!.id)));
-    res.json({ ok: true });
-  } catch (err) {
-    next(err);
   }
-});
+);
 
-traderRouter.get('/withdrawals', requireUserAuth, async (req: AuthenticatedRequest, res, next) => {
-  try {
-    if (req.isDevPreview) {
-      return res.json({ withdrawals: [] });
+traderRouter.get(
+  '/withdrawals',
+  requireUserAuth,
+  requireVerifiedIb({ allowEarnedBalance: true }),
+  requireFeatureGate('withdrawals', { allowEarnedBalance: true }),
+  async (req: AuthenticatedRequest, res, next) => {
+    try {
+      if (req.isDevPreview) {
+        return res.json({ withdrawals: [] });
+      }
+      const rows = await db
+        .select()
+        .from(withdrawals)
+        .where(eq(withdrawals.userId, req.user!.id))
+        .orderBy(desc(withdrawals.createdAt))
+        .limit(50);
+      res.json({ withdrawals: rows });
+    } catch (err) {
+      next(err);
     }
-    const rows = await db
-      .select()
-      .from(withdrawals)
-      .where(eq(withdrawals.userId, req.user!.id))
-      .orderBy(desc(withdrawals.createdAt))
-      .limit(50);
-    res.json({ withdrawals: rows });
-  } catch (err) {
-    next(err);
   }
-});
+);
 
 const submitWithdrawalSchema = z.object({
   paymentMethodId: z.number().int().positive(),
@@ -762,7 +857,12 @@ const submitWithdrawalSchema = z.object({
   idempotencyKey: z.string().min(8).max(128).optional(),
 });
 
-traderRouter.post('/withdrawals', requireUserAuth, async (req: AuthenticatedRequest, res, next) => {
+traderRouter.post(
+  '/withdrawals',
+  requireUserAuth,
+  requireVerifiedIb({ allowEarnedBalance: true }),
+  requireFeatureGate('withdrawals', { allowEarnedBalance: true }),
+  async (req: AuthenticatedRequest, res, next) => {
   try {
     if (req.isDevPreview) {
       return res.status(403).json({
@@ -818,28 +918,38 @@ traderRouter.post('/withdrawals', requireUserAuth, async (req: AuthenticatedRequ
   }
 });
 
-traderRouter.post('/withdrawals/:id/cancel', requireUserAuth, async (req: AuthenticatedRequest, res, next) => {
-  try {
-    if (req.isDevPreview) {
-      return res.status(403).json({
-        error: 'Real withdrawal actions are disabled in AI Studio Development Preview Mode.',
+traderRouter.post(
+  '/withdrawals/:id/cancel',
+  requireUserAuth,
+  requireVerifiedIb({ allowEarnedBalance: true }),
+  async (req: AuthenticatedRequest, res, next) => {
+    try {
+      if (req.isDevPreview) {
+        return res.status(403).json({
+          error: 'Real withdrawal actions are disabled in AI Studio Development Preview Mode.',
+        });
+      }
+      const id = Number(req.params.id);
+      const updated = await transitionWithdrawalStatus({
+        withdrawalId: id,
+        toStatus: 'cancelled',
+        actorUserId: req.user!.id,
+        note: 'Cancelled by user',
       });
+      res.json({ withdrawal: updated });
+    } catch (err) {
+      next(err);
     }
-    const id = Number(req.params.id);
-    const updated = await transitionWithdrawalStatus({
-      withdrawalId: id,
-      toStatus: 'cancelled',
-      actorUserId: req.user!.id,
-      note: 'Cancelled by user',
-    });
-    res.json({ withdrawal: updated });
-  } catch (err) {
-    next(err);
   }
-});
+);
 
 // Referrals
-traderRouter.get('/referrals', requireUserAuth, async (req: AuthenticatedRequest, res, next) => {
+traderRouter.get(
+  '/referrals',
+  requireUserAuth,
+  requireVerifiedIb(),
+  requireFeatureGate('referral'),
+  async (req: AuthenticatedRequest, res, next) => {
   try {
     const userId = req.user!.id;
     const botUsername = process.env.TELEGRAM_BOT_USERNAME?.trim() || 'BOT_USERNAME';
@@ -903,189 +1013,253 @@ traderRouter.get('/referrals', requireUserAuth, async (req: AuthenticatedRequest
 });
 
 // Market Overview & Watchlists
-traderRouter.get('/market/overview', requireUserAuth, async (req: AuthenticatedRequest, res, next) => {
-  try {
-    const overview = await getMarketOverviewQuotes();
-    const watchlist = await db
-      .select()
-      .from(marketWatchlists)
-      .where(eq(marketWatchlists.userId, req.user!.id));
-    res.json({
-      ...overview,
-      favorites: watchlist.map((w) => w.symbol),
-    });
-  } catch (err) {
-    next(err);
-  }
-});
-
-traderRouter.get('/market/candles', requireUserAuth, async (req, res, next) => {
-  try {
-    const symbol = typeof req.query.symbol === 'string' ? req.query.symbol : 'EUR/USD';
-    const data = await getMarketChartHistory(symbol);
-    res.json(data);
-  } catch (err) {
-    next(err);
-  }
-});
-
-traderRouter.post('/market/watchlist/toggle', requireUserAuth, async (req: AuthenticatedRequest, res, next) => {
-  try {
-    const { symbol } = z.object({ symbol: z.string().min(3).max(20) }).parse(req.body);
-    const existing = await db
-      .select()
-      .from(marketWatchlists)
-      .where(and(eq(marketWatchlists.userId, req.user!.id), eq(marketWatchlists.symbol, symbol)));
-    if (existing.length > 0) {
-      await db.delete(marketWatchlists).where(eq(marketWatchlists.id, existing[0].id));
-      return res.json({ favorited: false, symbol });
+traderRouter.get(
+  '/market/overview',
+  requireUserAuth,
+  requireVerifiedIb(),
+  requireFeatureGate('signals_basic'),
+  async (req: AuthenticatedRequest, res, next) => {
+    try {
+      const overview = await getMarketOverviewQuotes();
+      const watchlist = await db
+        .select()
+        .from(marketWatchlists)
+        .where(eq(marketWatchlists.userId, req.user!.id));
+      res.json({
+        ...overview,
+        favorites: watchlist.map((w) => w.symbol),
+      });
+    } catch (err) {
+      next(err);
     }
-    await db.insert(marketWatchlists).values({ userId: req.user!.id, symbol });
-    res.json({ favorited: true, symbol });
-  } catch (err) {
-    next(err);
   }
-});
+);
+
+traderRouter.get(
+  '/market/candles',
+  requireUserAuth,
+  requireVerifiedIb(),
+  requireFeatureGate('signals_basic'),
+  async (req, res, next) => {
+    try {
+      const symbol = typeof req.query.symbol === 'string' ? req.query.symbol : 'EUR/USD';
+      const data = await getMarketChartHistory(symbol);
+      res.json(data);
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+traderRouter.post(
+  '/market/watchlist/toggle',
+  requireUserAuth,
+  requireVerifiedIb(),
+  requireFeatureGate('signals_basic'),
+  async (req: AuthenticatedRequest, res, next) => {
+    try {
+      const { symbol } = z.object({ symbol: z.string().min(3).max(20) }).parse(req.body);
+      const existing = await db
+        .select()
+        .from(marketWatchlists)
+        .where(and(eq(marketWatchlists.userId, req.user!.id), eq(marketWatchlists.symbol, symbol)));
+      if (existing.length > 0) {
+        await db.delete(marketWatchlists).where(eq(marketWatchlists.id, existing[0].id));
+        return res.json({ favorited: false, symbol });
+      }
+      await db.insert(marketWatchlists).values({ userId: req.user!.id, symbol });
+      res.json({ favorited: true, symbol });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
 
 // Signals & Quantitative Performance
-traderRouter.get('/signals', requireUserAuth, async (req: AuthenticatedRequest, res, next) => {
-  try {
-    const effTier = await getUserEffectiveTier(db, req.user!.id);
-    const vipSignalAccess = await hasActiveVipSignalAccess(db, req.user!.id);
-    const userRank = effTier.rank;
+traderRouter.get(
+  '/signals',
+  requireUserAuth,
+  requireVerifiedIb(),
+  requireFeatureGate('signals_basic'),
+  async (req: AuthenticatedRequest, res, next) => {
+    try {
+      const snapshot = await resolveFeatureAccess(req);
+      const effTier = await getUserEffectiveTier(db, req.user!.id);
+      const vipSignalAccess = await hasActiveVipSignalAccess(db, req.user!.id);
+      const userRank = effTier.rank;
+      const vipSignalsMinRank = getTierRank(snapshot.gates.signals_vip.minTier);
+      const exclusiveIndAllowed = snapshot.gates.exclusive_indicators.allowed;
 
-    const instrument = typeof req.query.instrument === 'string' ? req.query.instrument.trim() : '';
-    const timeframe = typeof req.query.timeframe === 'string' ? req.query.timeframe.trim() : '';
-    const status = typeof req.query.status === 'string' ? req.query.status.trim() : '';
+      const instrument = typeof req.query.instrument === 'string' ? req.query.instrument.trim() : '';
+      const timeframe = typeof req.query.timeframe === 'string' ? req.query.timeframe.trim() : '';
+      const status = typeof req.query.status === 'string' ? req.query.status.trim() : '';
 
-    const conditions = [eq(tradingSignals.approvalStatus, 'approved')];
-    if (instrument) conditions.push(eq(tradingSignals.instrument, instrument));
-    if (timeframe) conditions.push(eq(tradingSignals.timeframe, timeframe));
-    if (status) conditions.push(eq(tradingSignals.status, status));
+      const conditions = [eq(tradingSignals.approvalStatus, 'approved')];
+      if (instrument) conditions.push(eq(tradingSignals.instrument, instrument));
+      if (timeframe) conditions.push(eq(tradingSignals.timeframe, timeframe));
+      if (status) conditions.push(eq(tradingSignals.status, status));
 
-    const list = await db
-      .select()
-      .from(tradingSignals)
-      .where(and(...conditions))
-      .orderBy(desc(tradingSignals.publishedAt))
-      .limit(80);
+      const list = await db
+        .select()
+        .from(tradingSignals)
+        .where(and(...conditions))
+        .orderBy(desc(tradingSignals.publishedAt))
+        .limit(80);
 
-    res.json({
-      vipSignalAccess,
-      effectiveTier: effTier.tier,
-      signals: list.map((sig) => {
-        const reqTier = sig.minMembershipTier || (sig.vipOnly ? 'gold' : 'bronze');
-        const unlocked =
-          userRank >= getTierRank(reqTier) ||
-          (vipSignalAccess && getTierRank(reqTier) <= getTierRank('gold'));
+      res.json({
+        vipSignalAccess,
+        effectiveTier: effTier.tier,
+        signals: list.map((sig) => {
+          const reqTier = sig.minMembershipTier || (sig.vipOnly ? 'gold' : 'bronze');
+          const effectiveMinRank =
+            reqTier !== 'bronze' || sig.vipOnly
+              ? Math.max(getTierRank(reqTier), vipSignalsMinRank)
+              : 1;
+          const unlocked =
+            userRank >= effectiveMinRank ||
+            (vipSignalAccess && effectiveMinRank <= getTierRank('gold'));
 
-        return !unlocked
-          ? {
-              ...sig,
-              locked: true,
-              entryRange: 'VIP ONLY',
-              entryMin: null,
-              entryMax: null,
-              stopLoss: '••••',
-              stopLossNum: null,
-              tp1: '••••',
-              tp1Num: null,
-              tp2: null,
-              tp2Num: null,
-              tp3: null,
-              tp3Num: null,
-              indicatorsJson: null,
-              marketStructureJson: null,
-              supportingLevelsJson: null,
-              analysis: `Khusus member ${reqTier.toUpperCase()} VIP ke atas atau pemegang Voucher Akses Sinyal VIP.`,
-            }
-          : { ...sig, locked: false };
-      }),
-    });
-  } catch (err) {
-    next(err);
-  }
-});
-
-traderRouter.get('/signals/performance', requireUserAuth, async (req, res, next) => {
-  try {
-    const instrument = typeof req.query.instrument === 'string' ? req.query.instrument : undefined;
-    const timeframe = typeof req.query.timeframe === 'string' ? req.query.timeframe : undefined;
-    const strategyCode = typeof req.query.strategyCode === 'string' ? req.query.strategyCode : undefined;
-    const format = typeof req.query.format === 'string' ? req.query.format : 'json';
-
-    const stats = await getSignalPerformanceMetrics({ instrument, timeframe, strategyCode });
-
-    if (format === 'csv') {
-      const header = 'ID,Instrument,Direction,Timeframe,Strategy,Status,Entry,SL,TP1,RealizedR,MFE_R,MAE_R,DurationMin,PublishedAt,ClosedAt';
-      const rows = stats.signals.map(
-        (s) =>
-          `${s.id},${s.instrument},${s.direction},${s.timeframe},${s.strategyCode || 'manual'},${s.status},"${s.entryRange}",${s.stopLoss},${s.tp1},${s.realizedR ?? ''},${s.mfeR ?? ''},${s.maeR ?? ''},${s.durationMinutes ?? ''},${s.publishedAt.toISOString()},${s.closedAt ? s.closedAt.toISOString() : ''}`
-      );
-      res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-      res.setHeader('Content-Disposition', 'attachment; filename="juraganfx-signal-performance.csv"');
-      return res.send([header, ...rows].join('\n'));
+          return !unlocked
+            ? {
+                ...sig,
+                locked: true,
+                entryRange: 'VIP ONLY',
+                entryMin: null,
+                entryMax: null,
+                stopLoss: '••••',
+                stopLossNum: null,
+                tp1: '••••',
+                tp1Num: null,
+                tp2: null,
+                tp2Num: null,
+                tp3: null,
+                tp3Num: null,
+                indicatorsJson: null,
+                marketStructureJson: null,
+                supportingLevelsJson: null,
+                analysis: `Khusus member ${reqTier.toUpperCase()} VIP ke atas atau pemegang Voucher Akses Sinyal VIP.`,
+              }
+            : {
+                ...sig,
+                locked: false,
+                indicatorsJson: exclusiveIndAllowed ? sig.indicatorsJson : null,
+                marketStructureJson: exclusiveIndAllowed ? sig.marketStructureJson : null,
+              };
+        }),
+      });
+    } catch (err) {
+      next(err);
     }
-
-    res.json(stats);
-  } catch (err) {
-    next(err);
   }
-});
+);
 
-traderRouter.get('/signals/:id/chart', requireUserAuth, async (req: AuthenticatedRequest, res, next) => {
-  try {
-    const signalId = Number(req.params.id);
-    const [sig] = await db.select().from(tradingSignals).where(eq(tradingSignals.id, signalId));
-    if (!sig || sig.approvalStatus !== 'approved') {
-      return res.status(404).json({ error: 'Signal not found' });
+traderRouter.get(
+  '/signals/performance',
+  requireUserAuth,
+  requireVerifiedIb(),
+  requireFeatureGate('signals_basic'),
+  async (req, res, next) => {
+    try {
+      const instrument = typeof req.query.instrument === 'string' ? req.query.instrument : undefined;
+      const timeframe = typeof req.query.timeframe === 'string' ? req.query.timeframe : undefined;
+      const strategyCode = typeof req.query.strategyCode === 'string' ? req.query.strategyCode : undefined;
+      const format = typeof req.query.format === 'string' ? req.query.format : 'json';
+
+      const stats = await getSignalPerformanceMetrics({ instrument, timeframe, strategyCode });
+
+      if (format === 'csv') {
+        const header = 'ID,Instrument,Direction,Timeframe,Strategy,Status,Entry,SL,TP1,RealizedR,MFE_R,MAE_R,DurationMin,PublishedAt,ClosedAt';
+        const rows = stats.signals.map(
+          (s) =>
+            `${s.id},${s.instrument},${s.direction},${s.timeframe},${s.strategyCode || 'manual'},${s.status},"${s.entryRange}",${s.stopLoss},${s.tp1},${s.realizedR ?? ''},${s.mfeR ?? ''},${s.maeR ?? ''},${s.durationMinutes ?? ''},${s.publishedAt.toISOString()},${s.closedAt ? s.closedAt.toISOString() : ''}`
+        );
+        res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+        res.setHeader('Content-Disposition', 'attachment; filename="juraganfx-signal-performance.csv"');
+        return res.send([header, ...rows].join('\n'));
+      }
+
+      res.json(stats);
+    } catch (err) {
+      next(err);
     }
+  }
+);
 
-    const effTier = await getUserEffectiveTier(db, req.user!.id);
-    const vipSignalAccess = await hasActiveVipSignalAccess(db, req.user!.id);
-    const reqTier = sig.minMembershipTier || (sig.vipOnly ? 'gold' : 'bronze');
-    const unlocked =
-      effTier.rank >= getTierRank(reqTier) ||
-      (vipSignalAccess && getTierRank(reqTier) <= getTierRank('gold'));
+traderRouter.get(
+  '/signals/:id/chart',
+  requireUserAuth,
+  requireVerifiedIb(),
+  requireFeatureGate('signals_basic'),
+  async (req: AuthenticatedRequest, res, next) => {
+    try {
+      const signalId = Number(req.params.id);
+      const [sig] = await db.select().from(tradingSignals).where(eq(tradingSignals.id, signalId));
+      if (!sig || sig.approvalStatus !== 'approved') {
+        return res.status(404).json({ error: 'Signal not found' });
+      }
 
-    if (!unlocked) {
-      return res.status(403).json({ error: `Signal chart requires ${reqTier.toUpperCase()} VIP membership.` });
+      const snapshot = await resolveFeatureAccess(req);
+      const effTier = await getUserEffectiveTier(db, req.user!.id);
+      const vipSignalAccess = await hasActiveVipSignalAccess(db, req.user!.id);
+      const reqTier = sig.minMembershipTier || (sig.vipOnly ? 'gold' : 'bronze');
+      const effectiveMinRank =
+        reqTier !== 'bronze' || sig.vipOnly
+          ? Math.max(getTierRank(reqTier), getTierRank(snapshot.gates.signals_vip.minTier))
+          : 1;
+      const unlocked =
+        effTier.rank >= effectiveMinRank ||
+        (vipSignalAccess && effectiveMinRank <= getTierRank('gold'));
+
+      if (!unlocked) {
+        return res.status(403).json({
+          error: `Signal chart requires ${reqTier.toUpperCase()} VIP membership.`,
+          code: 'MEMBERSHIP_TIER_REQUIRED',
+          minTier: reqTier,
+          currentTier: effTier.tier,
+        });
+      }
+
+      const candleRes = await getStoredCandles(sig.instrument, (sig.timeframe || 'H1') as SupportedTimeframe, 150);
+      res.json({
+        signal: sig,
+        source: candleRes.source,
+        candles: candleRes.bars.map((b) => ({
+          time: b.time,
+          open: b.open,
+          high: b.high,
+          low: b.low,
+          close: b.close,
+          volume: b.volume ?? 0,
+        })),
+      });
+    } catch (err) {
+      next(err);
     }
-
-    const candleRes = await getStoredCandles(sig.instrument, (sig.timeframe || 'H1') as SupportedTimeframe, 150);
-    res.json({
-      signal: sig,
-      source: candleRes.source,
-      candles: candleRes.bars.map((b) => ({
-        time: b.time,
-        open: b.open,
-        high: b.high,
-        low: b.low,
-        close: b.close,
-        volume: b.volume ?? 0,
-      })),
-    });
-  } catch (err) {
-    next(err);
   }
-});
+);
 
-traderRouter.get('/signals/:id/history', requireUserAuth, async (req, res, next) => {
-  try {
-    const signalId = Number(req.params.id);
-    const history = await db
-      .select()
-      .from(signalHistory)
-      .where(eq(signalHistory.signalId, signalId))
-      .orderBy(desc(signalHistory.createdAt));
-    res.json({ history });
-  } catch (err) {
-    next(err);
+traderRouter.get(
+  '/signals/:id/history',
+  requireUserAuth,
+  requireVerifiedIb(),
+  requireFeatureGate('signals_basic'),
+  async (req, res, next) => {
+    try {
+      const signalId = Number(req.params.id);
+      const history = await db
+        .select()
+        .from(signalHistory)
+        .where(eq(signalHistory.signalId, signalId))
+        .orderBy(desc(signalHistory.createdAt));
+      res.json({ history });
+    } catch (err) {
+      next(err);
+    }
   }
-});
+);
 
 // Economic Calendar
-traderRouter.get('/economic-calendar', requireUserAuth, async (_req, res, next) => {
+traderRouter.get('/economic-calendar', requireUserAuth, requireVerifiedIb(), async (_req, res, next) => {
   try {
     const events = await db
       .select()
@@ -1174,11 +1348,16 @@ traderRouter.get('/memberships', requireUserAuth, async (_req, res, next) => {
   }
 });
 
-traderRouter.get('/leaderboard', requireUserAuth, async (req: AuthenticatedRequest, res, next) => {
-  try {
-    if (req.isDevPreview) {
-      return res.json({ leaderboard: [] });
-    }
+traderRouter.get(
+  '/leaderboard',
+  requireUserAuth,
+  requireVerifiedIb(),
+  requireFeatureGate('cashback'),
+  async (req: AuthenticatedRequest, res, next) => {
+    try {
+      if (req.isDevPreview) {
+        return res.json({ leaderboard: [] });
+      }
     // Verified leaderboard aggregated strictly from real cashback_transactions
     const rows = await db
       .select({
@@ -1453,71 +1632,102 @@ traderRouter.post('/profile/deletion-request', requireUserAuth, async (req: Auth
 });
 
 // VIP Membership & Gamification Rewards Center
-traderRouter.get('/vip', requireUserAuth, async (req: AuthenticatedRequest, res, next) => {
+traderRouter.get('/vip', requireUserAuth, requireVerifiedIb(), async (req: AuthenticatedRequest, res, next) => {
   try {
+    const featureAccess = await resolveFeatureAccess(req);
     const summary = await getUserVipSummary(db, req.user!.id);
     const vipSignalAccess = await hasActiveVipSignalAccess(db, req.user!.id);
-    res.json({ ...summary, vipSignalAccess });
+    res.json({ ...summary, vipSignalAccess, featureAccess });
   } catch (err) {
     next(err);
   }
 });
 
-traderRouter.get('/rewards', requireUserAuth, async (req: AuthenticatedRequest, res, next) => {
-  try {
-    const overview = await getRewardsOverview(db, req.user!.id);
-    res.json(overview);
-  } catch (err) {
-    next(err);
-  }
-});
-
-traderRouter.post('/rewards/checkin', requireUserAuth, async (req: AuthenticatedRequest, res, next) => {
-  try {
-    if (req.isDevPreview) {
-      return res.status(403).json({ error: 'Preview mode cannot modify reward balances.' });
+traderRouter.get(
+  '/rewards',
+  requireUserAuth,
+  requireVerifiedIb(),
+  requireFeatureGate('rewards_loyalty'),
+  async (req: AuthenticatedRequest, res, next) => {
+    try {
+      const overview = await getRewardsOverview(db, req.user!.id);
+      res.json(overview);
+    } catch (err) {
+      next(err);
     }
-    const result = await performDailyCheckin(req.user!.id);
-    res.status(201).json(result);
-  } catch (err) {
-    next(err);
   }
-});
+);
 
-traderRouter.post('/rewards/missions/:code/track-share', requireUserAuth, async (req: AuthenticatedRequest, res, next) => {
-  try {
-    if (req.isDevPreview) {
-      return res.status(403).json({ error: 'Preview mode cannot modify mission progress.' });
+traderRouter.post(
+  '/rewards/checkin',
+  requireUserAuth,
+  requireVerifiedIb(),
+  requireFeatureGate('rewards_loyalty'),
+  async (req: AuthenticatedRequest, res, next) => {
+    try {
+      if (req.isDevPreview) {
+        return res.status(403).json({ error: 'Preview mode cannot modify reward balances.' });
+      }
+      const result = await performDailyCheckin(req.user!.id);
+      res.status(201).json(result);
+    } catch (err) {
+      next(err);
     }
-    const overview = await trackShareMission(req.user!.id, String(req.params.code));
-    res.json({ overview });
-  } catch (err) {
-    next(err);
   }
-});
+);
 
-traderRouter.post('/rewards/missions/:code/claim', requireUserAuth, async (req: AuthenticatedRequest, res, next) => {
-  try {
-    if (req.isDevPreview) {
-      return res.status(403).json({ error: 'Preview mode cannot claim rewards.' });
+traderRouter.post(
+  '/rewards/missions/:code/track-share',
+  requireUserAuth,
+  requireVerifiedIb(),
+  requireFeatureGate('rewards_loyalty'),
+  async (req: AuthenticatedRequest, res, next) => {
+    try {
+      if (req.isDevPreview) {
+        return res.status(403).json({ error: 'Preview mode cannot modify mission progress.' });
+      }
+      const overview = await trackShareMission(req.user!.id, String(req.params.code));
+      res.json({ overview });
+    } catch (err) {
+      next(err);
     }
-    const result = await claimMissionReward(req.user!.id, String(req.params.code));
-    res.json(result);
-  } catch (err) {
-    next(err);
   }
-});
+);
 
-traderRouter.post('/rewards/store/redeem', requireUserAuth, async (req: AuthenticatedRequest, res, next) => {
-  try {
-    if (req.isDevPreview) {
-      return res.status(403).json({ error: 'Preview mode cannot redeem rewards or credit USD balance.' });
+traderRouter.post(
+  '/rewards/missions/:code/claim',
+  requireUserAuth,
+  requireVerifiedIb(),
+  requireFeatureGate('rewards_loyalty'),
+  async (req: AuthenticatedRequest, res, next) => {
+    try {
+      if (req.isDevPreview) {
+        return res.status(403).json({ error: 'Preview mode cannot claim rewards.' });
+      }
+      const result = await claimMissionReward(req.user!.id, String(req.params.code));
+      res.json(result);
+    } catch (err) {
+      next(err);
     }
-    const { itemId } = z.object({ itemId: z.number().int().positive() }).parse(req.body);
-    const result = await redeemStoreItem(req.user!.id, itemId);
-    res.status(201).json(result);
-  } catch (err) {
-    next(err);
   }
-});
+);
+
+traderRouter.post(
+  '/rewards/store/redeem',
+  requireUserAuth,
+  requireVerifiedIb(),
+  requireFeatureGate('rewards_loyalty'),
+  async (req: AuthenticatedRequest, res, next) => {
+    try {
+      if (req.isDevPreview) {
+        return res.status(403).json({ error: 'Preview mode cannot redeem rewards or credit USD balance.' });
+      }
+      const { itemId } = z.object({ itemId: z.number().int().positive() }).parse(req.body);
+      const result = await redeemStoreItem(req.user!.id, itemId);
+      res.status(201).json(result);
+    } catch (err) {
+      next(err);
+    }
+  }
+);
 

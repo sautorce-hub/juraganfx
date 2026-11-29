@@ -2,6 +2,8 @@ import { GoogleGenAI } from '@google/genai';
 import { and, desc, eq, gte } from 'drizzle-orm';
 import { db } from '../../db/index.ts';
 import { aiAnalysisRecords, aiUsageLogs, appSettings } from '../../db/schema.ts';
+import { getUserEffectiveTier } from './gamification.ts';
+import { LedgerError } from './ledger.ts';
 
 const RISK_DISCLOSURE_ID =
   'Catatan Kepatuhan: Analisis ini bersifat edukasi dan informasional semata (AI-assisted / rule-based), bukan nasihat keuangan atau jaminan profit. Perdagangan Forex & CFD mengandung risiko kerugian tinggi.';
@@ -27,8 +29,12 @@ async function getAiRuntimeConfig() {
   };
 }
 
-async function checkUserAiQuota(userId: number | null, dailyLimit: number): Promise<boolean> {
-  if (!userId) return true;
+async function checkUserAiQuota(userId: number | null, dailyLimit: number): Promise<{
+  allowed: boolean;
+  used: number;
+  limit: number;
+}> {
+  if (!userId) return { allowed: true, used: 0, limit: dailyLimit };
   const startOfDay = new Date();
   startOfDay.setUTCHours(0, 0, 0, 0);
   const logs = await db
@@ -41,7 +47,11 @@ async function checkUserAiQuota(userId: number | null, dailyLimit: number): Prom
         gte(aiUsageLogs.createdAt, startOfDay)
       )
     );
-  return logs.length < dailyLimit;
+  return {
+    allowed: logs.length < dailyLimit,
+    used: logs.length,
+    limit: dailyLimit,
+  };
 }
 
 async function invokeStructuredLlm(params: {
@@ -57,6 +67,21 @@ async function invokeStructuredLlm(params: {
   error?: string;
 }> {
   const cfg = await getAiRuntimeConfig();
+  let effectiveDailyLimit = cfg.dailyLimit;
+
+  if (params.userId !== null) {
+    const eff = await getUserEffectiveTier(db, params.userId);
+    if (!eff.ibVerified) {
+      throw new LedgerError(
+        'Verifikasi akun trading IB Juragan FX diperlukan untuk menggunakan fitur analisis AI.',
+        403
+      );
+    }
+    if (eff.aiDailyQuota > 0) {
+      effectiveDailyLimit = eff.aiDailyQuota;
+    }
+  }
+
   if (!cfg.enabled) {
     await db.insert(aiUsageLogs).values({
       userId: params.userId,
@@ -69,17 +94,23 @@ async function invokeStructuredLlm(params: {
     return { ok: false, provider: 'rule_based', model: 'deterministic', error: 'disabled' };
   }
 
-  const allowed = await checkUserAiQuota(params.userId, cfg.dailyLimit);
-  if (!allowed) {
+  const quota = await checkUserAiQuota(params.userId, effectiveDailyLimit);
+  if (!quota.allowed) {
     await db.insert(aiUsageLogs).values({
       userId: params.userId,
       scope: params.scope,
       provider: cfg.provider,
       model: cfg.model,
       status: 'rate_limited',
-      errorMessage: 'Daily AI analysis quota reached',
+      errorMessage: `Daily AI analysis quota reached (${quota.used}/${quota.limit})`,
     });
-    return { ok: false, provider: 'rule_based', model: 'deterministic', error: 'rate_limited' };
+    throw Object.assign(
+      new LedgerError(
+        `Kuota harian analisis AI (${quota.limit}/hari) untuk tier membership Anda telah tercapai. Upgrade tier untuk kuota lebih besar.`,
+        429
+      ),
+      { rateLimited: true, quotaUsed: quota.used, quotaLimit: quota.limit }
+    );
   }
 
   const startMs = Date.now();

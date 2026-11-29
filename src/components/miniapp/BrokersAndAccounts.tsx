@@ -25,9 +25,13 @@ interface TradingAccountRow {
   platform: string;
   accountTypeName: string;
   accountCurrency: string;
-  status: 'pending' | 'verified' | 'rejected' | 'suspended' | 'disconnected';
+  status: 'pending' | 'verified' | 'rejected' | 'revoked' | 'suspended' | 'disconnected';
   partnerNetworkVerified: boolean;
+  verificationSource?: string | null;
+  verificationProof?: string | null;
   verificationNote: string | null;
+  rejectedReason?: string | null;
+  revokedReason?: string | null;
   registeredAt: string;
 }
 
@@ -66,7 +70,7 @@ export function LinkAccountSheet({
     setSubmitting(true);
     try {
       const matchedType = selectedBroker?.accountTypes.find((t) => t.name === accountTypeName);
-      await apiRequest('/api/trading-accounts', {
+      const res = await apiRequest<{ account: TradingAccountRow }>('/api/trading-accounts', {
         method: 'POST',
         body: JSON.stringify({
           brokerId,
@@ -77,6 +81,18 @@ export function LinkAccountSheet({
           accountCurrency,
         }),
       });
+      if (res.account.status === 'rejected') {
+        hapticResult('error');
+        setError(
+          res.account.rejectedReason ||
+            res.account.verificationNote ||
+            (lang === 'id'
+              ? 'Akun belum terdeteksi di bawah jaringan IB Juragan FX.'
+              : 'Account is not under Juragan FX IB network.')
+        );
+        onSuccess();
+        return;
+      }
       hapticResult('success');
       onSuccess();
     } catch (err) {
@@ -338,8 +354,8 @@ export function BrokersTab({
           </h3>
           <span className="text-[11px] font-mono-num text-[#D4AF37]">
             {lang === 'id'
-              ? `Share ${getVipTierRebateRule(config, 'bronze').baseRebatePct}%–${getVipTierRebateRule(config, 'platinum').baseRebatePct}% (Maks ${config.maxTotalPayoutPct}%)`
-              : `Share ${getVipTierRebateRule(config, 'bronze').baseRebatePct}%–${getVipTierRebateRule(config, 'platinum').baseRebatePct}% (Max ${config.maxTotalPayoutPct}%)`}
+              ? `Share ${getVipTierRebateRule(config, 'bronze').baseRebatePct}%–${getVipTierRebateRule(config, 'diamond').baseRebatePct}% (Maks ${config.maxTotalPayoutPct}%)`
+              : `Share ${getVipTierRebateRule(config, 'bronze').baseRebatePct}%–${getVipTierRebateRule(config, 'diamond').baseRebatePct}% (Max ${config.maxTotalPayoutPct}%)`}
           </span>
         </div>
         <div className="divide-y divide-slate-800">
@@ -512,6 +528,13 @@ export function TradingAccountsView({
         </span>
       );
     }
+    if (status === 'revoked') {
+      return (
+        <span className="inline-flex items-center gap-1 text-xs font-medium text-rose-400">
+          <ShieldAlert className="w-3.5 h-3.5" /> Revoked
+        </span>
+      );
+    }
     return (
       <span className="inline-flex items-center gap-1 text-xs font-medium text-[#94A3B8]">
         <ShieldAlert className="w-3.5 h-3.5" /> {status}
@@ -577,9 +600,14 @@ export function TradingAccountsView({
                 <span>·</span>
                 <span>{new Date(a.registeredAt).toLocaleDateString()}</span>
               </div>
-              {a.verificationNote && (
+              {(a.revokedReason || a.rejectedReason || a.verificationNote) && (
                 <div className="text-xs text-[#94A3B8] pt-1 border-t border-slate-800">
-                  {a.verificationNote}
+                  {a.revokedReason || a.rejectedReason || a.verificationNote}
+                </div>
+              )}
+              {a.verificationProof && (
+                <div className="text-[10px] text-slate-500">
+                  Source: {a.verificationSource || 'system'} · Proof: {a.verificationProof}
                 </div>
               )}
             </div>

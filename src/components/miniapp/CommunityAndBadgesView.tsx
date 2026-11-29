@@ -35,18 +35,22 @@ export function VipCommunityView({
   onNavigate?: (view: MiniAppView) => void;
 }) {
   const [data, setData] = useState<CommunityPayload | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [inviteInfo, setInviteInfo] = useState<
     Record<number, { inviteUrl: string | null; expiresAt: string | null; diagnostic: string | null }>
   >({});
   const [busyId, setBusyId] = useState<number | null>(null);
 
   const load = async () => {
+    setErrorMsg(null);
     const res = await apiRequest<CommunityPayload>('/api/community');
     setData(res);
   };
 
   useEffect(() => {
-    load().catch(() => {});
+    load().catch((err) => {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to load VIP community access');
+    });
   }, []);
 
   const requestInvite = async (communityId: number) => {
@@ -75,6 +79,36 @@ export function VipCommunityView({
       setBusyId(null);
     }
   };
+
+  if (errorMsg) {
+    return (
+      <div className="rounded-2xl jfx-glass p-6 text-center space-y-3 text-xs">
+        <div className="w-11 h-11 rounded-2xl bg-[#D4AF37]/15 border border-[#D4AF37]/40 flex items-center justify-center mx-auto text-[#F3D97E]">
+          <Lock className="w-5 h-5" />
+        </div>
+        <div className="text-sm font-bold text-[#F8FAFC]">
+          {lang === 'id' ? 'Akses Komunitas VIP Terkunci' : 'VIP Community Access Locked'}
+        </div>
+        <p className="text-[#94A3B8] max-w-md mx-auto">{errorMsg}</p>
+        {onNavigate && (
+          <div className="flex flex-wrap justify-center gap-2 pt-1">
+            <button
+              onClick={() => onNavigate('onboarding')}
+              className="px-3.5 py-2 rounded-xl bg-[#D4AF37] text-[#080D15] font-bold"
+            >
+              {lang === 'id' ? 'Verifikasi IB / Onboarding' : 'Verify IB / Onboarding'}
+            </button>
+            <button
+              onClick={() => onNavigate('vip')}
+              className="px-3.5 py-2 rounded-xl bg-[#080D15] border border-[#D4AF37]/40 text-[#F3D97E] font-bold"
+            >
+              {lang === 'id' ? 'Lihat Tier VIP' : 'View VIP Tiers'}
+            </button>
+          </div>
+        )}
+      </div>
+    );
+  }
 
   if (!data) {
     return <div className="h-44 rounded-2xl jfx-skeleton" />;
@@ -227,15 +261,27 @@ interface BadgeItem {
 export function BadgesView({ lang }: { lang: Lang }) {
   const [badges, setBadges] = useState<BadgeItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   useEffect(() => {
     apiRequest<{ achievements?: BadgeItem[] }>('/api/rewards')
       .then((res) => setBadges(res.achievements || []))
+      .catch((err) => setErrorMsg(err instanceof Error ? err.message : 'Rewards locked'))
       .finally(() => setLoading(false));
   }, []);
 
   if (loading) {
     return <div className="h-44 rounded-2xl jfx-skeleton" />;
+  }
+
+  if (errorMsg) {
+    return (
+      <div className="rounded-2xl jfx-glass p-6 text-center space-y-2 text-xs">
+        <Lock className="w-6 h-6 text-[#D4AF37] mx-auto" />
+        <div className="font-bold text-[#F8FAFC]">{lang === 'id' ? 'Lencana VIP Terkunci' : 'VIP Badges Locked'}</div>
+        <p className="text-[#94A3B8]">{errorMsg}</p>
+      </div>
+    );
   }
 
   const unlockedCount = badges.filter((b) => b.unlocked).length;

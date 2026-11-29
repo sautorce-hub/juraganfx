@@ -7,6 +7,7 @@ import { ExnessPartnerAdapter } from './brokers/exnessAdapter.ts';
 import { HfmPartnerAdapter } from './brokers/hfmAdapter.ts';
 import { syncAllCommunityAccess } from './community.ts';
 import { runMembershipAndRewardLifecycle } from './gamification.ts';
+import { runPeriodicIbAffiliationAudit } from './ibVerification.ts';
 import { refreshUsdToIdrRate } from './marketData.ts';
 import { runMarketScannerPass } from './marketScanner.ts';
 import { syncAuthorizedEconomicCalendar } from './newsAnalyzer.ts';
@@ -253,6 +254,20 @@ export async function runJobByKey(jobKey: string, force = false) {
         jobKey,
         status: 'success',
         recordsProcessed: res.revokedRecords,
+        message: msg,
+        startedAt,
+        intervalSeconds: job.intervalSeconds,
+      });
+      return res;
+    }
+
+    if (jobKey === 'ib_affiliation_audit') {
+      const res = await runPeriodicIbAffiliationAudit();
+      const msg = `Checked ${res.checkedAccounts} verified accounts, revoked ${res.revokedAccounts} detached accounts (${res.affectedUsers} users).`;
+      await recordJobRun({
+        jobKey,
+        status: 'success',
+        recordsProcessed: res.checkedAccounts,
         message: msg,
         startedAt,
         intervalSeconds: job.intervalSeconds,

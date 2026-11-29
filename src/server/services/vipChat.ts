@@ -2,6 +2,7 @@ import { and, asc, desc, eq, inArray, lt, sql } from 'drizzle-orm';
 import { db } from '../../db/index.ts';
 import { memberships, users, vipChatMessages, vipChatRooms } from '../../db/schema.ts';
 import { getTierRank, getUserEffectiveTier } from './gamification.ts';
+import { getUserFeatureAccessSnapshot } from './ibVerification.ts';
 import { LedgerError } from './ledger.ts';
 
 export const ALLOWED_VIP_INSTRUMENT_TAGS = [
@@ -98,6 +99,21 @@ export async function assertVipRoomAccess(userId: number, roomCode: string) {
     throw new LedgerError('VIP discussion room not found', 404);
   }
 
+  const snapshot = await getUserFeatureAccessSnapshot(db, userId);
+  if (!snapshot.ibVerified) {
+    throw new LedgerError(
+      'Verifikasi akun trading IB Juragan FX diperlukan untuk mengakses VIP Live Chat.',
+      403
+    );
+  }
+
+  if (!snapshot.gates.vip_chat.allowed) {
+    throw new LedgerError(
+      `VIP Live Chat requires ${snapshot.gates.vip_chat.minTier.toUpperCase()} VIP membership or higher (current: ${snapshot.currentTier.toUpperCase()}).`,
+      403
+    );
+  }
+
   const eff = await getUserEffectiveTier(db, userId);
   const requiredRank = getTierRank(room.minMembershipTier);
   if (eff.rank < requiredRank) {
@@ -107,10 +123,11 @@ export async function assertVipRoomAccess(userId: number, roomCode: string) {
     );
   }
 
-  return { room, eff };
+  return { room, eff, snapshot };
 }
 
 export async function getVipChatRoomsForUser(userId: number) {
+  const snapshot = await getUserFeatureAccessSnapshot(db, userId);
   const eff = await getUserEffectiveTier(db, userId);
   const rooms = await db
     .select()
@@ -129,14 +146,18 @@ export async function getVipChatRoomsForUser(userId: number) {
     .groupBy(vipChatMessages.roomId);
 
   const countMap = new Map(counts.map((c) => [c.roomId, c]));
+  const gateAllowed = snapshot.ibVerified && snapshot.gates.vip_chat.allowed;
 
   return {
-    effectiveTier: eff.tier,
-    effectiveRank: eff.rank,
-    isVipMember: eff.rank >= getTierRank('silver'),
+    ibVerified: snapshot.ibVerified,
+    ibStatus: snapshot.ibStatus,
+    effectiveTier: snapshot.currentTier,
+    effectiveRank: snapshot.currentRank,
+    gate: snapshot.gates.vip_chat,
+    isVipMember: gateAllowed && eff.rank >= getTierRank('silver'),
     rooms: rooms.map((r) => {
       const requiredRank = getTierRank(r.minMembershipTier);
-      const eligible = eff.rank >= requiredRank;
+      const eligible = gateAllowed && eff.rank >= requiredRank;
       const stats = countMap.get(r.id);
       const online = presenceProviderFn ? presenceProviderFn(r.code) : [];
       return {
@@ -206,7 +227,7 @@ async function hydrateMessages(
       lastName: user.lastName,
       username: user.username,
       photoUrl: user.photoUrl,
-      tier: (tier || 'silver').toLowerCase(),
+      tier: (tier || 'bronze').toLowerCase(),
     },
     instrumentTag: msg.instrumentTag,
     message: msg.message,

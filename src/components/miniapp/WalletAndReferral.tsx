@@ -119,32 +119,38 @@ export function WalletTab({
   const [amountUsd, setAmountUsd] = useState('');
   const [savePayout, setSavePayout] = useState(true);
   const [wdError, setWdError] = useState('');
+  const [loadError, setLoadError] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
   const loadAll = async () => {
-    const [wRes, pmRes, paRes, wdRes, lRes, cbRes] = await Promise.all([
-      apiRequest<{ wallet: typeof wallet }>('/api/wallet'),
-      apiRequest<{ paymentMethods: PaymentMethod[] }>('/api/payment-methods'),
-      apiRequest<{ accounts: PayoutAccount[] }>('/api/payout-accounts'),
-      apiRequest<{ withdrawals: WithdrawalRow[] }>('/api/withdrawals'),
-      apiRequest<{ entries: LedgerEntry[] }>(
-        `/api/wallet/ledger?category=${encodeURIComponent(catFilter)}&search=${encodeURIComponent(search)}`
-      ),
-      apiRequest<{ transactions: CashbackTx[] }>('/api/wallet/cashback-history'),
-    ]);
-    setWallet(wRes.wallet);
-    setMethods(pmRes.paymentMethods);
-    if (!selectedMethodId && pmRes.paymentMethods[0]) {
-      setSelectedMethodId(pmRes.paymentMethods[0].id);
+    try {
+      setLoadError('');
+      const [wRes, pmRes, paRes, wdRes, lRes, cbRes] = await Promise.all([
+        apiRequest<{ wallet: typeof wallet }>('/api/wallet'),
+        apiRequest<{ paymentMethods: PaymentMethod[] }>('/api/payment-methods'),
+        apiRequest<{ accounts: PayoutAccount[] }>('/api/payout-accounts'),
+        apiRequest<{ withdrawals: WithdrawalRow[] }>('/api/withdrawals'),
+        apiRequest<{ entries: LedgerEntry[] }>(
+          `/api/wallet/ledger?category=${encodeURIComponent(catFilter)}&search=${encodeURIComponent(search)}`
+        ),
+        apiRequest<{ transactions: CashbackTx[] }>('/api/wallet/cashback-history'),
+      ]);
+      setWallet(wRes.wallet);
+      setMethods(pmRes.paymentMethods);
+      if (!selectedMethodId && pmRes.paymentMethods[0]) {
+        setSelectedMethodId(pmRes.paymentMethods[0].id);
+      }
+      setSavedAccounts(paRes.accounts);
+      setWithdrawals(wdRes.withdrawals);
+      setLedger(lRes.entries);
+      setCashbacks(cbRes.transactions);
+    } catch (err) {
+      setLoadError(err instanceof Error ? err.message : 'Akses Dompet terkunci hingga verifikasi IB.');
     }
-    setSavedAccounts(paRes.accounts);
-    setWithdrawals(wdRes.withdrawals);
-    setLedger(lRes.entries);
-    setCashbacks(cbRes.transactions);
   };
 
   useEffect(() => {
-    loadAll();
+    void loadAll();
   }, [catFilter, search]);
 
   const selectedMethod = methods.find((m) => m.id === selectedMethodId) || methods[0];
@@ -222,6 +228,19 @@ export function WalletTab({
 
   return (
     <div className="space-y-4">
+      {loadError && (
+        <div className="rounded-2xl bg-rose-500/10 border border-rose-500/35 p-4 text-xs text-rose-200 flex items-center justify-between gap-3">
+          <span>{loadError}</span>
+          {onNavigate && (
+            <button
+              onClick={() => onNavigate('onboarding')}
+              className="px-3 py-1.5 rounded-lg bg-[#D4AF37] text-[#080D15] font-bold shrink-0"
+            >
+              Aktivasi IB
+            </button>
+          )}
+        </div>
+      )}
       {/* Wallet Summary */}
       <div className="rounded-2xl jfx-glass-gold p-4 space-y-3">
         <div className="flex items-center justify-between gap-3">
@@ -677,10 +696,21 @@ export function ReferralTab({ lang }: { lang: Lang }) {
   } | null>(null);
   const [copied, setCopied] = useState(false);
   const [showQr, setShowQr] = useState(false);
+  const [refError, setRefError] = useState('');
 
   useEffect(() => {
-    apiRequest<typeof data>('/api/referrals').then(setData);
+    apiRequest<typeof data>('/api/referrals')
+      .then(setData)
+      .catch((err) => setRefError(err instanceof Error ? err.message : 'Fitur Referral terkunci.'));
   }, []);
+
+  if (refError) {
+    return (
+      <div className="rounded-2xl bg-rose-500/10 border border-rose-500/35 p-5 text-xs text-rose-200">
+        {refError}
+      </div>
+    );
+  }
 
   if (!data) {
     return <div className="h-48 rounded-2xl bg-[#17212F] animate-pulse" />;

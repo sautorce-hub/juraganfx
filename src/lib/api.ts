@@ -21,10 +21,12 @@ export function getAdminSessionToken(): string | null {
 export class ApiError extends Error {
   status: number;
   code?: string;
-  constructor(message: string, status: number, code?: string) {
+  data?: Record<string, unknown>;
+  constructor(message: string, status: number, code?: string, data?: Record<string, unknown>) {
     super(message);
     this.status = status;
     this.code = code;
+    this.data = data;
   }
 }
 
@@ -58,9 +60,9 @@ export async function apiRequest<T>(
     return (await res.text()) as unknown as T;
   }
 
-  const data = (await res.json()) as { error?: string; code?: string };
+  const data = (await res.json()) as { error?: string; code?: string } & Record<string, unknown>;
   if (!res.ok) {
-    throw new ApiError(data.error || `Request failed (${res.status})`, res.status, data.code);
+    throw new ApiError(data.error || `Request failed (${res.status})`, res.status, data.code, data);
   }
   return data as T;
 }

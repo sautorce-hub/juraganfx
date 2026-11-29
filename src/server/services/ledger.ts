@@ -543,6 +543,86 @@ export async function transitionWithdrawalStatus(params: {
   });
 }
 
+export async function adminAdjustWalletBalanceTx(
+  tx: DbOrTx,
+  params: {
+    userId: number;
+    amountUsd: string; // positive
+    direction: 'credit' | 'debit';
+    reason: string;
+    adminId: number;
+    idempotencyKey: string;
+  }
+) {
+  if (cmpDec(params.amountUsd, '0') <= 0) {
+    throw new LedgerError('Adjustment amount must be positive');
+  }
+  const dup = await tx
+    .select()
+    .from(ledgerEntries)
+    .where(eq(ledgerEntries.idempotencyKey, params.idempotencyKey));
+  if (dup.length > 0) {
+    return { duplicate: true, entry: dup[0] };
+  }
+
+  await ensureWalletTx(tx, params.userId);
+  const [wallet] = await tx
+    .select()
+    .from(wallets)
+    .where(eq(wallets.userId, params.userId))
+    .for('update');
+
+  const before = wallet.availableBalance;
+  const after =
+    params.direction === 'credit'
+      ? addDec(before, params.amountUsd)
+      : subDec(before, params.amountUsd);
+
+  if (cmpDec(after, '0') < 0) {
+    throw new LedgerError('Adjustment would result in negative wallet balance', 409);
+  }
+
+  await tx
+    .update(wallets)
+    .set({ availableBalance: after, updatedAt: new Date() })
+    .where(eq(wallets.id, wallet.id));
+
+  const [entry] = await tx
+    .insert(ledgerEntries)
+    .values({
+      walletId: wallet.id,
+      userId: params.userId,
+      ledgerAccountCode: 'USER_AVAILABLE',
+      category: 'admin_adjustment',
+      direction: params.direction,
+      amountUsd: params.amountUsd,
+      balanceBefore: before,
+      balanceAfter: after,
+      referenceType: 'admin_adjustment',
+      referenceId: String(params.adminId),
+      idempotencyKey: params.idempotencyKey,
+      description: params.reason,
+      createdByAdminId: params.adminId,
+    })
+    .returning();
+
+  await tx.insert(auditLogs).values({
+    actorType: 'admin',
+    actorId: String(params.adminId),
+    action: 'wallet_admin_adjustment',
+    resourceType: 'wallet',
+    resourceId: String(wallet.id),
+    detailsJson: {
+      userId: params.userId,
+      direction: params.direction,
+      amountUsd: params.amountUsd,
+      reason: params.reason,
+    },
+  });
+
+  return { duplicate: false, entry };
+}
+
 export async function adminAdjustWalletBalance(params: {
   userId: number;
   amountUsd: string; // positive
@@ -551,73 +631,5 @@ export async function adminAdjustWalletBalance(params: {
   adminId: number;
   idempotencyKey: string;
 }) {
-  return db.transaction(async (tx) => {
-    if (cmpDec(params.amountUsd, '0') <= 0) {
-      throw new LedgerError('Adjustment amount must be positive');
-    }
-    const dup = await tx
-      .select()
-      .from(ledgerEntries)
-      .where(eq(ledgerEntries.idempotencyKey, params.idempotencyKey));
-    if (dup.length > 0) {
-      return { duplicate: true, entry: dup[0] };
-    }
-
-    await ensureWalletTx(tx, params.userId);
-    const [wallet] = await tx
-      .select()
-      .from(wallets)
-      .where(eq(wallets.userId, params.userId))
-      .for('update');
-
-    const before = wallet.availableBalance;
-    const after =
-      params.direction === 'credit'
-        ? addDec(before, params.amountUsd)
-        : subDec(before, params.amountUsd);
-
-    if (cmpDec(after, '0') < 0) {
-      throw new LedgerError('Adjustment would result in negative wallet balance', 409);
-    }
-
-    await tx
-      .update(wallets)
-      .set({ availableBalance: after, updatedAt: new Date() })
-      .where(eq(wallets.id, wallet.id));
-
-    const [entry] = await tx
-      .insert(ledgerEntries)
-      .values({
-        walletId: wallet.id,
-        userId: params.userId,
-        ledgerAccountCode: 'USER_AVAILABLE',
-        category: 'admin_adjustment',
-        direction: params.direction,
-        amountUsd: params.amountUsd,
-        balanceBefore: before,
-        balanceAfter: after,
-        referenceType: 'admin_adjustment',
-        referenceId: String(params.adminId),
-        idempotencyKey: params.idempotencyKey,
-        description: params.reason,
-        createdByAdminId: params.adminId,
-      })
-      .returning();
-
-    await tx.insert(auditLogs).values({
-      actorType: 'admin',
-      actorId: String(params.adminId),
-      action: 'wallet_admin_adjustment',
-      resourceType: 'wallet',
-      resourceId: String(wallet.id),
-      detailsJson: {
-        userId: params.userId,
-        direction: params.direction,
-        amountUsd: params.amountUsd,
-        reason: params.reason,
-      },
-    });
-
-    return { duplicate: false, entry };
-  });
+  return db.transaction(async (tx) => adminAdjustWalletBalanceTx(tx, params));
 }

@@ -36,12 +36,34 @@ export const TIER_RANK_ORDER: Record<string, number> = {
   silver: 2,
   gold: 3,
   platinum: 4,
-  diamond: 4,
+  diamond: 5,
 };
 
 export function getTierRank(tier: string | null | undefined): number {
-  if (!tier) return 1;
-  return TIER_RANK_ORDER[tier.toLowerCase()] ?? 1;
+  if (!tier) return 0;
+  return TIER_RANK_ORDER[tier.toLowerCase()] ?? 0;
+}
+
+export async function assertIbVerifiedTx(tx: DbOrTx, userId: number) {
+  const [user] = await tx.select().from(users).where(eq(users.id, userId));
+  if (!user) throw new LedgerError('User not found', 404);
+  const verifiedAccts = await tx
+    .select()
+    .from(tradingAccounts)
+    .where(
+      and(
+        eq(tradingAccounts.userId, userId),
+        eq(tradingAccounts.status, 'verified'),
+        eq(tradingAccounts.partnerNetworkVerified, true)
+      )
+    );
+  if (user.ibStatus !== 'verified' || verifiedAccts.length === 0) {
+    throw new LedgerError(
+      'Verifikasi akun trading Exness atau HFM di bawah IB Juragan FX diperlukan untuk mengakses fitur ini.',
+      403
+    );
+  }
+  return user;
 }
 
 export function getWibTimeContext(now = new Date(), tzOffsetHours = 7) {
@@ -134,21 +156,38 @@ export async function syncUserVipTier(tx: DbOrTx, userId: number) {
 
   const metrics = await getUserTradingMetrics(tx, userId);
   const now = new Date();
+  const isIbVerified = user.ibStatus === 'verified' && metrics.verifiedAccountsCount >= 1;
 
-  // Check manual override or unexpired assignment
+  // Hard IB boundary: unverified/pending/rejected/revoked users CANNOT hold any membership tier
+  if (!isIbVerified) {
+    if (user.membershipId || user.vipOverrideManual) {
+      await tx
+        .update(users)
+        .set({
+          membershipId: null,
+          membershipActivatedAt: null,
+          membershipExpiresAt: null,
+          vipOverrideManual: false,
+          updatedAt: now,
+        })
+        .where(eq(users.id, userId));
+    }
+    return { tier: null, upgraded: false, metrics, activeTiers, ibVerified: false };
+  }
+
+  // Check manual override or unexpired assignment (only valid when IB verified)
   if (user.vipOverrideManual && user.membershipId) {
     if (!user.membershipExpiresAt || user.membershipExpiresAt > now) {
       const manualTier = activeTiers.find((t) => t.id === user.membershipId) || activeTiers[0];
-      return { tier: manualTier, upgraded: false, metrics, activeTiers };
+      return { tier: manualTier, upgraded: false, metrics, activeTiers, ibVerified: true };
     }
-    // Expired manual/temporary override -> turn off override and re-evaluate
     await tx
       .update(users)
       .set({ vipOverrideManual: false, membershipExpiresAt: null, updatedAt: now })
       .where(eq(users.id, userId));
   }
 
-  // Evaluate highest qualified tier according to dynamic admin-configured rules
+  // Evaluate highest qualified tier strictly from verified broker volume lots (Bronze unlocked on IB verification)
   let qualifiedTier = activeTiers[0];
   for (const tier of activeTiers) {
     if (tier.rank === 1) {
@@ -168,42 +207,29 @@ export async function syncUserVipTier(tx: DbOrTx, userId: number) {
 
     if (rules.manualOnly || rules.autoUpgrade === false) continue;
 
-    const minLots = Number(rules.minVolumeLots ?? tier.minVolumeLots ?? 0);
-    const minCb = Number(rules.minLifetimeCashbackUsd ?? tier.minLifetimeCashbackUsd ?? 0);
-    const minAccts = Number(rules.minVerifiedAccounts ?? tier.minVerifiedAccounts ?? 0);
+    const minLots = Number(tier.minVolumeLots ?? rules.minVolumeLots ?? 0);
+    const minCb = Number(tier.minLifetimeCashbackUsd ?? rules.minLifetimeCashbackUsd ?? 0);
+    const minAccts = Math.max(1, Number(tier.minVerifiedAccounts ?? rules.minVerifiedAccounts ?? 1));
 
-    // Silver (rank 2): qualifies via verified eligible broker account OR volume/cashback rule
-    if (tier.tier === 'silver') {
-      const hasVerifiedBroker = metrics.verifiedAccountsCount >= Math.max(1, minAccts);
-      const meetsActivity =
-        (minLots > 0 && metrics.verifiedLotsNum >= minLots) ||
-        (minCb > 0 && metrics.lifetimeCashbackNum >= minCb);
-      if (hasVerifiedBroker || meetsActivity) {
-        qualifiedTier = tier;
-      }
-      continue;
-    }
+    if (metrics.verifiedAccountsCount < minAccts) continue;
 
-    const requiresAcct = rules.requireVerifiedAccount ?? minAccts > 0;
-    if (requiresAcct && metrics.verifiedAccountsCount < Math.max(1, minAccts)) {
-      continue;
-    }
-
-    const meetsLotsOrCb =
-      (minLots <= 0 && minCb <= 0) ||
-      metrics.verifiedLotsNum >= minLots ||
-      metrics.lifetimeCashbackNum >= minCb;
+    // Upgrade strictly based on real broker-verified volume lots (never account-count shortcut or dummy volume)
+    const meetsLots =
+      minLots > 0
+        ? metrics.verifiedLotsNum >= minLots
+        : minCb > 0
+        ? metrics.lifetimeCashbackNum >= minCb
+        : false;
 
     const minTenure = Number(rules.minTenureDays ?? 0);
     const meetsTenure = minTenure <= 0 || metrics.tenureDays >= minTenure;
 
-    // For Diamond or Platinum, allow either meeting lot/cashback rule (when tenure ok) OR long verified tenure if minLots=0
-    if (meetsLotsOrCb && meetsTenure) {
+    if (meetsLots && meetsTenure) {
       qualifiedTier = tier;
     }
   }
 
-  // Check temporary VIP voucher boost from Reward Store
+  // Check temporary VIP voucher boost from Reward Store (only for IB-verified users)
   const activeTempVouchers = await tx
     .select()
     .from(rewardRedemptions)
@@ -260,7 +286,7 @@ export async function syncUserVipTier(tx: DbOrTx, userId: number) {
       upgraded = true;
       await tx.insert(notifications).values({
         userId,
-        title: `Selamat! Naik Level VIP ${qualifiedTier.name}`,
+        title: `Selamat! Keanggotaan ${qualifiedTier.name} Aktif`,
         body: `Anda resmi mencapai tier ${qualifiedTier.name} (+${Number(qualifiedTier.cashbackBonusPct).toFixed(1)}% ekstra rebate cashback & fitur VIP terbuka).`,
         category: 'announcement',
       });
@@ -272,10 +298,9 @@ export async function syncUserVipTier(tx: DbOrTx, userId: number) {
       .where(eq(users.id, userId));
   }
 
-  // Evaluate collectible VIP badges if earned
   await evaluateUserAchievementsTx(tx, userId, qualifiedTier.tier);
 
-  return { tier: qualifiedTier, upgraded, metrics, activeTiers };
+  return { tier: qualifiedTier, upgraded, metrics, activeTiers, ibVerified: true };
 }
 
 export async function getUserVipSummary(tx: DbOrTx, userId: number) {
@@ -286,33 +311,41 @@ export async function getUserVipSummary(tx: DbOrTx, userId: number) {
   const activeTiers =
     syncRes?.activeTiers ||
     (await tx.select().from(memberships).where(eq(memberships.isActive, true)).orderBy(asc(memberships.rank)));
-  const currentTier = syncRes?.tier || activeTiers[0];
+  const ibVerified = Boolean(syncRes?.ibVerified);
+  const currentTier = ibVerified ? syncRes?.tier || activeTiers[0] : null;
   const metrics = syncRes?.metrics || (await getUserTradingMetrics(tx, userId));
 
-  const nextTier = activeTiers.find((t) => t.rank > (currentTier?.rank || 0)) || null;
+  const nextTier = ibVerified
+    ? activeTiers.find((t) => t.rank > (currentTier?.rank || 0)) || null
+    : activeTiers[0] || null;
 
-  let lotsProgressPct = 100;
+  let lotsProgressPct = ibVerified ? 100 : 0;
   let lotsRemainingToNext = '0.00';
-  let cashbackProgressPct = 100;
+  let cashbackProgressPct = ibVerified ? 100 : 0;
   let cashbackRemainingToNext = '0.00';
-  let overallProgressPct = 100;
+  let overallProgressPct = ibVerified ? 100 : 0;
 
   if (nextTier) {
-    const targetLots = Math.max(0.01, Number(nextTier.minVolumeLots || 0));
-    const targetCb = Math.max(0.01, Number(nextTier.minLifetimeCashbackUsd || 0));
+    const targetLots = Number(nextTier.minVolumeLots || 0);
+    const targetCb = Number(nextTier.minLifetimeCashbackUsd || 0);
 
-    lotsProgressPct = Math.min(100, Math.round((metrics.verifiedLotsNum / targetLots) * 100));
+    lotsProgressPct =
+      targetLots <= 0
+        ? ibVerified
+          ? 100
+          : 0
+        : Math.min(100, Math.round((metrics.verifiedLotsNum / targetLots) * 100));
     lotsRemainingToNext = Math.max(0, targetLots - metrics.verifiedLotsNum).toFixed(2);
 
-    cashbackProgressPct = Math.min(100, Math.round((metrics.lifetimeCashbackNum / targetCb) * 100));
+    cashbackProgressPct =
+      targetCb <= 0
+        ? ibVerified
+          ? 100
+          : 0
+        : Math.min(100, Math.round((metrics.lifetimeCashbackNum / targetCb) * 100));
     cashbackRemainingToNext = Math.max(0, targetCb - metrics.lifetimeCashbackNum).toFixed(2);
 
-    if (nextTier.tier === 'silver') {
-      const acctProgress = metrics.verifiedAccountsCount >= 1 ? 100 : 0;
-      overallProgressPct = Math.max(acctProgress, lotsProgressPct, cashbackProgressPct);
-    } else {
-      overallProgressPct = Math.max(lotsProgressPct, cashbackProgressPct);
-    }
+    overallProgressPct = ibVerified ? lotsProgressPct : 0;
   }
 
   const history = await tx
@@ -325,12 +358,20 @@ export async function getUserVipSummary(tx: DbOrTx, userId: number) {
   const [freshUser] = await tx.select().from(users).where(eq(users.id, userId));
 
   return {
+    ibVerified,
+    ibStatus: freshUser?.ibStatus || user.ibStatus,
+    ibStatusReason: freshUser?.ibStatusReason || user.ibStatusReason || null,
     currentTier,
     nextTier,
     allTiers: activeTiers,
     vipOverrideManual: freshUser?.vipOverrideManual ?? user.vipOverrideManual,
-    membershipActivatedAt: (freshUser?.membershipActivatedAt || user.createdAt).toISOString(),
-    membershipExpiresAt: freshUser?.membershipExpiresAt ? freshUser.membershipExpiresAt.toISOString() : null,
+    membershipActivatedAt: freshUser?.membershipActivatedAt
+      ? freshUser.membershipActivatedAt.toISOString()
+      : null,
+    membershipExpiresAt: freshUser?.membershipExpiresAt
+      ? freshUser.membershipExpiresAt.toISOString()
+      : null,
+    aiDailyQuota: currentTier?.aiDailyQuota ?? 0,
     verifiedAccountsCount: metrics.verifiedAccountsCount,
     tenureDays: metrics.tenureDays,
     verifiedLots: metrics.verifiedLotsStr,
@@ -367,7 +408,19 @@ export async function getActiveCashbackBoosterPct(tx: DbOrTx, userId: number): P
 
 export async function hasActiveVipSignalAccess(tx: DbOrTx, userId: number): Promise<boolean> {
   const [user] = await tx.select().from(users).where(eq(users.id, userId));
-  if (!user) return false;
+  if (!user || user.ibStatus !== 'verified') return false;
+
+  const verifiedAccts = await tx
+    .select()
+    .from(tradingAccounts)
+    .where(
+      and(
+        eq(tradingAccounts.userId, userId),
+        eq(tradingAccounts.status, 'verified'),
+        eq(tradingAccounts.partnerNetworkVerified, true)
+      )
+    );
+  if (verifiedAccts.length === 0) return false;
 
   if (user.membershipId) {
     const [tier] = await tx.select().from(memberships).where(eq(memberships.id, user.membershipId));
@@ -405,10 +458,43 @@ export async function hasActiveVipSignalAccess(tx: DbOrTx, userId: number): Prom
 
 export async function getUserEffectiveTier(tx: DbOrTx, userId: number) {
   const [user] = await tx.select().from(users).where(eq(users.id, userId));
-  if (!user) return { tier: 'bronze', rank: 1, features: {} as Record<string, boolean> };
+  if (!user) {
+    return {
+      ibVerified: false,
+      ibStatus: 'unverified',
+      tier: 'unverified',
+      rank: 0,
+      membership: null,
+      aiDailyQuota: 0,
+      features: {} as Record<string, boolean>,
+    };
+  }
+
+  const verifiedAccts = await tx
+    .select()
+    .from(tradingAccounts)
+    .where(
+      and(
+        eq(tradingAccounts.userId, userId),
+        eq(tradingAccounts.status, 'verified'),
+        eq(tradingAccounts.partnerNetworkVerified, true)
+      )
+    );
+
+  if (user.ibStatus !== 'verified' || verifiedAccts.length === 0) {
+    return {
+      ibVerified: false,
+      ibStatus: user.ibStatus || 'unverified',
+      tier: 'unverified',
+      rank: 0,
+      membership: null,
+      aiDailyQuota: 0,
+      features: {} as Record<string, boolean>,
+    };
+  }
 
   const allTiers = await tx.select().from(memberships).where(eq(memberships.isActive, true)).orderBy(asc(memberships.rank));
-  let matched = allTiers.find((t) => t.id === user.membershipId) || allTiers[0];
+  let matched = (user.membershipId ? allTiers.find((t) => t.id === user.membershipId) : undefined) || allTiers[0];
 
   const now = new Date();
   const activeTempVouchers = await tx
@@ -451,9 +537,12 @@ export async function getUserEffectiveTier(tx: DbOrTx, userId: number) {
   }
 
   return {
+    ibVerified: true,
+    ibStatus: 'verified',
     tier: matched?.tier || 'bronze',
     rank: matched?.rank || 1,
-    membership: matched,
+    membership: matched || null,
+    aiDailyQuota: Math.max(1, matched?.aiDailyQuota ?? 5),
     features,
   };
 }
@@ -602,6 +691,11 @@ export async function spendRewardPointsTx(
 }
 
 export async function evaluateUserAchievementsTx(tx: DbOrTx, userId: number, currentTier?: string) {
+  const [u] = await tx.select().from(users).where(eq(users.id, userId));
+  if (!u || u.ibStatus !== 'verified') return [];
+  const metrics = await getUserTradingMetrics(tx, userId);
+  if (metrics.verifiedAccountsCount === 0) return [];
+
   const activeAch = await tx
     .select()
     .from(achievements)
@@ -614,7 +708,6 @@ export async function evaluateUserAchievementsTx(tx: DbOrTx, userId: number, cur
     .where(eq(userAchievements.userId, userId));
   const unlockedIds = new Set(existing.map((e) => e.achievementId));
 
-  const metrics = await getUserTradingMetrics(tx, userId);
   const passedQuizzes = await tx
     .select()
     .from(userQuizAttempts)
@@ -993,6 +1086,7 @@ export async function performDailyCheckin(userId: number) {
   return db.transaction(async (tx) => {
     const [lockedUser] = await tx.select().from(users).where(eq(users.id, userId)).for('update');
     if (!lockedUser) throw new LedgerError('User not found', 404);
+    await assertIbVerifiedTx(tx, userId);
 
     const ctx = getWibTimeContext();
     const existing = await tx
@@ -1042,6 +1136,7 @@ export async function performDailyCheckin(userId: number) {
 
 export async function trackShareMission(userId: number, code = 'share_mini_app') {
   return db.transaction(async (tx) => {
+    await assertIbVerifiedTx(tx, userId);
     const [mission] = await tx
       .select()
       .from(missions)
@@ -1086,6 +1181,7 @@ export async function claimMissionReward(userId: number, code: string) {
   return db.transaction(async (tx) => {
     const [lockedUser] = await tx.select().from(users).where(eq(users.id, userId)).for('update');
     if (!lockedUser) throw new LedgerError('User not found', 404);
+    await assertIbVerifiedTx(tx, userId);
 
     const [mission] = await tx
       .select()
@@ -1161,6 +1257,7 @@ export async function submitEducationalQuiz(userId: number, quizId: number, answ
   return db.transaction(async (tx) => {
     const [lockedUser] = await tx.select().from(users).where(eq(users.id, userId)).for('update');
     if (!lockedUser) throw new LedgerError('User not found', 404);
+    await assertIbVerifiedTx(tx, userId);
 
     const [quiz] = await tx
       .select()
@@ -1228,6 +1325,7 @@ export async function submitEducationalQuiz(userId: number, quizId: number, answ
 
 export async function completeArticleReading(userId: number, articleId: number) {
   return db.transaction(async (tx) => {
+    await assertIbVerifiedTx(tx, userId);
     const existing = await tx
       .select()
       .from(bookmarks)
@@ -1268,6 +1366,7 @@ export async function redeemStoreItem(userId: number, itemId: number) {
   return db.transaction(async (tx) => {
     const [lockedUser] = await tx.select().from(users).where(eq(users.id, userId)).for('update');
     if (!lockedUser) throw new LedgerError('User not found', 404);
+    await assertIbVerifiedTx(tx, userId);
 
     const [item] = await tx
       .select()
@@ -1508,6 +1607,7 @@ export async function runMembershipAndRewardLifecycle(): Promise<{
   const tierMap = new Map(allTiers.map((t) => [t.id, t]));
 
   for (const u of allUsers) {
+    if (u.ibStatus !== 'verified' || !u.membershipId) continue;
     const created = new Date(u.createdAt);
     const createdMmDd = `${String(created.getUTCMonth() + 1).padStart(2, '0')}-${String(created.getUTCDate()).padStart(2, '0')}`;
     const tier = u.membershipId ? tierMap.get(u.membershipId) : undefined;

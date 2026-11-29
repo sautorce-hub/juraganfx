@@ -1,5 +1,5 @@
 export type CommissionScheme = 'fixed_per_lot' | 'spread_share';
-export type VipTierKey = 'bronze' | 'silver' | 'gold' | 'platinum';
+export type VipTierKey = 'bronze' | 'silver' | 'gold' | 'platinum' | 'diamond';
 
 export interface VipTierRebateRule {
   tier: VipTierKey;
@@ -43,7 +43,7 @@ export interface RebateSystemConfig {
   baseMemberSharePct: number;
   /** Global hard ceiling % across highest tier + Cashback Booster (default 90%, never > 100%) */
   maxTotalPayoutPct: number;
-  /** 4-tier VIP rebate & safe booster cap rules */
+  /** 5-tier VIP rebate & safe booster cap rules */
   vipTiers: VipTierRebateRule[];
   /** Partner commission schedule per broker + account type */
   accounts: BrokerAccountCommissionRule[];
@@ -77,11 +77,18 @@ export const DEFAULT_VIP_TIER_REBATE_RULES: VipTierRebateRule[] = [
     baseRebatePct: 80,
     maxWithBoosterPct: 90,
   },
+  {
+    tier: 'diamond',
+    name: 'Diamond',
+    baseRebatePct: 85,
+    maxWithBoosterPct: 90,
+  },
 ];
 
 export function normalizeVipTierKey(rawTier?: string | null): VipTierKey {
   const clean = (rawTier || '').trim().toLowerCase();
-  if (clean === 'diamond' || clean === 'platinum' || clean === 'vip') return 'platinum';
+  if (clean === 'diamond') return 'diamond';
+  if (clean === 'platinum' || clean === 'vip') return 'platinum';
   if (clean === 'gold') return 'gold';
   if (clean === 'silver') return 'silver';
   return 'bronze';

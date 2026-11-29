@@ -35,11 +35,20 @@ import {
   tradingAccounts,
   tradingSignals,
   users,
+  wallets,
   withdrawals,
 } from '../../db/schema.ts';
 import { AdminRequest, requireAdminAuth, requireAdminRole } from '../middleware/auth.ts';
 import { commitPartnerReportImport, previewPartnerReport } from '../services/brokers/importService.ts';
 import { syncUserVipTier } from '../services/gamification.ts';
+import {
+  adminReviewTradingAccount,
+  adminSettleRevokedUserBalance,
+  getAdminIbVerificationQueue,
+  getFeatureGatesConfig,
+  runPeriodicIbAffiliationAudit,
+  saveFeatureGatesConfig,
+} from '../services/ibVerification.ts';
 import { runJobByKey } from '../services/jobs.ts';
 import { adminAdjustWalletBalance, transitionWithdrawalStatus } from '../services/ledger.ts';
 import { dispatchTelegramNotification } from '../services/telegram.ts';
@@ -333,11 +342,27 @@ adminRouter.get('/users', requireAdminAuth, async (req, res, next) => {
       .from(memberships)
       .where(eq(memberships.isActive, true))
       .orderBy(memberships.rank);
+    const allWallets = await db.select().from(wallets);
+    const walletMap = new Map(allWallets.map((w) => [w.userId, w]));
+    const allAccts = await db.select().from(tradingAccounts);
+    const acctCountMap = new Map<number, number>();
+    for (const acct of allAccts) {
+      if (acct.status === 'verified' && acct.partnerNetworkVerified) {
+        acctCountMap.set(acct.userId, (acctCountMap.get(acct.userId) || 0) + 1);
+      }
+    }
+
     res.json({
-      users: rows.map((u) => ({
-        ...u,
-        passwordHash: undefined,
-      })),
+      users: rows.map((u) => {
+        const w = walletMap.get(u.id);
+        return {
+          ...u,
+          passwordHash: undefined,
+          verifiedAccountsCount: acctCountMap.get(u.id) || 0,
+          walletAvailableBalance: w?.availableBalance || '0.000000',
+          walletReservedBalance: w?.reservedBalance || '0.000000',
+        };
+      }),
       memberships: activeTiers,
     });
   } catch (err) {
@@ -356,6 +381,16 @@ adminRouter.patch('/users/:id', requireAdminAuth, requireAdminRole(['support_adm
         isBanned: z.boolean().optional(),
       })
       .parse(req.body);
+
+    const [existingUser] = await db.select().from(users).where(eq(users.id, id));
+    if (!existingUser) {
+      return res.status(404).json({ error: 'User not found' });
+    }
+    if (input.membershipId !== undefined && existingUser.ibStatus !== 'verified') {
+      return res.status(400).json({
+        error: 'Pengguna belum terverifikasi IB Juragan FX. Verifikasi akun trading terlebih dahulu sebelum mengubah tier membership.',
+      });
+    }
 
     const patch: Partial<typeof users.$inferInsert> = {
       ...input,
@@ -571,8 +606,10 @@ adminRouter.patch(
       const id = Number(req.params.id);
       const input = z
         .object({
-          status: z.enum(['pending', 'verified', 'rejected', 'suspended', 'disconnected']),
+          status: z.enum(['pending', 'verified', 'rejected', 'revoked', 'suspended', 'disconnected']),
           partnerNetworkVerified: z.boolean(),
+          verificationSource: z.enum(['api', 'admin_manual', 'csv_import']).optional(),
+          verificationProof: z.string().max(500).optional(),
           verificationNote: z.string().max(400).optional(),
         })
         .parse(req.body);
@@ -583,38 +620,157 @@ adminRouter.patch(
         });
       }
 
-      const [updated] = await db
-        .update(tradingAccounts)
-        .set({
-          status: input.status,
-          partnerNetworkVerified: input.partnerNetworkVerified,
-          verificationNote: input.verificationNote ?? null,
-          verifiedByAdminId: req.admin!.id,
-          verifiedAt: input.status === 'verified' ? new Date() : null,
-          updatedAt: new Date(),
+      if (input.status === 'suspended' || input.status === 'disconnected') {
+        const outcome = await adminReviewTradingAccount({
+          accountId: id,
+          adminId: req.admin!.id,
+          status: 'revoked',
+          verificationSource: input.verificationSource,
+          verificationProof: input.verificationProof,
+          note: input.verificationNote || `Status diubah menjadi ${input.status}`,
+          partnerNetworkVerified: false,
+        });
+        return res.json({ account: outcome.account, ibStatus: outcome.ibSync.ibStatus });
+      }
+
+      const outcome = await adminReviewTradingAccount({
+        accountId: id,
+        adminId: req.admin!.id,
+        status: input.status,
+        verificationSource: input.verificationSource,
+        verificationProof: input.verificationProof,
+        note: input.verificationNote,
+        partnerNetworkVerified: input.partnerNetworkVerified,
+      });
+
+      res.json({ account: outcome.account, ibStatus: outcome.ibSync.ibStatus });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+// Dedicated IB Verification Queue, Manual Proof Review, Periodic Audit & Revoked Balance Settlement
+adminRouter.get('/ib-verifications', requireAdminAuth, async (_req, res, next) => {
+  try {
+    const queue = await getAdminIbVerificationQueue();
+    res.json(queue);
+  } catch (err) {
+    next(err);
+  }
+});
+
+adminRouter.post(
+  '/trading-accounts/:id/verify-ib',
+  requireAdminAuth,
+  requireAdminRole(['super_admin', 'support_admin', 'finance_admin']),
+  async (req: AdminRequest, res, next) => {
+    try {
+      const id = Number(req.params.id);
+      const input = z
+        .object({
+          status: z.enum(['verified', 'rejected', 'revoked', 'pending']),
+          verificationSource: z.enum(['api', 'admin_manual', 'csv_import']).optional(),
+          verificationProof: z.string().max(500).optional(),
+          note: z.string().max(500).optional(),
+          partnerNetworkVerified: z.boolean().optional(),
         })
-        .where(eq(tradingAccounts.id, id))
-        .returning();
+        .parse(req.body);
 
-      if (!updated) return res.status(404).json({ error: 'Trading account not found' });
+      const outcome = await adminReviewTradingAccount({
+        accountId: id,
+        adminId: req.admin!.id,
+        status: input.status,
+        verificationSource: input.verificationSource,
+        verificationProof: input.verificationProof,
+        note: input.note,
+        partnerNetworkVerified: input.partnerNetworkVerified,
+      });
 
+      res.json({ account: outcome.account, ibStatus: outcome.ibSync.ibStatus });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+adminRouter.post(
+  '/ib-audit/run',
+  requireAdminAuth,
+  requireAdminRole(['super_admin', 'finance_admin', 'support_admin']),
+  async (req: AdminRequest, res, next) => {
+    try {
+      const result = await runPeriodicIbAffiliationAudit();
       await db.insert(auditLogs).values({
         actorType: 'admin',
         actorId: String(req.admin!.id),
-        action: 'verify_trading_account',
-        resourceType: 'trading_account',
-        resourceId: String(id),
-        detailsJson: input,
+        action: 'admin_run_ib_affiliation_audit',
+        resourceType: 'ib_verification',
+        resourceId: 'manual_trigger',
+        detailsJson: result,
+      });
+      res.json({ result });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+adminRouter.post(
+  '/users/:id/settle-balance',
+  requireAdminAuth,
+  requireAdminRole(['super_admin', 'finance_admin']),
+  async (req: AdminRequest, res, next) => {
+    try {
+      const userId = Number(req.params.id);
+      const input = z
+        .object({
+          settlementMethod: z.string().trim().min(2).max(80),
+          txReference: z.string().trim().min(3).max(160),
+          note: z.string().max(400).optional(),
+          amountUsd: z.string().regex(/^\d+(\.\d{1,6})?$/).optional(),
+        })
+        .parse(req.body);
+
+      const adj = await adminSettleRevokedUserBalance({
+        userId,
+        adminId: req.admin!.id,
+        settlementMethod: input.settlementMethod,
+        txReference: input.txReference,
+        note: input.note,
+        amountUsd: input.amountUsd,
       });
 
-      await dispatchTelegramNotification({
-        userId: updated.userId,
-        category: 'account_verified',
-        title: `Status Akun Trading: ${updated.status.toUpperCase()}`,
-        body: `Akun trading #${updated.accountNumber} kini berstatus ${updated.status}. ${input.verificationNote || ''}`,
-      });
+      res.status(201).json(adj);
+    } catch (err) {
+      next(err);
+    }
+  }
+);
 
-      res.json({ account: updated });
+// Dynamic Feature Gate Matrix (stored in PostgreSQL app_settings)
+adminRouter.get('/feature-gates', requireAdminAuth, async (_req, res, next) => {
+  try {
+    const config = await getFeatureGatesConfig(db);
+    const tiers = await db
+      .select()
+      .from(memberships)
+      .where(eq(memberships.isActive, true))
+      .orderBy(memberships.rank);
+    res.json({ config, memberships: tiers });
+  } catch (err) {
+    next(err);
+  }
+});
+
+adminRouter.put(
+  '/feature-gates',
+  requireAdminAuth,
+  requireAdminRole(['super_admin', 'finance_admin']),
+  async (req: AdminRequest, res, next) => {
+    try {
+      const config = await saveFeatureGatesConfig(req.body, req.admin!.id);
+      res.json({ config });
     } catch (err) {
       next(err);
     }
@@ -1215,7 +1371,10 @@ adminRouter.patch(
           minVolumeLots: z.string().regex(/^\d+(\.\d{1,6})?$/).optional(),
           minLifetimeCashbackUsd: z.string().regex(/^\d+(\.\d{1,6})?$/).optional(),
           vipSignalsAccess: z.boolean().optional(),
-          withdrawalPriority: z.enum(['standard', 'fast', 'priority', 'instant_vip']).optional(),
+          withdrawalPriority: z
+            .enum(['standard', 'fast', 'priority', 'priority_diamond', 'instant_vip'])
+            .optional(),
+          aiDailyQuota: z.number().int().min(1).max(2000).optional(),
           birthdayBonusPoints: z.number().int().min(0).optional(),
           monthlyBonusPoints: z.number().int().min(0).optional(),
           featuresJson: z.record(z.string(), z.unknown()).optional(),

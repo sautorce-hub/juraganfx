@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import * as XLSX from 'xlsx';
+import { WebSocket } from 'ws';
 
 process.env.NODE_ENV = 'test';
 process.env.TEST_USE_MEMORY_DB = 'true';
@@ -10,16 +11,21 @@ process.env.TELEGRAM_BOT_TOKEN = '123456:TEST_BOT_TOKEN_FOR_VERIFICATION';
 import { bootstrapDatabase } from '../db/bootstrap.ts';
 import { closeDatabase, db } from '../db/index.ts';
 import {
+  adminUsers,
   aiUsageLogs,
   appSettings,
   articles,
+  auditLogs,
+  brokerClients,
   brokerCommissions,
   brokers,
   educationalQuizzes,
+  ledgerEntries,
   marketCandles,
   membershipHistory,
   memberships,
   notificationQueue,
+  paymentMethods,
   rewardStoreItems,
   telegramCommunities,
   tradingAccounts,
@@ -27,7 +33,8 @@ import {
   users,
   wallets,
 } from '../db/schema.ts';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
+import { DEFAULT_FEATURE_GATES_CONFIG } from '../lib/featureGates.ts';
 import { createExpressApp } from '../server/app.ts';
 import { generateMarketOutlook, generateNewsBriefingAnalysis } from '../server/services/aiAnalysis.ts';
 import { simulateStrategyBacktest } from '../server/services/backtester.ts';
@@ -49,6 +56,14 @@ import {
   syncUserVipTier,
   trackShareMission,
 } from '../server/services/gamification.ts';
+import {
+  adminReviewTradingAccount,
+  getFeatureGatesConfig,
+  getUserFeatureAccessSnapshot,
+  runPeriodicIbAffiliationAudit,
+  saveFeatureGatesConfig,
+  submitUserTradingAccount,
+} from '../server/services/ibVerification.ts';
 import { computeIndicatorSnapshot, OhlcvBar } from '../server/services/indicators.ts';
 import { submitWithdrawalRequest, transitionWithdrawalStatus } from '../server/services/ledger.ts';
 import { evaluateStrategyModule, validateSignalCandidate } from '../server/services/signalEngine.ts';
@@ -66,6 +81,7 @@ import {
   getVipRoomMessages,
   postVipChatMessage,
 } from '../server/services/vipChat.ts';
+import { attachVipChatWebSocketServer } from '../server/services/vipChatWs.ts';
 import {
   DEFAULT_REBATE_CONFIG,
   calculateRebateEstimate,
@@ -73,7 +89,59 @@ import {
   getDefaultPartnerRateUsdPerLot,
 } from '../lib/rebateCatalog.ts';
 import { getRebateSystemConfig, saveRebateSystemConfig } from '../server/services/rebateConfig.ts';
+import { hashPassword, signSessionToken } from '../server/utils/crypto.ts';
 import { addDec, cmpDec, pctDec, subDec } from '../server/utils/decimal.ts';
+
+async function verifyUserTradingAccountForTest(
+  userId: number,
+  brokerCode: 'exness' | 'hfm',
+  accountNumber: string
+) {
+  const [broker] = await db.select().from(brokers).where(eq(brokers.code, brokerCode));
+  if (!broker) throw new Error(`Broker ${brokerCode} not seeded`);
+
+  await db
+    .insert(brokerClients)
+    .values({
+      brokerId: broker.id,
+      externalClientId: `ext_${accountNumber}`,
+      accountNumber,
+      country: 'ID',
+      rawPayload: { under_ib: true, status: 'active' },
+    })
+    .onConflictDoNothing();
+
+  const { account } = await submitUserTradingAccount({
+    userId,
+    brokerId: broker.id,
+    accountNumber,
+    platform: 'MT5',
+    accountTypeName: 'Standard',
+    accountCurrency: 'USD',
+  });
+
+  return { broker, account };
+}
+
+async function createTestSuperAdminToken() {
+  const email = 'audit_admin@juraganfx.test';
+  let [admin] = await db.select().from(adminUsers).where(eq(adminUsers.email, email));
+  if (!admin) {
+    const [inserted] = await db
+      .insert(adminUsers)
+      .values({
+        email,
+        name: 'Audit Super Admin',
+        passwordHash: hashPassword('TestAdminPass!123'),
+        roleSlug: 'super_admin',
+        isActive: true,
+      })
+      .returning();
+    admin = inserted;
+  }
+  const token = signSessionToken({ kind: 'admin', adminId: admin.id, role: admin.roleSlug });
+  return { admin, token };
+}
 
 function buildSignedInitData(userObj: Record<string, unknown>, botToken: string, authDateOffsetSec = 0, startParam?: string) {
   const authDate = Math.floor(Date.now() / 1000) + authDateOffsetSec;
@@ -361,16 +429,26 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
         body: JSON.stringify({ initData: validRaw }),
       });
       expect(authRes.status).toBe(200);
-      const authData = (await authRes.json()) as { token: string; user: { telegramId: string; email: string | null; phone: string | null } };
+      const authData = (await authRes.json()) as {
+        token: string;
+        user: { id: number; telegramId: string; email: string | null; phone: string | null; ibStatus?: string };
+      };
       expect(authData.token).toBeTruthy();
       expect(authData.user.telegramId).toBe('77889900');
 
-      const authedWallet = await fetch(`${baseUrl}/api/wallet`, {
+      // New Telegram user starts Unverified and is blocked (403) from protected wallet/member routes
+      const unverifiedWallet = await fetch(`${baseUrl}/api/wallet`, {
         headers: { Authorization: `Bearer ${authData.token}` },
       });
-      expect(authedWallet.status).toBe(200);
+      expect(unverifiedWallet.status).toBe(403);
 
-      // Optional email & phone can be updated later in Profile settings
+      // Onboarding & broker guides remain accessible
+      const onboardingRes = await fetch(`${baseUrl}/api/ib/onboarding`, {
+        headers: { Authorization: `Bearer ${authData.token}` },
+      });
+      expect(onboardingRes.status).toBe(200);
+
+      // Optional email & phone can be updated later in Profile settings even before IB verification
       const contactRes = await fetch(`${baseUrl}/api/profile/contact`, {
         method: 'PATCH',
         headers: {
@@ -383,6 +461,13 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
       const contactJson = (await contactRes.json()) as { user: { email: string; phone: string } };
       expect(contactJson.user.email).toBe('apitrader@example.com');
       expect(contactJson.user.phone).toBe('+628123456789');
+
+      // Once an IB account is server-verified, wallet returns 200
+      await verifyUserTradingAccountForTest(authData.user.id, 'exness', 'EXN77889900');
+      const authedWallet = await fetch(`${baseUrl}/api/wallet`, {
+        headers: { Authorization: `Bearer ${authData.token}` },
+      });
+      expect(authedWallet.status).toBe(200);
 
       // Development preview works in non-prod and blocks financial mutations
       const previewRes = await fetch(`${baseUrl}/api/auth/dev-preview`, { method: 'POST' });
@@ -432,9 +517,9 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
     }
   });
 
-  it('auto-upgrades VIP across 4 tiers (Bronze -> Silver -> Gold -> Platinum) and respects manual admin override', async () => {
+  it('auto-upgrades VIP across 5 tiers (Bronze -> Silver -> Gold -> Platinum -> Diamond) and respects manual admin override', async () => {
     const activeTiers = await db.select().from(memberships).where(eq(memberships.isActive, true));
-    expect(activeTiers.map((t) => t.tier).sort()).toEqual(['bronze', 'gold', 'platinum', 'silver']);
+    expect(activeTiers.map((t) => t.tier).sort()).toEqual(['bronze', 'diamond', 'gold', 'platinum', 'silver']);
 
     const { user: vipTrader } = await upsertTelegramUser({
       id: '200001',
@@ -442,24 +527,21 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
       username: 'vip_trader',
     });
 
-    const initialVip = await getUserVipSummary(db, vipTrader.id);
-    expect(initialVip.currentTier.tier).toBe('bronze');
-    expect(initialVip.nextTier?.tier).toBe('silver');
+    // Unverified new user must have null membership (never Bronze)
+    const unverifiedVip = await getUserVipSummary(db, vipTrader.id);
+    expect(unverifiedVip.ibStatus).toBe('unverified');
+    expect(unverifiedVip.currentTier).toBeNull();
 
-    const [exness] = await db.select().from(brokers).where(eq(brokers.code, 'exness'));
-    const [acct] = await db
-      .insert(tradingAccounts)
-      .values({
-        userId: vipTrader.id,
-        brokerId: exness.id,
-        accountNumber: 'EXN99001122',
-        platform: 'MT5',
-        accountTypeName: 'Standard',
-        accountCurrency: 'USD',
-        status: 'verified',
-        partnerNetworkVerified: true,
-      })
-      .returning();
+    // Link & verify Exness IB account -> unlocks Bronze starter tier
+    const { broker: exness, account: acct } = await verifyUserTradingAccountForTest(
+      vipTrader.id,
+      'exness',
+      'EXN99001122'
+    );
+
+    const initialVip = await getUserVipSummary(db, vipTrader.id);
+    expect(initialVip.currentTier?.tier).toBe('bronze');
+    expect(initialVip.nextTier?.tier).toBe('silver');
 
     // Credit a verified 12-lot commission -> qualifies for Silver (>= 10 lots)
     const [commSilver] = await db
@@ -480,7 +562,7 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
 
     await processVerifiedBrokerCommission(commSilver.id);
     const silverVip = await getUserVipSummary(db, vipTrader.id);
-    expect(silverVip.currentTier.tier).toBe('silver');
+    expect(silverVip.currentTier?.tier).toBe('silver');
     expect(Number(silverVip.verifiedLots)).toBeCloseTo(12.0, 2);
 
     // Credit 40 more lots (total 52 lots) -> qualifies for Gold (>= 50 lots) & VIP Signal access
@@ -502,23 +584,64 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
 
     await processVerifiedBrokerCommission(commGold.id);
     const goldVip = await getUserVipSummary(db, vipTrader.id);
-    expect(goldVip.currentTier.tier).toBe('gold');
+    expect(goldVip.currentTier?.tier).toBe('gold');
     expect(await hasActiveVipSignalAccess(db, vipTrader.id)).toBe(true);
 
-    // Manual override to Platinum
-    const platinumTier = activeTiers.find((t) => t.tier === 'platinum')!;
+    // Credit 150 more lots (total 202 lots) -> Platinum (>= 200 lots)
+    const [commPlat] = await db
+      .insert(brokerCommissions)
+      .values({
+        brokerId: exness.id,
+        externalTxId: 'VIP-LOT-PLAT-1',
+        accountNumber: acct.accountNumber,
+        tradingAccountId: acct.id,
+        symbol: 'EUR/USD',
+        volumeLots: '150.000000',
+        commissionUsd: '300.000000',
+        status: 'confirmed',
+        periodDate: '2026-11-28',
+        sourceType: 'api',
+      })
+      .returning();
+    await processVerifiedBrokerCommission(commPlat.id);
+    const platVip = await getUserVipSummary(db, vipTrader.id);
+    expect(platVip.currentTier?.tier).toBe('platinum');
+
+    // Manual override to Diamond
+    const diamondTier = activeTiers.find((t) => t.tier === 'diamond')!;
     await db
       .update(users)
-      .set({ membershipId: platinumTier.id, vipOverrideManual: true })
+      .set({ membershipId: diamondTier.id, vipOverrideManual: true })
       .where(eq(users.id, vipTrader.id));
 
     const manualSync = await syncUserVipTier(db, vipTrader.id);
-    expect(manualSync?.tier.tier).toBe('platinum');
+    expect(manualSync?.tier?.tier).toBe('diamond');
 
-    // Disable manual override -> reverts automatically to Gold based on 52 lots
+    // Disable manual override -> reverts automatically to Platinum based on 202 lots
     await db.update(users).set({ vipOverrideManual: false }).where(eq(users.id, vipTrader.id));
     const autoRevert = await syncUserVipTier(db, vipTrader.id);
-    expect(autoRevert?.tier.tier).toBe('gold');
+    expect(autoRevert?.tier?.tier).toBe('platinum');
+
+    // Credit 300 more lots (total 502 lots) -> qualifies for Diamond (>= 500 lots)
+    const [commDia] = await db
+      .insert(brokerCommissions)
+      .values({
+        brokerId: exness.id,
+        externalTxId: 'VIP-LOT-DIA-1',
+        accountNumber: acct.accountNumber,
+        tradingAccountId: acct.id,
+        symbol: 'XAU/USD',
+        volumeLots: '300.000000',
+        commissionUsd: '600.000000',
+        status: 'confirmed',
+        periodDate: '2026-11-28',
+        sourceType: 'api',
+      })
+      .returning();
+    await processVerifiedBrokerCommission(commDia.id);
+    const diaVip = await getUserVipSummary(db, vipTrader.id);
+    expect(diaVip.currentTier?.tier).toBe('diamond');
+    expect(diaVip.nextTier).toBeNull();
   });
 
   it('handles 7-day check-in streak, interactive missions, VIP signal gating, cashback booster, and wallet USD redemption', async () => {
@@ -527,6 +650,11 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
       first_name: 'RewardGamer',
       username: 'reward_gamer',
     });
+    const { broker: hfm, account: gamerAcct } = await verifyUserTradingAccountForTest(
+      gamer.id,
+      'hfm',
+      'HFM77009911'
+    );
 
     // 1. Daily check-in Day 1 awards 15 pts and blocks duplicate check-in same day
     const checkinRes = await performDailyCheckin(gamer.id);
@@ -539,7 +667,8 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
     await trackShareMission(gamer.id, 'share_mini_app');
     const claimShare = await claimMissionReward(gamer.id, 'share_mini_app');
     expect(claimShare.claimedPoints).toBe(75);
-    expect(claimShare.overview.pointsBalance).toBe(90);
+    // Includes 100 pts unlocked from verified_trader achievement when account was verified + 15 check-in + 75 share
+    expect(claimShare.overview.pointsBalance).toBe(190);
     await expect(claimMissionReward(gamer.id, 'share_mini_app')).rejects.toThrow();
 
     // 3. Grant user sufficient points to test all Reward Store redemptions (VIP voucher, Booster, Wallet USD)
@@ -602,21 +731,6 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
     // Redeem Cashback Booster (+3%) & verify active booster applies to commission
     await redeemStoreItem(gamer.id, booster3.id);
     expect(Number(await getActiveCashbackBoosterPct(db, gamer.id))).toBeCloseTo(3.0, 2);
-
-    const [hfm] = await db.select().from(brokers).where(eq(brokers.code, 'hfm'));
-    const [gamerAcct] = await db
-      .insert(tradingAccounts)
-      .values({
-        userId: gamer.id,
-        brokerId: hfm.id,
-        accountNumber: 'HFM77009911',
-        platform: 'MT5',
-        accountTypeName: 'Standard',
-        accountCurrency: 'USD',
-        status: 'verified',
-        partnerNetworkVerified: true,
-      })
-      .returning();
 
     const [commBoost] = await db
       .insert(brokerCommissions)
@@ -684,6 +798,9 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
       first_name: 'PlatinumVip',
       username: 'platinum_vip',
     });
+
+    await verifyUserTradingAccountForTest(bronzeUser.id, 'exness', 'EXN300001');
+    await verifyUserTradingAccountForTest(platinumUser.id, 'exness', 'EXN300002');
 
     const [platinumTier] = await db.select().from(memberships).where(eq(memberships.tier, 'platinum'));
     const [bronzeTier] = await db.select().from(memberships).where(eq(memberships.tier, 'bronze'));
@@ -1045,6 +1162,7 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
       first_name: 'QuizLearner',
       username: 'quiz_learner',
     });
+    await verifyUserTradingAccountForTest(student.id, 'exness', 'EXN300004');
 
     const [quiz] = await db.select().from(educationalQuizzes).limit(1);
     expect(quiz).toBeTruthy();
@@ -1115,6 +1233,23 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
       username: 'comm_check',
     });
 
+    // Unverified user must be ineligible for all communities
+    const unverifiedComms = await getCommunitiesForUser(commUser.id);
+    expect(unverifiedComms.communities.every((c) => !c.eligible)).toBe(true);
+
+    // Bronze verified user is still gated by vip_community (default Silver+)
+    await verifyUserTradingAccountForTest(commUser.id, 'exness', 'EXN300005');
+    const bronzeComms = await getCommunitiesForUser(commUser.id);
+    expect(bronzeComms.gate.minTier).toBe('silver');
+    expect(bronzeComms.communities.every((c) => !c.eligible)).toBe(true);
+
+    // Upgrade to Silver -> public (bronze) & education (silver) become eligible while Platinum stays locked
+    const [silverTier] = await db.select().from(memberships).where(eq(memberships.tier, 'silver'));
+    await db
+      .update(users)
+      .set({ membershipId: silverTier.id, vipOverrideManual: true })
+      .where(eq(users.id, commUser.id));
+
     const comms = await getCommunitiesForUser(commUser.id);
     expect(comms.communities.length).toBeGreaterThanOrEqual(4);
     const publicGroup = comms.communities.find((c) => c.minMembershipTier === 'bronze');
@@ -1156,6 +1291,10 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
       first_name: 'GoldVip',
       username: 'gold_vip',
     });
+
+    await verifyUserTradingAccountForTest(bronzeTrader.id, 'exness', 'EXN300010');
+    await verifyUserTradingAccountForTest(silverTrader.id, 'exness', 'EXN300011');
+    await verifyUserTradingAccountForTest(goldTrader.id, 'exness', 'EXN300012');
 
     const [silverTier] = await db.select().from(memberships).where(eq(memberships.tier, 'silver'));
     const [goldTier] = await db.select().from(memberships).where(eq(memberships.tier, 'gold'));
@@ -1334,6 +1473,7 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
       ['silver', 60, 75],
       ['gold', 70, 85],
       ['platinum', 80, 90],
+      ['diamond', 85, 90],
     ]);
     const reloaded = await getRebateSystemConfig();
     expect(
@@ -1349,6 +1489,11 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
       first_name: 'CapTester',
       username: 'cap_tester',
     });
+    const { broker: exness, account: capAcct } = await verifyUserTradingAccountForTest(
+      capUser.id,
+      'exness',
+      'EXNCAP7788'
+    );
     const [platinumTier] = await db.select().from(memberships).where(eq(memberships.tier, 'platinum'));
     await db
       .update(users)
@@ -1362,21 +1507,6 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
     await redeemStoreItem(capUser.id, booster3.id);
     await redeemStoreItem(capUser.id, booster5.id);
     await redeemStoreItem(capUser.id, booster5.id);
-
-    const [exness] = await db.select().from(brokers).where(eq(brokers.code, 'exness'));
-    const [capAcct] = await db
-      .insert(tradingAccounts)
-      .values({
-        userId: capUser.id,
-        brokerId: exness.id,
-        accountNumber: 'EXNCAP7788',
-        platform: 'MT5',
-        accountTypeName: 'Standard',
-        accountCurrency: 'USD',
-        status: 'verified',
-        partnerNetworkVerified: true,
-      })
-      .returning();
 
     const [capComm] = await db
       .insert(brokerCommissions)
@@ -1400,7 +1530,7 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
     expect(Number(capWallet.availableBalance)).toBeCloseTo(9.0, 4); // Capped strictly at Platinum 90% of $10.00
     expect(Number(capWallet.availableBalance)).toBeLessThanOrEqual(10);
 
-    // Restore default 50% / 90% 4-tier rebate config
+    // Restore default 50% / 90% 5-tier rebate config
     await saveRebateSystemConfig(
       {
         baseMemberSharePct: 50,
@@ -1412,7 +1542,663 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
     );
   });
 
+  it('locks all protected member endpoints with HTTP 403 for unverified/pending/rejected users, prevents duplicate claims, and activates Bronze only after valid IB verification', async () => {
+    const app = createExpressApp();
+    const server = await new Promise<import('node:http').Server>((resolve) => {
+      const s = app.listen(0, '127.0.0.1', () => resolve(s));
+    });
+    try {
+      const addr = server.address() as { port: number };
+      const baseUrl = `http://127.0.0.1:${addr.port}`;
+      const { token: adminToken } = await createTestSuperAdminToken();
+
+      const authA = await fetch(`${baseUrl}/api/auth/telegram`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          initData: buildSignedInitData(
+            { id: 400001, first_name: 'UnverifiedA', username: 'unverified_a' },
+            process.env.TELEGRAM_BOT_TOKEN!
+          ),
+        }),
+      }).then((r) => r.json() as Promise<{ token: string; user: { id: number; ibStatus: string; membershipId: number | null; rewardPointsBalance: number } }>);
+
+      const authB = await fetch(`${baseUrl}/api/auth/telegram`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          initData: buildSignedInitData(
+            { id: 400002, first_name: 'ClaimantB', username: 'claimant_b' },
+            process.env.TELEGRAM_BOT_TOKEN!
+          ),
+        }),
+      }).then((r) => r.json() as Promise<{ token: string; user: { id: number } }>);
+
+      expect(authA.user.ibStatus).toBe('unverified');
+      expect(authA.user.membershipId).toBeNull();
+      const [dbUserA] = await db.select().from(users).where(eq(users.id, authA.user.id));
+      expect(dbUserA.rewardPointsBalance).toBe(0);
+
+      // Onboarding, brokers, and profile contact remain open
+      for (const path of ['/api/ib/onboarding', '/api/brokers', '/api/trading-accounts']) {
+        const res = await fetch(`${baseUrl}${path}`, {
+          headers: { Authorization: `Bearer ${authA.token}` },
+        });
+        expect(res.status).toBe(200);
+      }
+
+      const dashUnverified = await fetch(`${baseUrl}/api/dashboard`, {
+        headers: { Authorization: `Bearer ${authA.token}` },
+      }).then((r) => r.json() as Promise<{ featureAccess: { ibVerified: boolean }; latestSignals: unknown[] }>);
+      expect(dashUnverified.featureAccess.ibVerified).toBe(false);
+      expect(dashUnverified.latestSignals).toEqual([]);
+
+      // All protected member endpoints MUST return HTTP 403 IB_VERIFICATION_REQUIRED
+      const lockedEndpoints = [
+        '/api/wallet',
+        '/api/signals',
+        '/api/scanner',
+        '/api/news-analyzer',
+        '/api/ai-analysis/outlook',
+        '/api/journal',
+        '/api/risk-guardian',
+        '/api/rewards',
+        '/api/referrals',
+        '/api/vip',
+        '/api/vip-chat/rooms',
+        '/api/community',
+        '/api/exclusive-indicators',
+        '/api/concierge',
+        '/api/withdrawals',
+      ];
+      for (const ep of lockedEndpoints) {
+        const res = await fetch(`${baseUrl}${ep}`, {
+          headers: { Authorization: `Bearer ${authA.token}` },
+        });
+        expect(res.status).toBe(403);
+        const body = (await res.json()) as { code?: string };
+        expect(body.code).toBe('IB_VERIFICATION_REQUIRED');
+      }
+
+      // Seed partner broker_clients: one under Admin IB, one outside IB
+      const [exness] = await db.select().from(brokers).where(eq(brokers.code, 'exness'));
+      await db.insert(brokerClients).values([
+        {
+          brokerId: exness.id,
+          externalClientId: 'exn_ok_4001',
+          accountNumber: 'EXN-IB-OK1',
+          rawPayload: { under_ib: true, status: 'active' },
+        },
+        {
+          brokerId: exness.id,
+          externalClientId: 'exn_no_4001',
+          accountNumber: 'EXN-NO-IB1',
+          rawPayload: { under_ib: false, status: 'not_under_ib' },
+        },
+      ]);
+
+      // 1. Unknown account number -> Pending (never auto-approved just because user typed an account number)
+      const pendRes = await fetch(`${baseUrl}/api/trading-accounts`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${authA.token}` },
+        body: JSON.stringify({
+          brokerId: exness.id,
+          accountNumber: 'EXN-PEND-1',
+          platform: 'MT5',
+          accountTypeName: 'Standard',
+        }),
+      });
+      expect(pendRes.status).toBe(201);
+      const pendJson = (await pendRes.json()) as { account: { status: string }; ibStatus: string };
+      expect(pendJson.account.status).toBe('pending');
+      expect(pendJson.ibStatus).toBe('pending');
+      expect(
+        (await fetch(`${baseUrl}/api/signals`, { headers: { Authorization: `Bearer ${authA.token}` } })).status
+      ).toBe(403);
+
+      // 2. Non-IB account -> Rejected via API check
+      const rejRes = await fetch(`${baseUrl}/api/trading-accounts`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${authA.token}` },
+        body: JSON.stringify({
+          brokerId: exness.id,
+          accountNumber: 'EXN-NO-IB1',
+          platform: 'MT5',
+          accountTypeName: 'Standard',
+        }),
+      });
+      expect(rejRes.status).toBe(201);
+      const rejJson = (await rejRes.json()) as { account: { status: string; verificationSource: string } };
+      expect(rejJson.account.status).toBe('rejected');
+      expect(rejJson.account.verificationSource).toBe('api');
+      expect(
+        (await fetch(`${baseUrl}/api/signals`, { headers: { Authorization: `Bearer ${authA.token}` } })).status
+      ).toBe(403);
+
+      // 3. Valid under-IB account -> Auto-verified via API and unlocks Bronze
+      const okRes = await fetch(`${baseUrl}/api/trading-accounts`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${authA.token}` },
+        body: JSON.stringify({
+          brokerId: exness.id,
+          accountNumber: 'EXN-IB-OK1',
+          platform: 'MT5',
+          accountTypeName: 'Standard',
+        }),
+      });
+      expect(okRes.status).toBe(201);
+      const okJson = (await okRes.json()) as {
+        account: { status: string; verificationSource: string };
+        ibStatus: string;
+        membershipTier: string;
+      };
+      expect(okJson.account.status).toBe('verified');
+      expect(okJson.account.verificationSource).toBe('api');
+      expect(okJson.ibStatus).toBe('verified');
+      expect(okJson.membershipTier).toBe('bronze');
+
+      expect(
+        (await fetch(`${baseUrl}/api/signals`, { headers: { Authorization: `Bearer ${authA.token}` } })).status
+      ).toBe(200);
+      expect(
+        (await fetch(`${baseUrl}/api/vip`, { headers: { Authorization: `Bearer ${authA.token}` } })).status
+      ).toBe(200);
+
+      // 4. Duplicate account claim by User B must fail with HTTP 409
+      const dupRes = await fetch(`${baseUrl}/api/trading-accounts`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${authB.token}` },
+        body: JSON.stringify({
+          brokerId: exness.id,
+          accountNumber: 'EXN-IB-OK1',
+          platform: 'MT5',
+          accountTypeName: 'Standard',
+        }),
+      });
+      expect(dupRes.status).toBe(409);
+
+      // 5. Admin manual approval requires proof/note (400 if empty, 200 with valid proof)
+      const pendBRes = await fetch(`${baseUrl}/api/trading-accounts`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${authB.token}` },
+        body: JSON.stringify({
+          brokerId: exness.id,
+          accountNumber: 'EXN-PEND-2',
+          platform: 'MT4',
+          accountTypeName: 'Standard',
+        }),
+      }).then((r) => r.json() as Promise<{ account: { id: number } }>);
+
+      const noProofRes = await fetch(`${baseUrl}/api/admin/trading-accounts/${pendBRes.account.id}/verify-ib`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+        body: JSON.stringify({ status: 'verified', verificationSource: 'admin_manual' }),
+      });
+      expect(noProofRes.status).toBe(400);
+
+      const withProofRes = await fetch(`${baseUrl}/api/admin/trading-accounts/${pendBRes.account.id}/verify-ib`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+        body: JSON.stringify({
+          status: 'verified',
+          verificationSource: 'admin_manual',
+          verificationProof: 'partner-portal-screenshot-ref-4002',
+          note: 'Confirmed under partner code phupbd8jd8',
+        }),
+      });
+      expect(withProofRes.status).toBe(200);
+      const withProofJson = (await withProofRes.json()) as { account: { status: string; verificationSource: string }; ibStatus: string };
+      expect(withProofJson.account.status).toBe('verified');
+      expect(withProofJson.account.verificationSource).toBe('admin_manual');
+      expect(withProofJson.ibStatus).toBe('verified');
+    } finally {
+      await new Promise<void>((resolve, reject) => server.close((e) => (e ? reject(e) : resolve())));
+    }
+  });
+
+  it('audits legacy Bronze users without verified IB accounts during bootstrap without wiping wallet balances', async () => {
+    const [bronzeTier] = await db.select().from(memberships).where(eq(memberships.tier, 'bronze'));
+    const { user: legacyUser } = await upsertTelegramUser({
+      id: '400003',
+      first_name: 'LegacyBronze',
+      username: 'legacy_bronze',
+    });
+
+    await db
+      .update(users)
+      .set({ membershipId: bronzeTier.id, ibStatus: 'unverified', vipOverrideManual: false })
+      .where(eq(users.id, legacyUser.id));
+    await db
+      .update(wallets)
+      .set({ availableBalance: '42.500000', lifetimeCashback: '42.500000' })
+      .where(eq(wallets.userId, legacyUser.id));
+
+    await db.delete(appSettings).where(eq(appSettings.key, 'legacy_ib_audit_v1_done'));
+    await bootstrapDatabase();
+
+    const [auditedUser] = await db.select().from(users).where(eq(users.id, legacyUser.id));
+    expect(auditedUser.membershipId).toBeNull();
+    expect(auditedUser.ibStatus).toBe('unverified');
+
+    const [preservedWallet] = await db.select().from(wallets).where(eq(wallets.userId, legacyUser.id));
+    expect(Number(preservedWallet.availableBalance)).toBeCloseTo(42.5, 4);
+  });
+
+  it('enforces Diamond exclusivity, dynamic PostgreSQL feature gates config, upgrade progress payload, and AI daily quota (429)', async () => {
+    const app = createExpressApp();
+    const server = await new Promise<import('node:http').Server>((resolve) => {
+      const s = app.listen(0, '127.0.0.1', () => resolve(s));
+    });
+    const prevEnableAi = process.env.ENABLE_AI_ANALYSIS;
+    process.env.ENABLE_AI_ANALYSIS = 'true';
+
+    try {
+      const addr = server.address() as { port: number };
+      const baseUrl = `http://127.0.0.1:${addr.port}`;
+      const { token: adminToken } = await createTestSuperAdminToken();
+
+      const authRes = await fetch(`${baseUrl}/api/auth/telegram`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          initData: buildSignedInitData(
+            { id: 400004, first_name: 'DiamondClimber', username: 'diamond_climber' },
+            process.env.TELEGRAM_BOT_TOKEN!
+          ),
+        }),
+      }).then((r) => r.json() as Promise<{ token: string; user: { id: number } }>);
+
+      const { broker: exness, account: acct } = await verifyUserTradingAccountForTest(
+        authRes.user.id,
+        'exness',
+        'EXN-DIA-4004'
+      );
+
+      // Reach Platinum via 200 real verified broker commission lots (never dummy user input)
+      const [commPlat] = await db
+        .insert(brokerCommissions)
+        .values({
+          brokerId: exness.id,
+          externalTxId: 'DIA-GATE-PLAT-1',
+          accountNumber: acct.accountNumber,
+          tradingAccountId: acct.id,
+          symbol: 'XAU/USD',
+          volumeLots: '200.000000',
+          commissionUsd: '400.000000',
+          status: 'confirmed',
+          periodDate: '2026-11-28',
+          sourceType: 'api',
+        })
+        .returning();
+      await processVerifiedBrokerCommission(commPlat.id);
+
+      // Platinum CANNOT access Diamond-exclusive features by default
+      const platIndRes = await fetch(`${baseUrl}/api/exclusive-indicators`, {
+        headers: { Authorization: `Bearer ${authRes.token}` },
+      });
+      expect(platIndRes.status).toBe(403);
+      const platIndBody = (await platIndRes.json()) as {
+        code: string;
+        minTier: string;
+        missingLots: number;
+        benefits: string[];
+      };
+      expect(platIndBody.code).toBe('MEMBERSHIP_TIER_REQUIRED');
+      expect(platIndBody.minTier).toBe('diamond');
+      expect(platIndBody.missingLots).toBeCloseTo(300, 1);
+      expect(platIndBody.benefits.length).toBeGreaterThan(0);
+
+      expect(
+        (await fetch(`${baseUrl}/api/concierge`, { headers: { Authorization: `Bearer ${authRes.token}` } })).status
+      ).toBe(403);
+
+      // Admin dynamically lowers exclusive_indicators minTier to 'platinum' via PostgreSQL config -> immediately 200
+      const currentGates = await getFeatureGatesConfig(db);
+      const updateGateRes = await fetch(`${baseUrl}/api/admin/feature-gates`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+        body: JSON.stringify({
+          gates: {
+            ...currentGates.gates,
+            exclusive_indicators: { ...currentGates.gates.exclusive_indicators, minTier: 'platinum' },
+          },
+        }),
+      });
+      expect(updateGateRes.status).toBe(200);
+      expect(
+        (await fetch(`${baseUrl}/api/exclusive-indicators`, { headers: { Authorization: `Bearer ${authRes.token}` } })).status
+      ).toBe(200);
+
+      // Restore exclusive_indicators minTier back to 'diamond' -> immediately 403 again
+      await saveFeatureGatesConfig(DEFAULT_FEATURE_GATES_CONFIG, 1);
+      expect(
+        (await fetch(`${baseUrl}/api/exclusive-indicators`, { headers: { Authorization: `Bearer ${authRes.token}` } })).status
+      ).toBe(403);
+
+      // Add 300 more verified lots (total 500) -> auto-upgrades to Diamond -> both Diamond endpoints return 200
+      const [commDia] = await db
+        .insert(brokerCommissions)
+        .values({
+          brokerId: exness.id,
+          externalTxId: 'DIA-GATE-DIA-1',
+          accountNumber: acct.accountNumber,
+          tradingAccountId: acct.id,
+          symbol: 'EUR/USD',
+          volumeLots: '300.000000',
+          commissionUsd: '600.000000',
+          status: 'confirmed',
+          periodDate: '2026-11-28',
+          sourceType: 'api',
+        })
+        .returning();
+      await processVerifiedBrokerCommission(commDia.id);
+
+      expect(
+        (await fetch(`${baseUrl}/api/exclusive-indicators`, { headers: { Authorization: `Bearer ${authRes.token}` } })).status
+      ).toBe(200);
+      expect(
+        (await fetch(`${baseUrl}/api/concierge`, { headers: { Authorization: `Bearer ${authRes.token}` } })).status
+      ).toBe(200);
+
+      // AI daily quota enforcement (HTTP 429 when today's usage reaches tier aiDailyQuota)
+      const snap = await getUserFeatureAccessSnapshot(db, authRes.user.id);
+      const logsNeeded = Math.max(1, snap.aiDailyQuota);
+      await db.insert(aiUsageLogs).values(
+        Array.from({ length: logsNeeded }, () => ({
+          userId: authRes.user.id,
+          scope: 'market_outlook',
+          provider: 'gemini',
+          model: 'gemini-4-hydrogen',
+          status: 'success',
+        }))
+      );
+      const quotaRes = await fetch(`${baseUrl}/api/ai-analysis/outlook`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${authRes.token}` },
+        body: JSON.stringify({ timeframe: 'H4' }),
+      });
+      expect(quotaRes.status).toBe(429);
+    } finally {
+      if (prevEnableAi === undefined) delete process.env.ENABLE_AI_ANALYSIS;
+      else process.env.ENABLE_AI_ANALYSIS = prevEnableAi;
+      await new Promise<void>((resolve, reject) => server.close((e) => (e ? reject(e) : resolve())));
+    }
+  });
+
+  it('blocks unverified & Bronze users from /ws/vip-chat with HTTP 403 and evicts live WebSocket with code 4003 on IB revocation', async () => {
+    const app = createExpressApp();
+    const server = await new Promise<import('node:http').Server>((resolve) => {
+      const s = app.listen(0, '127.0.0.1', () => resolve(s));
+    });
+    const wss = attachVipChatWebSocketServer(server);
+    try {
+      const addr = server.address() as { port: number };
+      const baseHttp = `http://127.0.0.1:${addr.port}`;
+      const baseWs = `ws://127.0.0.1:${addr.port}/ws/vip-chat`;
+      const { admin } = await createTestSuperAdminToken();
+
+      const authBronze = await fetch(`${baseHttp}/api/auth/telegram`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          initData: buildSignedInitData(
+            { id: 400005, first_name: 'WsBronze', username: 'ws_bronze' },
+            process.env.TELEGRAM_BOT_TOKEN!
+          ),
+        }),
+      }).then((r) => r.json() as Promise<{ token: string; user: { id: number } }>);
+
+      const authSilver = await fetch(`${baseHttp}/api/auth/telegram`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          initData: buildSignedInitData(
+            { id: 400006, first_name: 'WsSilver', username: 'ws_silver' },
+            process.env.TELEGRAM_BOT_TOKEN!
+          ),
+        }),
+      }).then((r) => r.json() as Promise<{ token: string; user: { id: number } }>);
+
+      const expectWsRejected = (wsUrl: string) =>
+        new Promise<void>((resolve, reject) => {
+          const sock = new WebSocket(wsUrl);
+          sock.on('open', () => {
+            sock.close();
+            reject(new Error('Expected WebSocket handshake to be rejected'));
+          });
+          sock.on('unexpected-response', (_req, res) => {
+            expect(res.statusCode).toBe(403);
+            res.resume();
+            resolve();
+          });
+          sock.on('error', () => resolve());
+        });
+
+      // Unverified user rejected on WS upgrade (403)
+      await expectWsRejected(`${baseWs}?token=${encodeURIComponent(authBronze.token)}`);
+
+      // Verified Bronze user still rejected on WS upgrade (403, needs Silver+)
+      await verifyUserTradingAccountForTest(authBronze.user.id, 'exness', 'EXN-WS-BRZ');
+      await expectWsRejected(`${baseWs}?token=${encodeURIComponent(authBronze.token)}`);
+
+      // Verified Silver user connects cleanly
+      const { account: silverAcct } = await verifyUserTradingAccountForTest(
+        authSilver.user.id,
+        'exness',
+        'EXN-WS-SLV'
+      );
+      const [silverTier] = await db.select().from(memberships).where(eq(memberships.tier, 'silver'));
+      await db
+        .update(users)
+        .set({ membershipId: silverTier.id, vipOverrideManual: true })
+        .where(eq(users.id, authSilver.user.id));
+
+      const connectedSock = await new Promise<WebSocket>((resolve, reject) => {
+        const sock = new WebSocket(`${baseWs}?token=${encodeURIComponent(authSilver.token)}`);
+        sock.once('message', (data) => {
+          const msg = JSON.parse(data.toString()) as { type: string };
+          expect(msg.type).toBe('connected');
+          resolve(sock);
+        });
+        sock.once('error', reject);
+      });
+
+      const closePromise = new Promise<number>((resolve) => {
+        connectedSock.on('close', (code) => resolve(code));
+      });
+
+      // Revoking Silver user's IB status immediately evicts active WebSocket with close code 4003
+      await adminReviewTradingAccount({
+        accountId: silverAcct.id,
+        adminId: admin.id,
+        status: 'revoked',
+        note: 'Detached from IB partner link',
+      });
+
+      const closeCode = await closePromise;
+      expect(closeCode).toBe(4003);
+
+      // Reconnecting after revocation is blocked with 403
+      await expectWsRejected(`${baseWs}?token=${encodeURIComponent(authSilver.token)}`);
+    } finally {
+      wss.close();
+      await new Promise<void>((resolve, reject) => server.close((e) => (e ? reject(e) : resolve())));
+    }
+  });
+
+  it('revokes detached IB accounts during periodic audit, preserves earned balances for withdrawal & admin settlement, and protects withdrawals on tier downgrade', async () => {
+    const app = createExpressApp();
+    const server = await new Promise<import('node:http').Server>((resolve) => {
+      const s = app.listen(0, '127.0.0.1', () => resolve(s));
+    });
+    try {
+      const addr = server.address() as { port: number };
+      const baseUrl = `http://127.0.0.1:${addr.port}`;
+      const { token: adminToken } = await createTestSuperAdminToken();
+
+      const authRev = await fetch(`${baseUrl}/api/auth/telegram`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          initData: buildSignedInitData(
+            { id: 400007, first_name: 'AuditTrader', username: 'audit_trader' },
+            process.env.TELEGRAM_BOT_TOKEN!
+          ),
+        }),
+      }).then((r) => r.json() as Promise<{ token: string; user: { id: number } }>);
+
+      const { broker: exness, account: revAcct } = await verifyUserTradingAccountForTest(
+        authRev.user.id,
+        'exness',
+        'EXN-AUDIT-4007'
+      );
+
+      // Credit legitimate cashback earned while under IB ($75.00)
+      const [comm] = await db
+        .insert(brokerCommissions)
+        .values({
+          brokerId: exness.id,
+          externalTxId: 'AUDIT-EARN-1',
+          accountNumber: revAcct.accountNumber,
+          tradingAccountId: revAcct.id,
+          symbol: 'XAU/USD',
+          volumeLots: '3.000000',
+          commissionUsd: '150.000000',
+          status: 'confirmed',
+          periodDate: '2026-11-28',
+          sourceType: 'api',
+        })
+        .returning();
+      await processVerifiedBrokerCommission(comm.id);
+
+      const [walletBeforeRev] = await db.select().from(wallets).where(eq(wallets.userId, authRev.user.id));
+      expect(Number(walletBeforeRev.availableBalance)).toBeCloseTo(75.0, 4);
+
+      // Broker API feed marks account as detached from IB Admin
+      await db
+        .update(brokerClients)
+        .set({ rawPayload: { under_ib: false, status: 'detached' } })
+        .where(
+          and(
+            eq(brokerClients.brokerId, exness.id),
+            eq(brokerClients.accountNumber, revAcct.accountNumber)
+          )
+        );
+
+      const auditRes = await fetch(`${baseUrl}/api/admin/ib-audit/run`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${adminToken}` },
+      });
+      expect(auditRes.status).toBe(200);
+      const auditBody = (await auditRes.json()) as { result: { revokedAccounts: number } };
+      expect(auditBody.result.revokedAccounts).toBeGreaterThanOrEqual(1);
+
+      // Member features locked with 403 & membership cleared, while earned balance ($75) is preserved
+      expect(
+        (await fetch(`${baseUrl}/api/signals`, { headers: { Authorization: `Bearer ${authRev.token}` } })).status
+      ).toBe(403);
+
+      const [userAfterRev] = await db.select().from(users).where(eq(users.id, authRev.user.id));
+      expect(userAfterRev.ibStatus).toBe('revoked');
+      expect(userAfterRev.membershipId).toBeNull();
+
+      // Revoked user retains right to withdraw legitimately earned balance via /api/withdrawals
+      const wdListRes = await fetch(`${baseUrl}/api/withdrawals`, {
+        headers: { Authorization: `Bearer ${authRev.token}` },
+      });
+      expect(wdListRes.status).toBe(200);
+
+      // Use USDT (payment method in USD so no external IDR exchange rate call is needed)
+      const [usdtMethod] = await db.select().from(paymentMethods).where(eq(paymentMethods.code, 'usdt_trc20'));
+      const wdRes = await fetch(`${baseUrl}/api/withdrawals`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${authRev.token}` },
+        body: JSON.stringify({
+          paymentMethodId: usdtMethod.id,
+          accountHolderName: 'AuditTrader',
+          accountNumber: 'TTestWalletAddr12345',
+          bankOrNetwork: 'USDT TRC20',
+          amountUsd: '25.000000',
+          idempotencyKey: 'wd_revoked_earned_4007',
+        }),
+      });
+      expect(wdRes.status).toBe(201);
+
+      // Admin settles remaining $50.00 balance via /api/admin/users/:id/settle-balance
+      const settleRes = await fetch(`${baseUrl}/api/admin/users/${authRev.user.id}/settle-balance`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+        body: JSON.stringify({
+          settlementMethod: 'USDT TRC20 Manual',
+          txReference: 'TX-SETTLE-4007',
+          note: 'Final IB revocation settlement',
+        }),
+      });
+      expect(settleRes.status).toBe(201);
+
+      const [walletSettled] = await db.select().from(wallets).where(eq(wallets.userId, authRev.user.id));
+      expect(Number(walletSettled.availableBalance)).toBeCloseTo(0, 4);
+      expect(Number(walletSettled.reservedBalance)).toBeCloseTo(25.0, 4);
+
+      const settleAudit = await db
+        .select()
+        .from(auditLogs)
+        .where(eq(auditLogs.action, 'revoked_user_balance_settled'));
+      expect(settleAudit.some((l) => l.resourceId === String(authRev.user.id))).toBe(true);
+      const ledgerRows = await db.select().from(ledgerEntries).where(eq(ledgerEntries.userId, authRev.user.id));
+      expect(ledgerRows.length).toBeGreaterThanOrEqual(2);
+
+      // Verify tier downgrade (Platinum -> Bronze) blocks Platinum journal (403) but still allows earned balance withdrawal (201)
+      const authDown = await fetch(`${baseUrl}/api/auth/telegram`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          initData: buildSignedInitData(
+            { id: 400008, first_name: 'DowngradedVip', username: 'downgraded_vip' },
+            process.env.TELEGRAM_BOT_TOKEN!
+          ),
+        }),
+      }).then((r) => r.json() as Promise<{ token: string; user: { id: number } }>);
+
+      await verifyUserTradingAccountForTest(authDown.user.id, 'exness', 'EXN-DOWN-4008');
+      const [platinumTier] = await db.select().from(memberships).where(eq(memberships.tier, 'platinum'));
+      await db
+        .update(users)
+        .set({
+          membershipId: platinumTier.id,
+          vipOverrideManual: true,
+          membershipExpiresAt: new Date(Date.now() - 30_000),
+        })
+        .where(eq(users.id, authDown.user.id));
+      await db
+        .update(wallets)
+        .set({ availableBalance: '30.000000', lifetimeCashback: '30.000000' })
+        .where(eq(wallets.userId, authDown.user.id));
+
+      await runMembershipAndRewardLifecycle();
+      expect(
+        (await fetch(`${baseUrl}/api/journal`, { headers: { Authorization: `Bearer ${authDown.token}` } })).status
+      ).toBe(403);
+
+      const downWdRes = await fetch(`${baseUrl}/api/withdrawals`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${authDown.token}` },
+        body: JSON.stringify({
+          paymentMethodId: usdtMethod.id,
+          accountHolderName: 'DowngradedVip',
+          accountNumber: 'TDowngradeWallet1234',
+          bankOrNetwork: 'USDT TRC20',
+          amountUsd: '20.000000',
+          idempotencyKey: 'wd_downgraded_4008',
+        }),
+      });
+      expect(downWdRes.status).toBe(201);
+    } finally {
+      await new Promise<void>((resolve, reject) => server.close((e) => (e ? reject(e) : resolve())));
+    }
+  }, 25_000);
+
   afterAll(async () => {
     await closeDatabase();
-  });
+  }, 25_000);
 });

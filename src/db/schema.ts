@@ -60,6 +60,7 @@ export const memberships = pgTable('memberships', {
   withdrawalPriority: text('withdrawal_priority').notNull().default('standard'), // standard | fast | priority | instant_vip | priority_diamond
   birthdayBonusPoints: integer('birthday_bonus_points').notNull().default(0),
   monthlyBonusPoints: integer('monthly_bonus_points').notNull().default(0),
+  aiDailyQuota: integer('ai_daily_quota').notNull().default(5),
   durationDays: integer('duration_days').notNull().default(0), // 0 = no automatic expiry
   isSubscriptionRequired: boolean('is_subscription_required').notNull().default(false),
   featuresJson: jsonb('features_json').$type<MembershipFeatures>().notNull().default({}),
@@ -86,6 +87,10 @@ export const users = pgTable(
     membershipActivatedAt: timestamp('membership_activated_at', { withTimezone: true }),
     membershipExpiresAt: timestamp('membership_expires_at', { withTimezone: true }),
     vipOverrideManual: boolean('vip_override_manual').notNull().default(false),
+    ibStatus: text('ib_status').notNull().default('unverified'), // unverified | pending | verified | rejected | revoked
+    ibVerifiedAt: timestamp('ib_verified_at', { withTimezone: true }),
+    ibStatusReason: text('ib_status_reason'),
+    ibLastCheckedAt: timestamp('ib_last_checked_at', { withTimezone: true }),
     birthDate: text('birth_date'), // MM-DD or YYYY-MM-DD optional
     rewardPointsBalance: integer('reward_points_balance').notNull().default(0),
     rewardPointsLifetime: integer('reward_points_lifetime').notNull().default(0),
@@ -251,8 +256,14 @@ export const tradingAccounts = pgTable(
     accountTypeId: integer('account_type_id').references(() => brokerAccountTypes.id),
     accountTypeName: text('account_type_name').notNull().default('Standard'),
     accountCurrency: text('account_currency').notNull().default('USD'),
-    status: text('status').notNull().default('pending'), // pending, verified, rejected, suspended, disconnected
+    status: text('status').notNull().default('pending'), // pending, verified, rejected, revoked, suspended, disconnected
     partnerNetworkVerified: boolean('partner_network_verified').notNull().default(false),
+    verificationSource: text('verification_source').notNull().default('none'), // none | api | admin_manual | csv_import
+    verificationProof: text('verification_proof'),
+    rejectedReason: text('rejected_reason'),
+    revokedAt: timestamp('revoked_at', { withTimezone: true }),
+    revokedReason: text('revoked_reason'),
+    lastAffiliateCheckAt: timestamp('last_affiliate_check_at', { withTimezone: true }),
     verifiedByAdminId: integer('verified_by_admin_id'),
     verificationNote: text('verification_note'),
     registeredAt: timestamp('registered_at', { withTimezone: true }).notNull().defaultNow(),

@@ -20,7 +20,7 @@ export const BASE_MEMBER_SHARE_KEY = 'cashback_base_member_pct';
 export const MAX_TOTAL_PAYOUT_KEY = 'cashback_max_total_payout_pct';
 
 const vipTierRuleSchema = z.object({
-  tier: z.enum(['bronze', 'silver', 'gold', 'platinum']),
+  tier: z.enum(['bronze', 'silver', 'gold', 'platinum', 'diamond']),
   name: z.string().trim().min(1).max(40).optional(),
   baseRebatePct: z.number().min(1).max(100),
   maxWithBoosterPct: z.number().min(1).max(100),
@@ -68,7 +68,7 @@ function sanitizeVipTiers(
       });
     }
   }
-  return ['bronze', 'silver', 'gold', 'platinum'].map((k) => {
+  return ['bronze', 'silver', 'gold', 'platinum', 'diamond'].map((k) => {
     const item = byTier.get(k as VipTierKey)!;
     const maxWithBoosterPct = Math.min(globalMaxPayoutPct, Math.max(1, item.maxWithBoosterPct));
     const baseRebatePct = Math.min(maxWithBoosterPct, Math.max(1, item.baseRebatePct));

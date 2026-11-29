@@ -10,6 +10,7 @@ import {
   tradingAccounts,
 } from '../../../db/schema.ts';
 import { processVerifiedBrokerCommission } from '../cashbackEngine.ts';
+import { runPeriodicIbAffiliationAudit } from '../ibVerification.ts';
 import { BrokerIntegrationStatus, BrokerSyncResult, IBrokerAdapter } from './types.ts';
 
 const ALLOWED_EXNESS_HOSTS = new Set([
@@ -243,9 +244,10 @@ export class ExnessPartnerAdapter implements IBrokerAdapter {
       const cashbackProcessed = 0;
 
       if (exnessBroker) {
+        const syncedAtNow = new Date();
         for (const item of rows) {
           const extId = String(item.client_uid || item.id || '');
-          const acctNum = String(item.account_id || item.trading_account || '');
+          const acctNum = String(item.account_id || item.trading_account || '').trim();
           if (!extId || !acctNum) continue;
           await db
             .insert(brokerClients)
@@ -255,14 +257,26 @@ export class ExnessPartnerAdapter implements IBrokerAdapter {
               accountNumber: acctNum,
               country: item.country ? String(item.country) : null,
               rawPayload: item,
+              syncedAt: syncedAtNow,
             })
-            .onConflictDoNothing();
-          // Mark matching pending trading account as partner-verified if found
+            .onConflictDoUpdate({
+              target: [brokerClients.brokerId, brokerClients.externalClientId, brokerClients.accountNumber],
+              set: {
+                country: item.country ? String(item.country) : null,
+                rawPayload: item,
+                syncedAt: syncedAtNow,
+              },
+            });
+          // Mark matching trading account affiliate check timestamp
           await db
             .update(tradingAccounts)
-            .set({ partnerNetworkVerified: true, updatedAt: new Date() })
+            .set({ partnerNetworkVerified: true, lastAffiliateCheckAt: syncedAtNow, updatedAt: syncedAtNow })
             .where(eq(tradingAccounts.accountNumber, acctNum));
           clientsSynced++;
+        }
+
+        if (rows.length > 0) {
+          await runPeriodicIbAffiliationAudit();
         }
       }
 

@@ -4,7 +4,7 @@ import { WebSocket, WebSocketServer } from 'ws';
 import { db } from '../../db/index.ts';
 import { userSessions, users } from '../../db/schema.ts';
 import { hashToken, verifySessionToken } from '../utils/crypto.ts';
-import { getUserEffectiveTier } from './gamification.ts';
+import { getUserFeatureAccessSnapshot, registerVipSocketEvictor } from './ibVerification.ts';
 import {
   assertVipRoomAccess,
   postVipChatMessage,
@@ -45,13 +45,20 @@ async function authenticateWsRequest(req: IncomingMessage) {
   const [user] = await db.select().from(users).where(eq(users.id, payload.userId));
   if (!user || user.isBanned) return null;
 
-  const eff = await getUserEffectiveTier(db, user.id);
+  const snapshot = await getUserFeatureAccessSnapshot(db, user.id);
 
   return {
     userId: user.id,
     firstName: user.firstName,
     username: user.username,
-    tier: eff.tier,
+    tier: snapshot.currentTier,
+    ibVerified: snapshot.ibVerified,
+    vipChatAllowed: snapshot.ibVerified && snapshot.gates.vip_chat.allowed,
+    forbiddenReason: !snapshot.ibVerified
+      ? 'IB verification required'
+      : !snapshot.gates.vip_chat.allowed
+      ? `Requires ${snapshot.gates.vip_chat.minTier.toUpperCase()} VIP membership`
+      : null,
     isDevPreview,
   };
 }
@@ -103,6 +110,29 @@ export function attachVipChatWebSocketServer(httpServer: HttpServer) {
     getPresence: getOnlineParticipants,
   });
 
+  registerVipSocketEvictor((userId: number, reason: string) => {
+    for (const client of wss.clients) {
+      const sock = client as ConnectedVipSocket;
+      if (sock.userId === userId && sock.readyState === WebSocket.OPEN) {
+        const leftRoom = sock.roomCode;
+        sock.roomCode = null;
+        try {
+          sock.send(
+            JSON.stringify({
+              type: 'error',
+              code: 'ACCESS_REVOKED',
+              message: reason,
+            })
+          );
+          sock.close(4003, reason.slice(0, 120));
+        } catch {
+          sock.terminate();
+        }
+        if (leftRoom) emitPresence(leftRoom);
+      }
+    }
+  });
+
   httpServer.on('upgrade', async (req, socket, head) => {
     try {
       const url = new URL(req.url || '/', 'http://localhost');
@@ -113,6 +143,12 @@ export function attachVipChatWebSocketServer(httpServer: HttpServer) {
       const auth = await authenticateWsRequest(req);
       if (!auth) {
         socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
+        socket.destroy();
+        return;
+      }
+
+      if (!auth.ibVerified || !auth.vipChatAllowed) {
+        socket.write('HTTP/1.1 403 Forbidden\r\n\r\n');
         socket.destroy();
         return;
       }
@@ -182,6 +218,10 @@ export function attachVipChatWebSocketServer(httpServer: HttpServer) {
                 message: err instanceof Error ? err.message : 'Access denied',
               })
             );
+            const snapshot = await getUserFeatureAccessSnapshot(db, ws.userId!);
+            if (!snapshot.ibVerified || !snapshot.gates.vip_chat.allowed) {
+              ws.close(4003, 'VIP Chat access revoked');
+            }
           }
           return;
         }
@@ -210,12 +250,19 @@ export function attachVipChatWebSocketServer(httpServer: HttpServer) {
           ws.send(JSON.stringify({ type: 'pong' }));
         }
       } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Invalid WebSocket message';
         ws.send(
           JSON.stringify({
             type: 'error',
-            message: err instanceof Error ? err.message : 'Invalid WebSocket message',
+            message: msg,
           })
         );
+        if (ws.userId) {
+          const snapshot = await getUserFeatureAccessSnapshot(db, ws.userId);
+          if (!snapshot.ibVerified || !snapshot.gates.vip_chat.allowed) {
+            ws.close(4003, 'Access denied');
+          }
+        }
       }
     });
 

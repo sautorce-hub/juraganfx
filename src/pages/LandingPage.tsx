@@ -100,13 +100,14 @@ const FAQS = {
 } as const;
 
 const VIP_TIER_META: Record<
-  'bronze' | 'silver' | 'gold' | 'platinum',
+  'bronze' | 'silver' | 'gold' | 'platinum' | 'diamond',
   { dot: string; noteId: string; noteEn: string }
 > = {
   bronze: { dot: '#CD7F32', noteId: 'Dasar & Edukasi', noteEn: 'Core & Education' },
-  silver: { dot: '#CBD5E1', noteId: 'Sinyal Terpilih', noteEn: 'Selected Signals' },
-  gold: { dot: '#E5B95C', noteId: 'Scanner & VIP Group', noteEn: 'Scanner & VIP Group' },
-  platinum: { dot: '#F9ECC4', noteId: 'AI & Prioritas Penuh', noteEn: 'Full AI & Priority' },
+  silver: { dot: '#CBD5E1', noteId: 'Sinyal & Live Chat', noteEn: 'Signals & Live Chat' },
+  gold: { dot: '#E5B95C', noteId: 'Scanner & Sinyal VIP', noteEn: 'Scanner & VIP Signals' },
+  platinum: { dot: '#F9ECC4', noteId: 'AI & Risk Guardian', noteEn: 'AI & Risk Guardian' },
+  diamond: { dot: '#38BDF8', noteId: 'Full Access & Concierge', noteEn: 'Full Access & Concierge' },
 };
 
 function getInitialLandingLang(): Lang {
@@ -685,15 +686,15 @@ export function LandingPage({
               </div>
               <h3 className="text-base sm:text-lg font-semibold text-[#F8FAFC]">
                 {isEn
-                  ? '04. 4-Tier VIP Rebate Structure & JFX Points'
-                  : '04. 4 Tingkat Keanggotaan VIP & Batas Aman'}
+                  ? '04. 5-Tier VIP Rebate Structure & JFX Points'
+                  : '04. 5 Tingkat Keanggotaan VIP & Batas Aman'}
               </h3>
               <p className="text-xs sm:text-sm text-slate-400 leading-relaxed">
                 {isEn
-                  ? 'Automatic tier progression with zero mandatory subscription fees—scaling base rebate from 50% (Bronze) up to 80% (Platinum), strictly capped with Cashback Booster for sustainable payouts.'
-                  : 'Kenaikan tier otomatis tanpa biaya langganan wajib—rebate dasar meningkat dari 50% (Bronze) hingga 80% (Platinum), dengan batas aman maksimal booster agar payout tetap berkelanjutan.'}
+                  ? 'Automatic volume-based tier progression—scaling base rebate from 50% (Bronze) up to 85% (Diamond), strictly capped with Cashback Booster for sustainable payouts.'
+                  : 'Kenaikan tier otomatis berbasis volume lot broker—rebate dasar meningkat dari 50% (Bronze) hingga 85% (Diamond), dengan batas aman maksimal booster agar payout tetap berkelanjutan.'}
               </p>
-              <div className="pt-2 border-t border-white/[0.07] grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+              <div className="pt-2 border-t border-white/[0.07] grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
                 {(data?.rebateConfig?.vipTiers?.length
                   ? data.rebateConfig.vipTiers
                   : DEFAULT_VIP_TIER_REBATE_RULES

@@ -7,6 +7,7 @@ import {
   users,
 } from '../../db/schema.ts';
 import { getTierRank, getUserEffectiveTier } from './gamification.ts';
+import { getUserFeatureAccessSnapshot } from './ibVerification.ts';
 import { dispatchTelegramNotification, getTelegramBot } from './telegram.ts';
 
 function isCommunityFeatureEnabledEnv(): boolean {
@@ -25,8 +26,10 @@ export async function isVipCommunityEnabled(): Promise<boolean> {
 
 export async function getCommunitiesForUser(userId: number) {
   const enabled = await isVipCommunityEnabled();
+  const snapshot = await getUserFeatureAccessSnapshot(db, userId);
   const eff = await getUserEffectiveTier(db, userId);
   const userRank = eff.rank;
+  const gateAllowed = snapshot.ibVerified && snapshot.gates.vip_community.allowed;
 
   const list = await db
     .select()
@@ -52,10 +55,13 @@ export async function getCommunitiesForUser(userId: number) {
   return {
     enabled,
     botConfigured,
-    effectiveTier: eff.tier,
+    ibVerified: snapshot.ibVerified,
+    ibStatus: snapshot.ibStatus,
+    gate: snapshot.gates.vip_community,
+    effectiveTier: snapshot.currentTier,
     communities: list.map((c) => {
       const reqRank = getTierRank(c.minMembershipTier);
-      const eligible = enabled && userRank >= reqRank;
+      const eligible = enabled && gateAllowed && userRank >= reqRank;
       const access = recordMap.get(c.id) || null;
       const chatConfigured = Boolean(c.chatId?.trim());
       return {
@@ -73,6 +79,20 @@ export async function createExpiringCommunityInvite(userId: number, communityId:
   const enabled = await isVipCommunityEnabled();
   if (!enabled) {
     throw Object.assign(new Error('VIP Community feature is currently disabled by administrator'), { statusCode: 403 });
+  }
+
+  const snapshot = await getUserFeatureAccessSnapshot(db, userId);
+  if (!snapshot.ibVerified) {
+    throw Object.assign(
+      new Error('Verifikasi akun trading IB Juragan FX diperlukan untuk mengakses komunitas VIP.'),
+      { statusCode: 403 }
+    );
+  }
+  if (!snapshot.gates.vip_community.allowed) {
+    throw Object.assign(
+      new Error(`Komunitas VIP membutuhkan minimal tier ${snapshot.gates.vip_community.minTier.toUpperCase()}.`),
+      { statusCode: 403 }
+    );
   }
 
   const [community] = await db

@@ -59,7 +59,7 @@ export function MarketOverviewView({ lang }: { lang: Lang }) {
   };
 
   useEffect(() => {
-    load();
+    load().catch((err) => setNotice(err instanceof Error ? err.message : 'Akses dibatasi.'));
   }, []);
 
   useEffect(() => {
@@ -158,10 +158,12 @@ export function TradingSignalsView({
   const [historyModal, setHistoryModal] = useState<Array<{ id: number; newStatus: string; changeNote: string; createdAt: string }> | null>(null);
 
   useEffect(() => {
-    apiRequest<{ signals: DashboardPayload['latestSignals']; vipSignalAccess?: boolean }>('/api/signals').then((r) => {
-      setSignals(r.signals);
-      setVipSignalAccess(Boolean(r.vipSignalAccess));
-    });
+    apiRequest<{ signals: DashboardPayload['latestSignals']; vipSignalAccess?: boolean }>('/api/signals')
+      .then((r) => {
+        setSignals(r.signals);
+        setVipSignalAccess(Boolean(r.vipSignalAccess));
+      })
+      .catch(() => {});
   }, []);
 
   const filtered = signals.filter((s) => filter === 'all' || s.status === filter);
@@ -334,10 +336,12 @@ export function EconomicCalendarView({ lang }: { lang: Lang }) {
   const [impactFilter, setImpactFilter] = useState('all');
 
   useEffect(() => {
-    apiRequest<{ events: typeof events; providerConfigured: boolean }>('/api/economic-calendar').then((r) => {
-      setEvents(r.events);
-      setProviderConfigured(r.providerConfigured);
-    });
+    apiRequest<{ events: typeof events; providerConfigured: boolean }>('/api/economic-calendar')
+      .then((r) => {
+        setEvents(r.events);
+        setProviderConfigured(r.providerConfigured);
+      })
+      .catch(() => {});
   }, []);
 
   const filtered = events.filter((e) => impactFilter === 'all' || e.impact === impactFilter);
@@ -674,7 +678,9 @@ export function LeaderboardView({ lang }: { lang: Lang }) {
   const [rows, setRows] = useState<Array<{ rank: number; displayName: string; totalLots: string; totalCashbackUsd: string }>>([]);
 
   useEffect(() => {
-    apiRequest<{ leaderboard: typeof rows }>('/api/leaderboard').then((r) => setRows(r.leaderboard));
+    apiRequest<{ leaderboard: typeof rows }>('/api/leaderboard')
+      .then((r) => setRows(r.leaderboard))
+      .catch(() => {});
   }, []);
 
   return (
@@ -1064,13 +1070,19 @@ export function ProfileTab({
                     : 'AI Studio Preview'}
                 </span>
                 <span>·</span>
-                <span
-                  className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${getVipBadgeStyle(
-                    data.vip?.currentTier?.tier
-                  )}`}
-                >
-                  {data.user.membershipTier} VIP
-                </span>
+                {data.user.ibVerified !== false && data.featureAccess?.ibVerified !== false ? (
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${getVipBadgeStyle(
+                      data.vip?.currentTier?.tier
+                    )}`}
+                  >
+                    {data.user.membershipTier} VIP
+                  </span>
+                ) : (
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold border bg-rose-500/15 border-rose-500/40 text-rose-300">
+                    IB {data.user.ibStatus?.toUpperCase() || 'UNVERIFIED'}
+                  </span>
+                )}
                 {!data.isDevPreview && (
                   <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[#10B981]/15 border border-[#10B981]/30 text-[#10B981]">
                     Telegram Verified
@@ -1083,11 +1095,34 @@ export function ProfileTab({
             <button
               onClick={() => {
                 hapticTap();
-                onNavigate('vip');
+                onNavigate(data.user.ibVerified === false || data.featureAccess?.ibVerified === false ? 'onboarding' : 'vip');
               }}
               className="px-3 py-1.5 rounded-xl bg-[#080D15]/80 border border-[#D4AF37]/40 text-[11px] font-bold text-[#F3D97E] shrink-0"
             >
-              VIP Club
+              {data.user.ibVerified === false || data.featureAccess?.ibVerified === false ? 'Aktivasi IB' : 'VIP Club'}
+            </button>
+          )}
+        </div>
+
+        {/* IB Affiliation Status Row */}
+        <div className="rounded-xl bg-[#080D15]/60 border border-white/10 p-3 flex items-center justify-between gap-2 text-xs">
+          <div>
+            <div className="text-[11px] text-[#94A3B8]">
+              {lang === 'id' ? 'Status Keanggotaan IB Admin' : 'Admin IB Verification Status'}
+            </div>
+            <div className="font-semibold text-[#F8FAFC] uppercase mt-0.5">
+              {data.featureAccess?.ibStatus || data.user.ibStatus || 'unverified'}
+            </div>
+          </div>
+          {onNavigate && (
+            <button
+              onClick={() => {
+                hapticTap();
+                onNavigate('onboarding');
+              }}
+              className="px-3 py-1.5 rounded-lg bg-[#D4AF37]/20 border border-[#D4AF37]/40 text-[#F3D97E] text-[11px] font-bold"
+            >
+              {lang === 'id' ? 'Verifikasi / Akun IB' : 'IB Onboarding'}
             </button>
           )}
         </div>

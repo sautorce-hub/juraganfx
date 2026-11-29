@@ -81,6 +81,11 @@ const TIER_CARD_STYLES: Record<
     activeBtn: 'bg-[#F9ECC4]/20 text-[#F9ECC4] border border-[#E5B95C]/65',
     label: 'Platinum',
   },
+  diamond: {
+    cardClass: 'jfx-vip-diamond',
+    activeBtn: 'bg-sky-400/20 text-sky-200 border border-sky-400/60',
+    label: 'Diamond',
+  },
 };
 
 export function HeroLedgerPreview({

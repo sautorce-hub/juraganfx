@@ -1,8 +1,9 @@
-import { NextFunction, Response, Router } from 'express';
+import { Router } from 'express';
 import { and, desc, eq, gte } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '../../db/index.ts';
 import {
+  appSettings,
   economicEvents,
   marketAlerts,
   marketInstruments,
@@ -12,9 +13,10 @@ import {
 } from '../../db/schema.ts';
 import {
   AuthenticatedRequest,
-  requireMembershipFeature,
-  requireMembershipTier,
+  requireFeatureGate,
   requireUserAuth,
+  requireVerifiedIb,
+  resolveFeatureAccess,
 } from '../middleware/auth.ts';
 import {
   generateJournalAiReview,
@@ -28,7 +30,6 @@ import {
 import {
   cancelAndRefundRedemption,
   completeArticleReading,
-  getUserEffectiveTier,
   submitEducationalQuiz,
 } from '../services/gamification.ts';
 import { getLatestScannerOverview } from '../services/marketScanner.ts';
@@ -50,32 +51,12 @@ import {
 
 export const vipIntelligenceRouter = Router();
 
-async function hasSmartJournalAccess(userId: number): Promise<boolean> {
-  const eff = await getUserEffectiveTier(db, userId);
-  return Boolean(eff.features.smartJournal);
-}
-
-async function requireJournalAccess(req: AuthenticatedRequest, res: Response, next: NextFunction) {
-  try {
-    if (!req.user) return res.status(401).json({ error: 'Authentication required' });
-    const allowed = await hasSmartJournalAccess(req.user.id);
-    if (!allowed) {
-      return res.status(403).json({
-        error: 'Smart Trading Journal requires Platinum/Diamond VIP or an active Journal Trial voucher',
-        requiredFeature: 'smartJournal',
-      });
-    }
-    next();
-  } catch (err) {
-    next(err);
-  }
-}
-
-// 1. Market Scanner & Custom Watchlist Alerts (Gold+)
+// 1. Market Scanner & Custom Watchlist Alerts (dynamic minTier from PostgreSQL)
 vipIntelligenceRouter.get(
   '/scanner',
   requireUserAuth,
-  requireMembershipFeature('marketScanner'),
+  requireVerifiedIb(),
+  requireFeatureGate('market_scanner'),
   async (req, res, next) => {
     try {
       const symbol = typeof req.query.instrument === 'string' ? req.query.instrument : undefined;
@@ -110,7 +91,8 @@ vipIntelligenceRouter.get(
 vipIntelligenceRouter.get(
   '/alerts',
   requireUserAuth,
-  requireMembershipFeature('marketScanner'),
+  requireVerifiedIb(),
+  requireFeatureGate('market_scanner'),
   async (req: AuthenticatedRequest, res, next) => {
     try {
       const rows = await db
@@ -139,7 +121,8 @@ vipIntelligenceRouter.get(
 vipIntelligenceRouter.post(
   '/alerts',
   requireUserAuth,
-  requireMembershipFeature('marketScanner'),
+  requireVerifiedIb(),
+  requireFeatureGate('market_scanner'),
   async (req: AuthenticatedRequest, res, next) => {
     try {
       if (req.isDevPreview) {
@@ -199,7 +182,8 @@ vipIntelligenceRouter.post(
 vipIntelligenceRouter.delete(
   '/alerts/:id',
   requireUserAuth,
-  requireMembershipFeature('marketScanner'),
+  requireVerifiedIb(),
+  requireFeatureGate('market_scanner'),
   async (req: AuthenticatedRequest, res, next) => {
     try {
       const id = Number(req.params.id);
@@ -273,7 +257,8 @@ async function buildAndRunMarketOutlook(userId: number, instrument?: string) {
 vipIntelligenceRouter.get(
   '/ai-analysis/outlook',
   requireUserAuth,
-  requireMembershipFeature('aiAnalysis'),
+  requireVerifiedIb(),
+  requireFeatureGate('ai_outlook'),
   async (req: AuthenticatedRequest, res, next) => {
     try {
       const instrument = typeof req.query.instrument === 'string' ? req.query.instrument : undefined;
@@ -288,7 +273,8 @@ vipIntelligenceRouter.get(
 vipIntelligenceRouter.post(
   '/ai-analysis/outlook',
   requireUserAuth,
-  requireMembershipFeature('aiAnalysis'),
+  requireVerifiedIb(),
+  requireFeatureGate('ai_outlook'),
   async (req: AuthenticatedRequest, res, next) => {
     try {
       const input = z
@@ -308,7 +294,8 @@ vipIntelligenceRouter.post(
 vipIntelligenceRouter.get(
   '/news-analyzer',
   requireUserAuth,
-  requireMembershipTier('silver'),
+  requireVerifiedIb(),
+  requireFeatureGate('news_analyzer'),
   async (req: AuthenticatedRequest, res, next) => {
     try {
       const currency = typeof req.query.currency === 'string' ? req.query.currency.toUpperCase() : undefined;
@@ -334,7 +321,9 @@ vipIntelligenceRouter.get(
 vipIntelligenceRouter.post(
   '/news-analyzer/briefing',
   requireUserAuth,
-  requireMembershipFeature('aiAnalysis'),
+  requireVerifiedIb(),
+  requireFeatureGate('news_analyzer'),
+  requireFeatureGate('ai_outlook'),
   async (req: AuthenticatedRequest, res, next) => {
     try {
       const { currency } = z.object({ currency: z.string().max(10).optional() }).parse(req.body || {});
@@ -369,11 +358,12 @@ vipIntelligenceRouter.post(
   }
 );
 
-// 3. Smart Trading Journal & File Import (Platinum+ or Journal Trial Voucher)
+// 3. Smart Trading Journal & File Import (dynamic minTier or Journal Trial Voucher)
 vipIntelligenceRouter.get(
   '/journal',
   requireUserAuth,
-  requireJournalAccess,
+  requireVerifiedIb(),
+  requireFeatureGate('trading_journal'),
   async (req: AuthenticatedRequest, res, next) => {
     try {
       if (req.isDevPreview) {
@@ -414,7 +404,8 @@ vipIntelligenceRouter.get(
 vipIntelligenceRouter.post(
   '/journal',
   requireUserAuth,
-  requireJournalAccess,
+  requireVerifiedIb(),
+  requireFeatureGate('trading_journal'),
   async (req: AuthenticatedRequest, res, next) => {
     try {
       if (req.isDevPreview) {
@@ -487,7 +478,8 @@ vipIntelligenceRouter.post(
 vipIntelligenceRouter.post(
   '/journal/import',
   requireUserAuth,
-  requireJournalAccess,
+  requireVerifiedIb(),
+  requireFeatureGate('trading_journal'),
   async (req: AuthenticatedRequest, res, next) => {
     try {
       if (req.isDevPreview) {
@@ -519,7 +511,9 @@ vipIntelligenceRouter.post(
 vipIntelligenceRouter.post(
   '/journal/ai-review',
   requireUserAuth,
-  requireJournalAccess,
+  requireVerifiedIb(),
+  requireFeatureGate('trading_journal'),
+  requireFeatureGate('ai_outlook'),
   async (req: AuthenticatedRequest, res, next) => {
     try {
       if (req.isDevPreview) {
@@ -545,7 +539,8 @@ vipIntelligenceRouter.post(
 vipIntelligenceRouter.delete(
   '/journal/:id',
   requireUserAuth,
-  requireJournalAccess,
+  requireVerifiedIb(),
+  requireFeatureGate('trading_journal'),
   async (req: AuthenticatedRequest, res, next) => {
     try {
       const id = Number(req.params.id);
@@ -559,11 +554,12 @@ vipIntelligenceRouter.delete(
   }
 );
 
-// 4. Risk Guardian (Platinum+)
+// 4. Risk Guardian
 vipIntelligenceRouter.get(
   '/risk-guardian',
   requireUserAuth,
-  requireMembershipFeature('riskGuardian'),
+  requireVerifiedIb(),
+  requireFeatureGate('risk_guardian'),
   async (req: AuthenticatedRequest, res, next) => {
     try {
       const data = await getAndEvaluateRiskGuardian(req.user!.id);
@@ -577,7 +573,8 @@ vipIntelligenceRouter.get(
 vipIntelligenceRouter.put(
   '/risk-guardian',
   requireUserAuth,
-  requireMembershipFeature('riskGuardian'),
+  requireVerifiedIb(),
+  requireFeatureGate('risk_guardian'),
   async (req: AuthenticatedRequest, res, next) => {
     try {
       if (req.isDevPreview) {
@@ -607,7 +604,8 @@ vipIntelligenceRouter.put(
 vipIntelligenceRouter.post(
   '/risk-guardian/alerts/:id/ack',
   requireUserAuth,
-  requireMembershipFeature('riskGuardian'),
+  requireVerifiedIb(),
+  requireFeatureGate('risk_guardian'),
   async (req: AuthenticatedRequest, res, next) => {
     try {
       const id = Number(req.params.id);
@@ -620,92 +618,130 @@ vipIntelligenceRouter.post(
 );
 
 // 5. VIP Telegram Communities
-vipIntelligenceRouter.get('/community', requireUserAuth, async (req: AuthenticatedRequest, res, next) => {
-  try {
-    const data = await getCommunitiesForUser(req.user!.id);
-    res.json(data);
-  } catch (err) {
-    next(err);
-  }
-});
-
-vipIntelligenceRouter.post('/community/:id/invite', requireUserAuth, async (req: AuthenticatedRequest, res, next) => {
-  try {
-    if (req.isDevPreview) {
-      return res.status(403).json({ error: 'Preview mode cannot generate real Telegram invite links.' });
+vipIntelligenceRouter.get(
+  '/community',
+  requireUserAuth,
+  requireVerifiedIb(),
+  requireFeatureGate('vip_community'),
+  async (req: AuthenticatedRequest, res, next) => {
+    try {
+      const data = await getCommunitiesForUser(req.user!.id);
+      res.json(data);
+    } catch (err) {
+      next(err);
     }
-    const id = Number(req.params.id);
-    const result = await createExpiringCommunityInvite(req.user!.id, id);
-    res.json(result);
-  } catch (err) {
-    next(err);
   }
-});
+);
+
+vipIntelligenceRouter.post(
+  '/community/:id/invite',
+  requireUserAuth,
+  requireVerifiedIb(),
+  requireFeatureGate('vip_community'),
+  async (req: AuthenticatedRequest, res, next) => {
+    try {
+      if (req.isDevPreview) {
+        return res.status(403).json({ error: 'Preview mode cannot generate real Telegram invite links.' });
+      }
+      const id = Number(req.params.id);
+      const result = await createExpiringCommunityInvite(req.user!.id, id);
+      res.json(result);
+    } catch (err) {
+      next(err);
+    }
+  }
+);
 
 // 6. Expanded JFX Loyalty Quizzes, Article Read Rewards, and Redemption Cancellation
-vipIntelligenceRouter.post('/rewards/quizzes/:id/submit', requireUserAuth, async (req: AuthenticatedRequest, res, next) => {
-  try {
-    if (req.isDevPreview) {
-      return res.status(403).json({ error: 'Preview mode cannot submit quizzes for JFX Points.' });
+vipIntelligenceRouter.post(
+  '/rewards/quizzes/:id/submit',
+  requireUserAuth,
+  requireVerifiedIb(),
+  requireFeatureGate('rewards_loyalty'),
+  async (req: AuthenticatedRequest, res, next) => {
+    try {
+      if (req.isDevPreview) {
+        return res.status(403).json({ error: 'Preview mode cannot submit quizzes for JFX Points.' });
+      }
+      const quizId = Number(req.params.id);
+      const { answers } = z.object({ answers: z.array(z.number().int().min(0)).min(1) }).parse(req.body);
+      const result = await submitEducationalQuiz(req.user!.id, quizId, answers);
+      res.json(result);
+    } catch (err) {
+      next(err);
     }
-    const quizId = Number(req.params.id);
-    const { answers } = z.object({ answers: z.array(z.number().int().min(0)).min(1) }).parse(req.body);
-    const result = await submitEducationalQuiz(req.user!.id, quizId, answers);
-    res.json(result);
-  } catch (err) {
-    next(err);
   }
-});
+);
 
-vipIntelligenceRouter.post('/rewards/articles/:id/complete', requireUserAuth, async (req: AuthenticatedRequest, res, next) => {
-  try {
-    if (req.isDevPreview) {
-      return res.status(403).json({ error: 'Preview mode cannot earn article reading points.' });
+vipIntelligenceRouter.post(
+  '/rewards/articles/:id/complete',
+  requireUserAuth,
+  requireVerifiedIb(),
+  requireFeatureGate('rewards_loyalty'),
+  async (req: AuthenticatedRequest, res, next) => {
+    try {
+      if (req.isDevPreview) {
+        return res.status(403).json({ error: 'Preview mode cannot earn article reading points.' });
+      }
+      const articleId = Number(req.params.id);
+      const result = await completeArticleReading(req.user!.id, articleId);
+      res.json(result);
+    } catch (err) {
+      next(err);
     }
-    const articleId = Number(req.params.id);
-    const result = await completeArticleReading(req.user!.id, articleId);
-    res.json(result);
-  } catch (err) {
-    next(err);
   }
-});
+);
 
-vipIntelligenceRouter.post('/rewards/redemptions/:id/cancel', requireUserAuth, async (req: AuthenticatedRequest, res, next) => {
-  try {
-    if (req.isDevPreview) {
-      return res.status(403).json({ error: 'Preview mode cannot modify reward redemptions.' });
+vipIntelligenceRouter.post(
+  '/rewards/redemptions/:id/cancel',
+  requireUserAuth,
+  requireVerifiedIb(),
+  requireFeatureGate('rewards_loyalty'),
+  async (req: AuthenticatedRequest, res, next) => {
+    try {
+      if (req.isDevPreview) {
+        return res.status(403).json({ error: 'Preview mode cannot modify reward redemptions.' });
+      }
+      const id = Number(req.params.id);
+      const [existing] = await db
+        .select()
+        .from(rewardRedemptions)
+        .where(and(eq(rewardRedemptions.id, id), eq(rewardRedemptions.userId, req.user!.id)));
+      if (!existing) {
+        return res.status(404).json({ error: 'Redemption not found' });
+      }
+      if (existing.status === 'fulfilled' || existing.status === 'used') {
+        return res.status(400).json({ error: 'Completed or used redemptions cannot be cancelled by user' });
+      }
+      const result = await cancelAndRefundRedemption(id, 'Cancelled by member');
+      res.json(result);
+    } catch (err) {
+      next(err);
     }
-    const id = Number(req.params.id);
-    const [existing] = await db
-      .select()
-      .from(rewardRedemptions)
-      .where(and(eq(rewardRedemptions.id, id), eq(rewardRedemptions.userId, req.user!.id)));
-    if (!existing) {
-      return res.status(404).json({ error: 'Redemption not found' });
-    }
-    if (existing.status === 'fulfilled' || existing.status === 'used') {
-      return res.status(400).json({ error: 'Completed or used redemptions cannot be cancelled by user' });
-    }
-    const result = await cancelAndRefundRedemption(id, 'Cancelled by member');
-    res.json(result);
-  } catch (err) {
-    next(err);
   }
-});
+);
 
 // 7. Exclusive VIP Member Discussion Chat
-vipIntelligenceRouter.get('/vip-chat/rooms', requireUserAuth, async (req: AuthenticatedRequest, res, next) => {
-  try {
-    const data = await getVipChatRoomsForUser(req.user!.id);
-    res.json(data);
-  } catch (err) {
-    next(err);
+vipIntelligenceRouter.get(
+  '/vip-chat/rooms',
+  requireUserAuth,
+  requireVerifiedIb(),
+  requireFeatureGate('vip_chat'),
+  async (req: AuthenticatedRequest, res, next) => {
+    try {
+      const data = await getVipChatRoomsForUser(req.user!.id);
+      res.json(data);
+    } catch (err) {
+      next(err);
+    }
   }
-});
+);
 
 vipIntelligenceRouter.get(
   '/vip-chat/rooms/:roomCode/messages',
   requireUserAuth,
+  requireVerifiedIb(),
+  requireFeatureGate('vip_chat'),
   async (req: AuthenticatedRequest, res, next) => {
     try {
       const roomCode = String(req.params.roomCode || '').trim();
@@ -722,6 +758,8 @@ vipIntelligenceRouter.get(
 vipIntelligenceRouter.post(
   '/vip-chat/rooms/:roomCode/messages',
   requireUserAuth,
+  requireVerifiedIb(),
+  requireFeatureGate('vip_chat'),
   async (req: AuthenticatedRequest, res, next) => {
     try {
       if (req.isDevPreview) {
@@ -750,6 +788,8 @@ vipIntelligenceRouter.post(
 vipIntelligenceRouter.delete(
   '/vip-chat/messages/:id',
   requireUserAuth,
+  requireVerifiedIb(),
+  requireFeatureGate('vip_chat'),
   async (req: AuthenticatedRequest, res, next) => {
     try {
       if (req.isDevPreview) {
@@ -761,6 +801,75 @@ vipIntelligenceRouter.delete(
       }
       const result = await deleteVipChatMessage(req.user!.id, messageId);
       res.json(result);
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+// 8. Exclusive Institutional Indicators & Priority Concierge (Diamond default, admin-configurable)
+vipIntelligenceRouter.get(
+  '/exclusive-indicators',
+  requireUserAuth,
+  requireVerifiedIb(),
+  requireFeatureGate('exclusive_indicators'),
+  async (req: AuthenticatedRequest, res, next) => {
+    try {
+      const snapshot = await resolveFeatureAccess(req);
+      const scannerRows = await getLatestScannerOverview({});
+      const instruments = await db
+        .select()
+        .from(marketInstruments)
+        .where(eq(marketInstruments.isEnabled, true));
+
+      const quantMatrix = scannerRows.slice(0, 12).map((r) => {
+        const ind = (r.indicatorsJson || {}) as Record<string, unknown>;
+        return {
+          symbol: r.symbol,
+          timeframe: r.timeframe,
+          direction: r.direction,
+          confluenceScore: r.strengthScore,
+          rsi14: ind.rsi14 ?? null,
+          adx: ind.adx ?? null,
+          atr: ind.atr ?? null,
+          emaFast: ind.ema20 ?? ind.emaFast ?? null,
+          emaSlow: ind.ema50 ?? ind.emaSlow ?? null,
+          setupType: r.setupType,
+          scannedAt: r.scannedAt,
+        };
+      });
+
+      res.json({
+        tier: snapshot.currentTier,
+        instrumentsCount: instruments.length,
+        quantMatrix,
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+vipIntelligenceRouter.get(
+  '/concierge',
+  requireUserAuth,
+  requireVerifiedIb(),
+  requireFeatureGate('priority_concierge'),
+  async (req: AuthenticatedRequest, res, next) => {
+    try {
+      const snapshot = await resolveFeatureAccess(req);
+      const [supportSetting] = await db
+        .select()
+        .from(appSettings)
+        .where(eq(appSettings.key, 'telegram_support_handle'));
+      res.json({
+        tier: snapshot.currentTier,
+        aiDailyQuota: snapshot.aiDailyQuota,
+        verifiedLots: snapshot.verifiedLots,
+        conciergeHandle: supportSetting?.value || '@JuraganFXSupport',
+        withdrawalSla: 'Priority Diamond (< 15 menit jam operasional)',
+        dedicatedPerks: snapshot.gates.priority_concierge.benefits,
+      });
     } catch (err) {
       next(err);
     }

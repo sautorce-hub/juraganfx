@@ -133,7 +133,9 @@ export function CalculatorsModule({
     String(activeRebateRule.partnerSpreadSharePct)
   );
   const initialVipTier: VipTierKey =
-    userVipBonusPct >= 30
+    userVipBonusPct >= 35
+      ? 'diamond'
+      : userVipBonusPct >= 30
       ? 'platinum'
       : userVipBonusPct >= 20
       ? 'gold'

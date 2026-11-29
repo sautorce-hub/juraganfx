@@ -432,6 +432,35 @@ export function VipChatView({
         </div>
       </div>
 
+      {/* Load Error / Gate Banner when rooms failed to fetch */}
+      {!roomsData && errorMsg && (
+        <div className="rounded-2xl jfx-glass p-6 text-center space-y-3">
+          <div className="w-11 h-11 rounded-2xl bg-[#D4AF37]/15 border border-[#D4AF37]/40 flex items-center justify-center mx-auto text-[#F3D97E]">
+            <Lock className="w-5 h-5" />
+          </div>
+          <div className="text-sm font-bold text-[#F8FAFC]">
+            {lang === 'id' ? 'Live Chat VIP Terkunci' : 'VIP Live Chat Locked'}
+          </div>
+          <p className="text-xs text-[#94A3B8] max-w-md mx-auto">{errorMsg}</p>
+          {onNavigate && (
+            <div className="flex flex-wrap justify-center gap-2 pt-1">
+              <button
+                onClick={() => onNavigate('onboarding')}
+                className="px-3.5 py-2 rounded-xl bg-[#D4AF37] text-[#080D15] font-bold"
+              >
+                {lang === 'id' ? 'Aktivasi Keanggotaan IB' : 'Activate IB Membership'}
+              </button>
+              <button
+                onClick={() => onNavigate('vip')}
+                className="px-3.5 py-2 rounded-xl bg-[#080D15] border border-[#D4AF37]/40 text-[#F3D97E] font-bold"
+              >
+                {lang === 'id' ? 'Lihat Tier VIP' : 'View VIP Tiers'}
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Room Switcher */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
         {(roomsData?.rooms || []).map((room) => {

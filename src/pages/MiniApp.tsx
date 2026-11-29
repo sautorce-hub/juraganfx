@@ -7,6 +7,7 @@ import {
   ExternalLink,
   Gift,
   Home,
+  Lock,
   RefreshCw,
   Send,
   ShieldCheck,
@@ -18,8 +19,10 @@ import { CalculatorsModule } from '../components/CalculatorsModule.tsx';
 import { JfxLogo } from '../components/BrandAssets.tsx';
 import { BrokersTab, TradingAccountsView } from '../components/miniapp/BrokersAndAccounts.tsx';
 import { BadgesView, VipCommunityView } from '../components/miniapp/CommunityAndBadgesView.tsx';
-import { HomeTab } from '../components/miniapp/HomeTab.tsx';
+import { HomeTab, VIEW_GATE_MAP } from '../components/miniapp/HomeTab.tsx';
+import { IbOnboardingView } from '../components/miniapp/IbOnboardingView.tsx';
 import { RiskGuardianView, SmartJournalView } from '../components/miniapp/JournalAndRiskView.tsx';
+import { LockedFeatureView, UpgradeMembershipModal } from '../components/miniapp/MembershipGateUi.tsx';
 import { RewardsCenterView } from '../components/miniapp/RewardsCenterView.tsx';
 import { AiOutlookAndNewsView, MarketScannerView } from '../components/miniapp/ScannerAndAiView.tsx';
 import {
@@ -33,9 +36,13 @@ import {
   SupportView,
 } from '../components/miniapp/SecondaryViews.tsx';
 import { SignalsIntelligenceView } from '../components/miniapp/SignalsIntelligenceView.tsx';
-import { DashboardPayload, MiniAppView } from '../components/miniapp/types.ts';
+import { DashboardPayload, FeatureGateStatusDto, MiniAppView } from '../components/miniapp/types.ts';
 import { VipChatView } from '../components/miniapp/VipChatView.tsx';
-import { VipClubView } from '../components/miniapp/VipClubView.tsx';
+import {
+  DiamondConciergeView,
+  DiamondIndicatorsView,
+  VipClubView,
+} from '../components/miniapp/VipClubView.tsx';
 import { ReferralTab, WalletTab } from '../components/miniapp/WalletAndReferral.tsx';
 import { apiRequest, getUserSessionToken, setUserSessionToken } from '../lib/api.ts';
 import { DICTIONARY, DisplayCurrency, Lang } from '../lib/i18n.ts';
@@ -50,6 +57,19 @@ import {
 } from '../lib/telegram.ts';
 
 const PRIMARY_TABS: MiniAppView[] = ['home', 'brokers', 'rewards', 'wallet', 'profile'];
+const UNVERIFIED_ALLOWED_VIEWS = new Set<MiniAppView>([
+  'home',
+  'onboarding',
+  'brokers',
+  'accounts',
+  'profile',
+  'support',
+  'notifications',
+  'terms',
+  'academy',
+  'promotions',
+  'calculators',
+]);
 
 type AuthState = 'authenticating' | 'authenticated' | 'auth_failed' | 'outside_telegram';
 
@@ -58,6 +78,51 @@ interface PublicAuthConfig {
   telegramBotUsername: string | null;
   telegramMiniAppShortName: string | null;
   devPreviewEnabled: boolean;
+}
+
+const ALL_MINIAPP_VIEWS: MiniAppView[] = [
+  'home',
+  'onboarding',
+  'brokers',
+  'rewards',
+  'wallet',
+  'referral',
+  'profile',
+  'vip',
+  'accounts',
+  'cashback',
+  'signals',
+  'scanner',
+  'ai_outlook',
+  'journal',
+  'risk_guardian',
+  'community',
+  'vip_chat',
+  'badges',
+  'exclusive_indicators',
+  'concierge',
+  'market',
+  'calendar',
+  'calculators',
+  'academy',
+  'leaderboard',
+  'promotions',
+  'notifications',
+  'support',
+  'terms',
+];
+
+function parseRequestedViewFromUrl(): MiniAppView | null {
+  try {
+    const url = new URL(window.location.href);
+    const param = (url.searchParams.get('tab') || url.searchParams.get('view') || url.hash.replace('#', '')).trim();
+    if (ALL_MINIAPP_VIEWS.includes(param as MiniAppView)) {
+      return param as MiniAppView;
+    }
+  } catch {
+    // Ignore malformed URL
+  }
+  return null;
 }
 
 export function MiniApp({ onExitToLanding }: { onExitToLanding: () => void }) {
@@ -73,11 +138,95 @@ export function MiniApp({ onExitToLanding }: { onExitToLanding: () => void }) {
 
   const [view, setView] = useState<MiniAppView>('home');
   const [dashboard, setDashboard] = useState<DashboardPayload | null>(null);
+  const [upgradeModalGate, setUpgradeModalGate] = useState<FeatureGateStatusDto | null>(null);
 
   const loadDashboard = useCallback(async () => {
     const res = await apiRequest<DashboardPayload>('/api/dashboard');
     setDashboard(res);
+    return res;
   }, []);
+
+  const isViewPermitted = useCallback((target: MiniAppView, dash: DashboardPayload | null): {
+    allowed: boolean;
+    gate?: FeatureGateStatusDto;
+    redirectTo?: MiniAppView;
+  } => {
+    if (!dash) return { allowed: true };
+    const featureAccess = dash.featureAccess;
+    const ibVerified = featureAccess ? featureAccess.ibVerified : dash.user.ibVerified !== false;
+
+    if (!ibVerified) {
+      if (target === 'wallet' && featureAccess?.hasEarnedBalance) {
+        return { allowed: true };
+      }
+      if (UNVERIFIED_ALLOWED_VIEWS.has(target)) {
+        return { allowed: true };
+      }
+      const gateKey = VIEW_GATE_MAP[target];
+      return {
+        allowed: false,
+        gate: gateKey ? featureAccess?.gates?.[gateKey] : undefined,
+        redirectTo: 'onboarding',
+      };
+    }
+
+    const gateKey = VIEW_GATE_MAP[target];
+    if (gateKey && featureAccess?.gates?.[gateKey]) {
+      const gate = featureAccess.gates[gateKey];
+      if (!gate.allowed) {
+        if (target === 'wallet' && featureAccess.hasEarnedBalance) {
+          return { allowed: true };
+        }
+        return { allowed: false, gate };
+      }
+    }
+    return { allowed: true };
+  }, []);
+
+  const navigateToView = useCallback(
+    (target: MiniAppView) => {
+      hapticTap();
+      const check = isViewPermitted(target, dashboard);
+      if (!check.allowed) {
+        if (check.gate) {
+          setUpgradeModalGate(check.gate);
+        }
+        if (check.redirectTo && !check.gate) {
+          setView(check.redirectTo);
+        } else if (check.redirectTo && target !== 'home') {
+          setView(check.redirectTo);
+        }
+        return;
+      }
+      setView(target);
+    },
+    [dashboard, isViewPermitted]
+  );
+
+  // Enforce access guard whenever dashboard refreshes (e.g. after downgrade or revocation) or hash changes
+  useEffect(() => {
+    if (!dashboard) return;
+    const currentCheck = isViewPermitted(view, dashboard);
+    if (!currentCheck.allowed) {
+      setView(currentCheck.redirectTo || 'home');
+      if (currentCheck.gate) {
+        setUpgradeModalGate(currentCheck.gate);
+      }
+    }
+  }, [dashboard, view, isViewPermitted]);
+
+  useEffect(() => {
+    if (authState !== 'authenticated' || !dashboard) return;
+    const applyUrlView = () => {
+      const reqView = parseRequestedViewFromUrl();
+      if (reqView) {
+        navigateToView(reqView);
+      }
+    };
+    applyUrlView();
+    window.addEventListener('hashchange', applyUrlView);
+    return () => window.removeEventListener('hashchange', applyUrlView);
+  }, [authState, dashboard, navigateToView]);
 
   const authenticateWithTelegram = useCallback(async () => {
     setAuthState('authenticating');
@@ -85,7 +234,6 @@ export function MiniApp({ onExitToLanding }: { onExitToLanding: () => void }) {
 
     const tg = initTelegramWebApp();
 
-    // Fetch public non-secret Telegram bot link & dev preview capability
     apiRequest<PublicAuthConfig>('/api/auth/config', { authMode: 'none' })
       .then(setAuthConfig)
       .catch(() => {});
@@ -161,7 +309,6 @@ export function MiniApp({ onExitToLanding }: { onExitToLanding: () => void }) {
     }
   };
 
-  // Version-checked Telegram BackButton integration for secondary views
   useEffect(() => {
     const handleBack = () => setView('home');
     if (authState === 'authenticated' && !PRIMARY_TABS.includes(view)) {
@@ -191,7 +338,6 @@ export function MiniApp({ onExitToLanding }: { onExitToLanding: () => void }) {
     await loadDashboard();
   };
 
-  // 1. Premium Juragan FX Splash Screen during automatic Telegram authentication
   if (authState === 'authenticating') {
     return (
       <div className="min-h-[100dvh] bg-[#070B12] flex flex-col items-center justify-center p-6 relative overflow-hidden">
@@ -203,20 +349,13 @@ export function MiniApp({ onExitToLanding }: { onExitToLanding: () => void }) {
               <JfxLogo size={52} />
             </div>
           </div>
-
           <div className="space-y-1.5">
-            <h1 className="text-xl font-extrabold tracking-tight text-[#F8FAFC]">
-              Juragan FX
-            </h1>
-            <p className="text-xs font-medium text-[#D4AF37] tracking-wide">
-              Trade Smart. Earn More.
-            </p>
+            <h1 className="text-xl font-extrabold tracking-tight text-[#F8FAFC]">Juragan FX</h1>
+            <p className="text-xs font-medium text-[#D4AF37] tracking-wide">Trade Smart. Earn More.</p>
           </div>
-
           <div className="w-48 h-1.5 rounded-full bg-slate-800/90 overflow-hidden">
             <div className="h-full w-1/2 rounded-full bg-gradient-to-r from-[#D4AF37] via-[#F3D97E] to-[#D4AF37] animate-pulse" />
           </div>
-
           <p className="text-xs text-[#94A3B8] leading-relaxed">
             Mengautentikasi akun Telegram Anda secara otomatis...
           </p>
@@ -225,7 +364,6 @@ export function MiniApp({ onExitToLanding }: { onExitToLanding: () => void }) {
     );
   }
 
-  // 2. Retry Screen when Telegram verification fails or expires
   if (authState === 'auth_failed') {
     return (
       <div className="min-h-[100dvh] bg-[#070B12] flex flex-col items-center justify-center p-4">
@@ -233,17 +371,13 @@ export function MiniApp({ onExitToLanding }: { onExitToLanding: () => void }) {
           <div className="w-12 h-12 rounded-2xl bg-[#EF4444]/15 border border-[#EF4444]/40 flex items-center justify-center mx-auto text-[#EF4444]">
             <AlertTriangle className="w-6 h-6" />
           </div>
-
           <div className="space-y-2">
-            <h1 className="text-lg font-bold text-[#F8FAFC]">
-              Verifikasi Telegram Gagal
-            </h1>
+            <h1 className="text-lg font-bold text-[#F8FAFC]">Verifikasi Telegram Gagal</h1>
             <p className="text-xs text-[#94A3B8] leading-relaxed">
               {authError ||
                 'Tidak dapat memverifikasi tanda tangan Telegram Mini App. Pastikan Anda membuka aplikasi langsung dari Telegram.'}
             </p>
           </div>
-
           <div className="space-y-2.5">
             <button
               onClick={() => {
@@ -255,7 +389,6 @@ export function MiniApp({ onExitToLanding }: { onExitToLanding: () => void }) {
               <RefreshCw className="w-4 h-4" />
               <span>Coba Lagi</span>
             </button>
-
             {authConfig.telegramBotUrl && (
               <a
                 href={authConfig.telegramBotUrl}
@@ -267,7 +400,6 @@ export function MiniApp({ onExitToLanding }: { onExitToLanding: () => void }) {
                 <span>Buka Ulang di Telegram</span>
               </a>
             )}
-
             <button
               onClick={onExitToLanding}
               className="w-full py-2 text-xs text-[#94A3B8] hover:text-[#F8FAFC]"
@@ -280,7 +412,6 @@ export function MiniApp({ onExitToLanding }: { onExitToLanding: () => void }) {
     );
   }
 
-  // 3. Outside Telegram Welcome Page (No manual email/password forms)
   if (authState === 'outside_telegram') {
     return (
       <div className="min-h-[100dvh] bg-[#070B12] flex flex-col items-center justify-center p-4 relative overflow-hidden">
@@ -294,10 +425,7 @@ export function MiniApp({ onExitToLanding }: { onExitToLanding: () => void }) {
                 <p className="text-[11px] text-[#D4AF37]">Trade Smart. Earn More.</p>
               </div>
             </div>
-            <button
-              onClick={onExitToLanding}
-              className="text-xs text-[#94A3B8] hover:text-[#F8FAFC]"
-            >
+            <button onClick={onExitToLanding} className="text-xs text-[#94A3B8] hover:text-[#F8FAFC]">
               Beranda
             </button>
           </div>
@@ -311,7 +439,7 @@ export function MiniApp({ onExitToLanding }: { onExitToLanding: () => void }) {
               Masuk Otomatis melalui Telegram Mini App
             </h2>
             <p className="text-xs text-[#94A3B8] leading-relaxed">
-              Juragan FX menggunakan autentikasi kriptografis native Telegram tanpa form pendaftaran atau kata sandi manual. Pantau rebate cashback Exness & HFM, status VIP, dan penarikan dana langsung dari Telegram Anda.
+              Juragan FX menggunakan autentikasi kriptografis native Telegram tanpa form pendaftaran atau kata sandi manual. Verifikasikan akun trading IB Exness atau HFM Anda untuk mengaktifkan keanggotaan dan akses fitur member.
             </p>
           </div>
 
@@ -329,9 +457,7 @@ export function MiniApp({ onExitToLanding }: { onExitToLanding: () => void }) {
               </a>
             ) : (
               <div className="rounded-xl bg-[#080D15]/80 border border-slate-700 p-3.5 text-xs text-[#94A3B8] space-y-1">
-                <div className="font-semibold text-[#F8FAFC]">
-                  Buka dari Bot Telegram Juragan FX
-                </div>
+                <div className="font-semibold text-[#F8FAFC]">Buka dari Bot Telegram Juragan FX</div>
                 <p>
                   Jalankan aplikasi ini melalui tombol Mini App pada bot Telegram resmi Juragan FX untuk login otomatis.
                 </p>
@@ -376,19 +502,27 @@ export function MiniApp({ onExitToLanding }: { onExitToLanding: () => void }) {
     );
   }
 
+  const featureAccess = dashboard.featureAccess;
+  const ibVerified = featureAccess ? featureAccess.ibVerified : dashboard.user.ibVerified !== false;
   const isSecondary = !PRIMARY_TABS.includes(view);
-  const claimableCount = dashboard.rewardPoints?.claimableCount || 0;
+  const claimableCount = ibVerified ? dashboard.rewardPoints?.claimableCount || 0 : 0;
 
-  const navItems: Array<{ id: MiniAppView; label: string; icon: React.ReactNode; badge?: number }> = [
+  const navItems: Array<{ id: MiniAppView; label: string; icon: React.ReactNode; badge?: number; locked?: boolean }> = [
     { id: 'home', label: t.navHome, icon: <Home className="w-5 h-5" /> },
     { id: 'brokers', label: t.navBrokers, icon: <Briefcase className="w-5 h-5" /> },
-    { id: 'rewards', label: t.navRewards, icon: <Gift className="w-5 h-5" />, badge: claimableCount },
-    { id: 'wallet', label: t.navWallet, icon: <Wallet className="w-5 h-5" /> },
+    { id: 'rewards', label: t.navRewards, icon: <Gift className="w-5 h-5" />, badge: claimableCount, locked: !ibVerified },
+    {
+      id: 'wallet',
+      label: t.navWallet,
+      icon: <Wallet className="w-5 h-5" />,
+      locked: !ibVerified && !featureAccess?.hasEarnedBalance,
+    },
     { id: 'profile', label: t.navProfile, icon: <User className="w-5 h-5" /> },
   ];
 
   const viewTitleMap: Record<MiniAppView, string> = {
     home: 'Juragan FX',
+    onboarding: t.onboarding,
     brokers: t.navBrokers,
     rewards: t.rewardsCenter,
     wallet: t.navWallet,
@@ -405,6 +539,8 @@ export function MiniApp({ onExitToLanding }: { onExitToLanding: () => void }) {
     community: t.community,
     vip_chat: t.vipChat,
     badges: t.badges,
+    exclusive_indicators: t.exclusiveIndicators,
+    concierge: t.priorityConcierge,
     market: t.marketOverview,
     calendar: t.economicCalendar,
     calculators: t.calculators,
@@ -414,6 +550,21 @@ export function MiniApp({ onExitToLanding }: { onExitToLanding: () => void }) {
     notifications: t.notifications,
     support: t.support,
     terms: t.terms,
+  };
+
+  const renderGatedView = (targetView: MiniAppView, children: React.ReactNode) => {
+    const check = isViewPermitted(targetView, dashboard);
+    if (!check.allowed) {
+      return (
+        <LockedFeatureView
+          gate={check.gate}
+          lang={lang}
+          onNavigate={navigateToView}
+          onOpenUpgradeModal={(g) => setUpgradeModalGate(g)}
+        />
+      );
+    }
+    return children;
   };
 
   return (
@@ -441,14 +592,15 @@ export function MiniApp({ onExitToLanding }: { onExitToLanding: () => void }) {
 
           <div className="flex items-center gap-2 text-xs shrink-0">
             <button
-              onClick={() => {
-                hapticTap();
-                setView('vip');
-              }}
-              className="px-2.5 py-1 rounded-lg bg-[#D4AF37]/15 border border-[#D4AF37]/40 font-semibold text-[#F3D97E] inline-flex items-center gap-1"
+              onClick={() => navigateToView(ibVerified ? 'vip' : 'onboarding')}
+              className={`px-2.5 py-1 rounded-lg border font-semibold inline-flex items-center gap-1 ${
+                ibVerified
+                  ? 'bg-[#D4AF37]/15 border-[#D4AF37]/40 text-[#F3D97E]'
+                  : 'bg-rose-500/15 border-rose-500/40 text-rose-300'
+              }`}
             >
-              <Crown className="w-3 h-3" />
-              <span>{dashboard.user.membershipTier}</span>
+              {ibVerified ? <Crown className="w-3 h-3" /> : <Lock className="w-3 h-3" />}
+              <span>{ibVerified ? dashboard.user.membershipTier : dashboard.user.ibStatus?.toUpperCase() || 'UNVERIFIED'}</span>
             </button>
             <button
               onClick={() => {
@@ -490,9 +642,18 @@ export function MiniApp({ onExitToLanding }: { onExitToLanding: () => void }) {
             usdToIdrRate={usdToIdrRate}
             hideBalances={hideBalances}
             onToggleHide={() => updatePref({ hideBalances: !hideBalances })}
-            onNavigate={(v) => {
-              hapticTap();
-              setView(v);
+            onNavigate={navigateToView}
+            onOpenUpgradeModal={(g) => setUpgradeModalGate(g)}
+          />
+        )}
+
+        {view === 'onboarding' && (
+          <IbOnboardingView
+            lang={lang}
+            isDevPreview={Boolean(dashboard.isDevPreview)}
+            onNavigate={navigateToView}
+            onVerifiedRefresh={async () => {
+              await loadDashboard();
             }}
           />
         )}
@@ -506,30 +667,6 @@ export function MiniApp({ onExitToLanding }: { onExitToLanding: () => void }) {
           />
         )}
 
-        {view === 'vip' && (
-          <VipClubView
-            lang={lang}
-            initialVip={dashboard.vip}
-            rebateConfig={dashboard.rebateConfig}
-            onNavigate={(v) => {
-              hapticTap();
-              setView(v);
-            }}
-          />
-        )}
-
-        {view === 'rewards' && (
-          <RewardsCenterView
-            lang={lang}
-            referralCode={dashboard.user.referralCode}
-            onNavigate={(v) => {
-              hapticTap();
-              setView(v);
-            }}
-            onUpdated={loadDashboard}
-          />
-        )}
-
         {view === 'accounts' && (
           <TradingAccountsView
             brokers={dashboard.brokers}
@@ -538,91 +675,87 @@ export function MiniApp({ onExitToLanding }: { onExitToLanding: () => void }) {
           />
         )}
 
-        {(view === 'wallet' || view === 'cashback') && (
-          <WalletTab
-            lang={lang}
-            currency={currency}
-            usdToIdrRate={usdToIdrRate}
-            hideBalances={hideBalances}
-            initialSubTab={view === 'cashback' ? 'cashback' : 'overview'}
-            rewardPointsBalance={dashboard.rewardPoints?.balance || 0}
-            onNavigate={(v) => {
-              hapticTap();
-              setView(v);
-            }}
-            onBalanceChanged={loadDashboard}
-          />
-        )}
+        {view === 'vip' &&
+          renderGatedView(
+            'vip',
+            <VipClubView
+              lang={lang}
+              initialVip={dashboard.vip}
+              featureAccess={featureAccess}
+              rebateConfig={dashboard.rebateConfig}
+              onNavigate={navigateToView}
+              onOpenUpgradeModal={(g) => setUpgradeModalGate(g)}
+            />
+          )}
 
-        {view === 'referral' && <ReferralTab lang={lang} />}
-        {view === 'market' && <MarketOverviewView lang={lang} />}
-        {view === 'signals' && (
-          <SignalsIntelligenceView
+        {view === 'rewards' &&
+          renderGatedView(
+            'rewards',
+            <RewardsCenterView
+              lang={lang}
+              referralCode={dashboard.user.referralCode}
+              onNavigate={navigateToView}
+              onUpdated={loadDashboard}
+            />
+          )}
+
+        {(view === 'wallet' || view === 'cashback') &&
+          renderGatedView(
+            view,
+            <WalletTab
+              lang={lang}
+              currency={currency}
+              usdToIdrRate={usdToIdrRate}
+              hideBalances={hideBalances}
+              initialSubTab={view === 'cashback' ? 'cashback' : 'overview'}
+              rewardPointsBalance={dashboard.rewardPoints?.balance || 0}
+              onNavigate={navigateToView}
+              onBalanceChanged={loadDashboard}
+            />
+          )}
+
+        {view === 'referral' && renderGatedView('referral', <ReferralTab lang={lang} />)}
+        {view === 'market' && renderGatedView('market', <MarketOverviewView lang={lang} />)}
+        {view === 'signals' &&
+          renderGatedView('signals', <SignalsIntelligenceView lang={lang} onNavigate={navigateToView} />)}
+        {view === 'scanner' &&
+          renderGatedView('scanner', <MarketScannerView lang={lang} onNavigate={navigateToView} />)}
+        {view === 'ai_outlook' &&
+          renderGatedView('ai_outlook', <AiOutlookAndNewsView lang={lang} onNavigate={navigateToView} />)}
+        {view === 'journal' &&
+          renderGatedView('journal', <SmartJournalView lang={lang} onNavigate={navigateToView} />)}
+        {view === 'risk_guardian' &&
+          renderGatedView('risk_guardian', <RiskGuardianView lang={lang} onNavigate={navigateToView} />)}
+        {view === 'community' &&
+          renderGatedView('community', <VipCommunityView lang={lang} onNavigate={navigateToView} />)}
+        {view === 'vip_chat' &&
+          renderGatedView(
+            'vip_chat',
+            <VipChatView
+              lang={lang}
+              currentUserId={dashboard.user.id}
+              isDevPreview={Boolean(dashboard.isDevPreview)}
+              onNavigate={navigateToView}
+            />
+          )}
+        {view === 'badges' && renderGatedView('badges', <BadgesView lang={lang} />)}
+        {view === 'exclusive_indicators' && (
+          <DiamondIndicatorsView
             lang={lang}
-            onNavigate={(v) => {
-              hapticTap();
-              setView(v);
-            }}
+            gate={featureAccess?.gates?.exclusive_indicators}
+            onNavigate={navigateToView}
+            onOpenUpgradeModal={(g) => setUpgradeModalGate(g)}
           />
         )}
-        {view === 'scanner' && (
-          <MarketScannerView
+        {view === 'concierge' && (
+          <DiamondConciergeView
             lang={lang}
-            onNavigate={(v) => {
-              hapticTap();
-              setView(v);
-            }}
+            gate={featureAccess?.gates?.priority_concierge}
+            onNavigate={navigateToView}
+            onOpenUpgradeModal={(g) => setUpgradeModalGate(g)}
           />
         )}
-        {view === 'ai_outlook' && (
-          <AiOutlookAndNewsView
-            lang={lang}
-            onNavigate={(v) => {
-              hapticTap();
-              setView(v);
-            }}
-          />
-        )}
-        {view === 'journal' && (
-          <SmartJournalView
-            lang={lang}
-            onNavigate={(v) => {
-              hapticTap();
-              setView(v);
-            }}
-          />
-        )}
-        {view === 'risk_guardian' && (
-          <RiskGuardianView
-            lang={lang}
-            onNavigate={(v) => {
-              hapticTap();
-              setView(v);
-            }}
-          />
-        )}
-        {view === 'community' && (
-          <VipCommunityView
-            lang={lang}
-            onNavigate={(v) => {
-              hapticTap();
-              setView(v);
-            }}
-          />
-        )}
-        {view === 'vip_chat' && (
-          <VipChatView
-            lang={lang}
-            currentUserId={dashboard.user.id}
-            isDevPreview={Boolean(dashboard.isDevPreview)}
-            onNavigate={(v) => {
-              hapticTap();
-              setView(v);
-            }}
-          />
-        )}
-        {view === 'badges' && <BadgesView lang={lang} />}
-        {view === 'calendar' && <EconomicCalendarView lang={lang} />}
+        {view === 'calendar' && renderGatedView('calendar', <EconomicCalendarView lang={lang} />)}
         {view === 'calculators' && (
           <CalculatorsModule
             lang={lang}
@@ -638,7 +771,7 @@ export function MiniApp({ onExitToLanding }: { onExitToLanding: () => void }) {
         )}
         {view === 'academy' && <AcademyView lang={lang} />}
         {view === 'promotions' && <PromotionsAndMembershipView lang={lang} />}
-        {view === 'leaderboard' && <LeaderboardView lang={lang} />}
+        {view === 'leaderboard' && renderGatedView('leaderboard', <LeaderboardView lang={lang} />)}
         {view === 'support' && <SupportView lang={lang} />}
         {view === 'notifications' && (
           <NotificationsView lang={lang} onRead={loadDashboard} />
@@ -659,11 +792,10 @@ export function MiniApp({ onExitToLanding }: { onExitToLanding: () => void }) {
             lang={lang}
             currency={currency}
             onPrefChange={updatePref}
-            onProfileUpdated={loadDashboard}
-            onNavigate={(v) => {
-              hapticTap();
-              setView(v);
+            onProfileUpdated={async () => {
+              await loadDashboard();
             }}
+            onNavigate={navigateToView}
             onLogout={async () => {
               const wasPreview = Boolean(dashboard.isDevPreview);
               await apiRequest('/api/auth/logout', { method: 'POST' }).catch(() => {});
@@ -679,6 +811,17 @@ export function MiniApp({ onExitToLanding }: { onExitToLanding: () => void }) {
         )}
       </main>
 
+      {/* Upgrade Membership Modal for Locked Features */}
+      <UpgradeMembershipModal
+        gate={upgradeModalGate}
+        lang={lang}
+        onClose={() => setUpgradeModalGate(null)}
+        onNavigate={(v) => {
+          setUpgradeModalGate(null);
+          navigateToView(v);
+        }}
+      />
+
       {/* Fixed 5-Item Mobile Glass Bottom Navigation with Safe Area Inset */}
       <nav className="fixed bottom-0 left-0 right-0 z-40 bg-[#0B111C]/90 backdrop-blur-xl border-t border-[#D4AF37]/20 pb-safe">
         <div className="max-w-5xl mx-auto grid grid-cols-5 h-15 items-center">
@@ -687,17 +830,19 @@ export function MiniApp({ onExitToLanding }: { onExitToLanding: () => void }) {
             return (
               <button
                 key={item.id}
-                onClick={() => {
-                  hapticTap();
-                  setView(item.id);
-                }}
+                onClick={() => navigateToView(item.id)}
                 className={`relative flex flex-col items-center justify-center gap-0.5 h-full transition-colors ${
                   active ? 'text-[#F3D97E]' : 'text-[#94A3B8] hover:text-[#F8FAFC]'
                 }`}
               >
                 <div className="relative">
                   {item.icon}
-                  {item.badge && item.badge > 0 ? (
+                  {item.locked && (
+                    <span className="absolute -top-1 -right-1.5 w-3.5 h-3.5 rounded-full bg-rose-500 text-white flex items-center justify-center">
+                      <Lock className="w-2 h-2" />
+                    </span>
+                  )}
+                  {!item.locked && item.badge && item.badge > 0 ? (
                     <span className="absolute -top-1.5 -right-2 min-w-[16px] h-[16px] px-1 rounded-full bg-[#D4AF37] text-[#080D15] text-[9px] font-extrabold flex items-center justify-center jfx-badge-pulse tabular-nums">
                       {item.badge}
                     </span>

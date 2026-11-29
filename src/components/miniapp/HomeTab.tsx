@@ -17,6 +17,7 @@ import {
   FileSpreadsheet,
   FileText,
   Flame,
+  Gem,
   Gift,
   History,
   LifeBuoy,
@@ -24,6 +25,7 @@ import {
   MessageSquare,
   Radar,
   ShieldAlert,
+  ShieldCheck,
   Sparkles,
   TrendingUp,
   Trophy,
@@ -31,11 +33,36 @@ import {
   Zap,
 } from 'lucide-react';
 import { Area, AreaChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import type { FeatureGateKey } from '../../lib/featureGates.ts';
 import { DICTIONARY, DisplayCurrency, formatMoney, Lang } from '../../lib/i18n.ts';
+import { getVipTierRebateRule } from '../../lib/rebateCatalog.ts';
 import { hapticTap } from '../../lib/telegram.ts';
 import { BrokerLogo } from '../BrandAssets.tsx';
-import { DashboardPayload, MiniAppView } from './types.ts';
+import { getIbStatusBadge } from './IbOnboardingView.tsx';
+import { FeatureLockBadge } from './MembershipGateUi.tsx';
+import { DashboardPayload, FeatureGateStatusDto, MiniAppView } from './types.ts';
 import { getVipBadgeStyle, getVipCardClass } from './VipClubView.tsx';
+
+export const VIEW_GATE_MAP: Partial<Record<MiniAppView, FeatureGateKey>> = {
+  vip: 'vip_club',
+  signals: 'signals_basic',
+  scanner: 'market_scanner',
+  ai_outlook: 'ai_outlook',
+  journal: 'trading_journal',
+  risk_guardian: 'risk_guardian',
+  community: 'vip_community',
+  vip_chat: 'vip_chat',
+  rewards: 'rewards_loyalty',
+  badges: 'rewards_loyalty',
+  referral: 'referral',
+  cashback: 'cashback',
+  wallet: 'withdrawals',
+  market: 'news_analyzer',
+  calendar: 'news_analyzer',
+  leaderboard: 'cashback',
+  exclusive_indicators: 'exclusive_indicators',
+  concierge: 'priority_concierge',
+};
 
 export function HomeTab({
   data,
@@ -45,6 +72,7 @@ export function HomeTab({
   hideBalances,
   onToggleHide,
   onNavigate,
+  onOpenUpgradeModal,
 }: {
   data: DashboardPayload;
   lang: Lang;
@@ -53,11 +81,18 @@ export function HomeTab({
   hideBalances: boolean;
   onToggleHide: () => void;
   onNavigate: (view: MiniAppView) => void;
+  onOpenUpgradeModal?: (gate: FeatureGateStatusDto) => void;
 }) {
   const t = DICTIONARY[lang];
-  const { user, wallet, stats, vip, rewardPoints } = data;
-  const currentTier = vip?.currentTier;
-  const claimableCount = rewardPoints?.claimableCount || 0;
+  const { user, wallet, stats, vip, rewardPoints, featureAccess } = data;
+  const ibVerified = featureAccess ? featureAccess.ibVerified : user.ibVerified !== false;
+  const ibStatus = featureAccess?.ibStatus || user.ibStatus || (ibVerified ? 'verified' : 'unverified');
+  const ibBadge = getIbStatusBadge(ibStatus, lang);
+  const currentTier = ibVerified ? vip?.currentTier : null;
+  const claimableCount = ibVerified ? rewardPoints?.claimableCount || 0 : 0;
+  const activeRebatePct = currentTier
+    ? getVipTierRebateRule(data.rebateConfig, currentTier.tier).baseRebatePct
+    : 0;
 
   const quickItems: Array<{ id: MiniAppView; label: string; icon: React.ReactNode; badge?: number }> = [
     { id: 'vip', label: t.vipClub, icon: <Crown className="w-5 h-5 text-[#F3D97E]" /> },
@@ -68,6 +103,8 @@ export function HomeTab({
     { id: 'risk_guardian', label: t.riskGuardian, icon: <ShieldAlert className="w-5 h-5 text-[#F3D97E]" /> },
     { id: 'community', label: t.community, icon: <Users className="w-5 h-5 text-[#38BDF8]" /> },
     { id: 'vip_chat', label: t.vipChat, icon: <MessageSquare className="w-5 h-5 text-[#F3D97E]" /> },
+    { id: 'exclusive_indicators', label: t.exclusiveIndicators, icon: <Gem className="w-5 h-5 text-sky-300" /> },
+    { id: 'concierge', label: t.priorityConcierge, icon: <Sparkles className="w-5 h-5 text-sky-300" /> },
     { id: 'rewards', label: t.rewardsCenter, icon: <Gift className="w-5 h-5 text-[#D4AF37]" />, badge: claimableCount },
     { id: 'badges', label: t.badges, icon: <Award className="w-5 h-5 text-[#D4AF37]" /> },
     { id: 'accounts', label: t.tradingAccounts, icon: <CreditCard className="w-5 h-5 text-[#D4AF37]" /> },
@@ -81,6 +118,24 @@ export function HomeTab({
     { id: 'support', label: t.support, icon: <LifeBuoy className="w-5 h-5 text-[#D4AF37]" /> },
     { id: 'terms', label: t.terms, icon: <FileText className="w-5 h-5 text-[#D4AF37]" /> },
   ];
+
+  const handleQuickItemClick = (id: MiniAppView) => {
+    hapticTap();
+    const gateKey = VIEW_GATE_MAP[id];
+    if (gateKey && featureAccess?.gates?.[gateKey]) {
+      const gate = featureAccess.gates[gateKey];
+      const allowWalletEarned = id === 'wallet' && featureAccess.hasEarnedBalance;
+      if (!gate.allowed && !allowWalletEarned) {
+        if (onOpenUpgradeModal) {
+          onOpenUpgradeModal(gate);
+        } else {
+          onNavigate(ibVerified ? 'vip' : 'onboarding');
+        }
+        return;
+      }
+    }
+    onNavigate(id);
+  };
 
   return (
     <div className="space-y-5">
@@ -105,13 +160,22 @@ export function HomeTab({
               <span className="truncate">
                 {user.firstName} {user.lastName || ''}
               </span>
-              <span
-                className={`px-2 py-0.5 rounded-full text-[10px] font-bold border shrink-0 ${getVipBadgeStyle(
-                  currentTier?.tier
-                )}`}
-              >
-                {user.membershipTier}
-              </span>
+              {ibVerified ? (
+                <span
+                  className={`px-2 py-0.5 rounded-full text-[10px] font-bold border shrink-0 ${getVipBadgeStyle(
+                    currentTier?.tier
+                  )}`}
+                >
+                  {user.membershipTier}
+                </span>
+              ) : (
+                <button
+                  onClick={() => onNavigate('onboarding')}
+                  className={`px-2 py-0.5 rounded-full text-[10px] font-bold border shrink-0 ${ibBadge.cls}`}
+                >
+                  {ibBadge.label}
+                </button>
+              )}
             </div>
           </div>
         </div>
@@ -144,6 +208,55 @@ export function HomeTab({
           </button>
         </div>
       </div>
+
+      {/* Unverified / Pending / Rejected / Revoked IB Onboarding Callout */}
+      {!ibVerified && (
+        <div className="rounded-2xl jfx-glass-gold border border-[#D4AF37]/50 p-4 space-y-3">
+          <div className="flex items-start justify-between gap-3">
+            <div className="space-y-1">
+              <div className="flex items-center gap-2">
+                <span className={`px-2 py-0.5 rounded-md border text-[10px] font-bold ${ibBadge.cls}`}>
+                  {ibBadge.label}
+                </span>
+                <span className="text-[10px] font-bold uppercase tracking-wider text-[#D4AF37]">
+                  {lang === 'id' ? 'VERIFIKASI IB ADMIN' : 'ADMIN IB VERIFICATION'}
+                </span>
+              </div>
+              <h2 className="font-display text-base font-bold text-[#F8FAFC]">
+                Aktifkan Keanggotaan Juragan FX
+              </h2>
+              <p className="text-xs text-[#CBD5E1] leading-relaxed">
+                {featureAccess?.ibStatusReason ||
+                  (lang === 'id'
+                    ? 'Fitur member (Cashback, Sinyal, Scanner, VIP Club, Reward, Journal, & Live Chat) terkunci hingga Anda memverifikasi minimal 1 akun Exness/HFM di bawah IB Admin.'
+                    : 'Member features remain locked until at least one Exness/HFM trading account is verified under Juragan FX IB.')}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap gap-2">
+            <button
+              onClick={() => {
+                hapticTap('medium');
+                onNavigate('onboarding');
+              }}
+              className="flex-1 min-w-[160px] h-10 px-4 rounded-xl bg-gradient-to-r from-[#D4AF37] to-[#B6891B] text-[#070B12] text-xs font-extrabold flex items-center justify-center gap-1.5"
+            >
+              <ShieldCheck className="w-4 h-4" />
+              <span>{lang === 'id' ? 'Aktifkan Keanggotaan' : 'Activate IB Membership'}</span>
+            </button>
+            <button
+              onClick={() => {
+                hapticTap();
+                onNavigate('brokers');
+              }}
+              className="h-10 px-3.5 rounded-xl bg-[#080D15]/80 border border-slate-700 text-xs font-semibold text-[#F8FAFC]"
+            >
+              {lang === 'id' ? 'Daftar / Pindah IB' : 'Register / Transfer IB'}
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Metallic Dark-Gold Primary Balance Card */}
       <div className="rounded-2xl jfx-glass-gold p-5 space-y-4">
@@ -185,55 +298,65 @@ export function HomeTab({
 
         <div className="grid grid-cols-2 gap-3 pt-1">
           <button
-            onClick={() => {
-              hapticTap('medium');
-              onNavigate('wallet');
-            }}
+            onClick={() => handleQuickItemClick('wallet')}
             className="h-11 rounded-xl bg-gradient-to-r from-[#C89F28] via-[#E5C76B] to-[#D4AF37] text-[#080D15] text-xs font-extrabold flex items-center justify-center gap-2 shadow-lg shadow-[#D4AF37]/20 jfx-shimmer"
           >
-            <ArrowDownToLine className="w-4 h-4" />
+            {ibVerified || featureAccess?.hasEarnedBalance ? (
+              <ArrowDownToLine className="w-4 h-4" />
+            ) : (
+              <Lock className="w-4 h-4" />
+            )}
             <span>{t.withdraw}</span>
           </button>
           <button
-            onClick={() => {
-              hapticTap();
-              onNavigate('cashback');
-            }}
+            onClick={() => handleQuickItemClick('cashback')}
             className="h-11 rounded-xl bg-[#080D15]/75 border border-slate-700/80 text-[#F8FAFC] text-xs font-semibold flex items-center justify-center gap-2 hover:border-[#D4AF37]/50 transition-colors"
           >
-            <History className="w-4 h-4 text-[#D4AF37]" />
+            {ibVerified ? (
+              <History className="w-4 h-4 text-[#D4AF37]" />
+            ) : (
+              <Lock className="w-4 h-4 text-slate-400" />
+            )}
             <span>{t.history}</span>
           </button>
         </div>
       </div>
 
-      {/* Interactive Metallic VIP Membership Card */}
-      {vip && (
+      {/* Interactive Metallic / Crystal VIP Membership Card (Visible when IB Verified) */}
+      {vip && ibVerified && currentTier && (
         <div
           onClick={() => {
             hapticTap();
             onNavigate('vip');
           }}
           className={`cursor-pointer rounded-2xl p-4 space-y-3 jfx-shimmer transition-transform active:scale-[0.99] ${getVipCardClass(
-            currentTier?.tier
+            currentTier.tier
           )}`}
         >
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5 min-w-0">
               <div className="w-9 h-9 rounded-xl bg-[#080D15]/70 border border-[#D4AF37]/40 flex items-center justify-center shrink-0">
-                <Crown className={`w-5 h-5 ${currentTier?.tier === 'platinum' ? 'text-[#FFF2C6]' : 'text-[#F3D97E]'}`} />
+                {currentTier.tier === 'diamond' ? (
+                  <Gem className="w-5 h-5 text-sky-300" />
+                ) : (
+                  <Crown
+                    className={`w-5 h-5 ${
+                      currentTier.tier === 'platinum' ? 'text-[#FFF2C6]' : 'text-[#F3D97E]'
+                    }`}
+                  />
+                )}
               </div>
               <div className="min-w-0">
                 <div className="flex items-center gap-2">
                   <span className="text-sm font-extrabold text-[#F8FAFC]">
-                    {currentTier?.name || 'Bronze'} Membership
+                    {currentTier.name} Membership
                   </span>
                   <span
                     className={`px-2 py-0.5 rounded-full text-[10px] font-bold border tabular-nums ${getVipBadgeStyle(
-                      currentTier?.tier
+                      currentTier.tier
                     )}`}
                   >
-                    {50 + Number(currentTier?.cashbackBonusPct || 0)}% Rebate
+                    {activeRebatePct}% Rebate
                   </span>
                 </div>
                 <div className="text-[11px] text-[#94A3B8] mt-0.5 tabular-nums">
@@ -242,8 +365,8 @@ export function HomeTab({
                       ? `Butuh ${vip.lotsRemainingToNext} lot lagi menuju ${vip.nextTier.name}`
                       : `${vip.lotsRemainingToNext} lots remaining to ${vip.nextTier.name}`
                     : lang === 'id'
-                    ? 'Tier tertinggi aktif · Semua benefit VIP terbuka'
-                    : 'Top VIP tier active · All perks unlocked'}
+                    ? 'Tier puncak Diamond aktif · Seluruh fitur terbuka'
+                    : 'Pinnacle Diamond tier active · All perks unlocked'}
                 </div>
               </div>
             </div>
@@ -265,7 +388,7 @@ export function HomeTab({
             <div className="space-y-1.5">
               <div className="h-2 rounded-full bg-[#080D15]/80 overflow-hidden border border-white/5">
                 <div
-                  className="h-full rounded-full bg-gradient-to-r from-[#B8891F] via-[#D4AF37] to-[#F3D97E] transition-all duration-500"
+                  className="h-full rounded-full bg-gradient-to-r from-[#B8891F] via-[#D4AF37] to-[#38BDF8] transition-all duration-500"
                   style={{ width: `${vip.overallProgressPct}%` }}
                 />
               </div>
@@ -282,23 +405,24 @@ export function HomeTab({
         </div>
       )}
 
-      {/* Reward & Daily Check-In Quick Strip */}
+      {/* Reward & Daily Check-In Quick Strip (Locked visually if !ibVerified) */}
       {rewardPoints && (
         <div
-          onClick={() => {
-            hapticTap();
-            onNavigate('rewards');
-          }}
-          className="cursor-pointer rounded-2xl jfx-glass p-4 flex items-center justify-between gap-3 hover:border-[#D4AF37]/50 transition-colors"
+          onClick={() => handleQuickItemClick('rewards')}
+          className={`cursor-pointer rounded-2xl jfx-glass p-4 flex items-center justify-between gap-3 transition-colors ${
+            ibVerified ? 'hover:border-[#D4AF37]/50' : 'opacity-80 hover:border-amber-500/40'
+          }`}
         >
           <div className="flex items-center gap-3 min-w-0">
             <div className="relative w-10 h-10 rounded-xl bg-[#D4AF37]/15 border border-[#D4AF37]/40 flex items-center justify-center shrink-0">
-              {rewardPoints.todayCheckinClaimed ? (
+              {!ibVerified ? (
+                <Lock className="w-5 h-5 text-amber-300" />
+              ) : rewardPoints.todayCheckinClaimed ? (
                 <Coins className="w-5 h-5 text-[#D4AF37]" />
               ) : (
                 <Flame className="w-5 h-5 text-[#F3D97E]" />
               )}
-              {claimableCount > 0 && (
+              {ibVerified && claimableCount > 0 && (
                 <span className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-[#D4AF37] text-[#080D15] text-[10px] font-extrabold flex items-center justify-center jfx-badge-pulse tabular-nums">
                   {claimableCount}
                 </span>
@@ -309,29 +433,51 @@ export function HomeTab({
                 <span className="text-xs font-bold text-[#F8FAFC]">
                   {lang === 'id' ? 'Pusat Reward & Misi' : 'Reward Center & Missions'}
                 </span>
-                {rewardPoints.activeBoosters.length > 0 && (
+                {ibVerified && rewardPoints.activeBoosters.length > 0 && (
                   <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-[#10B981]/20 text-[#10B981] text-[10px] font-bold">
                     <Zap className="w-2.5 h-2.5" /> Booster
                   </span>
                 )}
               </div>
               <div className="text-[11px] text-[#94A3B8] truncate tabular-nums">
-                <strong className="font-mono-num text-[#F3D97E]">
-                  {rewardPoints.balance.toLocaleString()} Pts
-                </strong>{' '}
-                · Streak H{rewardPoints.streakDay || 0}
-                {!rewardPoints.todayCheckinClaimed && (
-                  <span className="text-[#10B981] font-semibold">
-                    {' '}
-                    · {lang === 'id' ? 'Check-in siap diklaim!' : 'Check-in ready!'}
+                {ibVerified ? (
+                  <>
+                    <strong className="font-mono-num text-[#F3D97E]">
+                      {rewardPoints.balance.toLocaleString()} Pts
+                    </strong>{' '}
+                    · Streak H{rewardPoints.streakDay || 0}
+                    {!rewardPoints.todayCheckinClaimed && (
+                      <span className="text-[#10B981] font-semibold">
+                        {' '}
+                        · {lang === 'id' ? 'Check-in siap diklaim!' : 'Check-in ready!'}
+                      </span>
+                    )}
+                  </>
+                ) : (
+                  <span>
+                    {lang === 'id'
+                      ? 'Terkunci · Verifikasi akun IB untuk mulai kumpulkan JFX Points'
+                      : 'Locked · Verify IB account to earn JFX Points'}
                   </span>
                 )}
               </div>
             </div>
           </div>
           <span className="px-3 py-1.5 rounded-xl bg-[#D4AF37]/15 border border-[#D4AF37]/40 text-[#F3D97E] text-[11px] font-bold shrink-0 flex items-center gap-1">
-            <Sparkles className="w-3 h-3" />
-            <span>{claimableCount > 0 ? (lang === 'id' ? 'Klaim' : 'Claim') : lang === 'id' ? 'Buka' : 'Open'}</span>
+            {ibVerified ? <Sparkles className="w-3 h-3" /> : <Lock className="w-3 h-3" />}
+            <span>
+              {!ibVerified
+                ? lang === 'id'
+                  ? 'Terkunci'
+                  : 'Locked'
+                : claimableCount > 0
+                ? lang === 'id'
+                  ? 'Klaim'
+                  : 'Claim'
+                : lang === 'id'
+                ? 'Buka'
+                : 'Open'}
+            </span>
           </span>
         </div>
       )}
@@ -339,27 +485,35 @@ export function HomeTab({
       {/* Quick Access Menu */}
       <div className="space-y-2.5">
         <h2 className="text-sm font-semibold text-[#F8FAFC]">{t.quickAccess}</h2>
-        <div className="grid grid-cols-4 sm:grid-cols-6 gap-2.5">
-          {quickItems.map((item) => (
-            <button
-              key={item.id}
-              onClick={() => {
-                hapticTap();
-                onNavigate(item.id);
-              }}
-              className="relative rounded-xl jfx-glass p-3 flex flex-col items-center justify-center gap-2 text-center hover:border-[#D4AF37]/50 transition-colors min-h-[76px]"
-            >
-              {item.badge && item.badge > 0 ? (
-                <span className="absolute top-1.5 right-1.5 min-w-[16px] h-[16px] px-1 rounded-full bg-[#D4AF37] text-[#080D15] text-[9px] font-extrabold flex items-center justify-center jfx-badge-pulse tabular-nums">
-                  {item.badge}
+        <div className="grid grid-cols-3 sm:grid-cols-6 gap-2.5">
+          {quickItems.map((item) => {
+            const gateKey = VIEW_GATE_MAP[item.id];
+            const gate = gateKey ? featureAccess?.gates?.[gateKey] : undefined;
+            const allowEarnedWallet = item.id === 'wallet' && Boolean(featureAccess?.hasEarnedBalance);
+            const isLocked = Boolean(gate && !gate.allowed && !allowEarnedWallet);
+            return (
+              <button
+                key={item.id}
+                onClick={() => handleQuickItemClick(item.id)}
+                className={`relative rounded-xl jfx-glass p-3 flex flex-col items-center justify-center gap-1.5 text-center transition-colors min-h-[82px] ${
+                  isLocked
+                    ? 'opacity-80 border-slate-800/80 hover:border-amber-500/40'
+                    : 'hover:border-[#D4AF37]/50'
+                }`}
+              >
+                {item.badge && item.badge > 0 ? (
+                  <span className="absolute top-1.5 right-1.5 min-w-[16px] h-[16px] px-1 rounded-full bg-[#D4AF37] text-[#080D15] text-[9px] font-extrabold flex items-center justify-center jfx-badge-pulse tabular-nums">
+                    {item.badge}
+                  </span>
+                ) : null}
+                <div className={isLocked ? 'opacity-70' : ''}>{item.icon}</div>
+                <span className="text-[11px] font-medium text-[#F8FAFC] leading-tight line-clamp-2">
+                  {item.label}
                 </span>
-              ) : null}
-              {item.icon}
-              <span className="text-[11px] font-medium text-[#F8FAFC] leading-tight line-clamp-2">
-                {item.label}
-              </span>
-            </button>
-          ))}
+                {isLocked && gate && <FeatureLockBadge gate={gate} lang={lang} />}
+              </button>
+            );
+          })}
         </div>
       </div>
 
@@ -369,18 +523,22 @@ export function HomeTab({
           <h2 className="text-sm font-semibold text-[#F8FAFC]">{t.cashbackChart}</h2>
           <span className="text-xs text-[#94A3B8]">USD Ledger</span>
         </div>
-        {data.cashbackSeries.length === 0 ? (
+        {!ibVerified || data.cashbackSeries.length === 0 ? (
           <div className="py-8 text-center space-y-2">
             <p className="text-xs text-[#94A3B8]">
-              {lang === 'id'
+              {!ibVerified
+                ? lang === 'id'
+                  ? 'Analitik cashback terbuka setelah akun IB Anda terverifikasi oleh Admin/Partner Broker.'
+                  : 'Cashback analytics unlock once your IB account is verified.'
+                : lang === 'id'
                 ? 'Grafik akan terisi otomatis setelah akun trading Anda terverifikasi dan komisi mitra masuk.'
                 : 'Chart populates automatically once verified trading accounts earn confirmed partner commissions.'}
             </p>
             <button
-              onClick={() => onNavigate('accounts')}
+              onClick={() => onNavigate(ibVerified ? 'accounts' : 'onboarding')}
               className="px-4 py-2 rounded-lg bg-[#080D15] border border-slate-700 text-xs font-semibold text-[#D4AF37]"
             >
-              {t.linkAccount}
+              {ibVerified ? t.linkAccount : lang === 'id' ? 'Aktifkan Keanggotaan IB' : 'Activate IB Membership'}
             </button>
           </div>
         ) : (
@@ -410,7 +568,7 @@ export function HomeTab({
         )}
       </div>
 
-      {/* Partner Brokers */}
+      {/* Partner Brokers (Always accessible) */}
       <div className="space-y-2.5">
         <div className="flex items-center justify-between">
           <h2 className="text-sm font-semibold text-[#F8FAFC]">{t.partnerBrokers}</h2>
@@ -442,16 +600,25 @@ export function HomeTab({
         </div>
       </div>
 
-      {/* Signals, Economic Events & Announcements */}
+      {/* Signals & Economic Events Preview */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <div className="rounded-2xl jfx-glass p-4 space-y-3">
           <div className="flex items-center justify-between">
             <h2 className="text-sm font-semibold text-[#F8FAFC]">{t.tradingSignals}</h2>
-            <button onClick={() => onNavigate('signals')} className="text-xs text-[#D4AF37]">
+            <button onClick={() => handleQuickItemClick('signals')} className="text-xs text-[#D4AF37]">
               {lang === 'id' ? 'Semua' : 'All'}
             </button>
           </div>
-          {data.latestSignals.length === 0 ? (
+          {!ibVerified ? (
+            <div className="py-3 text-xs text-[#94A3B8] flex items-center gap-2">
+              <Lock className="w-4 h-4 text-amber-300 shrink-0" />
+              <span>
+                {lang === 'id'
+                  ? 'Terkunci sampai akun IB Anda diverifikasi.'
+                  : 'Locked until your IB account is verified.'}
+              </span>
+            </div>
+          ) : data.latestSignals.length === 0 ? (
             <p className="text-xs text-[#94A3B8] py-3">
               {lang === 'id' ? 'Belum ada analisis trading diterbitkan.' : 'No trading analysis published yet.'}
             </p>
@@ -493,11 +660,20 @@ export function HomeTab({
         <div className="rounded-2xl jfx-glass p-4 space-y-3">
           <div className="flex items-center justify-between">
             <h2 className="text-sm font-semibold text-[#F8FAFC]">{t.economicCalendar}</h2>
-            <button onClick={() => onNavigate('calendar')} className="text-xs text-[#D4AF37]">
+            <button onClick={() => handleQuickItemClick('calendar')} className="text-xs text-[#D4AF37]">
               {lang === 'id' ? 'Jadwal' : 'Schedule'}
             </button>
           </div>
-          {data.upcomingEvents.length === 0 ? (
+          {!ibVerified ? (
+            <div className="py-3 text-xs text-[#94A3B8] flex items-center gap-2">
+              <Lock className="w-4 h-4 text-amber-300 shrink-0" />
+              <span>
+                {lang === 'id'
+                  ? 'Terkunci sampai akun IB Anda diverifikasi (Silver+).'
+                  : 'Locked until IB verified (Silver+).'}
+              </span>
+            </div>
+          ) : data.upcomingEvents.length === 0 ? (
             <p className="text-xs text-[#94A3B8] py-3">
               {lang === 'id' ? 'Tidak ada jadwal rilis ekonomi mendatang.' : 'No upcoming economic events scheduled.'}
             </p>

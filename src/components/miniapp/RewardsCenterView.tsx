@@ -145,14 +145,18 @@ export function RewardsCenterView({
   const [quizAnswers, setQuizAnswers] = useState<Record<number, number>>({});
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [toast, setToast] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [gateError, setGateError] = useState<string | null>(null);
 
   const load = async () => {
     const res = await apiRequest<RewardsOverviewPayload>('/api/rewards');
+    setGateError(null);
     setData(res);
   };
 
   useEffect(() => {
-    load().catch(() => {});
+    load().catch((err) => {
+      setGateError(err instanceof Error ? err.message : 'Pusat Reward terkunci sampai akun IB diverifikasi.');
+    });
   }, []);
 
   const showToast = (type: 'ok' | 'err', text: string) => {
@@ -315,6 +319,21 @@ export function RewardsCenterView({
       setBusyKey(null);
     }
   };
+
+  if (gateError) {
+    return (
+      <div className="rounded-2xl jfx-glass-gold border border-[#D4AF37]/40 p-5 space-y-3 text-xs">
+        <div className="font-bold text-[#F3D97E]">Pusat Reward & Misi Terkunci</div>
+        <p className="text-[#CBD5E1]">{gateError}</p>
+        <button
+          onClick={() => onNavigate('onboarding')}
+          className="px-4 py-2 rounded-xl bg-gradient-to-r from-[#D4AF37] to-[#B6891B] text-[#070B12] font-bold"
+        >
+          Aktifkan Keanggotaan IB
+        </button>
+      </div>
+    );
+  }
 
   if (!data) {
     return (

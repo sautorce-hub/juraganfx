@@ -20,10 +20,20 @@ export interface InstrumentSpecInfo {
 const QUOTE_CACHE_TTL_MS = 6_000;
 const quoteMemoryCache = new Map<string, { cachedAt: number; quote: RealTimeQuoteInfo }>();
 
+export function getSignalPipUnit(symbol: string): 'pips' | 'pts' {
+  const s = symbol.trim().toUpperCase();
+  if (s.includes('BTC') || s.includes('NAS100') || s.includes('US30') || s.includes('SPX')) {
+    return 'pts';
+  }
+  return 'pips';
+}
+
 export function getDefaultInstrumentSpec(symbol: string): InstrumentSpecInfo {
   const s = symbol.toUpperCase();
   if (s.includes('XAU')) {
-    return { symbol: s, decimals: 2, pipSize: 0.01, contractSize: 100 };
+    const cfgXauPip = Number(process.env.SIGNAL_XAU_PIP_SIZE);
+    const xauPip = Number.isFinite(cfgXauPip) && cfgXauPip > 0 ? cfgXauPip : 0.01;
+    return { symbol: s, decimals: 2, pipSize: xauPip, contractSize: 100 };
   }
   if (s.includes('XAG')) {
     return { symbol: s, decimals: 3, pipSize: 0.001, contractSize: 5000 };
@@ -274,18 +284,47 @@ export async function getRealTimeQuotesForSymbols(
   return result;
 }
 
+export type SignalMilestoneKey =
+  | 'TP1_HIT'
+  | 'TP2_HIT'
+  | 'TP3_HIT'
+  | 'BE_ACTIVE'
+  | 'SL_HIT'
+  | 'BE_CLOSED'
+  | 'EXPIRED';
+
+export interface SignalMilestoneEvent {
+  id: number;
+  signalId: number;
+  milestoneKey: SignalMilestoneKey;
+  instrument: string;
+  direction: string;
+  timeframe: string;
+  entryPrice: string | null;
+  levelPrice: string | null;
+  beLevel: string | null;
+  pips: number | null;
+  pipUnit: 'pips' | 'pts';
+  pnlPct: number | null;
+  minMembershipTier?: string;
+  vipOnly?: boolean;
+  createdAt: string;
+}
+
 export interface ComputedSignalLiveMetrics {
   entryPriceUsed: number | null;
   currentPrice: string | null;
   currentPriceSource: string | null;
   currentPriceAt: string | null;
+  pipUnit: 'pips' | 'pts';
   runningPips: number | null;
-  runningUsd: number | null;
   runningPnlPct: number | null;
   realizedPips: number | null;
-  realizedUsd: number | null;
   realizedPnlPct: number | null;
   realizedTargetLabel: 'TP1' | 'TP2' | 'TP3' | 'SL' | 'BE' | 'EXPIRED' | 'CLOSED' | null;
+  tp1Hit: boolean;
+  tp2Hit: boolean;
+  tp3Hit: boolean;
   beActive: boolean;
   bePrice: number | null;
   beTriggerPrice: number | null;
@@ -455,56 +494,60 @@ export function computeSignalLiveMetrics(
   riskContext?: UserRiskContext | null
 ): ComputedSignalLiveMetrics {
   const defSpec = getDefaultInstrumentSpec(sig.instrument);
-  const decimals = specRow?.decimals ?? defSpec.decimals;
-  const pipSize = specRow?.pipSize ? Number(specRow.pipSize) : defSpec.pipSize;
-  const contractSize = specRow?.contractSize ? Number(specRow.contractSize) : defSpec.contractSize;
+  const decimals =
+    specRow?.decimals !== undefined && Number.isInteger(specRow.decimals) && specRow.decimals >= 0
+      ? specRow.decimals
+      : defSpec.decimals;
+  const specPip = specRow?.pipSize ? Number(specRow.pipSize) : NaN;
+  const pipSize = Number.isFinite(specPip) && specPip > 0 ? specPip : defSpec.pipSize;
+  const specContract = specRow?.contractSize ? Number(specRow.contractSize) : NaN;
+  const contractSize = Number.isFinite(specContract) && specContract > 0 ? specContract : defSpec.contractSize;
+  const pipUnit = getSignalPipUnit(sig.instrument);
 
   const entryParts = (sig.entryRange || '').split('-').map((x) => Number(x.trim()));
   const entryMin = Number(sig.entryMin ?? entryParts[0]);
   const entryMax = Number(sig.entryMax ?? entryParts[1] ?? entryMin);
   const entryPriceUsed =
-    Number.isFinite(entryMin) && Number.isFinite(entryMax)
+    Number.isFinite(entryMin) && entryMin > 0 && Number.isFinite(entryMax) && entryMax > 0
       ? (entryMin + entryMax) / 2
-      : Number.isFinite(entryMin)
+      : Number.isFinite(entryMin) && entryMin > 0
       ? entryMin
       : null;
 
-  const calcPipsAndUsd = (targetPrice: number): { pips: number; usd: number; pnlPct: number } | null => {
-    if (entryPriceUsed === null || !Number.isFinite(targetPrice) || pipSize <= 0) return null;
+  const calcPipsAndPct = (targetPrice: number): { pips: number; pnlPct: number } | null => {
+    if (
+      entryPriceUsed === null ||
+      !Number.isFinite(entryPriceUsed) ||
+      entryPriceUsed <= 0 ||
+      !Number.isFinite(targetPrice) ||
+      targetPrice <= 0 ||
+      !Number.isFinite(pipSize) ||
+      pipSize <= 0
+    ) {
+      return null;
+    }
     const signedDiff =
       sig.direction === 'BUY' ? targetPrice - entryPriceUsed : entryPriceUsed - targetPrice;
     const pips = Number((signedDiff / pipSize).toFixed(1));
-    const rawUsd = signedDiff * contractSize;
-    const usd =
-      sig.instrument.toUpperCase().startsWith('USD/') && targetPrice > 0
-        ? rawUsd / targetPrice
-        : rawUsd;
-    const pnlPct = entryPriceUsed > 0 ? Number(((signedDiff / entryPriceUsed) * 100).toFixed(2)) : 0;
-    return {
-      pips,
-      usd: Number(usd.toFixed(2)),
-      pnlPct,
-    };
+    const pnlPct = Number(((signedDiff / entryPriceUsed) * 100).toFixed(2));
+    return { pips, pnlPct };
   };
 
   const isLiveRunning =
     !sig.closedAt && ['active', 'be_active', 'tp1_reached', 'tp2_reached'].includes(sig.status);
 
   let runningPips: number | null = null;
-  let runningUsd: number | null = null;
   let runningPnlPct: number | null = null;
   if (isLiveRunning && quote && Number.isFinite(quote.price) && quote.price > 0) {
-    const res = calcPipsAndUsd(quote.price);
+    const res = calcPipsAndPct(quote.price);
     if (res) {
       runningPips = res.pips;
-      runningUsd = res.usd;
       runningPnlPct = res.pnlPct;
     }
   }
 
   let realizedTargetLabel: ComputedSignalLiveMetrics['realizedTargetLabel'] = null;
   let realizedPips: number | null = null;
-  let realizedUsd: number | null = null;
   let realizedPnlPct: number | null = null;
 
   const tp1Num = Number(sig.tp1Num ?? sig.tp1);
@@ -518,6 +561,20 @@ export function computeSignalLiveMetrics(
     Boolean(ind.beActive) ||
     ['be_active', 'tp1_reached', 'tp2_reached', 'break_even'].includes(sig.status) ||
     mfeVal >= 0.5;
+  const tp3Hit = sig.status === 'tp3_reached' || Boolean(ind.tp3Hit);
+  const tp2Hit =
+    tp3Hit ||
+    sig.status === 'tp2_reached' ||
+    Boolean(ind.tp2Hit) ||
+    (sig.status === 'closed' && Boolean(sig.evaluationNotes?.includes('TP2')));
+  const tp1Hit =
+    tp2Hit ||
+    sig.status === 'tp1_reached' ||
+    Boolean(ind.tp1Hit) ||
+    (sig.status === 'closed' &&
+      (Boolean(sig.evaluationNotes?.includes('TP1')) ||
+        (sig.realizedR !== null && Number(sig.realizedR) > 0)));
+
   const bePrice =
     beActive && entryPriceUsed !== null ? Number(entryPriceUsed.toFixed(decimals)) : null;
   let beTriggerPrice: number | null = null;
@@ -554,12 +611,14 @@ export function computeSignalLiveMetrics(
   } else if (sig.status === 'break_even' && entryPriceUsed !== null) {
     realizedTargetLabel = 'BE';
     hitPrice = entryPriceUsed;
-  } else if (sig.status === 'expired') {
+  } else if (sig.status === 'expired' && entryPriceUsed !== null) {
     realizedTargetLabel = 'EXPIRED';
-    if (sig.realizedR !== null && entryPriceUsed !== null && Number.isFinite(slNum)) {
+    if (sig.realizedR !== null && Number.isFinite(slNum)) {
       const risk = Math.abs(entryPriceUsed - slNum);
       const rVal = Number(sig.realizedR);
       hitPrice = sig.direction === 'BUY' ? entryPriceUsed + rVal * risk : entryPriceUsed - rVal * risk;
+    } else {
+      hitPrice = entryPriceUsed;
     }
   } else if (sig.status === 'closed') {
     const rVal = sig.realizedR !== null ? Number(sig.realizedR) : null;
@@ -581,10 +640,9 @@ export function computeSignalLiveMetrics(
   }
 
   if (hitPrice !== null) {
-    const realized = calcPipsAndUsd(hitPrice);
+    const realized = calcPipsAndPct(hitPrice);
     if (realized) {
       realizedPips = realized.pips;
-      realizedUsd = realized.usd;
       realizedPnlPct = realized.pnlPct;
     }
   }
@@ -609,16 +667,19 @@ export function computeSignalLiveMetrics(
 
   return {
     entryPriceUsed: entryPriceUsed !== null ? Number(entryPriceUsed.toFixed(decimals)) : null,
-    currentPrice: quote && Number.isFinite(quote.price) ? quote.price.toFixed(decimals) : null,
+    currentPrice:
+      quote && Number.isFinite(quote.price) && quote.price > 0 ? quote.price.toFixed(decimals) : null,
     currentPriceSource: quote?.source ?? null,
     currentPriceAt: quote?.fetchedAt ?? null,
+    pipUnit,
     runningPips,
-    runningUsd,
     runningPnlPct,
     realizedPips,
-    realizedUsd,
     realizedPnlPct,
     realizedTargetLabel,
+    tp1Hit,
+    tp2Hit,
+    tp3Hit,
     beActive,
     bePrice,
     beTriggerPrice,
@@ -653,17 +714,75 @@ export async function evaluateSignalLifecycleTick(options?: {
     .where(inArray(tradingSignals.status, ['pending_entry', 'active', 'be_active', 'tp1_reached', 'tp2_reached']));
 
   const symbols = Array.from(new Set(openSignals.map((s) => s.instrument)));
-  const liveQuotes =
-    options?.liveQuotes ??
-    (symbols.length > 0 ? await getRealTimeQuotesForSymbols(symbols) : new Map<string, RealTimeQuoteInfo>());
+  const [liveQuotes, instSpecs] = await Promise.all([
+    options?.liveQuotes
+      ? Promise.resolve(options.liveQuotes)
+      : symbols.length > 0
+      ? getRealTimeQuotesForSymbols(symbols)
+      : Promise.resolve(new Map<string, RealTimeQuoteInfo>()),
+    symbols.length > 0
+      ? db
+          .select({
+            symbol: marketInstruments.symbol,
+            decimals: marketInstruments.decimals,
+            pipSize: marketInstruments.pipSize,
+          })
+          .from(marketInstruments)
+          .where(inArray(marketInstruments.symbol, symbols))
+      : Promise.resolve([]),
+  ]);
+
+  const specMap = new Map(instSpecs.map((i) => [i.symbol.toUpperCase(), i]));
 
   let evaluated = 0;
   let updated = 0;
   const now = new Date();
+  const ALLOWED_TFS = new Set(['M5', 'M15', 'M30', 'H1']);
 
   for (const sig of openSignals) {
     if (sig.closedAt) continue;
     evaluated++;
+
+    const upperSym = sig.instrument.toUpperCase();
+    const defSpec = getDefaultInstrumentSpec(sig.instrument);
+    const dbSpec = specMap.get(upperSym);
+    const decimals =
+      dbSpec?.decimals !== undefined && Number.isInteger(dbSpec.decimals) && dbSpec.decimals >= 0
+        ? dbSpec.decimals
+        : defSpec.decimals;
+    const specPip = dbSpec?.pipSize ? Number(dbSpec.pipSize) : NaN;
+    const pipSize = Number.isFinite(specPip) && specPip > 0 ? specPip : defSpec.pipSize;
+    const pipUnit = getSignalPipUnit(sig.instrument);
+
+    const existingInd = ((sig.indicatorsJson || {}) as Record<string, unknown>);
+    const existingNotified = Array.isArray(existingInd.notifiedMilestones)
+      ? existingInd.notifiedMilestones.map(String)
+      : [];
+    const notifiedSet = new Set<string>(existingNotified);
+
+    // Enforce M5-H1 timeframes strictly: auto-close any legacy open H4/D1 signals without deleting history
+    const tfUpper = (sig.timeframe || '').trim().toUpperCase();
+    if (!ALLOWED_TFS.has(tfUpper)) {
+      await db
+        .update(tradingSignals)
+        .set({
+          status: 'cancelled',
+          realizedR: '0.0000',
+          closedAt: now,
+          evaluationNotes: `Auto-closed: timeframe ${tfUpper || 'UNKNOWN'} di atas H1 tidak diizinkan untuk signal aktif.`,
+          updatedAt: now,
+        })
+        .where(eq(tradingSignals.id, sig.id));
+      await db.insert(signalHistory).values({
+        signalId: sig.id,
+        previousStatus: sig.status,
+        newStatus: 'cancelled',
+        changeNote: `Timeframe ${tfUpper || 'UNKNOWN'} outside allowed M5-H1 range.`,
+      });
+      updated++;
+      continue;
+    }
+
     const entryMin = Number(sig.entryMin || sig.entryRange.split('-')[0]);
     const entryMax = Number(sig.entryMax || sig.entryRange.split('-')[1] || entryMin);
     const entryMid = (entryMin + entryMax) / 2;
@@ -672,11 +791,27 @@ export async function evaluateSignalLifecycleTick(options?: {
     const tp2 = sig.tp2Num || sig.tp2 ? Number(sig.tp2Num || sig.tp2) : null;
     const tp3 = sig.tp3Num || sig.tp3 ? Number(sig.tp3Num || sig.tp3) : null;
 
-    if (!Number.isFinite(entryMid) || !Number.isFinite(sl) || !Number.isFinite(tp1)) {
+    if (!Number.isFinite(entryMid) || entryMid <= 0 || !Number.isFinite(sl) || !Number.isFinite(tp1)) {
       continue;
     }
 
-    const existingInd = ((sig.indicatorsJson || {}) as Record<string, unknown>);
+    const calcOutcomePipsPct = (targetPrice: number | null): { pips: number; pnlPct: number } | null => {
+      if (
+        targetPrice === null ||
+        !Number.isFinite(targetPrice) ||
+        targetPrice <= 0 ||
+        !Number.isFinite(pipSize) ||
+        pipSize <= 0
+      ) {
+        return null;
+      }
+      const signedDiff = sig.direction === 'BUY' ? targetPrice - entryMid : entryMid - targetPrice;
+      return {
+        pips: Number((signedDiff / pipSize).toFixed(1)),
+        pnlPct: Number(((signedDiff / entryMid) * 100).toFixed(2)),
+      };
+    };
+
     const maxDurationMs = getSignalMaxDurationMinutes(sig.instrument) * 60 * 1000;
     const publishedAtMs = new Date(sig.publishedAt).getTime();
     let entryTriggeredAt: string | null =
@@ -688,6 +823,8 @@ export async function evaluateSignalLifecycleTick(options?: {
       : hardMaxExpiryMs;
 
     if (effectiveExpiresMs <= now.getTime() && sig.status === 'pending_entry') {
+      const emitExpired = !notifiedSet.has('EXPIRED');
+      if (emitExpired) notifiedSet.add('EXPIRED');
       await db
         .update(tradingSignals)
         .set({
@@ -696,6 +833,10 @@ export async function evaluateSignalLifecycleTick(options?: {
           durationMinutes: Math.max(1, Math.round((now.getTime() - publishedAtMs) / 60000)),
           closedAt: now,
           evaluationNotes: 'Signal expired before entry trigger.',
+          indicatorsJson: {
+            ...existingInd,
+            notifiedMilestones: Array.from(notifiedSet),
+          },
           updatedAt: now,
         })
         .where(eq(tradingSignals.id, sig.id));
@@ -704,6 +845,21 @@ export async function evaluateSignalLifecycleTick(options?: {
         previousStatus: sig.status,
         newStatus: 'expired',
         changeNote: 'Signal expired prior to execution window.',
+        snapshotJson: emitExpired
+          ? {
+              milestoneKey: 'EXPIRED',
+              instrument: sig.instrument,
+              direction: sig.direction,
+              timeframe: sig.timeframe,
+              entryPrice: entryMid.toFixed(decimals),
+              levelPrice: entryMid.toFixed(decimals),
+              beLevel: null,
+              pips: 0,
+              pipUnit,
+              pnlPct: 0,
+              realizedR: 0,
+            }
+          : { realizedR: 0 },
       });
       updated++;
       continue;
@@ -715,7 +871,7 @@ export async function evaluateSignalLifecycleTick(options?: {
       M30: 30 * 60 * 1000,
       H1: 60 * 60 * 1000,
     };
-    const tfBarMs = tfLookupMs[(sig.timeframe || 'H1').toUpperCase()] ?? 60 * 60 * 1000;
+    const tfBarMs = tfLookupMs[tfUpper] ?? 60 * 60 * 1000;
     const sinceBase = sig.candleTime ? sig.candleTime.getTime() : publishedAtMs;
     const fetchSince = new Date(sinceBase - tfBarMs);
     const rawCandles = await db
@@ -746,12 +902,44 @@ export async function evaluateSignalLifecycleTick(options?: {
       ['be_active', 'tp1_reached', 'tp2_reached'].includes(sig.status);
     let beActivatedAt: string | null =
       typeof existingInd.beActivatedAt === 'string' ? existingInd.beActivatedAt : null;
+    let tp1Hit = Boolean(existingInd.tp1Hit) || ['tp1_reached', 'tp2_reached', 'tp3_reached'].includes(sig.status);
+    let tp2Hit = Boolean(existingInd.tp2Hit) || ['tp2_reached', 'tp3_reached'].includes(sig.status);
+    let tp3Hit = Boolean(existingInd.tp3Hit) || sig.status === 'tp3_reached';
 
     let maxFavorable = Number(sig.mfeR || 0);
     let maxAdverse = Number(sig.maeR || 0);
     let nextStatus = sig.status;
     let realizedR: number | null = sig.realizedR ? Number(sig.realizedR) : null;
     let evalNote: string | null = null;
+
+    const pendingMilestones: Array<{
+      milestoneKey: SignalMilestoneKey;
+      previousStatus: string;
+      newStatus: string;
+      note: string;
+      levelPrice: number | null;
+      beLevel: number | null;
+    }> = [];
+
+    const queueMilestone = (
+      milestoneKey: SignalMilestoneKey,
+      previousStatus: string,
+      newStatus: string,
+      note: string,
+      levelPrice: number | null,
+      beLevel: number | null
+    ) => {
+      if (notifiedSet.has(milestoneKey)) return;
+      notifiedSet.add(milestoneKey);
+      pendingMilestones.push({
+        milestoneKey,
+        previousStatus,
+        newStatus,
+        note,
+        levelPrice,
+        beLevel,
+      });
+    };
 
     for (const c of candles) {
       const openMs = new Date(c.openTime).getTime();
@@ -790,9 +978,11 @@ export async function evaluateSignalLifecycleTick(options?: {
         }
 
         if (nextStatus === 'be_active' && hitEntryBe) {
+          const prev = nextStatus;
           realizedR = 0;
           nextStatus = 'break_even';
           evalNote = `Break Even (+0.5R) protected entry — closed as BREAK EVEN (0R) at ${candleIso}. Monitoring only (not broker API execution).`;
+          queueMilestone('BE_CLOSED', prev, nextStatus, evalNote, entryMid, entryMid);
           break;
         }
 
@@ -811,6 +1001,7 @@ export async function evaluateSignalLifecycleTick(options?: {
         }
 
         if (hitSl) {
+          const prev = nextStatus;
           if (nextStatus === 'tp2_reached' && tp2 !== null) {
             realizedR = Number(((tp2 - entryMid) / risk).toFixed(2));
             nextStatus = 'closed';
@@ -823,38 +1014,69 @@ export async function evaluateSignalLifecycleTick(options?: {
             realizedR = 0;
             nextStatus = 'break_even';
             evalNote = `Break Even protected entry (0R) at ${candleIso}`;
+            queueMilestone('BE_CLOSED', prev, nextStatus, evalNote, entryMid, entryMid);
           } else {
             nextStatus = 'sl_reached';
             realizedR = -1.0;
             evalNote = `Stop Loss reached at candle ${candleIso}`;
+            queueMilestone('SL_HIT', prev, nextStatus, evalNote, sl, null);
           }
           break;
         }
 
-        if (hitTp3 && tp3 !== null) {
-          beActive = true;
-          if (!beActivatedAt) beActivatedAt = candleIso;
+        if (hitTp3 && tp3 !== null && !tp3Hit) {
+          const prev = nextStatus;
+          if (!beActive) {
+            beActive = true;
+            if (!beActivatedAt) beActivatedAt = candleIso;
+          }
+          if (!tp1Hit) {
+            tp1Hit = true;
+            queueMilestone('TP1_HIT', prev, 'tp1_reached', `TP1 reached at candle ${candleIso}`, tp1, entryMid);
+          }
+          if (!tp2Hit && tp2 !== null) {
+            tp2Hit = true;
+            queueMilestone('TP2_HIT', prev, 'tp2_reached', `TP2 reached at candle ${candleIso}`, tp2, entryMid);
+          }
+          tp3Hit = true;
           nextStatus = 'tp3_reached';
           realizedR = Number(((tp3 - entryMid) / risk).toFixed(2));
           evalNote = `TP3 reached at candle ${candleIso}`;
+          queueMilestone('TP3_HIT', prev, nextStatus, evalNote, tp3, entryMid);
           break;
-        } else if (hitTp2 && tp2 !== null && nextStatus !== 'tp2_reached') {
-          beActive = true;
-          if (!beActivatedAt) beActivatedAt = candleIso;
+        } else if (hitTp2 && tp2 !== null && !tp2Hit && nextStatus !== 'tp2_reached') {
+          const prev = nextStatus;
+          if (!beActive) {
+            beActive = true;
+            if (!beActivatedAt) beActivatedAt = candleIso;
+          }
+          if (!tp1Hit) {
+            tp1Hit = true;
+            queueMilestone('TP1_HIT', prev, 'tp1_reached', `TP1 reached at candle ${candleIso}`, tp1, entryMid);
+          }
+          tp2Hit = true;
           nextStatus = 'tp2_reached';
           realizedR = Number(((tp2 - entryMid) / risk).toFixed(2));
           evalNote = `TP2 reached at candle ${candleIso}`;
-        } else if (hitTp1 && (nextStatus === 'active' || nextStatus === 'be_active')) {
-          beActive = true;
-          if (!beActivatedAt) beActivatedAt = candleIso;
+          queueMilestone('TP2_HIT', prev, nextStatus, evalNote, tp2, entryMid);
+        } else if (hitTp1 && !tp1Hit && (nextStatus === 'active' || nextStatus === 'be_active')) {
+          const prev = nextStatus;
+          if (!beActive) {
+            beActive = true;
+            if (!beActivatedAt) beActivatedAt = candleIso;
+          }
+          tp1Hit = true;
           nextStatus = 'tp1_reached';
           realizedR = Number(((tp1 - entryMid) / risk).toFixed(2));
           evalNote = `TP1 reached at candle ${candleIso}`;
+          queueMilestone('TP1_HIT', prev, nextStatus, evalNote, tp1, entryMid);
         } else if (fav >= 0.5 && !beActive && nextStatus === 'active') {
+          const prev = nextStatus;
           beActive = true;
           beActivatedAt = candleIso;
           nextStatus = 'be_active';
-          evalNote = `Break Even active at +0.5R; tracked SL shifted to entry (${entryMid.toFixed(2)}).`;
+          evalNote = `Break Even active at +0.5R; tracked SL shifted to entry (${entryMid.toFixed(decimals)}).`;
+          queueMilestone('BE_ACTIVE', prev, nextStatus, evalNote, entryMid, entryMid);
         }
       } else {
         const fav = (entryMid - low) / risk;
@@ -875,9 +1097,11 @@ export async function evaluateSignalLifecycleTick(options?: {
         }
 
         if (nextStatus === 'be_active' && hitEntryBe) {
+          const prev = nextStatus;
           realizedR = 0;
           nextStatus = 'break_even';
           evalNote = `Break Even (+0.5R) protected entry — closed as BREAK EVEN (0R) at ${candleIso}. Monitoring only (not broker API execution).`;
+          queueMilestone('BE_CLOSED', prev, nextStatus, evalNote, entryMid, entryMid);
           break;
         }
 
@@ -896,6 +1120,7 @@ export async function evaluateSignalLifecycleTick(options?: {
         }
 
         if (hitSl) {
+          const prev = nextStatus;
           if (nextStatus === 'tp2_reached' && tp2 !== null) {
             realizedR = Number(((entryMid - tp2) / risk).toFixed(2));
             nextStatus = 'closed';
@@ -908,44 +1133,75 @@ export async function evaluateSignalLifecycleTick(options?: {
             realizedR = 0;
             nextStatus = 'break_even';
             evalNote = `Break Even protected entry (0R) at ${candleIso}`;
+            queueMilestone('BE_CLOSED', prev, nextStatus, evalNote, entryMid, entryMid);
           } else {
             nextStatus = 'sl_reached';
             realizedR = -1.0;
             evalNote = `Stop Loss reached at candle ${candleIso}`;
+            queueMilestone('SL_HIT', prev, nextStatus, evalNote, sl, null);
           }
           break;
         }
 
-        if (hitTp3 && tp3 !== null) {
-          beActive = true;
-          if (!beActivatedAt) beActivatedAt = candleIso;
+        if (hitTp3 && tp3 !== null && !tp3Hit) {
+          const prev = nextStatus;
+          if (!beActive) {
+            beActive = true;
+            if (!beActivatedAt) beActivatedAt = candleIso;
+          }
+          if (!tp1Hit) {
+            tp1Hit = true;
+            queueMilestone('TP1_HIT', prev, 'tp1_reached', `TP1 reached at candle ${candleIso}`, tp1, entryMid);
+          }
+          if (!tp2Hit && tp2 !== null) {
+            tp2Hit = true;
+            queueMilestone('TP2_HIT', prev, 'tp2_reached', `TP2 reached at candle ${candleIso}`, tp2, entryMid);
+          }
+          tp3Hit = true;
           nextStatus = 'tp3_reached';
           realizedR = Number(((entryMid - tp3) / risk).toFixed(2));
           evalNote = `TP3 reached at candle ${candleIso}`;
+          queueMilestone('TP3_HIT', prev, nextStatus, evalNote, tp3, entryMid);
           break;
-        } else if (hitTp2 && tp2 !== null && nextStatus !== 'tp2_reached') {
-          beActive = true;
-          if (!beActivatedAt) beActivatedAt = candleIso;
+        } else if (hitTp2 && tp2 !== null && !tp2Hit && nextStatus !== 'tp2_reached') {
+          const prev = nextStatus;
+          if (!beActive) {
+            beActive = true;
+            if (!beActivatedAt) beActivatedAt = candleIso;
+          }
+          if (!tp1Hit) {
+            tp1Hit = true;
+            queueMilestone('TP1_HIT', prev, 'tp1_reached', `TP1 reached at candle ${candleIso}`, tp1, entryMid);
+          }
+          tp2Hit = true;
           nextStatus = 'tp2_reached';
           realizedR = Number(((entryMid - tp2) / risk).toFixed(2));
           evalNote = `TP2 reached at candle ${candleIso}`;
-        } else if (hitTp1 && (nextStatus === 'active' || nextStatus === 'be_active')) {
-          beActive = true;
-          if (!beActivatedAt) beActivatedAt = candleIso;
+          queueMilestone('TP2_HIT', prev, nextStatus, evalNote, tp2, entryMid);
+        } else if (hitTp1 && !tp1Hit && (nextStatus === 'active' || nextStatus === 'be_active')) {
+          const prev = nextStatus;
+          if (!beActive) {
+            beActive = true;
+            if (!beActivatedAt) beActivatedAt = candleIso;
+          }
+          tp1Hit = true;
           nextStatus = 'tp1_reached';
           realizedR = Number(((entryMid - tp1) / risk).toFixed(2));
           evalNote = `TP1 reached at candle ${candleIso}`;
+          queueMilestone('TP1_HIT', prev, nextStatus, evalNote, tp1, entryMid);
         } else if (fav >= 0.5 && !beActive && nextStatus === 'active') {
+          const prev = nextStatus;
           beActive = true;
           beActivatedAt = candleIso;
           nextStatus = 'be_active';
-          evalNote = `Break Even active at +0.5R; tracked SL shifted to entry (${entryMid.toFixed(2)}).`;
+          evalNote = `Break Even active at +0.5R; tracked SL shifted to entry (${entryMid.toFixed(decimals)}).`;
+          queueMilestone('BE_ACTIVE', prev, nextStatus, evalNote, entryMid, entryMid);
         }
       }
     }
 
     // Evaluate real-time spot price when fresh live quote is available and signal is still open
-    const quote = liveQuotes.get(sig.instrument.toUpperCase());
+    const quote = liveQuotes.get(upperSym);
     const quoteIsLiveEligible =
       quote &&
       Number.isFinite(quote.price) &&
@@ -980,9 +1236,11 @@ export async function evaluateSignalLifecycleTick(options?: {
           if (adv > maxAdverse) maxAdverse = adv;
 
           if (nextStatus === 'be_active' && spot <= entryMid) {
+            const prev = nextStatus;
             realizedR = 0;
             nextStatus = 'break_even';
             evalNote = `Live spot (${spot}) returned to entry while BE active — BE CLOSED (0R).`;
+            queueMilestone('BE_CLOSED', prev, nextStatus, evalNote, entryMid, entryMid);
           } else if (beActive && spot <= entryMid && nextStatus === 'tp1_reached') {
             realizedR = 0.5;
             nextStatus = 'closed';
@@ -992,6 +1250,7 @@ export async function evaluateSignalLifecycleTick(options?: {
             nextStatus = 'closed';
             evalNote = `TP2 banked before BE exit on live spot (${spot})`;
           } else if (spot <= sl) {
+            const prev = nextStatus;
             if (nextStatus === 'tp2_reached' && tp2 !== null) {
               realizedR = Number(((tp2 - entryMid) / risk).toFixed(2));
               nextStatus = 'closed';
@@ -1004,34 +1263,65 @@ export async function evaluateSignalLifecycleTick(options?: {
               realizedR = 0;
               nextStatus = 'break_even';
               evalNote = `Break Even protected entry on live spot (${spot}) — 0R`;
+              queueMilestone('BE_CLOSED', prev, nextStatus, evalNote, entryMid, entryMid);
             } else {
               nextStatus = 'sl_reached';
               realizedR = -1.0;
               evalNote = `Stop Loss hit on live spot (${spot}) from ${quote.source}`;
+              queueMilestone('SL_HIT', prev, nextStatus, evalNote, sl, null);
             }
-          } else if (tp3 !== null && spot >= tp3) {
-            beActive = true;
-            if (!beActivatedAt) beActivatedAt = nowIso;
+          } else if (tp3 !== null && spot >= tp3 && !tp3Hit) {
+            const prev = nextStatus;
+            if (!beActive) {
+              beActive = true;
+              if (!beActivatedAt) beActivatedAt = nowIso;
+            }
+            if (!tp1Hit) {
+              tp1Hit = true;
+              queueMilestone('TP1_HIT', prev, 'tp1_reached', `TP1 hit on live spot (${spot}) from ${quote.source}`, tp1, entryMid);
+            }
+            if (!tp2Hit && tp2 !== null) {
+              tp2Hit = true;
+              queueMilestone('TP2_HIT', prev, 'tp2_reached', `TP2 hit on live spot (${spot}) from ${quote.source}`, tp2, entryMid);
+            }
+            tp3Hit = true;
             nextStatus = 'tp3_reached';
             realizedR = Number(((tp3 - entryMid) / risk).toFixed(2));
             evalNote = `TP3 hit on live spot (${spot}) from ${quote.source}`;
-          } else if (tp2 !== null && spot >= tp2 && nextStatus !== 'tp2_reached') {
-            beActive = true;
-            if (!beActivatedAt) beActivatedAt = nowIso;
+            queueMilestone('TP3_HIT', prev, nextStatus, evalNote, tp3, entryMid);
+          } else if (tp2 !== null && spot >= tp2 && !tp2Hit && nextStatus !== 'tp2_reached') {
+            const prev = nextStatus;
+            if (!beActive) {
+              beActive = true;
+              if (!beActivatedAt) beActivatedAt = nowIso;
+            }
+            if (!tp1Hit) {
+              tp1Hit = true;
+              queueMilestone('TP1_HIT', prev, 'tp1_reached', `TP1 hit on live spot (${spot}) from ${quote.source}`, tp1, entryMid);
+            }
+            tp2Hit = true;
             nextStatus = 'tp2_reached';
             realizedR = Number(((tp2 - entryMid) / risk).toFixed(2));
             evalNote = `TP2 hit on live spot (${spot}) from ${quote.source}`;
-          } else if (spot >= tp1 && (nextStatus === 'active' || nextStatus === 'be_active')) {
-            beActive = true;
-            if (!beActivatedAt) beActivatedAt = nowIso;
+            queueMilestone('TP2_HIT', prev, nextStatus, evalNote, tp2, entryMid);
+          } else if (spot >= tp1 && !tp1Hit && (nextStatus === 'active' || nextStatus === 'be_active')) {
+            const prev = nextStatus;
+            if (!beActive) {
+              beActive = true;
+              if (!beActivatedAt) beActivatedAt = nowIso;
+            }
+            tp1Hit = true;
             nextStatus = 'tp1_reached';
             realizedR = Number(((tp1 - entryMid) / risk).toFixed(2));
             evalNote = `TP1 hit on live spot (${spot}) from ${quote.source}`;
+            queueMilestone('TP1_HIT', prev, nextStatus, evalNote, tp1, entryMid);
           } else if (fav >= 0.5 && !beActive && nextStatus === 'active') {
+            const prev = nextStatus;
             beActive = true;
             beActivatedAt = nowIso;
             nextStatus = 'be_active';
             evalNote = `Break Even activated on live spot (${spot}) at +0.5R; monitored SL moved to entry.`;
+            queueMilestone('BE_ACTIVE', prev, nextStatus, evalNote, entryMid, entryMid);
           }
         } else {
           const fav = (entryMid - spot) / risk;
@@ -1040,9 +1330,11 @@ export async function evaluateSignalLifecycleTick(options?: {
           if (adv > maxAdverse) maxAdverse = adv;
 
           if (nextStatus === 'be_active' && spot >= entryMid) {
+            const prev = nextStatus;
             realizedR = 0;
             nextStatus = 'break_even';
             evalNote = `Live spot (${spot}) returned to entry while BE active — BE CLOSED (0R).`;
+            queueMilestone('BE_CLOSED', prev, nextStatus, evalNote, entryMid, entryMid);
           } else if (beActive && spot >= entryMid && nextStatus === 'tp1_reached') {
             realizedR = 0.5;
             nextStatus = 'closed';
@@ -1052,6 +1344,7 @@ export async function evaluateSignalLifecycleTick(options?: {
             nextStatus = 'closed';
             evalNote = `TP2 banked before BE exit on live spot (${spot})`;
           } else if (spot >= sl) {
+            const prev = nextStatus;
             if (nextStatus === 'tp2_reached' && tp2 !== null) {
               realizedR = Number(((entryMid - tp2) / risk).toFixed(2));
               nextStatus = 'closed';
@@ -1064,34 +1357,65 @@ export async function evaluateSignalLifecycleTick(options?: {
               realizedR = 0;
               nextStatus = 'break_even';
               evalNote = `Break Even protected entry on live spot (${spot}) — 0R`;
+              queueMilestone('BE_CLOSED', prev, nextStatus, evalNote, entryMid, entryMid);
             } else {
               nextStatus = 'sl_reached';
               realizedR = -1.0;
               evalNote = `Stop Loss hit on live spot (${spot}) from ${quote.source}`;
+              queueMilestone('SL_HIT', prev, nextStatus, evalNote, sl, null);
             }
-          } else if (tp3 !== null && spot <= tp3) {
-            beActive = true;
-            if (!beActivatedAt) beActivatedAt = nowIso;
+          } else if (tp3 !== null && spot <= tp3 && !tp3Hit) {
+            const prev = nextStatus;
+            if (!beActive) {
+              beActive = true;
+              if (!beActivatedAt) beActivatedAt = nowIso;
+            }
+            if (!tp1Hit) {
+              tp1Hit = true;
+              queueMilestone('TP1_HIT', prev, 'tp1_reached', `TP1 hit on live spot (${spot}) from ${quote.source}`, tp1, entryMid);
+            }
+            if (!tp2Hit && tp2 !== null) {
+              tp2Hit = true;
+              queueMilestone('TP2_HIT', prev, 'tp2_reached', `TP2 hit on live spot (${spot}) from ${quote.source}`, tp2, entryMid);
+            }
+            tp3Hit = true;
             nextStatus = 'tp3_reached';
             realizedR = Number(((entryMid - tp3) / risk).toFixed(2));
             evalNote = `TP3 hit on live spot (${spot}) from ${quote.source}`;
-          } else if (tp2 !== null && spot <= tp2 && nextStatus !== 'tp2_reached') {
-            beActive = true;
-            if (!beActivatedAt) beActivatedAt = nowIso;
+            queueMilestone('TP3_HIT', prev, nextStatus, evalNote, tp3, entryMid);
+          } else if (tp2 !== null && spot <= tp2 && !tp2Hit && nextStatus !== 'tp2_reached') {
+            const prev = nextStatus;
+            if (!beActive) {
+              beActive = true;
+              if (!beActivatedAt) beActivatedAt = nowIso;
+            }
+            if (!tp1Hit) {
+              tp1Hit = true;
+              queueMilestone('TP1_HIT', prev, 'tp1_reached', `TP1 hit on live spot (${spot}) from ${quote.source}`, tp1, entryMid);
+            }
+            tp2Hit = true;
             nextStatus = 'tp2_reached';
             realizedR = Number(((entryMid - tp2) / risk).toFixed(2));
             evalNote = `TP2 hit on live spot (${spot}) from ${quote.source}`;
-          } else if (spot <= tp1 && (nextStatus === 'active' || nextStatus === 'be_active')) {
-            beActive = true;
-            if (!beActivatedAt) beActivatedAt = nowIso;
+            queueMilestone('TP2_HIT', prev, nextStatus, evalNote, tp2, entryMid);
+          } else if (spot <= tp1 && !tp1Hit && (nextStatus === 'active' || nextStatus === 'be_active')) {
+            const prev = nextStatus;
+            if (!beActive) {
+              beActive = true;
+              if (!beActivatedAt) beActivatedAt = nowIso;
+            }
+            tp1Hit = true;
             nextStatus = 'tp1_reached';
             realizedR = Number(((entryMid - tp1) / risk).toFixed(2));
             evalNote = `TP1 hit on live spot (${spot}) from ${quote.source}`;
+            queueMilestone('TP1_HIT', prev, nextStatus, evalNote, tp1, entryMid);
           } else if (fav >= 0.5 && !beActive && nextStatus === 'active') {
+            const prev = nextStatus;
             beActive = true;
             beActivatedAt = nowIso;
             nextStatus = 'be_active';
             evalNote = `Break Even activated on live spot (${spot}) at +0.5R; monitored SL moved to entry.`;
+            queueMilestone('BE_ACTIVE', prev, nextStatus, evalNote, entryMid, entryMid);
           }
         }
       }
@@ -1110,9 +1434,11 @@ export async function evaluateSignalLifecycleTick(options?: {
     ].includes(nextStatus);
 
     if (!isAlreadyTerminal && effectiveExpiresMs <= now.getTime()) {
+      const prev = nextStatus;
       nextStatus = 'expired';
       realizedR = 0;
       evalNote = `Signal exceeded max duration (${Math.round(maxDurationMs / 3600000)}h) without completing target — marked EXPIRED (0R, not counted as WIN/LOSS).`;
+      queueMilestone('EXPIRED', prev, nextStatus, evalNote, entryMid, null);
     }
 
     const isTerminal = [
@@ -1130,11 +1456,17 @@ export async function evaluateSignalLifecycleTick(options?: {
     const durationAnchorMs = Number.isFinite(effectiveEntryMs) ? effectiveEntryMs : publishedAtMs;
     const durationMinutes = Math.max(1, Math.round((now.getTime() - durationAnchorMs) / 60000));
     const beStateChanged = beActive !== Boolean(existingInd.beActive);
+    const tpStateChanged =
+      tp1Hit !== Boolean(existingInd.tp1Hit) ||
+      tp2Hit !== Boolean(existingInd.tp2Hit) ||
+      tp3Hit !== Boolean(existingInd.tp3Hit);
     const entryTriggerChanged = entryTriggeredAt !== (existingInd.entryTriggeredAt ?? null);
 
     if (
       nextStatus !== sig.status ||
       beStateChanged ||
+      tpStateChanged ||
+      pendingMilestones.length > 0 ||
       entryTriggerChanged ||
       Math.abs(maxFavorable - Number(sig.mfeR || 0)) > 0.05 ||
       (isTerminal && !sig.closedAt)
@@ -1143,6 +1475,10 @@ export async function evaluateSignalLifecycleTick(options?: {
         ...existingInd,
         beActive,
         beActivatedAt,
+        tp1Hit,
+        tp2Hit,
+        tp3Hit,
+        notifiedMilestones: Array.from(notifiedSet),
         entryTriggeredAt,
         bePrice: entryMid,
         initialStopLoss: existingInd.initialStopLoss ?? sl,
@@ -1169,7 +1505,33 @@ export async function evaluateSignalLifecycleTick(options?: {
         })
         .where(eq(tradingSignals.id, sig.id));
 
-      if (nextStatus !== sig.status) {
+      if (pendingMilestones.length > 0) {
+        for (const ev of pendingMilestones) {
+          const pipPct = calcOutcomePipsPct(ev.levelPrice);
+          await db.insert(signalHistory).values({
+            signalId: sig.id,
+            previousStatus: ev.previousStatus,
+            newStatus: ev.newStatus,
+            changeNote: ev.note,
+            snapshotJson: {
+              milestoneKey: ev.milestoneKey,
+              instrument: sig.instrument,
+              direction: sig.direction,
+              timeframe: sig.timeframe,
+              entryPrice: entryMid.toFixed(decimals),
+              levelPrice: ev.levelPrice !== null ? ev.levelPrice.toFixed(decimals) : null,
+              beLevel: ev.beLevel !== null ? ev.beLevel.toFixed(decimals) : null,
+              pips: pipPct ? pipPct.pips : ev.milestoneKey === 'BE_CLOSED' ? 0 : null,
+              pipUnit,
+              pnlPct: pipPct ? pipPct.pnlPct : ev.milestoneKey === 'BE_CLOSED' ? 0 : null,
+              mfeR: maxFavorable,
+              maeR: maxAdverse,
+              realizedR,
+              beActive,
+            },
+          });
+        }
+      } else if (nextStatus !== sig.status) {
         await db.insert(signalHistory).values({
           signalId: sig.id,
           previousStatus: sig.status,
@@ -1183,6 +1545,76 @@ export async function evaluateSignalLifecycleTick(options?: {
   }
 
   return { evaluated, updated };
+}
+
+const VALID_MILESTONE_KEYS = new Set<SignalMilestoneKey>([
+  'TP1_HIT',
+  'TP2_HIT',
+  'TP3_HIT',
+  'BE_ACTIVE',
+  'SL_HIT',
+  'BE_CLOSED',
+  'EXPIRED',
+]);
+
+export async function getRecentSignalMilestoneEvents(options?: {
+  limit?: number;
+  sinceHours?: number;
+}): Promise<SignalMilestoneEvent[]> {
+  const sinceHours = options?.sinceHours ?? 48;
+  const limit = Math.min(50, Math.max(1, options?.limit ?? 20));
+  const sinceDate = new Date(Date.now() - sinceHours * 3600 * 1000);
+
+  const rows = await db
+    .select({
+      historyId: signalHistory.id,
+      signalId: signalHistory.signalId,
+      createdAt: signalHistory.createdAt,
+      snapshotJson: signalHistory.snapshotJson,
+      instrument: tradingSignals.instrument,
+      direction: tradingSignals.direction,
+      timeframe: tradingSignals.timeframe,
+      approvalStatus: tradingSignals.approvalStatus,
+      minMembershipTier: tradingSignals.minMembershipTier,
+      vipOnly: tradingSignals.vipOnly,
+    })
+    .from(signalHistory)
+    .innerJoin(tradingSignals, eq(signalHistory.signalId, tradingSignals.id))
+    .where(
+      and(
+        eq(tradingSignals.approvalStatus, 'approved'),
+        gte(signalHistory.createdAt, sinceDate)
+      )
+    )
+    .orderBy(desc(signalHistory.createdAt))
+    .limit(limit * 3);
+
+  const events: SignalMilestoneEvent[] = [];
+  for (const r of rows) {
+    const snap = (r.snapshotJson || {}) as Record<string, unknown>;
+    const keyRaw = typeof snap.milestoneKey === 'string' ? snap.milestoneKey : '';
+    if (!VALID_MILESTONE_KEYS.has(keyRaw as SignalMilestoneKey)) continue;
+    events.push({
+      id: r.historyId,
+      signalId: r.signalId,
+      milestoneKey: keyRaw as SignalMilestoneKey,
+      instrument: typeof snap.instrument === 'string' ? snap.instrument : r.instrument,
+      direction: typeof snap.direction === 'string' ? snap.direction : r.direction,
+      timeframe: typeof snap.timeframe === 'string' ? snap.timeframe : r.timeframe,
+      entryPrice: typeof snap.entryPrice === 'string' ? snap.entryPrice : null,
+      levelPrice: typeof snap.levelPrice === 'string' ? snap.levelPrice : null,
+      beLevel: typeof snap.beLevel === 'string' ? snap.beLevel : null,
+      pips: typeof snap.pips === 'number' && Number.isFinite(snap.pips) ? snap.pips : null,
+      pipUnit: snap.pipUnit === 'pts' ? 'pts' : getSignalPipUnit(r.instrument),
+      pnlPct: typeof snap.pnlPct === 'number' && Number.isFinite(snap.pnlPct) ? snap.pnlPct : null,
+      minMembershipTier: r.minMembershipTier,
+      vipOnly: r.vipOnly,
+      createdAt: r.createdAt.toISOString(),
+    });
+    if (events.length >= limit) break;
+  }
+
+  return events;
 }
 
 function isActiveSignal(s: typeof tradingSignals.$inferSelect): boolean {
@@ -1216,7 +1648,19 @@ export async function getSignalPerformanceMetrics(filters?: {
   strategyCode?: string;
   timeframe?: string;
 }) {
-  const all = await db.select().from(tradingSignals).orderBy(desc(tradingSignals.publishedAt)).limit(500);
+  const [all, instSpecs] = await Promise.all([
+    db.select().from(tradingSignals).orderBy(desc(tradingSignals.publishedAt)).limit(500),
+    db
+      .select({
+        symbol: marketInstruments.symbol,
+        decimals: marketInstruments.decimals,
+        pipSize: marketInstruments.pipSize,
+        contractSize: marketInstruments.contractSize,
+      })
+      .from(marketInstruments),
+  ]);
+  const specMap = new Map(instSpecs.map((i) => [i.symbol.toUpperCase(), i]));
+
   const filtered = all.filter((s) => {
     if (s.approvalStatus === 'rejected') return false;
     if (filters?.instrument && s.instrument !== filters.instrument) return false;
@@ -1300,6 +1744,8 @@ export async function getSignalPerformanceMetrics(filters?: {
       grossWinR: number;
       grossLossR: number;
       netR: number;
+      netRealizedPips: number;
+      pipUnit: 'pips' | 'pts';
     }
   >();
   const tfAcc = new Map<
@@ -1332,6 +1778,10 @@ export async function getSignalPerformanceMetrics(filters?: {
         ? -1
         : 0;
 
+    const spec = specMap.get(s.instrument.toUpperCase()) ?? null;
+    const metrics = won || lost ? computeSignalLiveMetrics(s, null, spec, null) : null;
+    const sigRealizedPips = metrics?.realizedPips ?? 0;
+
     const stKey = s.strategyCode || 'manual';
     if (!byStrategy[stKey]) byStrategy[stKey] = { total: 0, wins: 0, losses: 0, breakEvens: 0 };
     byStrategy[stKey].total++;
@@ -1356,6 +1806,8 @@ export async function getSignalPerformanceMetrics(filters?: {
       grossWinR: 0,
       grossLossR: 0,
       netR: 0,
+      netRealizedPips: 0,
+      pipUnit: getSignalPipUnit(s.instrument),
     };
     pairRow.total++;
     if (open) pairRow.active++;
@@ -1364,10 +1816,12 @@ export async function getSignalPerformanceMetrics(filters?: {
       pairRow.wins++;
       pairRow.grossWinR += Math.max(0, r);
       pairRow.netR += r;
+      pairRow.netRealizedPips += sigRealizedPips;
     } else if (lost) {
       pairRow.losses++;
       pairRow.grossLossR += Math.abs(r);
       pairRow.netR += r;
+      pairRow.netRealizedPips += sigRealizedPips;
     } else if (be) {
       pairRow.breakEvens++;
     }
@@ -1416,6 +1870,8 @@ export async function getSignalPerformanceMetrics(filters?: {
       winRatePct: decided > 0 ? Number(((row.wins / decided) * 100).toFixed(2)) : 0,
       netR: Number(row.netR.toFixed(2)),
       avgR: decided > 0 ? Number((row.netR / decided).toFixed(2)) : 0,
+      netRealizedPips: Number(row.netRealizedPips.toFixed(1)),
+      pipUnit: row.pipUnit,
       profitFactor:
         row.grossLossR > 0 ? Number((row.grossWinR / row.grossLossR).toFixed(2)) : row.grossWinR > 0 ? 99.0 : 0,
     };

@@ -628,13 +628,33 @@ export function HomeTab({
                 return (
                 <div key={sig.id} className="py-2.5 flex items-center justify-between text-xs gap-2">
                   <div>
-                    <div className="font-semibold text-[#F8FAFC] flex items-center gap-1.5">
+                    <div className="font-semibold text-[#F8FAFC] flex items-center gap-1.5 flex-wrap">
                       <span>{sig.instrument}</span>
                       <span>·</span>
                       <span className={sig.direction === 'BUY' ? 'text-[#10B981]' : 'text-[#EF4444]'}>
                         {sig.direction}
                       </span>
                       <span className="font-mono-num text-[11px] text-sky-300">{sig.timeframe}</span>
+                      {sig.tp3Hit && (
+                        <span className="px-1.5 py-0.5 rounded bg-[#10B981]/20 border border-[#10B981]/40 text-[#10B981] text-[9px] font-bold">
+                          TP3 HIT
+                        </span>
+                      )}
+                      {!sig.tp3Hit && sig.tp2Hit && (
+                        <span className="px-1.5 py-0.5 rounded bg-[#10B981]/20 border border-[#10B981]/40 text-[#34D399] text-[9px] font-bold">
+                          TP2 HIT
+                        </span>
+                      )}
+                      {!sig.tp2Hit && sig.tp1Hit && (
+                        <span className="px-1.5 py-0.5 rounded bg-[#10B981]/20 border border-[#10B981]/40 text-[#6EE7B7] text-[9px] font-bold">
+                          TP1 HIT
+                        </span>
+                      )}
+                      {sig.beActive && !sig.closedAt && (
+                        <span className="px-1.5 py-0.5 rounded bg-sky-500/20 border border-sky-400/40 text-sky-300 text-[9px] font-bold">
+                          BE ACTIVE
+                        </span>
+                      )}
                       {sig.vipOnly && (
                         <span className="px-1.5 py-0.5 rounded bg-[#D4AF37]/20 text-[#F3D97E] text-[9px] font-bold">
                           VIP AI

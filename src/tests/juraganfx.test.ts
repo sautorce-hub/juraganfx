@@ -30,6 +30,7 @@ import {
   notificationQueue,
   paymentMethods,
   rewardStoreItems,
+  signalHistory,
   telegramCommunities,
   tradingAccounts,
   tradingSignals,
@@ -38,7 +39,7 @@ import {
   vipUpgradeOrders,
   wallets,
 } from '../db/schema.ts';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, isNull } from 'drizzle-orm';
 import { DEFAULT_FEATURE_GATES_CONFIG } from '../lib/featureGates.ts';
 import { createExpressApp } from '../server/app.ts';
 import {
@@ -98,6 +99,7 @@ import {
   computeConservativePositionLot,
   computeSignalLiveMetrics,
   evaluateSignalLifecycleTick,
+  getRecentSignalMilestoneEvents,
   getSignalPerformanceMetrics,
 } from '../server/services/signalMonitor.ts';
 import { enqueueNotification, processNotificationQueue, upsertTelegramUser, verifyTelegramInitData } from '../server/services/telegram.ts';
@@ -4281,7 +4283,10 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
         { decimals: 2, pipSize: '0.01', contractSize: '100' }
       );
       expect(calcCheck.runningPips).toBe(500);
-      expect(calcCheck.runningUsd).toBe(500);
+      expect(calcCheck.pipUnit).toBe('pips');
+      expect(calcCheck.runningPnlPct).toBeCloseTo(0.19, 2);
+      expect('runningUsd' in calcCheck).toBe(false);
+      expect('realizedUsd' in calcCheck).toBe(false);
 
       // Fresh spot quote triggers TP1 HIT transition automatically
       await db
@@ -4298,27 +4303,345 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
       });
       expect(sigFeedRes.status).toBe(200);
       const sigFeedJson = (await sigFeedRes.json()) as {
+        recentEvents?: Array<{
+          id: number;
+          signalId: number;
+          milestoneKey: string;
+          pipUnit: string;
+          pips: number | null;
+        }>;
         signals: Array<{
           id: number;
           status: string;
           currentPrice: string | null;
+          pipUnit?: string;
           runningPips: number | null;
           realizedPips: number | null;
           realizedTargetLabel: string | null;
+          tp1Hit?: boolean;
+          tp2Hit?: boolean;
+          tp3Hit?: boolean;
+          beActive?: boolean;
         }>;
       };
       const tracked = sigFeedJson.signals.find((s) => s.id === liveXauSig.id);
       expect(tracked).toBeTruthy();
       expect(tracked?.status).toBe('tp1_reached');
       expect(tracked?.currentPrice).toBe('2662.00');
+      expect(tracked?.pipUnit).toBe('pips');
       expect(tracked?.runningPips).toBe(1200);
       expect(tracked?.realizedTargetLabel).toBe('TP1');
       expect(tracked?.realizedPips).toBe(1000);
+      expect(tracked?.tp1Hit).toBe(true);
+      expect(tracked?.beActive).toBe(true);
+      expect(Array.isArray(sigFeedJson.recentEvents)).toBe(true);
+      expect(sigFeedJson.recentEvents?.some((ev) => ev.signalId === liveXauSig.id && ev.milestoneKey === 'TP1_HIT')).toBe(true);
+
+      // Polling /api/signals again must NOT emit duplicate TP1_HIT milestone events
+      await fetch(`${baseUrl}/api/signals`, {
+        headers: { Authorization: `Bearer ${userToken}` },
+      });
+      await evaluateSignalLifecycleTick();
+      const allMilestoneHist = await db
+        .select()
+        .from(signalHistory)
+        .where(eq(signalHistory.signalId, liveXauSig.id));
+      const tp1MilestoneRows = allMilestoneHist.filter(
+        (r) => (r.snapshotJson as Record<string, unknown> | null)?.milestoneKey === 'TP1_HIT'
+      );
+      expect(tp1MilestoneRows.length).toBe(1);
+
+      // UI Verification: no USD P/L helpers, floating z-[70] toast container, TP/BE progress & pts unit
+      expect(sigUiSrc).not.toContain('fmtSignedUsd');
+      expect(sigUiSrc).not.toContain('runningUsd');
+      expect(sigUiSrc).not.toContain('realizedUsd');
+      expect(sigUiSrc).toContain('z-[70]');
+      expect(sigUiSrc).toContain('TP1 HIT');
+      expect(sigUiSrc).toContain('TP2 HIT');
+      expect(sigUiSrc).toContain('TP3 HIT');
+      expect(sigUiSrc).toContain('BE ACTIVE');
+      expect(sigUiSrc).toContain('pts');
+
       expect(silverTier?.id).toBeGreaterThan(0);
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
   }, 25_000);
+
+  it('computes realistic pips/points, configurable XAU pipSize, handles invalid quotes gracefully, auto-closes legacy H4 active signals, and emits milestones strictly once', async () => {
+    const now = new Date();
+
+    // 1. BTC/USD points (pts) & SELL direction accuracy
+    const btcSig = {
+      id: 9001,
+      signalKey: null,
+      instrument: 'BTC/USD',
+      direction: 'SELL',
+      entryRange: '95000.00 - 95000.00',
+      entryMin: '95000.000000',
+      entryMax: '95000.000000',
+      stopLoss: '95500.00',
+      stopLossNum: '95500.000000',
+      tp1: '94500.00',
+      tp1Num: '94500.000000',
+      tp2: '94250.00',
+      tp2Num: '94250.000000',
+      tp3: '94000.00',
+      tp3Num: '94000.000000',
+      riskReward: '1:2.0',
+      timeframe: 'M15',
+      strategyCode: 'trend_pullback',
+      confluenceScore: 86,
+      marketTrend: 'bearish',
+      indicatorsJson: { beActive: true, tp1Hit: true },
+      marketStructureJson: null,
+      supportingLevelsJson: null,
+      confidenceReasonsJson: [],
+      trendStrengthJson: null,
+      invalidationConditions: null,
+      approvalStatus: 'approved',
+      approvedAt: now,
+      approvedByAdminId: null,
+      chartImageUrl: null,
+      marketDataAt: now,
+      publicationMode: 'auto',
+      vipOnly: false,
+      minMembershipTier: 'bronze',
+      mfeR: '1.2',
+      maeR: '0.1',
+      realizedR: '1.0',
+      durationMinutes: 30,
+      closedAt: null,
+      expiresAt: new Date(now.getTime() + 3600_000),
+      candleTime: null,
+      analysis: 'BTC points check',
+      status: 'tp1_reached',
+      createdByAdminId: null,
+      publishedAt: now,
+      createdAt: now,
+      updatedAt: now,
+      evaluationNotes: null,
+    } as typeof tradingSignals.$inferSelect;
+
+    const btcLive = computeSignalLiveMetrics(
+      btcSig,
+      {
+        symbol: 'BTC/USD',
+        price: 94350,
+        source: 'Binance Spot Live',
+        fetchedAt: now.toISOString(),
+        status: 'live',
+      },
+      { decimals: 2, pipSize: '1.000000', contractSize: '1.000000' }
+    );
+    expect(btcLive.pipUnit).toBe('pts');
+    expect(btcLive.runningPips).toBe(650);
+    expect(btcLive.realizedPips).toBe(500);
+    expect(btcLive.tp1Hit).toBe(true);
+    expect(btcLive.beActive).toBe(true);
+
+    // 2. Configurable XAU/USD pip size (0.10) & invalid quote => Unavailable (null)
+    const prevEnvPip = process.env.SIGNAL_XAU_PIP_SIZE;
+    process.env.SIGNAL_XAU_PIP_SIZE = '0.1';
+    try {
+      const xauCfg = computeSignalLiveMetrics(
+        {
+          ...btcSig,
+          instrument: 'XAU/USD',
+          direction: 'BUY',
+          entryRange: '2650.00 - 2650.00',
+          entryMin: '2650.00',
+          entryMax: '2650.00',
+          stopLoss: '2640.00',
+          stopLossNum: '2640.00',
+          tp1: '2660.00',
+          tp1Num: '2660.00',
+          tp2: '2665.00',
+          tp2Num: '2665.00',
+          tp3: '2670.00',
+          tp3Num: '2670.00',
+          status: 'active',
+          indicatorsJson: {},
+        },
+        {
+          symbol: 'XAU/USD',
+          price: 2653.5,
+          source: 'Gold-API Spot Live',
+          fetchedAt: now.toISOString(),
+          status: 'live',
+        },
+        null
+      );
+      expect(xauCfg.pipUnit).toBe('pips');
+      expect(xauCfg.runningPips).toBe(35);
+
+      const invalidPrice = computeSignalLiveMetrics(
+        {
+          ...btcSig,
+          instrument: 'XAU/USD',
+          direction: 'BUY',
+          entryRange: '2650.00 - 2650.00',
+          entryMin: '2650.00',
+          entryMax: '2650.00',
+          stopLoss: '2640.00',
+          stopLossNum: '2640.00',
+          tp1: '2660.00',
+          tp1Num: '2660.00',
+          status: 'active',
+          indicatorsJson: {},
+        },
+        {
+          symbol: 'XAU/USD',
+          price: NaN,
+          source: 'Broken',
+          fetchedAt: now.toISOString(),
+          status: 'live',
+        },
+        null
+      );
+      expect(invalidPrice.currentPrice).toBeNull();
+      expect(invalidPrice.runningPips).toBeNull();
+    } finally {
+      if (prevEnvPip === undefined) delete process.env.SIGNAL_XAU_PIP_SIZE;
+      else process.env.SIGNAL_XAU_PIP_SIZE = prevEnvPip;
+    }
+
+    // 3. Forex JPY vs Major pip accuracy + Break Even closed = 0 pips
+    const eurLive = computeSignalLiveMetrics(
+      {
+        ...btcSig,
+        instrument: 'EUR/USD',
+        direction: 'BUY',
+        entryRange: '1.10000 - 1.10000',
+        entryMin: '1.10000',
+        entryMax: '1.10000',
+        stopLoss: '1.09500',
+        stopLossNum: '1.09500',
+        tp1: '1.10500',
+        tp1Num: '1.10500',
+        status: 'break_even',
+        realizedR: '0.0000',
+        closedAt: now,
+        indicatorsJson: { beActive: true },
+      },
+      null,
+      null
+    );
+    expect(eurLive.realizedTargetLabel).toBe('BE');
+    expect(eurLive.realizedPips).toBe(0);
+    expect(eurLive.realizedPnlPct).toBe(0);
+
+    // 4. Legacy active H4 signal is automatically closed by evaluateSignalLifecycleTick and BE_ACTIVE -> BE_CLOSED fires once
+    await db
+      .update(tradingSignals)
+      .set({ status: 'closed', closedAt: now })
+      .where(isNull(tradingSignals.closedAt));
+
+    const [legacyH4] = await db
+      .insert(tradingSignals)
+      .values({
+        instrument: 'XAU/USD',
+        direction: 'SELL',
+        entryRange: '2680.00 - 2680.00',
+        entryMin: '2680.00',
+        entryMax: '2680.00',
+        stopLoss: '2695.00',
+        stopLossNum: '2695.00',
+        tp1: '2665.00',
+        tp1Num: '2665.00',
+        riskReward: '1:1.0',
+        timeframe: 'H4',
+        strategyCode: 'trend_pullback',
+        confluenceScore: 80,
+        approvalStatus: 'approved',
+        status: 'active',
+        minMembershipTier: 'bronze',
+        analysis: 'Legacy H4 signal cleanup check',
+        publishedAt: new Date(now.getTime() - 120_000),
+      })
+      .returning();
+
+    const [beBtc] = await db
+      .insert(tradingSignals)
+      .values({
+        instrument: 'BTC/USD',
+        direction: 'BUY',
+        entryRange: '90000.00 - 90000.00',
+        entryMin: '90000.00',
+        entryMax: '90000.00',
+        stopLoss: '89000.00',
+        stopLossNum: '89000.00',
+        tp1: '91000.00',
+        tp1Num: '91000.00',
+        tp2: '91500.00',
+        tp2Num: '91500.00',
+        tp3: '92000.00',
+        tp3Num: '92000.00',
+        riskReward: '1:2.0',
+        timeframe: 'M15',
+        strategyCode: 'trend_pullback',
+        confluenceScore: 88,
+        approvalStatus: 'approved',
+        status: 'active',
+        minMembershipTier: 'bronze',
+        analysis: 'BTC BE single-fire test',
+        publishedAt: now,
+        expiresAt: new Date(now.getTime() + 6 * 3600_000),
+      })
+      .returning();
+
+    const quoteMapBe = new Map([
+      [
+        'BTC/USD',
+        {
+          symbol: 'BTC/USD',
+          price: 90600,
+          source: 'Binance Spot Live',
+          fetchedAt: now.toISOString(),
+          status: 'live' as const,
+        },
+      ],
+    ]);
+
+    await evaluateSignalLifecycleTick({ liveQuotes: quoteMapBe });
+    await evaluateSignalLifecycleTick({ liveQuotes: quoteMapBe });
+
+    const [legacyAfter] = await db.select().from(tradingSignals).where(eq(tradingSignals.id, legacyH4.id));
+    expect(legacyAfter.status).toBe('cancelled');
+    expect(legacyAfter.closedAt).toBeTruthy();
+
+    const beEvents = await getRecentSignalMilestoneEvents({ limit: 30, sinceHours: 24 });
+    const btcBeActivations = beEvents.filter((e) => e.signalId === beBtc.id && e.milestoneKey === 'BE_ACTIVE');
+    expect(btcBeActivations.length).toBe(1);
+    expect(btcBeActivations[0].beLevel).toBe('90000.00');
+    expect(btcBeActivations[0].pipUnit).toBe('pts');
+
+    // Return price back to entry -> triggers BE_CLOSED strictly with 0R / 0 pts once
+    const quoteMapBeClose = new Map([
+      [
+        'BTC/USD',
+        {
+          symbol: 'BTC/USD',
+          price: 89990,
+          source: 'Binance Spot Live',
+          fetchedAt: new Date().toISOString(),
+          status: 'live' as const,
+        },
+      ],
+    ]);
+    await evaluateSignalLifecycleTick({ liveQuotes: quoteMapBeClose });
+    await evaluateSignalLifecycleTick({ liveQuotes: quoteMapBeClose });
+
+    const [beBtcClosed] = await db.select().from(tradingSignals).where(eq(tradingSignals.id, beBtc.id));
+    expect(beBtcClosed.status).toBe('break_even');
+    expect(Number(beBtcClosed.realizedR)).toBe(0);
+    const beClosedMetrics = computeSignalLiveMetrics(beBtcClosed, null, null);
+    expect(beClosedMetrics.realizedPips).toBe(0);
+    expect(beClosedMetrics.realizedPnlPct).toBe(0);
+
+    const beEventsAfter = await getRecentSignalMilestoneEvents({ limit: 30, sinceHours: 24 });
+    expect(beEventsAfter.filter((e) => e.signalId === beBtc.id && e.milestoneKey === 'BE_CLOSED').length).toBe(1);
+  }, 20_000);
 
   afterAll(async () => {
     await closeDatabase();

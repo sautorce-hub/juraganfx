@@ -230,6 +230,31 @@ export interface IndicatorOverlaySeriesDto {
   bbLower: Array<{ time: number; value: number }>;
 }
 
+export type SignalMilestoneKey =
+  | 'TP1_HIT'
+  | 'TP2_HIT'
+  | 'TP3_HIT'
+  | 'BE_ACTIVE'
+  | 'SL_HIT'
+  | 'BE_CLOSED'
+  | 'EXPIRED';
+
+export interface SignalMilestoneEventDto {
+  id: number;
+  signalId: number;
+  milestoneKey: SignalMilestoneKey;
+  instrument: string;
+  direction: string;
+  timeframe: string;
+  entryPrice: string | null;
+  levelPrice: string | null;
+  beLevel: string | null;
+  pips: number | null;
+  pipUnit: 'pips' | 'pts';
+  pnlPct: number | null;
+  createdAt: string;
+}
+
 export interface TradingSignalItem {
   id: number;
   signalKey?: string | null;
@@ -282,13 +307,15 @@ export interface TradingSignalItem {
   currentPrice?: string | null;
   currentPriceSource?: string | null;
   currentPriceAt?: string | null;
+  pipUnit?: 'pips' | 'pts';
   runningPips?: number | null;
-  runningUsd?: number | null;
   runningPnlPct?: number | null;
   realizedPips?: number | null;
-  realizedUsd?: number | null;
   realizedPnlPct?: number | null;
   realizedTargetLabel?: 'TP1' | 'TP2' | 'TP3' | 'SL' | 'BE' | 'EXPIRED' | 'CLOSED' | null;
+  tp1Hit?: boolean;
+  tp2Hit?: boolean;
+  tp3Hit?: boolean;
   beActive?: boolean;
   bePrice?: number | null;
   beTriggerPrice?: number | null;

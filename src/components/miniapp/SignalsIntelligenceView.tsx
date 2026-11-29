@@ -1,9 +1,10 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   ArrowDownRight,
   ArrowUpRight,
   BarChart3,
+  BellRing,
   CheckCircle2,
   Clock,
   Download,
@@ -11,6 +12,8 @@ import {
   Minus,
   RefreshCw,
   ShieldAlert,
+  ShieldCheck,
+  Target,
   TrendingUp,
   Wifi,
   WifiOff,
@@ -23,6 +26,7 @@ import {
   IndicatorOverlaySeriesDto,
   MarketFeedHealth,
   MiniAppView,
+  SignalMilestoneEventDto,
   TradingSignalItem,
 } from './types.ts';
 
@@ -61,6 +65,8 @@ interface PerformanceStatsPayload {
     winRatePct: number;
     netR: number;
     avgR: number;
+    netRealizedPips?: number;
+    pipUnit?: 'pips' | 'pts';
     profitFactor: number;
   }>;
   byTimeframe?: Array<{
@@ -90,6 +96,31 @@ interface WaitSetupItem {
   reasons: string[];
   waitReasons: string[];
   scannedAt: string;
+}
+
+const SEEN_SIGNAL_EVENTS_STORAGE_KEY = 'jfx_seen_signal_events_v1';
+
+function loadSeenEventIds(): Set<number> {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return new Set();
+    const raw = window.localStorage.getItem(SEEN_SIGNAL_EVENTS_STORAGE_KEY);
+    if (!raw) return new Set();
+    const arr = JSON.parse(raw);
+    if (!Array.isArray(arr)) return new Set();
+    return new Set(arr.map((x) => Number(x)).filter((n) => Number.isFinite(n)));
+  } catch {
+    return new Set();
+  }
+}
+
+function saveSeenEventIds(ids: Set<number>): void {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return;
+    const trimmed = Array.from(ids).slice(-200);
+    window.localStorage.setItem(SEEN_SIGNAL_EVENTS_STORAGE_KEY, JSON.stringify(trimmed));
+  } catch {
+    // ignore storage quota failures
+  }
 }
 
 function fmtStatusLabel(
@@ -142,21 +173,22 @@ function fmtStatusLabel(
   }
 }
 
-function fmtSignedPips(val?: number | null, instrument?: string | null): string {
+function fmtSignedPips(
+  val?: number | null,
+  instrument?: string | null,
+  explicitUnit?: 'pips' | 'pts' | null
+): string {
   if (val === null || val === undefined || !Number.isFinite(val)) return '—';
-  const unit = instrument && instrument.toUpperCase().includes('BTC') ? 'pts' : 'pips';
-  return `${val >= 0 ? '+' : ''}${val.toFixed(1)} ${unit}`;
+  const unit =
+    explicitUnit || (instrument && instrument.toUpperCase().includes('BTC') ? 'pts' : 'pips');
+  const sign = val > 0 ? '+' : val < 0 ? '' : '';
+  return `${sign}${val.toFixed(1)} ${unit}`;
 }
 
 function fmtSignedPct(val?: number | null): string {
   if (val === null || val === undefined || !Number.isFinite(val)) return '—';
-  return `${val >= 0 ? '+' : ''}${val.toFixed(2)}%`;
-}
-
-function fmtSignedUsd(val?: number | null): string {
-  if (val === null || val === undefined || !Number.isFinite(val)) return '—';
-  const abs = Math.abs(val).toFixed(2);
-  return `${val >= 0 ? '+' : '-'}$${abs}`;
+  const sign = val > 0 ? '+' : '';
+  return `${sign}${val.toFixed(2)}%`;
 }
 
 function fmtDurationWindow(durationMinutes?: number | null, maxDurationMinutes?: number | null, lang: Lang = 'id'): string {
@@ -169,6 +201,102 @@ function fmtDurationWindow(durationMinutes?: number | null, maxDurationMinutes?:
   return `${elapsedStr} / ${maxHrs}${lang === 'id' ? 'j' : 'h'}`;
 }
 
+function getMilestonePresentation(ev: SignalMilestoneEventDto, lang: Lang): {
+  title: string;
+  subtitle: string;
+  detailLine: string | null;
+  containerCls: string;
+  badgeCls: string;
+  accentIcon: React.ReactNode;
+} {
+  const pipsStr =
+    ev.pips !== null
+      ? `${fmtSignedPips(ev.pips, ev.instrument, ev.pipUnit)}${
+          ev.pnlPct !== null ? ` (${fmtSignedPct(ev.pnlPct)})` : ''
+        }`
+      : null;
+
+  switch (ev.milestoneKey) {
+    case 'TP1_HIT':
+      return {
+        title: `🎯 ${ev.instrument} — TP1 HIT`,
+        subtitle: lang === 'id' ? 'Target pertama berhasil tercapai' : 'First target reached',
+        detailLine: pipsStr ? `Profit: ${pipsStr}` : ev.levelPrice ? `Level TP1: ${ev.levelPrice}` : null,
+        containerCls: 'bg-[#071A14]/95 border-[#10B981]/65 text-[#ECFDF5]',
+        badgeCls: 'bg-[#10B981]/20 text-[#6EE7B7] border-[#10B981]/40',
+        accentIcon: <Target className="w-5 h-5 text-[#10B981] shrink-0" />,
+      };
+    case 'TP2_HIT':
+      return {
+        title: `🎯 ${ev.instrument} — TP2 HIT`,
+        subtitle: lang === 'id' ? 'Target kedua berhasil tercapai' : 'Second target reached',
+        detailLine: pipsStr ? `Profit: ${pipsStr}` : ev.levelPrice ? `Level TP2: ${ev.levelPrice}` : null,
+        containerCls: 'bg-[#071A14]/95 border-[#10B981]/75 text-[#ECFDF5]',
+        badgeCls: 'bg-[#10B981]/25 text-[#34D399] border-[#10B981]/50',
+        accentIcon: <Target className="w-5 h-5 text-[#34D399] shrink-0" />,
+      };
+    case 'TP3_HIT':
+      return {
+        title: `🎯 ${ev.instrument} — TP3 HIT`,
+        subtitle: lang === 'id' ? 'Target ketiga berhasil tercapai' : 'Third target reached',
+        detailLine: pipsStr ? `Profit: ${pipsStr}` : ev.levelPrice ? `Level TP3: ${ev.levelPrice}` : null,
+        containerCls: 'bg-[#071A14]/95 border-[#10B981] text-[#ECFDF5]',
+        badgeCls: 'bg-[#10B981]/30 text-[#10B981] border-[#10B981]/60',
+        accentIcon: <Target className="w-5 h-5 text-[#10B981] shrink-0" />,
+      };
+    case 'BE_ACTIVE':
+      return {
+        title: `🛡️ ${ev.instrument} — BREAK EVEN ACTIVE`,
+        subtitle: lang === 'id' ? 'Harga mencapai +0.5R' : 'Price reached +0.5R',
+        detailLine: `Level BE: ${ev.beLevel || ev.entryPrice || '—'} · ${
+          lang === 'id' ? 'Status: Risiko dipantau sistem' : 'Status: System-monitored risk'
+        }`,
+        containerCls: 'bg-[#081624]/95 border-sky-400/70 text-sky-50',
+        badgeCls: 'bg-sky-500/20 text-sky-300 border-sky-400/40',
+        accentIcon: <ShieldCheck className="w-5 h-5 text-sky-400 shrink-0" />,
+      };
+    case 'BE_CLOSED':
+      return {
+        title: `🛡️ ${ev.instrument} — BE CLOSED`,
+        subtitle:
+          lang === 'id'
+            ? 'Harga kembali ke entry setelah BE aktif (0R)'
+            : 'Price returned to entry under BE (0R)',
+        detailLine: `${lang === 'id' ? 'Hasil Realisasi' : 'Realized'}: 0.0 ${ev.pipUnit} (0.00%) · Level BE: ${
+          ev.beLevel || ev.entryPrice || '—'
+        }`,
+        containerCls: 'bg-[#081624]/95 border-sky-400/65 text-sky-50',
+        badgeCls: 'bg-sky-500/20 text-sky-300 border-sky-400/40',
+        accentIcon: <ShieldCheck className="w-5 h-5 text-sky-300 shrink-0" />,
+      };
+    case 'SL_HIT':
+      return {
+        title: `🛑 ${ev.instrument} — SL HIT`,
+        subtitle:
+          lang === 'id'
+            ? 'Stop Loss tersentuh sesuai batas risiko'
+            : 'Stop Loss level triggered',
+        detailLine: pipsStr ? `Hasil: ${pipsStr}` : ev.levelPrice ? `Level SL: ${ev.levelPrice}` : null,
+        containerCls: 'bg-[#1F0B10]/95 border-[#EF4444]/70 text-red-50',
+        badgeCls: 'bg-[#EF4444]/20 text-red-300 border-[#EF4444]/40',
+        accentIcon: <ShieldAlert className="w-5 h-5 text-[#EF4444] shrink-0" />,
+      };
+    case 'EXPIRED':
+    default:
+      return {
+        title: `⏱️ ${ev.instrument} — EXPIRED`,
+        subtitle:
+          lang === 'id'
+            ? 'Melewati batas durasi tanpa menyentuh TP/SL'
+            : 'Exceeded max duration window',
+        detailLine: lang === 'id' ? 'Tidak dihitung sebagai WIN/LOSS' : 'Excluded from WIN/LOSS stats',
+        containerCls: 'bg-[#0F172A]/95 border-slate-500/70 text-slate-100',
+        badgeCls: 'bg-slate-600/30 text-slate-300 border-slate-500/50',
+        accentIcon: <Clock className="w-5 h-5 text-slate-400 shrink-0" />,
+      };
+  }
+}
+
 export function SignalsIntelligenceView({
   lang,
   onNavigate,
@@ -179,6 +307,10 @@ export function SignalsIntelligenceView({
   const [subTab, setSubTab] = useState<'feed' | 'performance'>('feed');
   const [feedBucket, setFeedBucket] = useState<'all' | 'active' | 'recent' | 'closed'>('all');
   const [signals, setSignals] = useState<TradingSignalItem[]>([]);
+  const [recentEvents, setRecentEvents] = useState<SignalMilestoneEventDto[]>([]);
+  const [toastEvents, setToastEvents] = useState<SignalMilestoneEventDto[]>([]);
+  const [showAlertsPanel, setShowAlertsPanel] = useState(true);
+  const seenEventIdsRef = useRef<Set<number>>(loadSeenEventIds());
   const [waitSetups, setWaitSetups] = useState<WaitSetupItem[]>([]);
   const [marketHealth, setMarketHealth] = useState<MarketFeedHealth | null>(null);
   const [availableInstruments, setAvailableInstruments] = useState<string[]>([]);
@@ -200,6 +332,18 @@ export function SignalsIntelligenceView({
     history: Array<{ id: number; newStatus: string; changeNote: string; createdAt: string }>;
   } | null>(null);
 
+  const dismissToast = (eventId: number) => {
+    setToastEvents((prev) => prev.filter((item) => item.id !== eventId));
+  };
+
+  useEffect(() => {
+    if (toastEvents.length === 0) return;
+    const timer = setTimeout(() => {
+      setToastEvents((prev) => prev.slice(1));
+    }, 10_000);
+    return () => clearTimeout(timer);
+  }, [toastEvents]);
+
   const loadSignals = async () => {
     setLoadingFeed(true);
     setErrorMsg(null);
@@ -214,6 +358,7 @@ export function SignalsIntelligenceView({
         apiRequest<{
           signals: TradingSignalItem[];
           waitSetups?: WaitSetupItem[];
+          recentEvents?: SignalMilestoneEventDto[];
           marketHealth?: MarketFeedHealth;
           availableInstruments?: string[];
           vipSignalAccess: boolean;
@@ -229,6 +374,33 @@ export function SignalsIntelligenceView({
       setVipSignalAccess(Boolean(res.vipSignalAccess));
       setEffectiveTier(res.effectiveTier || 'bronze');
       if (perfRes) setPerf(perfRes);
+
+      const incomingEvents = Array.isArray(res.recentEvents) ? res.recentEvents : [];
+      setRecentEvents(incomingEvents);
+
+      if (incomingEvents.length > 0) {
+        const seen = seenEventIdsRef.current;
+        const freshUnseen = incomingEvents.filter((ev) => !seen.has(ev.id));
+        if (freshUnseen.length > 0) {
+          freshUnseen.forEach((ev) => seen.add(ev.id));
+          saveSeenEventIds(seen);
+          // Only trigger popup toasts for recent milestones (last 6h) so stale history doesn't spam on first open
+          const sixHoursAgoMs = Date.now() - 6 * 3600 * 1000;
+          const toastEligible = freshUnseen
+            .filter((ev) => {
+              const t = Date.parse(ev.createdAt);
+              return Number.isFinite(t) ? t >= sixHoursAgoMs : true;
+            })
+            .slice(0, 3);
+          if (toastEligible.length > 0) {
+            setToastEvents((prev) => {
+              const existingIds = new Set(prev.map((x) => x.id));
+              const merged = [...toastEligible.filter((x) => !existingIds.has(x.id)), ...prev];
+              return merged.slice(0, 4);
+            });
+          }
+        }
+      }
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Signals locked');
     } finally {
@@ -362,6 +534,48 @@ export function SignalsIntelligenceView({
 
   return (
     <div className="space-y-4">
+      {/* Floating Top-Center Toast Notification Stack (z-[70]: never covered by chart, modal, AI chat, or bottom nav) */}
+      {toastEvents.length > 0 && (
+        <div
+          aria-live="polite"
+          className="fixed top-[calc(58px+var(--jfx-inset-top,0px))] left-1/2 -translate-x-1/2 w-[calc(100%-1.5rem)] max-w-lg z-[70] pointer-events-none space-y-2"
+        >
+          {toastEvents.map((ev) => {
+            const ui = getMilestonePresentation(ev, lang);
+            return (
+              <div
+                key={ev.id}
+                className={`pointer-events-auto rounded-2xl border p-3.5 shadow-2xl backdrop-blur-md transition-all ${ui.containerCls}`}
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex items-start gap-2.5 min-w-0">
+                    <div className="mt-0.5">{ui.accentIcon}</div>
+                    <div className="min-w-0 space-y-0.5">
+                      <div className="text-xs sm:text-sm font-extrabold tracking-tight">{ui.title}</div>
+                      <div className="text-[11px] opacity-90">{ui.subtitle}</div>
+                      {ui.detailLine && (
+                        <div className="text-[11px] font-mono-num font-bold pt-0.5">{ui.detailLine}</div>
+                      )}
+                      <div className="text-[10px] font-mono-num opacity-80 pt-0.5">
+                        Signal: {ev.direction} · {ev.timeframe}
+                      </div>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => dismissToast(ev.id)}
+                    aria-label="Tutup notifikasi"
+                    className="p-1 rounded-lg hover:bg-white/10 text-current opacity-80 hover:opacity-100 shrink-0"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
       {/* Compliance Disclaimer & Real-Time Market Connection Strip */}
       <div className="rounded-xl bg-[#0B111C] border border-slate-800 p-3.5 text-xs flex flex-wrap items-center justify-between gap-2.5">
         <span className="text-[#94A3B8] leading-relaxed max-w-xl">
@@ -553,15 +767,79 @@ export function SignalsIntelligenceView({
                 </div>
               </div>
               <div className="rounded-xl bg-[#0B111C] border border-slate-800 px-3 py-2">
-                <div className="text-[10px] text-[#64748B] font-sans">Net Realized R</div>
-                <div
-                  className={`text-sm font-extrabold ${
-                    (perf.summary.netHypotheticalR ?? 0) >= 0 ? 'text-[#10B981]' : 'text-[#EF4444]'
-                  }`}
-                >
-                  {(perf.summary.netHypotheticalR ?? 0) >= 0 ? '+' : ''}
-                  {(perf.summary.netHypotheticalR ?? 0).toFixed(2)}R
+                <div className="text-[10px] text-[#64748B] font-sans">Total Terealisasi</div>
+                <div className="text-[11px] font-bold text-[#F8FAFC] space-y-0.5 mt-0.5">
+                  {perf.byPair && perf.byPair.length > 0 ? (
+                    perf.byPair.slice(0, 2).map((p) => {
+                      const pipsVal = p.netRealizedPips ?? 0;
+                      return (
+                        <div key={p.pair} className="flex items-center justify-between gap-2">
+                          <span className="text-[#94A3B8]">{p.pair}:</span>
+                          <span className={pipsVal >= 0 ? 'text-[#10B981]' : 'text-[#EF4444]'}>
+                            {fmtSignedPips(pipsVal, p.pair, p.pipUnit)}
+                          </span>
+                        </div>
+                      );
+                    })
+                  ) : (
+                    <span className="text-[#94A3B8]">
+                      {(perf.summary.netHypotheticalR ?? 0) >= 0 ? '+' : ''}
+                      {(perf.summary.netHypotheticalR ?? 0).toFixed(2)}R
+                    </span>
+                  )}
                 </div>
+              </div>
+            </div>
+          )}
+
+          {/* Prominent Recent Target & Break Even Notification Center */}
+          {recentEvents.length > 0 && showAlertsPanel && (
+            <div className="rounded-2xl bg-[#0B111C] border border-slate-700/80 p-3.5 space-y-2.5 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 font-bold text-[#F8FAFC]">
+                  <BellRing className="w-4 h-4 text-[#D4AF37]" />
+                  <span>
+                    {lang === 'id'
+                      ? 'Notifikasi Target & Break Even Terbaru'
+                      : 'Recent Target & Break Even Alerts'}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowAlertsPanel(false)}
+                  className="text-[11px] text-[#94A3B8] hover:text-[#F8FAFC]"
+                >
+                  {lang === 'id' ? 'Sembunyikan' : 'Hide'}
+                </button>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                {recentEvents.slice(0, 4).map((ev) => {
+                  const ui = getMilestonePresentation(ev, lang);
+                  return (
+                    <div
+                      key={ev.id}
+                      className={`rounded-xl border p-3 flex items-start justify-between gap-2.5 ${ui.containerCls}`}
+                    >
+                      <div className="flex items-start gap-2 min-w-0">
+                        <div className="mt-0.5">{ui.accentIcon}</div>
+                        <div className="min-w-0 space-y-0.5">
+                          <div className="font-extrabold text-xs truncate">{ui.title}</div>
+                          <div className="text-[11px] opacity-90">{ui.subtitle}</div>
+                          {ui.detailLine && (
+                            <div className="text-[11px] font-mono-num font-bold">{ui.detailLine}</div>
+                          )}
+                          <div className="text-[10px] font-mono-num opacity-75">
+                            Signal: {ev.direction} · {ev.timeframe} ·{' '}
+                            {new Date(ev.createdAt).toLocaleTimeString([], {
+                              hour: '2-digit',
+                              minute: '2-digit',
+                            })}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
             </div>
           )}
@@ -624,7 +902,27 @@ export function SignalsIntelligenceView({
                         )}
                       </div>
 
-                      <div className="flex items-center gap-3 font-mono-num tabular-nums">
+                      <div className="flex items-center gap-2 flex-wrap font-mono-num tabular-nums">
+                        {s.tp3Hit && (
+                          <span className="px-2 py-0.5 rounded-md bg-[#10B981]/20 border border-[#10B981]/50 text-[#10B981] text-[10px] font-extrabold">
+                            🎯 TP3 HIT
+                          </span>
+                        )}
+                        {!s.tp3Hit && s.tp2Hit && (
+                          <span className="px-2 py-0.5 rounded-md bg-[#10B981]/20 border border-[#10B981]/45 text-[#34D399] text-[10px] font-extrabold">
+                            🎯 TP2 HIT
+                          </span>
+                        )}
+                        {!s.tp2Hit && s.tp1Hit && (
+                          <span className="px-2 py-0.5 rounded-md bg-[#10B981]/20 border border-[#10B981]/40 text-[#6EE7B7] text-[10px] font-extrabold">
+                            🎯 TP1 HIT
+                          </span>
+                        )}
+                        {s.beActive && s.status !== 'break_even' && (
+                          <span className="px-2 py-0.5 rounded-md bg-sky-500/20 border border-sky-400/45 text-sky-300 text-[10px] font-extrabold">
+                            🛡️ BE ACTIVE
+                          </span>
+                        )}
                         <span className={`font-extrabold ${stMeta.cls}`}>{stMeta.label}</span>
                         {s.confluenceScore ? (
                           <span className="text-[#F8FAFC] font-bold">
@@ -670,7 +968,7 @@ export function SignalsIntelligenceView({
                       </div>
                     ) : (
                       <>
-                        {/* Live Market Price & Running / Realized P/L Telemetry Strip */}
+                        {/* Live Market Price & Pip/Point Running / Realized P/L Telemetry Strip (Zero USD/USDT) */}
                         <div className="rounded-xl bg-[#080D15] border border-slate-800/90 p-3 grid grid-cols-2 sm:grid-cols-4 gap-2.5 font-mono-num tabular-nums">
                           <div>
                             <span className="text-[#64748B] block text-[10px] font-sans">
@@ -695,37 +993,31 @@ export function SignalsIntelligenceView({
                               </div>
                             ) : (
                               <span className="text-[#94A3B8] text-[11px] font-sans">
-                                {lang === 'id' ? 'Feed belum tersedia' : 'Unavailable'}
+                                Unavailable
                               </span>
                             )}
                           </div>
                           <div>
                             <span className="text-[#64748B] block text-[10px] font-sans">
-                              {lang === 'id' ? 'P/L Berjalan (1.00 lot)' : 'Running P/L (1.00 lot)'}
+                              {lang === 'id' ? 'P/L Berjalan' : 'Running P/L'}
                             </span>
                             {isRunningOpen && s.runningPips !== null && s.runningPips !== undefined ? (
                               <div className={s.runningPips >= 0 ? 'text-[#10B981] font-bold' : 'text-[#EF4444] font-bold'}>
-                                <span>
-                                  {fmtSignedPips(s.runningPips, s.instrument)} ({fmtSignedPct(s.runningPnlPct)})
-                                </span>
-                                <span className="block text-[11px]">{fmtSignedUsd(s.runningUsd)}</span>
+                                <span>{fmtSignedPips(s.runningPips, s.instrument, s.pipUnit)}</span>
+                                <span className="block text-[11px]">({fmtSignedPct(s.runningPnlPct)})</span>
                               </div>
                             ) : (
                               <span className="text-[#64748B] text-[11px] font-sans">
-                                {isRunningOpen
-                                  ? lang === 'id'
-                                    ? 'Menunggu quote live'
-                                    : 'Awaiting quote'
-                                  : '—'}
+                                {isRunningOpen ? 'Unavailable' : '—'}
                               </span>
                             )}
                           </div>
                           <div>
                             <span className="text-[#64748B] block text-[10px] font-sans">
                               {s.realizedTargetLabel
-                                ? `Hasil (${s.realizedTargetLabel})`
+                                ? `Hasil Realisasi (${s.realizedTargetLabel})`
                                 : lang === 'id'
-                                ? 'Hasil Terealisasi'
+                                ? 'Hasil Realisasi'
                                 : 'Realized Outcome'}
                             </span>
                             {s.realizedPips !== null && s.realizedPips !== undefined ? (
@@ -738,11 +1030,9 @@ export function SignalsIntelligenceView({
                                     : 'text-sky-300 font-bold'
                                 }
                               >
-                                <span>
-                                  {fmtSignedPips(s.realizedPips, s.instrument)} ({fmtSignedPct(s.realizedPnlPct)})
-                                </span>
+                                <span>{fmtSignedPips(s.realizedPips, s.instrument, s.pipUnit)}</span>
                                 <span className="block text-[11px]">
-                                  {fmtSignedUsd(s.realizedUsd)} ·{' '}
+                                  ({fmtSignedPct(s.realizedPnlPct)}) ·{' '}
                                   {s.realizedR !== null && s.realizedR !== undefined
                                     ? `${Number(s.realizedR).toFixed(2)}R`
                                     : '0.00R'}
@@ -760,11 +1050,59 @@ export function SignalsIntelligenceView({
                           </div>
                         </div>
 
+                        {/* Visual Target Progress Bar (BE, TP1, TP2, TP3) directly on every signal card */}
+                        <div className="grid grid-cols-4 gap-1.5 font-mono-num tabular-nums">
+                          <div
+                            className={`rounded-lg border px-2 py-1.5 text-[10px] flex items-center justify-between gap-1 ${
+                              s.beActive
+                                ? 'bg-sky-500/15 border-sky-400/50 text-sky-200'
+                                : 'bg-[#080D15] border-slate-800 text-[#64748B]'
+                            }`}
+                          >
+                            <span className="font-bold">BE</span>
+                            <span className="font-semibold">{s.beActive ? 'Active' : 'Inactive'}</span>
+                          </div>
+                          <div
+                            className={`rounded-lg border px-2 py-1.5 text-[10px] flex items-center justify-between gap-1 ${
+                              s.tp1Hit
+                                ? 'bg-[#10B981]/15 border-[#10B981]/50 text-[#6EE7B7]'
+                                : 'bg-[#080D15] border-slate-800 text-[#64748B]'
+                            }`}
+                          >
+                            <span className="font-bold">TP1</span>
+                            <span className="font-semibold">{s.tp1Hit ? 'Hit' : 'Pending'}</span>
+                          </div>
+                          <div
+                            className={`rounded-lg border px-2 py-1.5 text-[10px] flex items-center justify-between gap-1 ${
+                              s.tp2Hit
+                                ? 'bg-[#10B981]/15 border-[#10B981]/55 text-[#34D399]'
+                                : 'bg-[#080D15] border-slate-800 text-[#64748B]'
+                            }`}
+                          >
+                            <span className="font-bold">TP2</span>
+                            <span className="font-semibold">
+                              {s.tp2 ? (s.tp2Hit ? 'Hit' : 'Pending') : '—'}
+                            </span>
+                          </div>
+                          <div
+                            className={`rounded-lg border px-2 py-1.5 text-[10px] flex items-center justify-between gap-1 ${
+                              s.tp3Hit
+                                ? 'bg-[#10B981]/20 border-[#10B981]/70 text-[#10B981]'
+                                : 'bg-[#080D15] border-slate-800 text-[#64748B]'
+                            }`}
+                          >
+                            <span className="font-bold">TP3</span>
+                            <span className="font-semibold">
+                              {s.tp3 ? (s.tp3Hit ? 'Hit' : 'Pending') : '—'}
+                            </span>
+                          </div>
+                        </div>
+
                         {/* Break-Even & System Monitoring Status Banner */}
                         {s.beActive && s.bePrice !== null && s.bePrice !== undefined ? (
-                          <div className="rounded-lg bg-sky-500/10 border border-sky-400/30 px-3 py-2 text-[11px] text-sky-200 flex flex-wrap items-center justify-between gap-2">
+                          <div className="rounded-lg bg-sky-500/10 border border-sky-400/35 px-3 py-2 text-[11px] text-sky-200 flex flex-wrap items-center justify-between gap-2">
                             <span className="font-semibold">
-                              BE ACTIVE @ <span className="font-mono-num">{Number(s.bePrice).toFixed(dec)}</span> (+0.5R tercapai)
+                              🛡️ BE ACTIVE @ <span className="font-mono-num">{Number(s.bePrice).toFixed(dec)}</span> (+0.5R tercapai)
                             </span>
                             <span className="text-[10px] text-sky-300/85">
                               {lang === 'id'
@@ -1120,29 +1458,38 @@ export function SignalsIntelligenceView({
                       <th className="py-2 pr-2">Pair</th>
                       <th className="py-2 px-2 text-right">W / L</th>
                       <th className="py-2 px-2 text-right">Win %</th>
-                      <th className="py-2 px-2 text-right">PF</th>
+                      <th className="py-2 px-2 text-right">Total Pips/Pts</th>
                       <th className="py-2 pl-2 text-right">Net R</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-800/70">
-                    {perf.byPair.map((row) => (
-                      <tr key={row.pair}>
-                        <td className="py-2 pr-2 font-sans font-semibold text-[#F8FAFC]">{row.pair}</td>
-                        <td className="py-2 px-2 text-right text-[#CBD5E1]">
-                          {row.wins}W / {row.losses}L
-                        </td>
-                        <td className="py-2 px-2 text-right text-[#10B981] font-bold">{row.winRatePct.toFixed(2)}%</td>
-                        <td className="py-2 px-2 text-right text-[#D4AF37]">{row.profitFactor.toFixed(2)}</td>
-                        <td
-                          className={`py-2 pl-2 text-right font-bold ${
-                            row.netR >= 0 ? 'text-[#10B981]' : 'text-[#EF4444]'
-                          }`}
-                        >
-                          {row.netR >= 0 ? '+' : ''}
-                          {row.netR.toFixed(2)}R
-                        </td>
-                      </tr>
-                    ))}
+                    {perf.byPair.map((row) => {
+                      const realizedVal = row.netRealizedPips ?? 0;
+                      return (
+                        <tr key={row.pair}>
+                          <td className="py-2 pr-2 font-sans font-semibold text-[#F8FAFC]">{row.pair}</td>
+                          <td className="py-2 px-2 text-right text-[#CBD5E1]">
+                            {row.wins}W / {row.losses}L
+                          </td>
+                          <td className="py-2 px-2 text-right text-[#10B981] font-bold">{row.winRatePct.toFixed(2)}%</td>
+                          <td
+                            className={`py-2 px-2 text-right font-bold ${
+                              realizedVal >= 0 ? 'text-[#10B981]' : 'text-[#EF4444]'
+                            }`}
+                          >
+                            {fmtSignedPips(realizedVal, row.pair, row.pipUnit)}
+                          </td>
+                          <td
+                            className={`py-2 pl-2 text-right font-bold ${
+                              row.netR >= 0 ? 'text-[#10B981]' : 'text-[#EF4444]'
+                            }`}
+                          >
+                            {row.netR >= 0 ? '+' : ''}
+                            {row.netR.toFixed(2)}R
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               ) : (
@@ -1355,14 +1702,14 @@ export function SignalsIntelligenceView({
                       detailSignal.signal.runningPips >= 0 ? 'text-[#10B981] font-bold' : 'text-[#EF4444] font-bold'
                     }
                   >
-                    {fmtSignedPips(detailSignal.signal.runningPips, detailSignal.signal.instrument)} ({fmtSignedUsd(detailSignal.signal.runningUsd)})
+                    {fmtSignedPips(detailSignal.signal.runningPips, detailSignal.signal.instrument, detailSignal.signal.pipUnit)} ({fmtSignedPct(detailSignal.signal.runningPnlPct)})
                   </div>
                 </div>
               )}
               {detailSignal.signal.realizedPips !== null && detailSignal.signal.realizedPips !== undefined && (
                 <div className="p-3 rounded-xl bg-[#080D15] border border-slate-800">
                   <div className="text-[#64748B] text-[10px]">
-                    Hasil ({detailSignal.signal.realizedTargetLabel || 'HIT'})
+                    Hasil Realisasi ({detailSignal.signal.realizedTargetLabel || 'HIT'})
                   </div>
                   <div
                     className={
@@ -1373,7 +1720,7 @@ export function SignalsIntelligenceView({
                         : 'text-sky-300 font-bold'
                     }
                   >
-                    {fmtSignedPips(detailSignal.signal.realizedPips, detailSignal.signal.instrument)} ({fmtSignedUsd(detailSignal.signal.realizedUsd)})
+                    {fmtSignedPips(detailSignal.signal.realizedPips, detailSignal.signal.instrument, detailSignal.signal.pipUnit)} ({fmtSignedPct(detailSignal.signal.realizedPnlPct)})
                   </div>
                 </div>
               )}

@@ -804,6 +804,15 @@ ALTER TABLE trading_signals ADD COLUMN IF NOT EXISTS evaluation_notes TEXT;
 CREATE INDEX IF NOT EXISTS trading_signals_inst_tf_idx ON trading_signals(instrument, timeframe);
 CREATE INDEX IF NOT EXISTS trading_signals_status_idx ON trading_signals(status);
 CREATE INDEX IF NOT EXISTS trading_signals_key_idx ON trading_signals(signal_key);
+UPDATE trading_signals
+SET
+  status = 'cancelled',
+  closed_at = COALESCE(closed_at, NOW()),
+  evaluation_notes = COALESCE(evaluation_notes, 'Auto-closed legacy timeframe above H1 under M5-H1 policy')
+WHERE closed_at IS NULL
+  AND status IN ('pending_entry', 'active', 'be_active', 'tp1_reached', 'tp2_reached')
+  AND UPPER(timeframe) NOT IN ('M5', 'M15', 'M30', 'H1');
+
 UPDATE trading_signals a
 SET
   status = 'cancelled',

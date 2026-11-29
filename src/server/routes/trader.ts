@@ -75,13 +75,16 @@ import {
   evaluateSignalLifecycleTick,
   formatSignalDisplayStatus,
   getRealTimeQuotesForSymbols,
+  getRecentSignalMilestoneEvents,
   getSignalMaxDurationMinutes,
   getSignalPerformanceMetrics,
+  getSignalPipUnit,
 } from '../services/signalMonitor.ts';
 import {
   isSignalPairAllowed,
   isSignalTimeframeAllowed,
   SIGNAL_ALLOWED_PAIRS,
+  SIGNAL_ALLOWED_TIMEFRAMES,
   SIGNAL_OPEN_STATUSES,
 } from '../services/signalEngine.ts';
 import { dispatchTelegramNotification } from '../services/telegram.ts';
@@ -347,7 +350,12 @@ traderRouter.get('/dashboard', requireUserAuth, async (req: AuthenticatedRequest
     const latestSignals = await db
       .select()
       .from(tradingSignals)
-      .where(eq(tradingSignals.approvalStatus, 'approved'))
+      .where(
+        and(
+          eq(tradingSignals.approvalStatus, 'approved'),
+          inArray(tradingSignals.timeframe, [...SIGNAL_ALLOWED_TIMEFRAMES])
+        )
+      )
       .orderBy(desc(tradingSignals.publishedAt))
       .limit(4);
     const upcomingEvents = await db
@@ -393,12 +401,21 @@ traderRouter.get('/dashboard', requireUserAuth, async (req: AuthenticatedRequest
           const beActive =
             Boolean(indJson?.beActive) ||
             ['be_active', 'tp1_reached', 'tp2_reached', 'break_even'].includes(sig.status);
+          const tp3Hit = sig.status === 'tp3_reached' || Boolean(indJson?.tp3Hit);
+          const tp2Hit = tp3Hit || sig.status === 'tp2_reached' || Boolean(indJson?.tp2Hit);
+          const tp1Hit = tp2Hit || sig.status === 'tp1_reached' || Boolean(indJson?.tp1Hit);
           const displayStatus = formatSignalDisplayStatus(sig, beActive);
+          const pipUnit = getSignalPipUnit(sig.instrument);
 
           return !tierAllowed
             ? {
                 ...sig,
                 displayStatus,
+                pipUnit,
+                beActive: false,
+                tp1Hit: false,
+                tp2Hit: false,
+                tp3Hit: false,
                 locked: true,
                 entryRange: 'VIP ONLY',
                 entryMin: null,
@@ -419,6 +436,11 @@ traderRouter.get('/dashboard', requireUserAuth, async (req: AuthenticatedRequest
             : {
                 ...sig,
                 displayStatus,
+                pipUnit,
+                beActive,
+                tp1Hit,
+                tp2Hit,
+                tp3Hit,
                 locked: false,
                 indicatorsJson: exclusiveIndAllowed ? sig.indicatorsJson : null,
                 marketStructureJson: exclusiveIndAllowed ? sig.marketStructureJson : null,
@@ -1149,12 +1171,18 @@ traderRouter.get(
         if (status === 'be_active') {
           conditions.push(inArray(tradingSignals.status, ['be_active', 'tp1_reached', 'tp2_reached']));
           conditions.push(isNull(tradingSignals.closedAt));
+          conditions.push(inArray(tradingSignals.timeframe, [...SIGNAL_ALLOWED_TIMEFRAMES]));
         } else {
           conditions.push(eq(tradingSignals.status, status));
+          if (status === 'active' || status === 'pending_entry') {
+            conditions.push(isNull(tradingSignals.closedAt));
+            conditions.push(inArray(tradingSignals.timeframe, [...SIGNAL_ALLOWED_TIMEFRAMES]));
+          }
         }
       } else if (bucket === 'active') {
         conditions.push(inArray(tradingSignals.status, [...SIGNAL_OPEN_STATUSES]));
         conditions.push(isNull(tradingSignals.closedAt));
+        conditions.push(inArray(tradingSignals.timeframe, [...SIGNAL_ALLOWED_TIMEFRAMES]));
       } else if (bucket === 'closed') {
         conditions.push(
           inArray(tradingSignals.status, [
@@ -1170,7 +1198,7 @@ traderRouter.get(
         );
       }
 
-      const [list, marketHealth, scannerRows, allInstSpecs, riskSettingsRows] = await Promise.all([
+      const [list, marketHealth, scannerRows, allInstSpecs, riskSettingsRows, milestoneEvents] = await Promise.all([
         db
           .select()
           .from(tradingSignals)
@@ -1199,6 +1227,7 @@ traderRouter.get(
               .from(userRiskSettings)
               .where(eq(userRiskSettings.userId, req.user!.id))
               .limit(1),
+        getRecentSignalMilestoneEvents({ limit: 25, sinceHours: 48 }),
       ]);
 
       const riskRow = riskSettingsRows[0];
@@ -1238,6 +1267,21 @@ traderRouter.get(
         })
         .filter((item) => item.decision === 'WAIT');
 
+      const recentEvents = milestoneEvents
+        .filter((ev) => {
+          const reqTier = ev.minMembershipTier || (ev.vipOnly ? 'gold' : 'bronze');
+          const effectiveMinRank =
+            reqTier !== 'bronze' || ev.vipOnly
+              ? Math.max(getTierRank(reqTier), vipSignalsMinRank)
+              : 1;
+          return (
+            snapshot.isVipSuperAdmin ||
+            userRank >= effectiveMinRank ||
+            (vipSignalAccess && effectiveMinRank <= getTierRank('gold'))
+          );
+        })
+        .map(({ minMembershipTier: _m, vipOnly: _v, ...rest }) => rest);
+
       res.json({
         vipSignalAccess,
         effectiveTier: effTier.tier,
@@ -1245,6 +1289,7 @@ traderRouter.get(
         availableInstruments:
           enabledInsts.length > 0 ? enabledInsts.map((i) => i.symbol) : [...SIGNAL_ALLOWED_PAIRS],
         waitSetups,
+        recentEvents,
         signals: list.map((sig) => {
           const reqTier = sig.minMembershipTier || (sig.vipOnly ? 'gold' : 'bronze');
           const effectiveMinRank =
@@ -1283,13 +1328,15 @@ traderRouter.get(
               currentPrice: null,
               currentPriceSource: null,
               currentPriceAt: null,
+              pipUnit: getSignalPipUnit(sig.instrument),
               runningPips: null,
-              runningUsd: null,
               runningPnlPct: null,
               realizedPips: null,
-              realizedUsd: null,
               realizedPnlPct: null,
               realizedTargetLabel: null,
+              tp1Hit: false,
+              tp2Hit: false,
+              tp3Hit: false,
               beActive: false,
               bePrice: null,
               beTriggerPrice: null,

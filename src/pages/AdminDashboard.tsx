@@ -338,6 +338,7 @@ export function AdminDashboard({ onExitToLanding }: { onExitToLanding: () => voi
   // Quick publish forms
   const [sigInstrument, setSigInstrument] = useState('XAU/USD');
   const [sigDir, setSigDir] = useState<'BUY' | 'SELL'>('BUY');
+  const [sigTimeframe, setSigTimeframe] = useState<'M5' | 'M15' | 'M30' | 'H1'>('M15');
   const [sigEntry, setSigEntry] = useState('');
   const [sigSl, setSigSl] = useState('');
   const [sigTp1, setSigTp1] = useState('');
@@ -2818,6 +2819,7 @@ export function AdminDashboard({ onExitToLanding }: { onExitToLanding: () => voi
                     body: JSON.stringify({
                       instrument: sigInstrument,
                       direction: sigDir,
+                      timeframe: sigTimeframe,
                       entryRange: sigEntry,
                       stopLoss: sigSl,
                       tp1: sigTp1,
@@ -2835,13 +2837,15 @@ export function AdminDashboard({ onExitToLanding }: { onExitToLanding: () => voi
                 className="rounded-xl bg-[#17212F] border border-slate-800 p-4 space-y-3"
               >
                 <h3 className="text-sm font-bold text-[#F8FAFC]">Publish Trading Signal</h3>
-                <div className="grid grid-cols-2 gap-2">
-                  <input
+                <div className="grid grid-cols-3 gap-2">
+                  <select
                     value={sigInstrument}
                     onChange={(e) => setSigInstrument(e.target.value)}
-                    placeholder="Instrument"
                     className="rounded-lg bg-[#080D15] border border-slate-700 px-3 py-2"
-                  />
+                  >
+                    <option value="XAU/USD">XAU/USD</option>
+                    <option value="BTC/USD">BTC/USD</option>
+                  </select>
                   <select
                     value={sigDir}
                     onChange={(e) => setSigDir(e.target.value as 'BUY' | 'SELL')}
@@ -2849,6 +2853,16 @@ export function AdminDashboard({ onExitToLanding }: { onExitToLanding: () => voi
                   >
                     <option value="BUY">BUY</option>
                     <option value="SELL">SELL</option>
+                  </select>
+                  <select
+                    value={sigTimeframe}
+                    onChange={(e) => setSigTimeframe(e.target.value as 'M5' | 'M15' | 'M30' | 'H1')}
+                    className="rounded-lg bg-[#080D15] border border-slate-700 px-3 py-2"
+                  >
+                    <option value="M5">M5</option>
+                    <option value="M15">M15</option>
+                    <option value="M30">M30</option>
+                    <option value="H1">H1</option>
                   </select>
                 </div>
                 <div className="grid grid-cols-3 gap-2">

@@ -21,7 +21,8 @@ import {
 import {
   generateJournalAiReview,
   generateMarketOutlook,
-  generateNewsBriefingAnalysis,
+  logPipelineEvent,
+  MarketInstrumentInput,
 } from '../services/aiAnalysis.ts';
 import {
   createExpiringCommunityInvite,
@@ -33,7 +34,13 @@ import {
   submitEducationalQuiz,
 } from '../services/gamification.ts';
 import { getLatestScannerOverview } from '../services/marketScanner.ts';
-import { getNewsAnalyzerOverview } from '../services/newsAnalyzer.ts';
+import { getMarketOverviewQuotes } from '../services/marketData.ts';
+import {
+  fetchAndSyncPublicMacroCalendar,
+  fetchOfficialCentralBankNews,
+  getNewsAnalyzerOverview,
+  NewsRangeFilter,
+} from '../services/newsAnalyzer.ts';
 import { computeIndicatorSeries, computeIndicatorSnapshot } from '../services/indicators.ts';
 import {
   fetchCandlesFromProvider,
@@ -218,7 +225,16 @@ vipIntelligenceRouter.delete(
 );
 
 // 2. AI Market Analysis & News Analyzer
-async function buildAndRunMarketOutlook(userId: number, instrument?: string) {
+async function buildAndRunMarketOutlook(
+  userId: number,
+  instrument?: string,
+  timeframe: SupportedTimeframe = 'H4',
+  endpoint = '/api/ai-analysis/outlook'
+) {
+  const startMs = Date.now();
+  const isDefaultTestEnv =
+    process.env.TEST_USE_MEMORY_DB === 'true' && process.env.ENABLE_LIVE_FEEDS_IN_TEST !== 'true';
+
   const insts = await db.select().from(marketInstruments).where(eq(marketInstruments.isEnabled, true));
   const filteredInsts = instrument
     ? insts.filter((i) => i.symbol.toUpperCase() === instrument.toUpperCase())
@@ -228,47 +244,168 @@ async function buildAndRunMarketOutlook(userId: number, instrument?: string) {
     .select()
     .from(marketScannerResults)
     .orderBy(desc(marketScannerResults.scannedAt))
-    .limit(40);
+    .limit(60);
 
-  const instrumentsSummary = filteredInsts.map((i) => {
-    const match = scannerRows.find((r) => r.symbol === i.symbol);
-    const ind = (match?.indicatorsJson || {}) as Record<string, unknown>;
-    return {
-      symbol: i.symbol,
-      price: i.lastPrice,
-      trend: match ? match.direction.toLowerCase() : undefined,
-      rsi14: ind.rsi14 !== undefined ? Number(ind.rsi14) : null,
-      setupSummary: match?.summary,
-    };
-  });
+  const instrumentsSummary: MarketInstrumentInput[] = [];
+  for (const inst of filteredInsts) {
+    let { bars, source, fetchedAt } = await getStoredCandles(inst.symbol, timeframe, 120);
+    if (bars.length < 30 && !isDefaultTestEnv && ['XAU/USD', 'BTC/USD', 'ETH/USD'].includes(inst.symbol)) {
+      try {
+        const fetched = await fetchCandlesFromProvider(inst.symbol, timeframe, 120);
+        if (fetched.available && fetched.bars.length >= 30) {
+          await persistMarketCandles(inst.symbol, timeframe, fetched.bars, fetched.source);
+          bars = fetched.bars;
+          source = fetched.source;
+          fetchedAt = new Date().toISOString();
+        }
+      } catch {
+        // Proceed with DB fallback
+      }
+    }
+
+    const snap = bars.length >= 30 ? computeIndicatorSnapshot(bars) : null;
+    const exactMatch = scannerRows.find((r) => r.symbol === inst.symbol && r.timeframe === timeframe);
+    const anyMatch = exactMatch || scannerRows.find((r) => r.symbol === inst.symbol);
+    const ind = (anyMatch?.indicatorsJson || {}) as Record<string, unknown>;
+
+    const price = snap
+      ? snap.lastClose.toFixed(inst.decimals)
+      : inst.lastPrice || (anyMatch?.price ? String(anyMatch.price) : null);
+
+    instrumentsSummary.push({
+      symbol: inst.symbol,
+      price,
+      trend: snap
+        ? snap.marketStructure.trend
+        : anyMatch
+        ? anyMatch.direction.toLowerCase()
+        : undefined,
+      rsi14:
+        snap?.rsi14 !== null && snap?.rsi14 !== undefined
+          ? Number(snap.rsi14.toFixed(2))
+          : ind.rsi14 !== undefined && ind.rsi14 !== null
+          ? Number(ind.rsi14)
+          : null,
+      adx14:
+        snap?.adx14
+          ? Number(snap.adx14.adx.toFixed(2))
+          : ind.adx14 !== undefined && ind.adx14 !== null
+          ? Number(ind.adx14)
+          : null,
+      atr14:
+        snap?.atr14 !== null && snap?.atr14 !== undefined
+          ? Number(snap.atr14.toFixed(inst.decimals))
+          : ind.atr14 !== undefined && ind.atr14 !== null
+          ? Number(ind.atr14)
+          : null,
+      atrPct:
+        snap?.atrPct !== null && snap?.atrPct !== undefined
+          ? Number(snap.atrPct.toFixed(2))
+          : null,
+      ema20: snap?.ema20 !== null && snap?.ema20 !== undefined ? Number(snap.ema20.toFixed(inst.decimals)) : null,
+      ema50: snap?.ema50 !== null && snap?.ema50 !== undefined ? Number(snap.ema50.toFixed(inst.decimals)) : null,
+      ema200: snap?.ema200 !== null && snap?.ema200 !== undefined ? Number(snap.ema200.toFixed(inst.decimals)) : null,
+      support: snap?.supportLevels[0] ? Number(snap.supportLevels[0].toFixed(inst.decimals)) : null,
+      resistance: snap?.resistanceLevels[0] ? Number(snap.resistanceLevels[0].toFixed(inst.decimals)) : null,
+      candlesCount: bars.length,
+      setupSummary: snap?.strengthAnalysis.summary || anyMatch?.summary,
+      source: bars.length > 0 ? source : inst.source,
+      timestamp: fetchedAt || (inst.lastFetchedAt ? inst.lastFetchedAt.toISOString() : null),
+    });
+  }
+
+  // Hydrate missing spot prices from verified public/configured quote feeds if needed
+  const missingQuotes = instrumentsSummary.every((i) => i.price === null);
+  if (missingQuotes && instrumentsSummary.length > 0 && !isDefaultTestEnv) {
+    try {
+      const overview = await getMarketOverviewQuotes();
+      for (const item of instrumentsSummary) {
+        const q = overview.quotes.find((m) => m.symbol === item.symbol);
+        if (q?.price) {
+          item.price = q.price;
+          item.source = q.source;
+          item.timestamp = q.timestamp;
+        }
+      }
+    } catch {
+      // Leave null if external feed unreachable
+    }
+  }
+
+  const [, cbNews] = await Promise.all([
+    fetchAndSyncPublicMacroCalendar({ forceRefresh: false }),
+    fetchOfficialCentralBankNews({ forceRefresh: false }),
+  ]);
 
   const events = await db
     .select()
     .from(economicEvents)
-    .where(gte(economicEvents.eventTime, new Date()))
+    .where(gte(economicEvents.eventTime, new Date(Date.now() - 12 * 3600 * 1000)))
     .orderBy(economicEvents.eventTime)
-    .limit(8);
+    .limit(10);
+
+  const upcomingEvents = events.map((e) => ({
+    title: e.title,
+    currency: e.currency,
+    impact: e.impact,
+    eventTime: e.eventTime.toISOString(),
+  }));
+
+  const activeMarketCount = instrumentsSummary.filter(
+    (i) => i.price !== null || (i.candlesCount ?? 0) > 0
+  ).length;
 
   const saved = await generateMarketOutlook({
     userId,
     language: 'id',
+    timeframe,
+    instrument: instrument || undefined,
     instrumentsSummary,
-    upcomingEvents: events.map((e) => ({
-      title: e.title,
-      currency: e.currency,
-      impact: e.impact,
-      eventTime: e.eventTime.toISOString(),
+    upcomingEvents,
+    newsHighlights: cbNews.items.slice(0, 5).map((n) => ({
+      source: n.source,
+      currency: n.currency,
+      title: n.title,
+      publishedAt: n.publishedAt,
     })),
+  });
+
+  logPipelineEvent(saved.aiStatus === 'success' ? 'info' : 'warn', {
+    endpoint,
+    status: saved.marketDataAvailable ? 'ok' : 'no_market_data',
+    marketDataCount: activeMarketCount,
+    eventsCount: upcomingEvents.length,
+    newsCount: cbNews.items.length,
+    aiProvider: saved.configuredProvider,
+    aiModel: saved.configuredModel,
+    aiKeyPresent: saved.aiKeyPresent,
+    aiStatus: saved.aiStatus,
+    latencyMs: Date.now() - startMs,
+    errorMessage: saved.aiError,
   });
 
   return {
     id: saved.id,
     mode: saved.isAiGenerated ? 'ai' : 'deterministic_fallback',
+    isAiGenerated: saved.isAiGenerated,
+    fallbackRuleBased: saved.fallbackRuleBased,
     provider: saved.provider,
     model: saved.model,
+    configuredProvider: saved.configuredProvider,
+    configuredModel: saved.configuredModel,
+    aiStatus: saved.aiStatus,
+    aiError: saved.aiError,
+    aiKeyPresent: saved.aiKeyPresent,
+    marketDataAvailable: saved.marketDataAvailable,
+    marketDataCount: activeMarketCount,
+    eventsCount: upcomingEvents.length,
+    instrument: instrument || 'ALL',
+    timeframe,
     title: saved.title,
     summary: saved.summary,
     structuredJson: saved.structuredJson,
+    marketSnapshot: instrumentsSummary,
+    upcomingEvents,
     disclaimer: saved.riskDisclosure,
     createdAt: saved.createdAt,
   };
@@ -281,10 +418,19 @@ vipIntelligenceRouter.get(
   requireFeatureGate('ai_outlook'),
   async (req: AuthenticatedRequest, res, next) => {
     try {
-      const instrument = typeof req.query.instrument === 'string' ? req.query.instrument : undefined;
-      const result = await buildAndRunMarketOutlook(req.user!.id, instrument);
+      const instrument = typeof req.query.instrument === 'string' && req.query.instrument.trim()
+        ? req.query.instrument.trim()
+        : undefined;
+      const rawTf = typeof req.query.timeframe === 'string' ? req.query.timeframe.toUpperCase() : 'H4';
+      const timeframe = (['M5', 'M15', 'M30', 'H1', 'H4', 'D1'].includes(rawTf) ? rawTf : 'H4') as SupportedTimeframe;
+      const result = await buildAndRunMarketOutlook(req.user!.id, instrument, timeframe, 'GET /api/ai-analysis/outlook');
       res.json(result);
     } catch (err) {
+      logPipelineEvent('error', {
+        endpoint: 'GET /api/ai-analysis/outlook',
+        status: 'error',
+        errorMessage: err instanceof Error ? err.message : 'AI outlook error',
+      });
       next(err);
     }
   }
@@ -303,9 +449,19 @@ vipIntelligenceRouter.post(
           timeframe: z.enum(['M5', 'M15', 'M30', 'H1', 'H4', 'D1']).default('H4'),
         })
         .parse(req.body || {});
-      const result = await buildAndRunMarketOutlook(req.user!.id, input.instrument);
+      const result = await buildAndRunMarketOutlook(
+        req.user!.id,
+        input.instrument,
+        input.timeframe,
+        'POST /api/ai-analysis/outlook'
+      );
       res.status(201).json(result);
     } catch (err) {
+      logPipelineEvent('error', {
+        endpoint: 'POST /api/ai-analysis/outlook',
+        status: 'error',
+        errorMessage: err instanceof Error ? err.message : 'AI outlook post error',
+      });
       next(err);
     }
   }
@@ -317,22 +473,63 @@ vipIntelligenceRouter.get(
   requireVerifiedIb({ allowVipSuperAdmin: true }),
   requireFeatureGate('news_analyzer'),
   async (req: AuthenticatedRequest, res, next) => {
+    const startMs = Date.now();
     try {
-      const currency = typeof req.query.currency === 'string' ? req.query.currency.toUpperCase() : undefined;
-      const impact = typeof req.query.impact === 'string' ? req.query.impact.toLowerCase() : undefined;
-      const overview = await getNewsAnalyzerOverview(req.user!.id, 'id');
-      const filteredEvents = overview.factualEvents.filter((e) => {
-        if (currency && e.currency.toUpperCase() !== currency) return false;
-        if (impact && e.impact.toLowerCase() !== impact) return false;
-        return true;
+      const currency = typeof req.query.currency === 'string' && req.query.currency.trim()
+        ? req.query.currency.trim().toUpperCase()
+        : undefined;
+      const impact = typeof req.query.impact === 'string' && req.query.impact.trim()
+        ? req.query.impact.trim().toLowerCase()
+        : undefined;
+      const rawRange = typeof req.query.range === 'string' ? req.query.range.toLowerCase() : 'week';
+      const range: NewsRangeFilter =
+        rawRange === 'today' || rawRange === 'all' ? rawRange : 'week';
+
+      const overview = await getNewsAnalyzerOverview(req.user!.id, 'id', {
+        currency,
+        impact,
+        range,
       });
+
+      logPipelineEvent(overview.calendarStatus === 'fetch_failed' ? 'warn' : 'info', {
+        endpoint: 'GET /api/news-analyzer',
+        status: overview.calendarStatus,
+        marketDataCount: overview.marketContext.filter((m) => m.price !== null).length,
+        eventsCount: overview.factualEvents.length,
+        newsCount: overview.centralBankNews.length,
+        aiProvider: overview.briefing.configuredProvider,
+        aiModel: overview.briefing.configuredModel,
+        aiKeyPresent: overview.briefing.aiKeyPresent,
+        aiStatus: overview.briefing.aiStatus,
+        latencyMs: Date.now() - startMs,
+        errorMessage: overview.calendarError || overview.newsError || overview.briefing.aiError,
+      });
+
       res.json({
-        providerConfigured: true,
-        events: filteredEvents,
+        providerConfigured: overview.briefing.aiKeyPresent,
+        mode: overview.briefing.isAiGenerated ? 'ai' : 'deterministic_fallback',
+        isAiGenerated: overview.briefing.isAiGenerated,
+        aiStatus: overview.briefing.aiStatus,
+        aiError: overview.briefing.aiError,
+        calendarStatus: overview.calendarStatus,
+        calendarError: overview.calendarError,
+        newsStatus: overview.newsStatus,
+        newsError: overview.newsError,
+        range: overview.range,
+        events: overview.factualEvents,
+        centralBankNews: overview.centralBankNews,
+        marketContext: overview.marketContext,
         latestBriefing: overview.briefing,
+        sourceDisclosure: overview.sourceDisclosure,
         disclaimer: overview.disclaimer,
       });
     } catch (err) {
+      logPipelineEvent('error', {
+        endpoint: 'GET /api/news-analyzer',
+        status: 'error',
+        latencyMs: Date.now() - startMs,
+        errorMessage: err instanceof Error ? err.message : 'News analyzer error',
+      });
       next(err);
     }
   }
@@ -345,34 +542,54 @@ vipIntelligenceRouter.post(
   requireFeatureGate('news_analyzer'),
   requireFeatureGate('ai_outlook'),
   async (req: AuthenticatedRequest, res, next) => {
+    const startMs = Date.now();
     try {
-      const { currency } = z.object({ currency: z.string().max(10).optional() }).parse(req.body || {});
-      const since = new Date(Date.now() - 24 * 3600 * 1000);
-      const events = await db
-        .select()
-        .from(economicEvents)
-        .where(gte(economicEvents.eventTime, since))
-        .limit(20);
-      const filtered = events
-        .filter((e) => !currency || e.currency.toUpperCase() === currency.toUpperCase())
-        .slice(0, 10)
-        .map((e) => ({
-          title: e.title,
-          currency: e.currency,
-          impact: e.impact,
-          eventTime: e.eventTime.toISOString(),
-          forecastValue: e.forecastValue,
-          previousValue: e.previousValue,
-          actualValue: e.actualValue,
-        }));
+      const { currency, impact, range } = z
+        .object({
+          currency: z.string().max(10).optional(),
+          impact: z.string().max(10).optional(),
+          range: z.enum(['today', 'week', 'all']).optional(),
+        })
+        .parse(req.body || {});
 
-      const result = await generateNewsBriefingAnalysis({
-        userId: req.user!.id,
-        language: 'id',
-        events: filtered,
+      const overview = await getNewsAnalyzerOverview(req.user!.id, 'id', {
+        currency,
+        impact,
+        range: range || 'week',
       });
-      res.status(201).json({ briefing: result });
+
+      logPipelineEvent(overview.briefing.aiStatus === 'success' ? 'info' : 'warn', {
+        endpoint: 'POST /api/news-analyzer/briefing',
+        status: overview.calendarStatus,
+        marketDataCount: overview.marketContext.filter((m) => m.price !== null).length,
+        eventsCount: overview.factualEvents.length,
+        newsCount: overview.centralBankNews.length,
+        aiProvider: overview.briefing.configuredProvider,
+        aiModel: overview.briefing.configuredModel,
+        aiKeyPresent: overview.briefing.aiKeyPresent,
+        aiStatus: overview.briefing.aiStatus,
+        latencyMs: Date.now() - startMs,
+        errorMessage: overview.briefing.aiError || overview.calendarError,
+      });
+
+      res.status(201).json({
+        briefing: overview.briefing,
+        eventsCount: overview.factualEvents.length,
+        newsCount: overview.centralBankNews.length,
+        calendarStatus: overview.calendarStatus,
+        calendarError: overview.calendarError,
+        newsStatus: overview.newsStatus,
+        newsError: overview.newsError,
+        aiStatus: overview.briefing.aiStatus,
+        aiError: overview.briefing.aiError,
+      });
     } catch (err) {
+      logPipelineEvent('error', {
+        endpoint: 'POST /api/news-analyzer/briefing',
+        status: 'error',
+        latencyMs: Date.now() - startMs,
+        errorMessage: err instanceof Error ? err.message : 'News briefing error',
+      });
       next(err);
     }
   }

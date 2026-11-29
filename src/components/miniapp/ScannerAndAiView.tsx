@@ -279,6 +279,132 @@ export function MarketScannerView({
   );
 }
 
+interface AiOutlookResponse {
+  mode: 'ai' | 'deterministic_fallback';
+  isAiGenerated?: boolean;
+  fallbackRuleBased?: boolean;
+  provider: string;
+  model: string;
+  configuredProvider?: string;
+  configuredModel?: string;
+  aiStatus?: string;
+  aiError?: string | null;
+  aiKeyPresent?: boolean;
+  marketDataAvailable?: boolean;
+  marketDataCount?: number;
+  eventsCount?: number;
+  instrument?: string;
+  timeframe?: string;
+  title?: string;
+  summary: string;
+  structuredJson?: {
+    title?: string;
+    summary?: string;
+    marketSentiment?: string;
+    bullishBias?: string[];
+    bearishBias?: string[];
+    neutralPairs?: string[];
+    keyRisks?: string[];
+    focusInstruments?: string[];
+    technicalNotes?: string;
+  };
+  marketSnapshot?: Array<{
+    symbol: string;
+    price: string | null;
+    trend?: string;
+    rsi14?: number | null;
+    adx14?: number | null;
+    atr14?: number | null;
+    support?: number | null;
+    resistance?: number | null;
+    source?: string;
+  }>;
+  disclaimer: string;
+  createdAt?: string;
+}
+
+interface NewsScenarioItem {
+  event: string;
+  currency: string;
+  impact?: string;
+  bullishCase: string;
+  bearishCase: string;
+  neutralCase?: string;
+  affectedPairs?: string[];
+  volatilityRisk?: string;
+  uncertaintyNote?: string;
+}
+
+interface NewsAnalyzerResponse {
+  providerConfigured: boolean;
+  mode?: 'ai' | 'deterministic_fallback';
+  isAiGenerated?: boolean;
+  aiStatus?: string;
+  aiError?: string | null;
+  calendarStatus?: 'ok' | 'empty' | 'fetch_failed';
+  calendarError?: string | null;
+  newsStatus?: 'ok' | 'empty' | 'fetch_failed';
+  newsError?: string | null;
+  range?: 'today' | 'week' | 'all';
+  events: Array<{
+    id: number | string;
+    title: string;
+    currency: string;
+    impact: string;
+    eventTime: string;
+    previousValue: string | null;
+    forecastValue: string | null;
+    actualValue: string | null;
+    source?: string;
+    categoryTags?: string[];
+  }>;
+  centralBankNews?: Array<{
+    id: string;
+    source: string;
+    currency: string;
+    title: string;
+    summary: string;
+    publishedAt: string;
+    link: string;
+    topicTags: string[];
+  }>;
+  latestBriefing: {
+    title?: string;
+    summary: string;
+    provider: string;
+    model: string;
+    isAiGenerated?: boolean;
+    aiStatus?: string;
+    aiError?: string | null;
+    structuredJson?: {
+      title?: string;
+      summary?: string;
+      keyThemes?: string[];
+      newsSummary?: string[];
+      volatilityWindowRisk?: string;
+      scenarios?: NewsScenarioItem[];
+    };
+  } | null;
+  sourceDisclosure?: string;
+  disclaimer?: string;
+}
+
+function formatWibDateTime(iso: string): string {
+  try {
+    return (
+      new Date(iso).toLocaleString('id-ID', {
+        timeZone: 'Asia/Jakarta',
+        day: '2-digit',
+        month: 'short',
+        hour: '2-digit',
+        minute: '2-digit',
+      }) + ' WIB'
+    );
+  } catch {
+    return iso;
+  }
+}
+
 export function AiOutlookAndNewsView({
   lang,
   onNavigate,
@@ -289,46 +415,42 @@ export function AiOutlookAndNewsView({
   const [tab, setTab] = useState<'outlook' | 'news'>('outlook');
   const [instrument, setInstrument] = useState('');
   const [timeframe, setTimeframe] = useState<'M15' | 'H1' | 'H4' | 'D1'>('H4');
-  const [outlook, setOutlook] = useState<{
-    mode: 'ai' | 'deterministic_fallback';
-    provider: string;
-    model: string;
-    summary: string;
-    disclaimer: string;
-    cached?: boolean;
-  } | null>(null);
+  const [outlook, setOutlook] = useState<AiOutlookResponse | null>(null);
   const [outlookErr, setOutlookErr] = useState('');
+  const [outlookNotice, setOutlookNotice] = useState('');
   const [loadingAi, setLoadingAi] = useState(false);
 
-  const [newsData, setNewsData] = useState<{
-    providerConfigured: boolean;
-    events: Array<{
-      id: number;
-      title: string;
-      currency: string;
-      impact: string;
-      eventTime: string;
-      previousValue: string | null;
-      forecastValue: string | null;
-      actualValue: string | null;
-    }>;
-    latestBriefing: { summary: string; provider: string; model: string } | null;
-  } | null>(null);
+  const [newsRange, setNewsRange] = useState<'today' | 'week' | 'all'>('week');
+  const [newsCurrency, setNewsCurrency] = useState('');
+  const [newsImpact, setNewsImpact] = useState('');
+  const [newsData, setNewsData] = useState<NewsAnalyzerResponse | null>(null);
   const [newsErr, setNewsErr] = useState('');
+  const [newsNotice, setNewsNotice] = useState('');
+  const [loadingNews, setLoadingNews] = useState(false);
 
-  const fetchOutlook = async (forcePost = false) => {
+  const fetchOutlook = async (forcePost = false, showSuccessNotice = false) => {
     setLoadingAi(true);
     setOutlookErr('');
+    if (!showSuccessNotice) setOutlookNotice('');
     try {
       const res = forcePost
-        ? await apiRequest<NonNullable<typeof outlook>>('/api/ai-analysis/outlook', {
+        ? await apiRequest<AiOutlookResponse>('/api/ai-analysis/outlook', {
             method: 'POST',
             body: JSON.stringify({ instrument: instrument || undefined, timeframe }),
           })
-        : await apiRequest<NonNullable<typeof outlook>>(
+        : await apiRequest<AiOutlookResponse>(
             `/api/ai-analysis/outlook?timeframe=${timeframe}${instrument ? `&instrument=${encodeURIComponent(instrument)}` : ''}`
           );
       setOutlook(res);
+      if (showSuccessNotice) {
+        setOutlookNotice(
+          res.isAiGenerated || res.mode === 'ai'
+            ? lang === 'id'
+              ? 'Analisis berhasil diperbarui.'
+              : 'Analysis refreshed successfully.'
+            : ''
+        );
+      }
     } catch (err) {
       setOutlookErr(err instanceof Error ? err.message : 'AI Market Analysis unavailable');
     } finally {
@@ -336,52 +458,86 @@ export function AiOutlookAndNewsView({
     }
   };
 
-  const fetchNews = async () => {
+  const fetchNews = async (showSuccessNotice = false) => {
+    setLoadingNews(true);
+    setNewsErr('');
+    if (!showSuccessNotice) setNewsNotice('');
     try {
-      const res = await apiRequest<NonNullable<typeof newsData>>('/api/news-analyzer');
+      const params = new URLSearchParams();
+      params.set('range', newsRange);
+      if (newsCurrency) params.set('currency', newsCurrency);
+      if (newsImpact) params.set('impact', newsImpact);
+      const res = await apiRequest<NewsAnalyzerResponse>(`/api/news-analyzer?${params.toString()}`);
       setNewsData(res);
-      setNewsErr('');
+      if (showSuccessNotice) {
+        setNewsNotice(lang === 'id' ? 'Analisis berhasil diperbarui.' : 'Analysis refreshed successfully.');
+      }
     } catch (err) {
       setNewsErr(err instanceof Error ? err.message : 'News Analyzer requires Silver+ VIP');
+    } finally {
+      setLoadingNews(false);
     }
   };
 
   useEffect(() => {
-    if (tab === 'outlook') fetchOutlook(false);
-    else fetchNews();
-  }, [tab]);
+    if (tab === 'outlook') {
+      fetchOutlook(false, false);
+    }
+  }, [tab, instrument, timeframe]);
+
+  useEffect(() => {
+    if (tab === 'news') {
+      fetchNews(false);
+    }
+  }, [tab, newsRange, newsCurrency, newsImpact]);
 
   const generateNewsBriefing = async () => {
-    setLoadingAi(true);
+    setLoadingNews(true);
+    setNewsErr('');
+    setNewsNotice('');
     try {
-      await apiRequest('/api/news-analyzer/briefing', { method: 'POST', body: JSON.stringify({}) });
-      await fetchNews();
+      await apiRequest('/api/news-analyzer/briefing', {
+        method: 'POST',
+        body: JSON.stringify({
+          range: newsRange,
+          currency: newsCurrency || undefined,
+          impact: newsImpact || undefined,
+        }),
+      });
+      await fetchNews(true);
     } catch (err) {
       setNewsErr(err instanceof Error ? err.message : 'Briefing failed');
     } finally {
-      setLoadingAi(false);
+      setLoadingNews(false);
     }
   };
 
+  const isAiSuccess = Boolean(outlook && (outlook.isAiGenerated || outlook.mode === 'ai'));
+  const hasMarketData = outlook ? outlook.marketDataAvailable !== false : true;
+  const structuredOutlook = outlook?.structuredJson;
+  const briefingStruct = newsData?.latestBriefing?.structuredJson;
+  const scenarios = briefingStruct?.scenarios || [];
+  const cbNews = newsData?.centralBankNews || [];
+
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 overflow-x-hidden">
       <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-[#0B111C] border border-slate-800">
         <button
           onClick={() => setTab('outlook')}
-          className={`py-2 px-3 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 ${
-            tab === 'outlook' ? 'bg-[#D4AF37] text-[#080D15]' : 'text-[#94A3B8]'
+          className={`min-h-[44px] py-2 px-3 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors ${
+            tab === 'outlook' ? 'bg-[#D4AF37] text-[#080D15]' : 'text-[#94A3B8] hover:text-[#F8FAFC]'
           }`}
         >
-          <Bot className="w-3.5 h-3.5" />
+          <Bot className="w-4 h-4 shrink-0" />
           <span>AI Market Outlook</span>
         </button>
         <button
           onClick={() => setTab('news')}
-          className={`py-2 px-3 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 ${
-            tab === 'news' ? 'bg-[#D4AF37] text-[#080D15]' : 'text-[#94A3B8]'
+          className={`min-h-[44px] py-2 px-3 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors ${
+            tab === 'news' ? 'bg-[#D4AF37] text-[#080D15]' : 'text-[#94A3B8] hover:text-[#F8FAFC]'
           }`}
         >
-          <Newspaper className="w-3.5 h-3.5" />
+          <Newspaper className="w-4 h-4 shrink-0" />
           <span>News Analyzer</span>
         </button>
       </div>
@@ -392,23 +548,32 @@ export function AiOutlookAndNewsView({
             <div className="rounded-2xl jfx-glass p-6 text-center space-y-3">
               <Lock className="w-7 h-7 text-[#D4AF37] mx-auto" />
               <div className="text-xs text-[#94A3B8]">{outlookErr}</div>
-              {onNavigate && (
+              <div className="flex flex-wrap items-center justify-center gap-2">
                 <button
-                  onClick={() => onNavigate('vip')}
-                  className="px-4 py-2 rounded-xl bg-[#D4AF37] text-[#080D15] text-xs font-bold"
+                  onClick={() => fetchOutlook(false, false)}
+                  className="min-h-[44px] px-4 py-2 rounded-xl bg-[#131C2B] border border-slate-700 text-[#F8FAFC] text-xs font-semibold"
                 >
-                  {lang === 'id' ? 'Cek Akses VIP Platinum+' : 'Check Platinum+ Access'}
+                  {lang === 'id' ? 'Coba Lagi' : 'Retry'}
                 </button>
-              )}
+                {onNavigate && (
+                  <button
+                    onClick={() => onNavigate('vip')}
+                    className="min-h-[44px] px-4 py-2 rounded-xl bg-[#D4AF37] text-[#080D15] text-xs font-bold"
+                  >
+                    {lang === 'id' ? 'Cek Akses VIP Platinum+' : 'Check Platinum+ Access'}
+                  </button>
+                )}
+              </div>
             </div>
           ) : (
-            <div className="rounded-2xl jfx-glass p-4 space-y-3 text-xs">
+            <div className="rounded-2xl jfx-glass p-4 space-y-4 text-xs">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <select
+                    aria-label="Pilih Instrumen Outlook"
                     value={instrument}
                     onChange={(e) => setInstrument(e.target.value)}
-                    className="rounded-lg bg-[#080D15] border border-slate-700 px-2.5 py-1.5 text-[#F8FAFC]"
+                    className="min-h-[44px] rounded-xl bg-[#080D15] border border-slate-700 px-3 py-2 text-[#F8FAFC] text-xs"
                   >
                     <option value="">Multi-Market Overview</option>
                     {['XAU/USD', 'EUR/USD', 'GBP/USD', 'USD/JPY', 'BTC/USD', 'ETH/USD'].map((s) => (
@@ -418,9 +583,10 @@ export function AiOutlookAndNewsView({
                     ))}
                   </select>
                   <select
+                    aria-label="Pilih Timeframe Outlook"
                     value={timeframe}
                     onChange={(e) => setTimeframe(e.target.value as typeof timeframe)}
-                    className="rounded-lg bg-[#080D15] border border-slate-700 px-2.5 py-1.5 text-[#F8FAFC]"
+                    className="min-h-[44px] rounded-xl bg-[#080D15] border border-slate-700 px-3 py-2 text-[#F8FAFC] text-xs font-mono-num"
                   >
                     {['M15', 'H1', 'H4', 'D1'].map((tf) => (
                       <option key={tf} value={tf}>
@@ -431,32 +597,180 @@ export function AiOutlookAndNewsView({
                 </div>
 
                 <button
-                  onClick={() => fetchOutlook(true)}
+                  onClick={() => fetchOutlook(true, true)}
                   disabled={loadingAi}
-                  className="px-3 py-1.5 rounded-lg bg-[#D4AF37] text-[#080D15] font-bold inline-flex items-center gap-1.5 disabled:opacity-50"
+                  className="min-h-[44px] px-4 py-2 rounded-xl bg-[#D4AF37] text-[#080D15] font-bold inline-flex items-center justify-center gap-1.5 disabled:opacity-50"
                 >
                   <RefreshCw className={`w-3.5 h-3.5 ${loadingAi ? 'animate-spin' : ''}`} />
-                  <span>{lang === 'id' ? 'Perbarui Analisis' : 'Refresh Analysis'}</span>
+                  <span>{loadingAi ? 'Memuat analisis...' : lang === 'id' ? 'Perbarui Analisis' : 'Refresh Analysis'}</span>
                 </button>
               </div>
 
-              {outlook && (
-                <div className="space-y-3 pt-2 border-t border-slate-800">
-                  <div className="flex items-center justify-between text-[11px] text-[#94A3B8]">
-                    <span>
-                      Engine:{' '}
-                      <strong className={outlook.mode === 'ai' ? 'text-[#10B981]' : 'text-[#F3D97E]'}>
-                        {outlook.mode === 'ai' ? 'AI Generated' : 'Deterministic Quantitative Fallback'}
-                      </strong>
-                    </span>
-                    <span className="font-mono-num">
-                      {outlook.provider} / {outlook.model}
-                    </span>
+              {loadingAi && !outlook && (
+                <div className="p-4 rounded-xl bg-[#080D15] border border-slate-800 text-center text-[#94A3B8]">
+                  Memuat analisis...
+                </div>
+              )}
+
+              {outlookNotice && (
+                <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 text-xs">
+                  {outlookNotice}
+                </div>
+              )}
+
+              {outlook && !hasMarketData && (
+                <div className="p-3.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 space-y-1">
+                  <div className="font-bold">Data market tidak tersedia.</div>
+                  <div className="text-[11px] text-rose-200/80">
+                    {outlook.aiError || 'Harga dan data candle OHLCV terbaru belum tersedia dari penyedia market.'}
                   </div>
+                </div>
+              )}
+
+              {outlook && hasMarketData && !isAiSuccess && (
+                <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-200 space-y-1">
+                  <div className="font-bold">
+                    AI provider gagal. Menampilkan analisis kuantitatif fallback berbasis data market aktual.
+                  </div>
+                  <div className="text-[11px] text-amber-100/80">
+                    Detail status ({outlook.aiStatus || 'fallback'}):{' '}
+                    {outlook.aiError || 'Layanan LLM tidak tersedia atau belum dikonfigurasi pada server.'}
+                  </div>
+                </div>
+              )}
+
+              {outlook && (
+                <div className="space-y-4 pt-2 border-t border-slate-800">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 p-3 rounded-xl bg-[#080D15] border border-slate-800/90 text-[11px]">
+                    <div>
+                      <span className="text-[#64748B] block">Engine</span>
+                      <strong className={isAiSuccess ? 'text-[#10B981]' : 'text-[#F3D97E]'}>
+                        {isAiSuccess ? 'AI Generated' : 'Fallback Kuantitatif'}
+                      </strong>
+                    </div>
+                    <div>
+                      <span className="text-[#64748B] block">Provider / Model</span>
+                      <span className="font-mono-num text-[#F8FAFC]">
+                        {outlook.configuredProvider || outlook.provider} / {outlook.configuredModel || outlook.model}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-[#64748B] block">Cakupan & Timeframe</span>
+                      <span className="font-mono-num text-[#D4AF37]">
+                        {outlook.instrument || 'ALL'} · {outlook.timeframe || timeframe}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-[#64748B] block">Data Terverifikasi</span>
+                      <span className="font-mono-num text-[#F8FAFC]">
+                        {outlook.marketDataCount ?? 0} Pair · {outlook.eventsCount ?? 0} Event
+                      </span>
+                    </div>
+                  </div>
+
+                  {outlook.title && (
+                    <h3 className="text-sm font-bold text-[#F8FAFC]">{outlook.title}</h3>
+                  )}
+
                   <div className="whitespace-pre-line text-[#F8FAFC]/90 leading-relaxed">
                     {outlook.summary}
                   </div>
-                  <div className="p-2.5 rounded-lg bg-[#080D15] border border-slate-800 text-[11px] text-[#94A3B8]">
+
+                  {outlook.marketSnapshot && outlook.marketSnapshot.length > 0 && (
+                    <div className="space-y-2">
+                      <div className="text-[11px] font-semibold uppercase tracking-wider text-[#94A3B8]">
+                        Snapshot Harga & Indikator Market
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        {outlook.marketSnapshot.slice(0, 6).map((m) => (
+                          <div
+                            key={m.symbol}
+                            className="rounded-xl bg-[#080D15] border border-slate-800 p-3 flex items-center justify-between gap-2"
+                          >
+                            <div>
+                              <div className="font-bold text-[#F8FAFC]">{m.symbol}</div>
+                              <div className="text-[11px] text-[#94A3B8] capitalize">
+                                Trend: {m.trend || 'neutral'}
+                                {m.rsi14 !== null && m.rsi14 !== undefined ? ` · RSI ${m.rsi14}` : ''}
+                                {m.adx14 !== null && m.adx14 !== undefined ? ` · ADX ${m.adx14}` : ''}
+                              </div>
+                            </div>
+                            <div className="text-right font-mono-num tabular-nums">
+                              <div className="font-bold text-[#D4AF37]">{m.price || 'N/A'}</div>
+                              {m.support && m.resistance && (
+                                <div className="text-[10px] text-[#64748B]">
+                                  S {m.support} · R {m.resistance}
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {structuredOutlook && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div className="rounded-xl bg-[#080D15] border border-emerald-500/20 p-3 space-y-1.5">
+                        <div className="text-[11px] font-bold uppercase tracking-wider text-[#10B981]">
+                          Bullish Bias
+                        </div>
+                        {structuredOutlook.bullishBias && structuredOutlook.bullishBias.length > 0 ? (
+                          <ul className="space-y-1 text-[#F8FAFC]/90 list-disc list-inside">
+                            {structuredOutlook.bullishBias.map((item, idx) => (
+                              <li key={idx}>{item}</li>
+                            ))}
+                          </ul>
+                        ) : (
+                          <div className="text-[#64748B]">Belum ada bias bullish dominan.</div>
+                        )}
+                      </div>
+
+                      <div className="rounded-xl bg-[#080D15] border border-rose-500/20 p-3 space-y-1.5">
+                        <div className="text-[11px] font-bold uppercase tracking-wider text-[#EF4444]">
+                          Bearish Bias
+                        </div>
+                        {structuredOutlook.bearishBias && structuredOutlook.bearishBias.length > 0 ? (
+                          <ul className="space-y-1 text-[#F8FAFC]/90 list-disc list-inside">
+                            {structuredOutlook.bearishBias.map((item, idx) => (
+                              <li key={idx}>{item}</li>
+                            ))}
+                          </ul>
+                        ) : (
+                          <div className="text-[#64748B]">Belum ada tekanan bearish dominan.</div>
+                        )}
+                      </div>
+
+                      {structuredOutlook.keyRisks && structuredOutlook.keyRisks.length > 0 && (
+                        <div className="rounded-xl bg-[#080D15] border border-amber-500/20 p-3 space-y-1.5 sm:col-span-2">
+                          <div className="text-[11px] font-bold uppercase tracking-wider text-[#D4AF37]">
+                            Risiko Utama & Agenda Ekonomi
+                          </div>
+                          <ul className="space-y-1 text-[#F8FAFC]/90 list-disc list-inside">
+                            {structuredOutlook.keyRisks.map((risk, idx) => (
+                              <li key={idx}>{risk}</li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+
+                      {structuredOutlook.focusInstruments && structuredOutlook.focusInstruments.length > 0 && (
+                        <div className="rounded-xl bg-[#080D15] border border-slate-800 p-3 space-y-1 sm:col-span-2">
+                          <div className="text-[11px] font-semibold text-[#94A3B8]">
+                            Instrumen Fokus:{' '}
+                            <span className="text-[#D4AF37] font-mono-num">
+                              {structuredOutlook.focusInstruments.join(' · ')}
+                            </span>
+                          </div>
+                          {structuredOutlook.technicalNotes && (
+                            <div className="text-[11px] text-[#94A3B8]">{structuredOutlook.technicalNotes}</div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  <div className="p-3 rounded-xl bg-[#080D15] border border-slate-800 text-[11px] text-[#94A3B8]">
                     {outlook.disclaimer}
                   </div>
                 </div>
@@ -469,44 +783,255 @@ export function AiOutlookAndNewsView({
       {tab === 'news' && (
         <div className="space-y-3">
           {newsErr ? (
-            <div className="rounded-2xl jfx-glass p-6 text-center text-xs text-[#94A3B8]">
-              {newsErr}
+            <div className="rounded-2xl jfx-glass p-6 text-center space-y-3 text-xs">
+              <Lock className="w-7 h-7 text-[#D4AF37] mx-auto" />
+              <div className="text-[#94A3B8]">{newsErr}</div>
+              <button
+                onClick={() => fetchNews(false)}
+                className="min-h-[44px] px-4 py-2 rounded-xl bg-[#D4AF37] text-[#080D15] font-bold"
+              >
+                {lang === 'id' ? 'Muat Ulang' : 'Retry'}
+              </button>
             </div>
           ) : (
-            newsData && (
-              <>
-                <div className="rounded-2xl jfx-glass p-4 space-y-3 text-xs">
-                  <div className="flex items-center justify-between gap-2">
-                    <div>
-                      <h3 className="text-sm font-bold text-[#F8FAFC]">
-                        {lang === 'id' ? 'Ringkasan Makro & Skenario Volatilitas' : 'Macro Briefing & Scenarios'}
-                      </h3>
-                      <p className="text-[11px] text-[#94A3B8]">
-                        {lang === 'id'
-                          ? 'Jadwal makro terpadu · Gunakan menu Economic Calendar untuk kalender TradingView penuh'
-                          : 'Macro schedule integrated · Open Economic Calendar for the full TradingView schedule'}
-                      </p>
-                    </div>
-                    <button
-                      onClick={generateNewsBriefing}
-                      disabled={loadingAi}
-                      className="px-3 py-1.5 rounded-lg bg-[#D4AF37] text-[#080D15] font-bold shrink-0"
-                    >
-                      {lang === 'id' ? 'Analisis Dampak' : 'Analyze Impact'}
-                    </button>
+            <>
+              <div className="rounded-2xl jfx-glass p-4 space-y-3 text-xs">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="space-y-1">
+                    <h3 className="text-sm font-bold text-[#F8FAFC]">
+                      {lang === 'id'
+                        ? 'News Analyzer & Skenario Dampak Makro'
+                        : 'News Analyzer & Macro Impact Scenarios'}
+                    </h3>
+                    <p className="text-[11px] text-[#94A3B8]">
+                      {newsData?.sourceDisclosure ||
+                        'Menggabungkan jadwal makro publik legal, RSS resmi bank sentral (Fed, ECB, BoE), dan konteks volatilitas market.'}
+                    </p>
                   </div>
-
-                  {newsData.latestBriefing && (
-                    <div className="p-3 rounded-xl bg-[#080D15] border border-slate-800 whitespace-pre-line text-[#F8FAFC]/90 leading-relaxed">
-                      {newsData.latestBriefing.summary}
-                    </div>
-                  )}
+                  <button
+                    onClick={generateNewsBriefing}
+                    disabled={loadingNews}
+                    className="min-h-[44px] px-4 py-2 rounded-xl bg-[#D4AF37] text-[#080D15] font-bold shrink-0 inline-flex items-center gap-1.5 disabled:opacity-50"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${loadingNews ? 'animate-spin' : ''}`} />
+                    <span>{loadingNews ? 'Memuat analisis...' : lang === 'id' ? 'Analisis Dampak' : 'Analyze Impact'}</span>
+                  </button>
                 </div>
 
-                <div className="rounded-2xl jfx-glass divide-y divide-slate-800/80 text-xs">
-                  {newsData.events.map((ev) => (
-                    <div key={ev.id} className="p-3.5 space-y-1">
-                      <div className="flex items-center justify-between">
+                {/* Filters */}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1">
+                  <select
+                    aria-label="Rentang Waktu Berita"
+                    value={newsRange}
+                    onChange={(e) => setNewsRange(e.target.value as typeof newsRange)}
+                    className="min-h-[44px] rounded-xl bg-[#080D15] border border-slate-700 px-3 py-2 text-[#F8FAFC]"
+                  >
+                    <option value="today">Hari Ini (WIB)</option>
+                    <option value="week">Minggu Ini</option>
+                    <option value="all">Semua Agenda Tersimpan</option>
+                  </select>
+                  <select
+                    aria-label="Filter Mata Uang"
+                    value={newsCurrency}
+                    onChange={(e) => setNewsCurrency(e.target.value)}
+                    className="min-h-[44px] rounded-xl bg-[#080D15] border border-slate-700 px-3 py-2 text-[#F8FAFC]"
+                  >
+                    <option value="">Semua Mata Uang</option>
+                    {['USD', 'EUR', 'GBP', 'JPY', 'AUD', 'CAD', 'CHF', 'NZD'].map((c) => (
+                      <option key={c} value={c}>
+                        {c}
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    aria-label="Filter Dampak Event"
+                    value={newsImpact}
+                    onChange={(e) => setNewsImpact(e.target.value)}
+                    className="min-h-[44px] rounded-xl bg-[#080D15] border border-slate-700 px-3 py-2 text-[#F8FAFC]"
+                  >
+                    <option value="">Semua Tingkat Dampak</option>
+                    <option value="high">High Impact</option>
+                    <option value="medium">Medium Impact</option>
+                    <option value="low">Low Impact</option>
+                  </select>
+                </div>
+
+                {loadingNews && !newsData && (
+                  <div className="p-4 rounded-xl bg-[#080D15] border border-slate-800 text-center text-[#94A3B8]">
+                    Memuat analisis...
+                  </div>
+                )}
+
+                {newsNotice && (
+                  <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-300">
+                    {newsNotice}
+                  </div>
+                )}
+
+                {newsData?.calendarStatus === 'fetch_failed' && (
+                  <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-200 space-y-1">
+                    <div className="font-bold">Gagal mengambil data kalender ekonomi publik.</div>
+                    <div className="text-[11px]">
+                      {newsData.calendarError || 'Feed kalender eksternal sedang tidak dapat diakses.'}
+                    </div>
+                  </div>
+                )}
+
+                {newsData &&
+                  (newsData.events.length > 0 || cbNews.length > 0) &&
+                  newsData.aiStatus &&
+                  newsData.aiStatus !== 'success' && (
+                    <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-200 space-y-1">
+                      <div className="font-bold">
+                        AI provider gagal. Skenario makro di bawah menggunakan analisis kuantitatif fallback.
+                      </div>
+                      <div className="text-[11px]">
+                        {newsData.aiError || 'Layanan LLM tidak aktif atau belum dikonfigurasi.'}
+                      </div>
+                    </div>
+                  )}
+
+                {newsData?.latestBriefing && (
+                  <div className="p-3.5 rounded-xl bg-[#080D15] border border-slate-800 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#94A3B8]">
+                      <span>
+                        Engine:{' '}
+                        <strong
+                          className={newsData.isAiGenerated ? 'text-[#10B981]' : 'text-[#F3D97E]'}
+                        >
+                          {newsData.isAiGenerated ? 'AI Generated' : 'Fallback Kuantitatif'}
+                        </strong>
+                      </span>
+                      <span className="font-mono-num">
+                        {newsData.latestBriefing.provider} / {newsData.latestBriefing.model}
+                      </span>
+                    </div>
+
+                    <div className="whitespace-pre-line text-[#F8FAFC]/90 leading-relaxed">
+                      {newsData.latestBriefing.summary}
+                    </div>
+
+                    {briefingStruct?.keyThemes && briefingStruct.keyThemes.length > 0 && (
+                      <div className="text-[11px] text-[#D4AF37]">
+                        Tema Terdeteksi: {briefingStruct.keyThemes.join(' · ')}
+                      </div>
+                    )}
+
+                    {briefingStruct?.volatilityWindowRisk && (
+                      <div className="p-2.5 rounded-lg bg-amber-500/10 border border-amber-500/20 text-[11px] text-amber-200">
+                        <strong>Risiko Volatilitas:</strong> {briefingStruct.volatilityWindowRisk}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {/* Conditional Scenarios per Event / Release */}
+              {scenarios.length > 0 && (
+                <div className="rounded-2xl jfx-glass p-4 space-y-3 text-xs">
+                  <div className="font-bold text-[#F8FAFC]">
+                    Skenario Bullish / Bearish / Neutral (XAU/USD, EUR/USD, GBP/USD)
+                  </div>
+                  <div className="grid grid-cols-1 gap-3">
+                    {scenarios.map((sc, idx) => (
+                      <div
+                        key={idx}
+                        className="rounded-xl bg-[#080D15] border border-slate-800 p-3.5 space-y-2"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="font-bold text-[#F8FAFC]">{sc.event}</div>
+                          {sc.affectedPairs && sc.affectedPairs.length > 0 && (
+                            <span className="font-mono-num text-[11px] text-[#D4AF37]">
+                              {sc.affectedPairs.join(' · ')}
+                            </span>
+                          )}
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-[11px]">
+                          <div className="p-2.5 rounded-lg bg-emerald-500/5 border border-emerald-500/20">
+                            <span className="font-bold text-[#10B981] block mb-0.5">Bullish Case</span>
+                            <span className="text-[#F8FAFC]/90">{sc.bullishCase}</span>
+                          </div>
+                          <div className="p-2.5 rounded-lg bg-rose-500/5 border border-rose-500/20">
+                            <span className="font-bold text-[#EF4444] block mb-0.5">Bearish Case</span>
+                            <span className="text-[#F8FAFC]/90">{sc.bearishCase}</span>
+                          </div>
+                          <div className="p-2.5 rounded-lg bg-slate-800/40 border border-slate-700/60">
+                            <span className="font-bold text-[#94A3B8] block mb-0.5">Neutral Case</span>
+                            <span className="text-[#F8FAFC]/90">
+                              {sc.neutralCase || 'Konsolidasi menunggu konfirmasi penutupan candle.'}
+                            </span>
+                          </div>
+                        </div>
+                        {(sc.volatilityRisk || sc.uncertaintyNote) && (
+                          <div className="text-[11px] text-[#94A3B8]">
+                            {sc.volatilityRisk || sc.uncertaintyNote}
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Official Central Bank News RSS */}
+              <div className="rounded-2xl jfx-glass p-4 space-y-2.5 text-xs">
+                <div className="font-bold text-[#F8FAFC]">
+                  Rilis Resmi Bank Sentral (Federal Reserve, ECB, Bank of England)
+                </div>
+                {cbNews.length === 0 ? (
+                  <div className="text-[#94A3B8] py-2">
+                    Data berita belum tersedia.
+                    {newsData?.newsError ? ` (${newsData.newsError})` : ''}
+                  </div>
+                ) : (
+                  <div className="divide-y divide-slate-800/80">
+                    {cbNews.slice(0, 8).map((item) => (
+                      <div key={item.id} className="py-2.5 space-y-1">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="font-semibold text-[#F8FAFC]">
+                            [{item.currency}] {item.title}
+                          </span>
+                          <span className="text-[10px] font-mono-num text-[#94A3B8]">
+                            {formatWibDateTime(item.publishedAt)}
+                          </span>
+                        </div>
+                        <div className="text-[11px] text-[#94A3B8]">{item.summary}</div>
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] text-[#D4AF37]">
+                          <span>
+                            {item.source} · {item.topicTags.join(', ')}
+                          </span>
+                          {item.link && item.link.startsWith('https://') && (
+                            <a
+                              href={item.link}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="underline hover:text-[#F8FAFC]"
+                            >
+                              Sumber Resmi
+                            </a>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Scheduled Macro Calendar Events */}
+              <div className="rounded-2xl jfx-glass divide-y divide-slate-800/80 text-xs">
+                <div className="p-3.5 font-bold text-[#F8FAFC]">
+                  Jadwal Agenda Ekonomi Terpadu
+                </div>
+                {!newsData || newsData.events.length === 0 ? (
+                  <div className="p-4 text-[#94A3B8]">
+                    {newsData?.calendarStatus === 'fetch_failed'
+                      ? 'Gagal mengambil jadwal agenda ekonomi publik.'
+                      : 'Tidak ada event ekonomi pada rentang waktu yang dipilih.'}
+                  </div>
+                ) : (
+                  newsData.events.map((ev) => (
+                    <div key={ev.id} className="p-3.5 space-y-1.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="font-semibold text-[#F8FAFC]">
                           {ev.currency} · {ev.title}
                         </span>
@@ -522,18 +1047,24 @@ export function AiOutlookAndNewsView({
                           {ev.impact}
                         </span>
                       </div>
-                      <div className="text-[11px] text-[#94A3B8] font-mono-num flex justify-between">
-                        <span>{new Date(ev.eventTime).toLocaleString()}</span>
+                      <div className="text-[11px] text-[#94A3B8] font-mono-num flex flex-wrap justify-between gap-2">
+                        <span>{formatWibDateTime(ev.eventTime)}</span>
                         <span>
                           Prev {ev.previousValue || '—'} · Fcst {ev.forecastValue || '—'} · Act{' '}
                           {ev.actualValue || '—'}
                         </span>
                       </div>
                     </div>
-                  ))}
+                  ))
+                )}
+              </div>
+
+              {newsData?.disclaimer && (
+                <div className="p-3 rounded-xl bg-[#080D15] border border-slate-800 text-[11px] text-[#94A3B8]">
+                  {newsData.disclaimer}
                 </div>
-              </>
-            )
+              )}
+            </>
           )}
         </div>
       )}

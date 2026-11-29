@@ -19,6 +19,7 @@ import {
   brokerClients,
   brokerCommissions,
   brokers,
+  economicEvents,
   educationalQuizzes,
   ledgerEntries,
   marketCandles,
@@ -38,7 +39,20 @@ import {
 import { and, eq } from 'drizzle-orm';
 import { DEFAULT_FEATURE_GATES_CONFIG } from '../lib/featureGates.ts';
 import { createExpressApp } from '../server/app.ts';
-import { generateMarketOutlook, generateNewsBriefingAnalysis } from '../server/services/aiAnalysis.ts';
+import {
+  generateMarketOutlook,
+  generateNewsBriefingAnalysis,
+  getAiRuntimeConfig,
+  redactSecrets,
+} from '../server/services/aiAnalysis.ts';
+import {
+  extractMacroTags,
+  fetchAndSyncPublicMacroCalendar,
+  fetchOfficialCentralBankNews,
+  getNewsAnalyzerOverview,
+  parseRssItems,
+  resetNewsAnalyzerCachesForTest,
+} from '../server/services/newsAnalyzer.ts';
 import { simulateStrategyBacktest } from '../server/services/backtester.ts';
 import { commitPartnerReportImport } from '../server/services/brokers/importService.ts';
 import { buildSpreadsheetExportBuffer, parseSpreadsheetBuffer } from '../server/utils/spreadsheet.ts';
@@ -3278,6 +3292,276 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
       if (prevKenzId === undefined) delete process.env.TELEGRAM_ADMIN_KENZ_SAA_ID;
       else process.env.TELEGRAM_ADMIN_KENZ_SAA_ID = prevKenzId;
       await new Promise<void>((resolve, reject) => server.close((e) => (e ? reject(e) : resolve())));
+    }
+  }, 20_000);
+
+  it('validates AI Market Outlook config/errors/fallback and News Analyzer public RSS/calendar/scenarios cleanly', async () => {
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+
+    // 1. Secret redaction verification
+    const rawSecretText = 'Error connecting with AIzaSyDummySecretKey1234567890123 and Bearer super_secret_token_999';
+    const redacted = redactSecrets(rawSecretText);
+    expect(redacted).not.toContain('AIzaSyDummySecretKey');
+    expect(redacted).not.toContain('super_secret_token_999');
+
+    // 2. Runtime config honors AI_DEFAULT_PROVIDER, AI_DEFAULT_MODEL, AI_DEFAULT_MODE & normalizes legacy Gemini models
+    const prevProvider = process.env.AI_PROVIDER;
+    const prevModel = process.env.AI_MODEL;
+    const prevDefProvider = process.env.AI_DEFAULT_PROVIDER;
+    const prevDefModel = process.env.AI_DEFAULT_MODEL;
+    const prevDefMode = process.env.AI_DEFAULT_MODE;
+    const prevGemKey = process.env.GEMINI_API_KEY;
+    const prevOpenKey = process.env.OPENAI_API_KEY;
+
+    try {
+      delete process.env.AI_PROVIDER;
+      delete process.env.AI_MODEL;
+      process.env.AI_DEFAULT_PROVIDER = 'gemini';
+      process.env.AI_DEFAULT_MODEL = 'gemini-2.0-flash';
+      process.env.AI_DEFAULT_MODE = 'auto';
+      delete process.env.GEMINI_API_KEY;
+      delete process.env.OPENAI_API_KEY;
+
+      const cfg = await getAiRuntimeConfig();
+      expect(cfg.provider).toBe('gemini');
+      expect(cfg.model).toBe('gemini-4-hydrogen');
+      expect(cfg.keyPresentForProvider).toBe(false);
+
+      // 3. AI Market Outlook with missing market data returns honest no_market_data (never fabricates prices)
+      const noMkt = await generateMarketOutlook({
+        userId: null,
+        language: 'id',
+        timeframe: 'H4',
+        instrumentsSummary: [{ symbol: 'XAU/USD', price: null, candlesCount: 0 }],
+        upcomingEvents: [],
+      });
+      expect(noMkt.marketDataAvailable).toBe(false);
+      expect(noMkt.aiStatus).toBe('no_market_data');
+      expect(noMkt.summary).toContain('Data market tidak tersedia');
+
+      // 4. AI Market Outlook with valid market data but missing API key returns explicit missing_api_key fallback
+      const missingKeyOutlook = await generateMarketOutlook({
+        userId: null,
+        language: 'id',
+        timeframe: 'H1',
+        instrumentsSummary: [
+          {
+            symbol: 'XAU/USD',
+            price: '2688.50',
+            trend: 'bullish',
+            rsi14: 63.4,
+            adx14: 29.1,
+            support: 2665,
+            resistance: 2705,
+            candlesCount: 120,
+          },
+        ],
+        upcomingEvents: [
+          { title: 'FOMC Rate Decision', currency: 'USD', impact: 'high', eventTime: new Date().toISOString() },
+        ],
+      });
+      expect(missingKeyOutlook.marketDataAvailable).toBe(true);
+      expect(missingKeyOutlook.isAiGenerated).toBe(false);
+      expect(missingKeyOutlook.aiStatus).toBe('missing_api_key');
+      expect(missingKeyOutlook.aiError).toContain('GEMINI_API_KEY');
+      const mktStruct = missingKeyOutlook.structuredJson as {
+        bullishBias?: string[];
+        focusInstruments?: string[];
+      };
+      expect(mktStruct.bullishBias?.some((b) => b.includes('XAU/USD'))).toBe(true);
+      expect(mktStruct.focusInstruments).toContain('XAU/USD');
+
+      // 5. OpenAI provider failure / timeout returns explicit provider_error without leaking token
+      await db.update(appSettings).set({ value: 'openai' }).where(eq(appSettings.key, 'ai_provider'));
+      process.env.OPENAI_API_KEY = 'sk-test-dummy-secret-token-should-never-leak';
+      const origFetch = globalThis.fetch;
+      globalThis.fetch = (async () =>
+        new Response('Unauthorized', { status: 401 })) as unknown as typeof fetch;
+      try {
+        const failedOpenAi = await generateMarketOutlook({
+          userId: null,
+          language: 'id',
+          timeframe: 'H4',
+          instrumentsSummary: [{ symbol: 'EUR/USD', price: '1.08420', trend: 'bearish', rsi14: 41.2 }],
+          upcomingEvents: [],
+        });
+        expect(failedOpenAi.isAiGenerated).toBe(false);
+        expect(failedOpenAi.aiStatus).toBe('provider_error');
+        expect(failedOpenAi.aiError).toContain('401');
+        expect(failedOpenAi.aiError).not.toContain('sk-test-dummy');
+      } finally {
+        globalThis.fetch = origFetch;
+        await db.update(appSettings).set({ value: 'gemini' }).where(eq(appSettings.key, 'ai_provider'));
+      }
+
+      // 6. News Analyzer with 0 events & 0 news does NOT emit "0 agenda ekonomi" or fake scenarios
+      const emptyNewsBrief = await generateNewsBriefingAnalysis({
+        userId: null,
+        language: 'id',
+        events: [],
+        centralBankNews: [],
+        calendarFetchFailed: false,
+      });
+      expect(emptyNewsBrief.summary).not.toContain('0 agenda ekonomi');
+      expect(emptyNewsBrief.summary).toContain('Tidak ada event ekonomi pada rentang waktu yang dipilih');
+      const emptyStruct = emptyNewsBrief.structuredJson as { scenarios?: unknown[] };
+      expect(emptyStruct.scenarios).toEqual([]);
+
+      // 7. News Analyzer with macro events produces Bullish/Bearish/Neutral scenarios for XAU/USD, EUR/USD, GBP/USD
+      const richNewsBrief = await generateNewsBriefingAnalysis({
+        userId: null,
+        language: 'id',
+        events: [
+          {
+            title: 'Federal Reserve FOMC Interest Rate Decision & CPI Preview',
+            currency: 'USD',
+            impact: 'high',
+            eventTime: new Date().toISOString(),
+            forecastValue: '4.50%',
+            previousValue: '4.75%',
+            actualValue: null,
+            categoryTags: extractMacroTags('Federal Reserve FOMC Interest Rate Decision & CPI Preview'),
+          },
+          {
+            title: 'US Non-Farm Payrolls (NFP) & ISM Manufacturing PMI',
+            currency: 'USD',
+            impact: 'high',
+            eventTime: new Date().toISOString(),
+            forecastValue: '185K',
+            previousValue: '170K',
+            actualValue: null,
+            categoryTags: extractMacroTags('US Non-Farm Payrolls (NFP) & ISM Manufacturing PMI'),
+          },
+        ],
+      });
+      const richStruct = richNewsBrief.structuredJson as {
+        keyThemes?: string[];
+        volatilityWindowRisk?: string;
+        scenarios?: Array<{
+          event: string;
+          bullishCase: string;
+          bearishCase: string;
+          neutralCase?: string;
+          affectedPairs?: string[];
+        }>;
+      };
+      expect(richStruct.keyThemes?.length).toBeGreaterThanOrEqual(2);
+      expect(richStruct.volatilityWindowRisk).toContain('volatil');
+      expect(richStruct.scenarios?.length).toBe(2);
+      expect(richStruct.scenarios?.[0].affectedPairs).toEqual(
+        expect.arrayContaining(['XAU/USD', 'EUR/USD', 'GBP/USD'])
+      );
+      expect(richStruct.scenarios?.[0].neutralCase).toBeTruthy();
+
+      // 8. Official RSS XML parsing + FairEconomy JSON feed + HTTP 429 honest error handling
+      const sampleXml = `<?xml version="1.0"?><rss><channel><item><title>Federal Reserve issues FOMC statement on interest rates</title><link>https://www.federalreserve.gov/newsevents/pressreleases/monetary.htm</link><pubDate>Thu, 28 Nov 2026 19:00:00 GMT</pubDate><description>FOMC maintains target range while monitoring CPI inflation.</description></item></channel></rss>`;
+      const parsedRss = parseRssItems(sampleXml, 'Federal Reserve (Official RSS)', 'USD');
+      expect(parsedRss.length).toBe(1);
+      expect(parsedRss[0].topicTags).toContain('FOMC / Fed');
+
+      resetNewsAnalyzerCachesForTest();
+      await db.delete(economicEvents);
+      const origFetch2 = globalThis.fetch;
+      globalThis.fetch = (async (url: string | URL) => {
+        const s = String(url);
+        if (s.includes('faireconomy.media')) {
+          return new Response('Rate limited', { status: 429 });
+        }
+        return new Response(sampleXml, { status: 200, headers: { 'Content-Type': 'text/xml' } });
+      }) as unknown as typeof fetch;
+      try {
+        const rateLimitSync = await fetchAndSyncPublicMacroCalendar({ forceRefresh: true });
+        expect(rateLimitSync.status).toBe('fetch_failed');
+        expect(rateLimitSync.error).toContain('429');
+
+        const rssRes = await fetchOfficialCentralBankNews({ forceRefresh: true });
+        expect(rssRes.status).toBe('ok');
+        expect(rssRes.items.length).toBeGreaterThanOrEqual(1);
+      } finally {
+        globalThis.fetch = origFetch2;
+      }
+
+      // Now test successful FairEconomy JSON calendar sync + persistence into economic_events + overview query
+      resetNewsAnalyzerCachesForTest();
+      const sampleCalendarJson = [
+        {
+          title: 'US CPI YoY & Core Inflation',
+          country: 'USD',
+          date: new Date(Date.now() + 2 * 3600 * 1000).toISOString(),
+          impact: 'High',
+          forecast: '2.6%',
+          previous: '2.7%',
+        },
+        {
+          title: 'Eurozone Manufacturing PMI',
+          country: 'EUR',
+          date: new Date(Date.now() + 5 * 3600 * 1000).toISOString(),
+          impact: 'Medium',
+          forecast: '48.2',
+          previous: '47.9',
+        },
+      ];
+      globalThis.fetch = (async (url: string | URL) => {
+        const s = String(url);
+        if (s.includes('faireconomy.media')) {
+          return new Response(JSON.stringify(sampleCalendarJson), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        return new Response(sampleXml, { status: 200, headers: { 'Content-Type': 'text/xml' } });
+      }) as unknown as typeof fetch;
+      try {
+        const { user: newsUser } = await upsertTelegramUser({
+          id: '700991',
+          first_name: 'MacroTester',
+          username: 'macro_tester',
+        });
+        await verifyUserTradingAccountForTest(newsUser.id, 'exness', 'EXN-MACRO-700991');
+        const overview = await getNewsAnalyzerOverview(newsUser.id, 'id', {
+          range: 'week',
+          currency: 'USD',
+          forceRefresh: true,
+        });
+        expect(overview.calendarStatus).toBe('ok');
+        expect(overview.factualEvents.length).toBe(1);
+        expect(overview.factualEvents[0].currency).toBe('USD');
+        expect(overview.factualEvents[0].categoryTags).toContain('CPI / Inflation');
+        expect(overview.centralBankNews.length).toBeGreaterThanOrEqual(1);
+        expect(overview.sourceDisclosure).toContain('TradingView');
+      } finally {
+        globalThis.fetch = origFetch2;
+      }
+
+      // 9. Frontend responsive & honest UI status strings check
+      const uiSrc = fs.readFileSync(
+        path.resolve(process.cwd(), 'src/components/miniapp/ScannerAndAiView.tsx'),
+        'utf8'
+      );
+      expect(uiSrc).toContain('Memuat analisis...');
+      expect(uiSrc).toContain('Analisis berhasil diperbarui.');
+      expect(uiSrc).toContain('Data market tidak tersedia.');
+      expect(uiSrc).toContain('AI provider gagal.');
+      expect(uiSrc).toContain('Tidak ada event ekonomi pada rentang waktu yang dipilih.');
+      expect(uiSrc).toContain('Data berita belum tersedia.');
+      expect(uiSrc).toContain('overflow-x-hidden');
+      expect(uiSrc).toContain('min-h-[44px]');
+    } finally {
+      if (prevProvider === undefined) delete process.env.AI_PROVIDER;
+      else process.env.AI_PROVIDER = prevProvider;
+      if (prevModel === undefined) delete process.env.AI_MODEL;
+      else process.env.AI_MODEL = prevModel;
+      if (prevDefProvider === undefined) delete process.env.AI_DEFAULT_PROVIDER;
+      else process.env.AI_DEFAULT_PROVIDER = prevDefProvider;
+      if (prevDefModel === undefined) delete process.env.AI_DEFAULT_MODEL;
+      else process.env.AI_DEFAULT_MODEL = prevDefModel;
+      if (prevDefMode === undefined) delete process.env.AI_DEFAULT_MODE;
+      else process.env.AI_DEFAULT_MODE = prevDefMode;
+      if (prevGemKey === undefined) delete process.env.GEMINI_API_KEY;
+      else process.env.GEMINI_API_KEY = prevGemKey;
+      if (prevOpenKey === undefined) delete process.env.OPENAI_API_KEY;
+      else process.env.OPENAI_API_KEY = prevOpenKey;
     }
   }, 20_000);
 

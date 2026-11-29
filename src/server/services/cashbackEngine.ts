@@ -20,6 +20,8 @@ import {
   reverseAvailableCashbackTx,
 } from './ledger.ts';
 import { getActiveCashbackBoosterPct, syncUserVipTier } from './gamification.ts';
+import { getVipTierRebateBoundsTx } from './rebateConfig.ts';
+import { normalizeSymbolKey } from '../../lib/rebateCatalog.ts';
 
 export async function selectMatchingCashbackRule(
   tx: DbOrTx,
@@ -41,7 +43,7 @@ export async function selectMatchingCashbackRule(
   let bestScore = -1;
 
   for (const r of rules) {
-    if (r.instrument && r.instrument.toUpperCase() !== params.symbol.toUpperCase()) continue;
+    if (r.instrument && normalizeSymbolKey(r.instrument) !== normalizeSymbolKey(params.symbol)) continue;
     if (r.membershipTier && r.membershipTier !== params.membershipTier) continue;
     if (r.accountTypeId && r.accountTypeId !== params.accountTypeId) continue;
 
@@ -151,27 +153,51 @@ export async function processVerifiedBrokerCommission(commissionId: number) {
       symbol: commission.symbol,
     });
 
+    const tierBounds = await getVipTierRebateBoundsTx(tx, membershipTier);
     const modelApplied = rule?.model ?? 'commission_percentage';
-    const baseRate = rule?.rateValue ?? '50.000000';
+    const hasExplicitOverrideRule = Boolean(
+      rule && (rule.membershipTier || rule.instrument)
+    );
+    const baseRate =
+      modelApplied === 'fixed_per_lot'
+        ? rule?.rateValue ?? tierBounds.baseRebatePct
+        : hasExplicitOverrideRule
+        ? rule!.rateValue
+        : tierBounds.baseRebatePct;
 
     let cashbackUsd = '0.000000';
     let effectiveRate = baseRate;
 
     const activeBoosterPct = await getActiveCashbackBoosterPct(tx, user.id);
+    const tierMaxCapPct = tierBounds.maxWithBoosterPct;
+    const maxCommissionCap = pctDec(commission.commissionUsd, tierMaxCapPct);
 
     if (modelApplied === 'fixed_per_lot') {
-      cashbackUsd = mulDec(commission.volumeLots, baseRate);
-      // Cap cashback strictly at 50% of confirmed partner commission
-      const maxCommissionCap = pctDec(commission.commissionUsd, '50.000000');
+      const baseCashback = mulDec(commission.volumeLots, baseRate);
+      const totalBonusPct = addDec(membershipBonusPct, activeBoosterPct);
+      cashbackUsd =
+        cmpDec(totalBonusPct, '0') > 0
+          ? addDec(baseCashback, pctDec(baseCashback, totalBonusPct))
+          : baseCashback;
       if (cmpDec(cashbackUsd, maxCommissionCap) > 0) {
         cashbackUsd = maxCommissionCap;
       }
     } else {
-      effectiveRate = addDec(addDec(baseRate, membershipBonusPct), activeBoosterPct);
-      if (cmpDec(effectiveRate, '50.000000') > 0) {
-        effectiveRate = '50.000000';
+      effectiveRate = hasExplicitOverrideRule
+        ? addDec(addDec(baseRate, membershipBonusPct), activeBoosterPct)
+        : addDec(baseRate, activeBoosterPct);
+      if (cmpDec(effectiveRate, tierMaxCapPct) > 0) {
+        effectiveRate = tierMaxCapPct;
+      }
+      if (cmpDec(effectiveRate, '100.000000') > 0) {
+        effectiveRate = '100.000000';
       }
       cashbackUsd = pctDec(commission.commissionUsd, effectiveRate);
+    }
+
+    // Hard guarantee: total member payout never exceeds received partner commission
+    if (cmpDec(cashbackUsd, commission.commissionUsd) > 0) {
+      cashbackUsd = commission.commissionUsd;
     }
 
     if (cmpDec(cashbackUsd, '0') <= 0) {

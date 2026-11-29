@@ -34,6 +34,7 @@ import {
 } from '../components/miniapp/SecondaryViews.tsx';
 import { SignalsIntelligenceView } from '../components/miniapp/SignalsIntelligenceView.tsx';
 import { DashboardPayload, MiniAppView } from '../components/miniapp/types.ts';
+import { VipChatView } from '../components/miniapp/VipChatView.tsx';
 import { VipClubView } from '../components/miniapp/VipClubView.tsx';
 import { ReferralTab, WalletTab } from '../components/miniapp/WalletAndReferral.tsx';
 import { apiRequest, getUserSessionToken, setUserSessionToken } from '../lib/api.ts';
@@ -402,6 +403,7 @@ export function MiniApp({ onExitToLanding }: { onExitToLanding: () => void }) {
     journal: t.journal,
     risk_guardian: t.riskGuardian,
     community: t.community,
+    vip_chat: t.vipChat,
     badges: t.badges,
     market: t.marketOverview,
     calendar: t.economicCalendar,
@@ -498,6 +500,7 @@ export function MiniApp({ onExitToLanding }: { onExitToLanding: () => void }) {
         {view === 'brokers' && (
           <BrokersTab
             brokers={dashboard.brokers}
+            rebateConfig={dashboard.rebateConfig}
             lang={lang}
             onAccountLinked={loadDashboard}
           />
@@ -507,6 +510,7 @@ export function MiniApp({ onExitToLanding }: { onExitToLanding: () => void }) {
           <VipClubView
             lang={lang}
             initialVip={dashboard.vip}
+            rebateConfig={dashboard.rebateConfig}
             onNavigate={(v) => {
               hapticTap();
               setView(v);
@@ -606,9 +610,32 @@ export function MiniApp({ onExitToLanding }: { onExitToLanding: () => void }) {
             }}
           />
         )}
+        {view === 'vip_chat' && (
+          <VipChatView
+            lang={lang}
+            currentUserId={dashboard.user.id}
+            isDevPreview={Boolean(dashboard.isDevPreview)}
+            onNavigate={(v) => {
+              hapticTap();
+              setView(v);
+            }}
+          />
+        )}
         {view === 'badges' && <BadgesView lang={lang} />}
         {view === 'calendar' && <EconomicCalendarView lang={lang} />}
-        {view === 'calculators' && <CalculatorsModule lang={lang} usdToIdrRate={usdToIdrRate} />}
+        {view === 'calculators' && (
+          <CalculatorsModule
+            lang={lang}
+            usdToIdrRate={usdToIdrRate}
+            brokers={dashboard.brokers}
+            rebateConfig={dashboard.rebateConfig}
+            userVipBonusPct={Number(
+              dashboard.vip?.effectiveTier?.cashbackBonusPct ??
+                dashboard.vip?.currentTier?.cashbackBonusPct ??
+                0
+            )}
+          />
+        )}
         {view === 'academy' && <AcademyView lang={lang} />}
         {view === 'promotions' && <PromotionsAndMembershipView lang={lang} />}
         {view === 'leaderboard' && <LeaderboardView lang={lang} />}

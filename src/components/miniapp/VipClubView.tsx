@@ -6,7 +6,6 @@ import {
   Bot,
   CheckCircle2,
   Crown,
-  Diamond,
   Gift,
   History,
   Lock,
@@ -19,13 +18,13 @@ import {
 } from 'lucide-react';
 import { apiRequest } from '../../lib/api.ts';
 import { Lang } from '../../lib/i18n.ts';
+import { RebateSystemConfig, getVipTierRebateRule } from '../../lib/rebateCatalog.ts';
 import { hapticTap } from '../../lib/telegram.ts';
 import { MiniAppView, VipSummaryPayload, VipTierRecord } from './types.ts';
 
 export function getVipCardClass(tierSlug?: string): string {
   switch ((tierSlug || '').toLowerCase()) {
     case 'diamond':
-      return 'jfx-vip-diamond';
     case 'platinum':
       return 'jfx-vip-platinum';
     case 'gold':
@@ -40,7 +39,6 @@ export function getVipCardClass(tierSlug?: string): string {
 export function getVipBadgeStyle(tierSlug?: string): string {
   switch ((tierSlug || '').toLowerCase()) {
     case 'diamond':
-      return 'bg-sky-400/15 text-sky-300 border-sky-400/50';
     case 'platinum':
       return 'bg-[#F3D97E]/20 text-[#F3D97E] border-[#F3D97E]/50';
     case 'gold':
@@ -68,10 +66,12 @@ export function formatWithdrawalPriority(priority: string, lang: Lang): string {
 export function VipClubView({
   lang,
   initialVip,
+  rebateConfig,
   onNavigate,
 }: {
   lang: Lang;
   initialVip?: VipSummaryPayload;
+  rebateConfig?: RebateSystemConfig;
   onNavigate: (view: MiniAppView) => void;
 }) {
   const [vip, setVip] = useState<VipSummaryPayload | null>(initialVip || null);
@@ -95,7 +95,8 @@ export function VipClubView({
   const current = vip.effectiveTier || vip.currentTier;
   const tiers: VipTierRecord[] = vip.allTiers || [];
   const features = vip.features || current?.featuresJson || {};
-  const isDiamond = current?.tier === 'diamond';
+  const isPlatinumTop = current?.tier === 'platinum' || current?.tier === 'diamond';
+  const currentRebateRule = getVipTierRebateRule(rebateConfig, current?.tier);
 
   const featureChecklist: Array<{
     key: string;
@@ -109,7 +110,8 @@ export function VipClubView({
     { key: 'aiAnalysis', labelId: 'AI Market & News Analysis', labelEn: 'AI Market & News Analysis', view: 'ai_outlook', icon: <Bot className="w-4 h-4" /> },
     { key: 'smartJournal', labelId: 'Smart Trading Journal', labelEn: 'Smart Trading Journal', view: 'journal', icon: <BookOpen className="w-4 h-4" /> },
     { key: 'riskGuardian', labelId: 'Risk Guardian Monitor', labelEn: 'Risk Guardian Monitor', view: 'risk_guardian', icon: <ShieldAlert className="w-4 h-4" /> },
-    { key: 'vipCommunity', labelId: 'Grup Telegram VIP', labelEn: 'VIP Telegram Community', view: 'community', icon: <MessageSquare className="w-4 h-4" /> },
+    { key: 'vipCommunity', labelId: 'Chat Diskusi Member VIP', labelEn: 'VIP Member Discussion Chat', view: 'vip_chat', icon: <MessageSquare className="w-4 h-4" /> },
+    { key: 'vipCommunity', labelId: 'Grup Telegram VIP', labelEn: 'VIP Telegram Community', view: 'community', icon: <Crown className="w-4 h-4" /> },
   ];
 
   return (
@@ -119,19 +121,15 @@ export function VipClubView({
         <div className="flex items-start justify-between gap-3">
           <div className="space-y-1">
             <div className="flex items-center gap-1.5 text-[11px] uppercase tracking-wider text-[#94A3B8]">
-              {isDiamond ? (
-                <Diamond className="w-3.5 h-3.5 text-sky-300" />
-              ) : (
-                <Crown className="w-3.5 h-3.5 text-[#D4AF37]" />
-              )}
+              <Crown className={`w-3.5 h-3.5 ${isPlatinumTop ? 'text-[#F3D97E]' : 'text-[#D4AF37]'}`} />
               <span>{lang === 'id' ? 'VIP Membership Center' : 'VIP Membership Center'}</span>
             </div>
             <div className="flex items-center gap-2.5 flex-wrap">
               <h2 className="text-2xl font-extrabold tracking-tight text-[#F8FAFC]">
                 {current?.name || 'Bronze'}
               </h2>
-              <span className={`text-xs font-bold tabular-nums ${isDiamond ? 'text-sky-300' : 'text-[#F3D97E]'}`}>
-                +{Number(current?.cashbackBonusPct || 0).toFixed(1)}% {lang === 'id' ? 'Ekstra Rebate' : 'Extra Rebate'}
+              <span className="text-xs font-bold tabular-nums text-[#F3D97E]">
+                {currentRebateRule.baseRebatePct}% Base · Maks {currentRebateRule.maxWithBoosterPct}% Booster
               </span>
             </div>
             <div className="text-[11px] text-[#94A3B8] flex flex-wrap gap-x-2 gap-y-0.5">
@@ -194,8 +192,8 @@ export function VipClubView({
             <div className="h-2.5 rounded-full bg-slate-800/90 overflow-hidden">
               <div
                 className={`h-full rounded-full transition-all duration-500 ${
-                  vip.nextTier.tier === 'diamond'
-                    ? 'bg-gradient-to-r from-sky-500 via-sky-300 to-cyan-200'
+                  vip.nextTier.tier === 'platinum'
+                    ? 'bg-gradient-to-r from-[#D4AF37] via-[#F3D97E] to-[#FFF2C6]'
                     : 'bg-gradient-to-r from-[#B8891F] via-[#D4AF37] to-[#F3D97E]'
                 }`}
                 style={{ width: `${vip.overallProgressPct}%` }}
@@ -212,17 +210,18 @@ export function VipClubView({
                   : `Remaining: ${vip.lotsRemainingToNext} Lots or $${vip.cashbackRemainingToNext} Cashback`}
               </span>
               <span className="text-[#10B981]">
-                +{Number(vip.nextTier.cashbackBonusPct).toFixed(1)}% Rebate
+                {getVipTierRebateRule(rebateConfig, vip.nextTier.tier).baseRebatePct}% Base (Maks{' '}
+                {getVipTierRebateRule(rebateConfig, vip.nextTier.tier).maxWithBoosterPct}%)
               </span>
             </div>
           </div>
         ) : (
-          <div className="rounded-xl bg-[#080D15]/60 border border-sky-400/40 p-3 text-xs text-sky-200 flex items-center gap-2">
-            <Sparkles className="w-4 h-4 shrink-0 text-sky-300" />
+          <div className="rounded-xl bg-[#080D15]/60 border border-[#D4AF37]/40 p-3 text-xs text-[#F3D97E] flex items-center gap-2">
+            <Sparkles className="w-4 h-4 shrink-0 text-[#D4AF37]" />
             <span>
               {lang === 'id'
-                ? 'Anda berada di tier puncak Diamond VIP dengan seluruh akses fitur terbuka!'
-                : 'You have unlocked the highest Diamond VIP tier with full platform access!'}
+                ? 'Anda berada di tier puncak Platinum VIP dengan rebate dasar 80% (maks. 90% Booster) & seluruh akses terbuka!'
+                : 'You have unlocked the highest Platinum VIP tier with 80% base rebate (max 90% w/ Booster) & full platform access!'}
             </span>
           </div>
         )}
@@ -241,12 +240,12 @@ export function VipClubView({
           <button
             onClick={() => {
               hapticTap();
-              onNavigate('community');
+              onNavigate('vip_chat');
             }}
             className="h-10 rounded-xl bg-[#080D15]/75 border border-slate-700/80 text-[#F8FAFC] font-semibold flex items-center justify-center gap-1.5 hover:border-sky-400/60 transition-colors"
           >
             <MessageSquare className="w-3.5 h-3.5 text-sky-300" />
-            <span className="truncate">{lang === 'id' ? 'Grup VIP' : 'VIP Group'}</span>
+            <span className="truncate">{lang === 'id' ? 'Chat VIP' : 'VIP Chat'}</span>
           </button>
           <button
             onClick={() => {
@@ -280,11 +279,11 @@ export function VipClubView({
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-          {featureChecklist.map((feat) => {
+          {featureChecklist.map((feat, idx) => {
             const unlocked = Boolean(features[feat.key]);
             return (
               <button
-                key={feat.key}
+                key={`${feat.key}-${idx}`}
                 onClick={() => {
                   hapticTap();
                   onNavigate(feat.view);
@@ -329,16 +328,16 @@ export function VipClubView({
         </div>
       </div>
 
-      {/* Full 5-Tier Comparison Matrix */}
+      {/* Full 4-Tier Comparison Matrix */}
       <div className="rounded-2xl jfx-glass p-4 space-y-3">
         <div>
           <h3 className="text-sm font-bold text-[#F8FAFC]">
-            {lang === 'id' ? 'Matriks 5 Tier VIP Juragan FX' : '5-Tier VIP Comparison Matrix'}
+            {lang === 'id' ? 'Matriks 4 Tier VIP Juragan FX' : '4-Tier VIP Comparison Matrix'}
           </h3>
           <p className="text-[11px] text-[#94A3B8]">
             {lang === 'id'
-              ? 'Semua benefit & syarat tier dapat dikonfigurasi admin secara dinamis tanpa biaya berlangganan wajib.'
-              : 'All tier rules & benefits are dynamically configured by admin with free eligible progression.'}
+              ? 'Struktur rebate dasar 50%–80% dan batas aman Booster 65%–90% dikelola dinamis dari Admin Dashboard.'
+              : 'Base 50%–80% rebate structure and 65%–90% safe booster caps configured dynamically from Admin Dashboard.'}
           </p>
         </div>
 
@@ -388,13 +387,16 @@ export function VipClubView({
               </tr>
               <tr>
                 <td className="py-2.5 pr-3 text-[#94A3B8]">
-                  {lang === 'id' ? 'Ekstra Cashback' : 'Extra Rebate'}
+                  {lang === 'id' ? 'Rebate Dasar / Maks Booster' : 'Base Rebate / Max Cap'}
                 </td>
-                {tiers.map((tier) => (
-                  <td key={tier.id} className="py-2.5 px-2 text-center font-mono-num font-bold text-[#D4AF37]">
-                    +{Number(tier.cashbackBonusPct).toFixed(1)}%
-                  </td>
-                ))}
+                {tiers.map((tier) => {
+                  const rule = getVipTierRebateRule(rebateConfig, tier.tier);
+                  return (
+                    <td key={tier.id} className="py-2.5 px-2 text-center font-mono-num font-bold text-[#D4AF37]">
+                      {rule.baseRebatePct}% <span className="text-[#94A3B8] font-normal">/ {rule.maxWithBoosterPct}%</span>
+                    </td>
+                  );
+                })}
               </tr>
               <tr>
                 <td className="py-2.5 pr-3 text-[#94A3B8]">Signals & Scanner</td>
@@ -448,15 +450,12 @@ export function VipClubView({
             >
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
-                  {tier.tier === 'diamond' ? (
-                    <Diamond className="w-4 h-4 text-sky-300" />
-                  ) : (
-                    <ShieldCheck className="w-4 h-4 text-[#D4AF37]" />
-                  )}
+                  <ShieldCheck className="w-4 h-4 text-[#D4AF37]" />
                   <span className="text-sm font-bold text-[#F8FAFC]">{tier.name}</span>
                 </div>
                 <span className="font-mono-num font-bold text-[#D4AF37] tabular-nums">
-                  +{Number(tier.cashbackBonusPct).toFixed(1)}%
+                  {getVipTierRebateRule(rebateConfig, tier.tier).baseRebatePct}% · Maks{' '}
+                  {getVipTierRebateRule(rebateConfig, tier.tier).maxWithBoosterPct}%
                 </span>
               </div>
               <p className="text-[11px] text-[#94A3B8]">

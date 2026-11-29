@@ -759,7 +759,7 @@ export function RiskGuardianView({
     return (
       <div className="rounded-2xl jfx-glass p-6 text-center space-y-3">
         <Lock className="w-8 h-8 text-[#D4AF37] mx-auto" />
-        <h3 className="text-sm font-bold text-[#F8FAFC]">Risk Guardian (Platinum / Diamond VIP)</h3>
+        <h3 className="text-sm font-bold text-[#F8FAFC]">Risk Guardian (Platinum VIP)</h3>
         <p className="text-xs text-[#94A3B8]">{lockedError}</p>
         {onNavigate && (
           <button

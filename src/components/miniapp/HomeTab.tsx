@@ -12,7 +12,6 @@ import {
   Coins,
   CreditCard,
   Crown,
-  Diamond,
   Eye,
   EyeOff,
   FileSpreadsheet,
@@ -22,6 +21,7 @@ import {
   History,
   LifeBuoy,
   Lock,
+  MessageSquare,
   Radar,
   ShieldAlert,
   Sparkles,
@@ -67,6 +67,7 @@ export function HomeTab({
     { id: 'journal', label: t.journal, icon: <FileSpreadsheet className="w-5 h-5 text-[#10B981]" /> },
     { id: 'risk_guardian', label: t.riskGuardian, icon: <ShieldAlert className="w-5 h-5 text-[#F3D97E]" /> },
     { id: 'community', label: t.community, icon: <Users className="w-5 h-5 text-[#38BDF8]" /> },
+    { id: 'vip_chat', label: t.vipChat, icon: <MessageSquare className="w-5 h-5 text-[#F3D97E]" /> },
     { id: 'rewards', label: t.rewardsCenter, icon: <Gift className="w-5 h-5 text-[#D4AF37]" />, badge: claimableCount },
     { id: 'badges', label: t.badges, icon: <Award className="w-5 h-5 text-[#D4AF37]" /> },
     { id: 'accounts', label: t.tradingAccounts, icon: <CreditCard className="w-5 h-5 text-[#D4AF37]" /> },
@@ -220,11 +221,7 @@ export function HomeTab({
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5 min-w-0">
               <div className="w-9 h-9 rounded-xl bg-[#080D15]/70 border border-[#D4AF37]/40 flex items-center justify-center shrink-0">
-                {currentTier?.tier === 'diamond' ? (
-                  <Diamond className="w-5 h-5 text-[#38BDF8]" />
-                ) : (
-                  <Crown className="w-5 h-5 text-[#F3D97E]" />
-                )}
+                <Crown className={`w-5 h-5 ${currentTier?.tier === 'platinum' ? 'text-[#FFF2C6]' : 'text-[#F3D97E]'}`} />
               </div>
               <div className="min-w-0">
                 <div className="flex items-center gap-2">
@@ -236,7 +233,7 @@ export function HomeTab({
                       currentTier?.tier
                     )}`}
                   >
-                    +{Number(currentTier?.cashbackBonusPct || 0).toFixed(1)}% Rebate
+                    {50 + Number(currentTier?.cashbackBonusPct || 0)}% Rebate
                   </span>
                 </div>
                 <div className="text-[11px] text-[#94A3B8] mt-0.5 tabular-nums">

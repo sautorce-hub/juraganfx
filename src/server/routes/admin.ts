@@ -51,6 +51,12 @@ import {
   verifyTotpCode,
 } from '../utils/crypto.ts';
 import { formatDec, parseDec } from '../utils/decimal.ts';
+import {
+  getEffectivePayoutBounds,
+  getRebateSystemConfig,
+  saveRebateSystemConfig,
+  updateRebateConfigSchema,
+} from '../services/rebateConfig.ts';
 import { adminVipRouter } from './adminVip.ts';
 
 export const adminRouter = Router();
@@ -396,11 +402,51 @@ adminRouter.get('/brokers', requireAdminAuth, async (_req, res, next) => {
     const list = await db.select().from(brokers).orderBy(brokers.sortOrder);
     const types = await db.select().from(brokerAccountTypes);
     const rules = await db.select().from(cashbackRules).orderBy(desc(cashbackRules.version));
-    res.json({ brokers: list, accountTypes: types, cashbackRules: rules });
+    const rebateConfig = await getRebateSystemConfig();
+    res.json({ brokers: list, accountTypes: types, cashbackRules: rules, rebateConfig });
   } catch (err) {
     next(err);
   }
 });
+
+adminRouter.get('/rebate-config', requireAdminAuth, async (_req, res, next) => {
+  try {
+    const rebateConfig = await getRebateSystemConfig();
+    res.json({ rebateConfig });
+  } catch (err) {
+    next(err);
+  }
+});
+
+adminRouter.put(
+  '/rebate-config',
+  requireAdminAuth,
+  requireAdminRole(['super_admin', 'finance_admin']),
+  async (req: AdminRequest, res, next) => {
+    try {
+      const input = updateRebateConfigSchema.parse(req.body);
+      const rebateConfig = await saveRebateSystemConfig(input, req.admin!.id);
+
+      await db.insert(auditLogs).values({
+        actorType: 'admin',
+        actorId: String(req.admin!.id),
+        action: 'admin_update_rebate_config',
+        resourceType: 'app_settings',
+        resourceId: 'rebate_system_config_json',
+        detailsJson: {
+          baseMemberSharePct: rebateConfig.baseMemberSharePct,
+          maxTotalPayoutPct: rebateConfig.maxTotalPayoutPct,
+          vipTiers: rebateConfig.vipTiers,
+          accountsCount: rebateConfig.accounts.length,
+        },
+      });
+
+      res.json({ rebateConfig });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
 
 adminRouter.patch('/brokers/:id', requireAdminAuth, requireAdminRole(['super_admin', 'finance_admin']), async (req: AdminRequest, res, next) => {
   try {
@@ -451,8 +497,10 @@ adminRouter.post('/brokers/:id/rules', requireAdminAuth, requireAdminRole(['fina
       })
       .parse(req.body);
 
-    if (input.model === 'commission_percentage' && Number(input.rateValue) > 50) {
-      res.status(400).json({ error: 'Maksimal rebate persentase adalah 50%.' });
+    const bounds = await getEffectivePayoutBounds();
+    const maxPct = Math.min(100, Number(bounds.maxTotalPayoutPct));
+    if (input.model === 'commission_percentage' && Number(input.rateValue) > maxPct) {
+      res.status(400).json({ error: `Maksimal rebate persentase adalah ${maxPct}% agar tidak melebihi batas payout.` });
       return;
     }
 

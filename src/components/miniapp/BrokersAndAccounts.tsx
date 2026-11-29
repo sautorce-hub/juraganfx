@@ -1,7 +1,17 @@
-import React, { useEffect, useState } from 'react';
-import { Check, CheckCircle2, Clock, Copy, ExternalLink, Plus, ShieldAlert, X, XCircle } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Check, CheckCircle2, Clock, Copy, ExternalLink, Info, Plus, ShieldAlert, X, XCircle } from 'lucide-react';
 import { apiRequest } from '../../lib/api.ts';
 import { Lang } from '../../lib/i18n.ts';
+import {
+  DEFAULT_REBATE_CONFIG,
+  RebateSystemConfig,
+  calculateRebateEstimate,
+  findSymbolSpec,
+  getDefaultPartnerRateUsdPerLot,
+  getDefaultSpreadPipsForRule,
+  getVipTierRebateRule,
+  mergeAccountRulesWithBrokerList,
+} from '../../lib/rebateCatalog.ts';
 import { hapticResult, hapticTap } from '../../lib/telegram.ts';
 import { BrokerLogo } from '../BrandAssets.tsx';
 import { DashboardPayload } from './types.ts';
@@ -192,10 +202,12 @@ export function LinkAccountSheet({
 
 export function BrokersTab({
   brokers,
+  rebateConfig,
   lang,
   onAccountLinked,
 }: {
   brokers: DashboardPayload['brokers'];
+  rebateConfig?: RebateSystemConfig;
   lang: Lang;
   onAccountLinked: () => void;
 }) {
@@ -204,7 +216,15 @@ export function BrokersTab({
   const [linkingBrokerId, setLinkingBrokerId] = useState<number | null>(null);
   const [copiedIbLink, setCopiedIbLink] = useState(false);
 
+  const config = rebateConfig || DEFAULT_REBATE_CONFIG;
   const broker = brokers.find((b) => b.code === selectedCode) || brokers[0];
+  const mergedAccounts = useMemo(
+    () =>
+      broker
+        ? mergeAccountRulesWithBrokerList(config, broker.code, broker.accountTypes)
+        : [],
+    [config, broker]
+  );
   if (!broker) return null;
 
   const copyIbLink = () => {
@@ -310,27 +330,82 @@ export function BrokersTab({
         )}
       </div>
 
-      {/* Account Types & Rebate Rates */}
+      {/* Account Types & Dual-Scheme Rebate Rates */}
       <div className="rounded-2xl bg-[#17212F] border border-slate-800 p-4 space-y-3">
-        <h3 className="text-sm font-semibold text-[#F8FAFC]">
-          {lang === 'id' ? 'Tipe Akun & Rate Cashback' : 'Account Types & Cashback Rates'}
-        </h3>
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="text-sm font-semibold text-[#F8FAFC]">
+            {lang === 'id' ? 'Tipe Akun & Estimasi Komisi' : 'Account Types & Commission Estimates'}
+          </h3>
+          <span className="text-[11px] font-mono-num text-[#D4AF37]">
+            {lang === 'id'
+              ? `Share ${getVipTierRebateRule(config, 'bronze').baseRebatePct}%–${getVipTierRebateRule(config, 'platinum').baseRebatePct}% (Maks ${config.maxTotalPayoutPct}%)`
+              : `Share ${getVipTierRebateRule(config, 'bronze').baseRebatePct}%–${getVipTierRebateRule(config, 'platinum').baseRebatePct}% (Max ${config.maxTotalPayoutPct}%)`}
+          </span>
+        </div>
         <div className="divide-y divide-slate-800">
-          {broker.accountTypes.map((t) => (
-            <div key={t.id} className="py-3 flex items-center justify-between gap-3 text-xs">
-              <div>
-                <div className="font-semibold text-[#F8FAFC]">{t.name}</div>
-                <div className="text-[#94A3B8] mt-0.5">
-                  {t.platform} · Min {t.minDeposit} · {t.spreadInfo} · {t.commissionInfo}
+          {mergedAccounts.map((t) => {
+            const rule = t.commissionRule;
+            const syms =
+              broker.code.toLowerCase() === 'hfm' && rule.accountTypeKey === 'pro'
+                ? ['XAUUSDR', 'EURUSDR']
+                : ['XAUUSD', 'EURUSD'];
+            return (
+              <div key={rule.accountTypeKey} className="py-3 space-y-2 text-xs">
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <div className="font-semibold text-[#F8FAFC]">{t.name}</div>
+                    <div className="text-[#94A3B8] mt-0.5">
+                      {t.platform} · Min {t.minDeposit} · {t.spreadInfo}
+                    </div>
+                  </div>
+                  <div className="text-right font-mono-num font-bold text-[#D4AF37] shrink-0">
+                    {rule.defaultScheme === 'fixed_per_lot'
+                      ? lang === 'id'
+                        ? 'Komisi Tetap $/Lot'
+                        : 'Fixed $/Lot'
+                      : `${rule.partnerSpreadSharePct}% Spread Share`}
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-2 rounded-xl bg-[#080D15] border border-slate-800/80 p-2.5 text-[11px]">
+                  {syms.map((symCode) => {
+                    const sym = findSymbolSpec(symCode, config.symbols);
+                    const partnerFixed = getDefaultPartnerRateUsdPerLot(rule, sym.code);
+                    const spreadPips = getDefaultSpreadPipsForRule(rule, sym);
+                    const est = calculateRebateEstimate({
+                      scheme: rule.defaultScheme,
+                      lots: 1,
+                      fixedPartnerRateUsdPerLot: partnerFixed,
+                      typicalSpreadPips: spreadPips,
+                      pipValueUsdPerLot: sym.pipValueUsdPerLot,
+                      partnerSpreadSharePct: rule.partnerSpreadSharePct,
+                      baseMemberSharePct: config.baseMemberSharePct,
+                      maxTotalPayoutPct: config.maxTotalPayoutPct,
+                      usdIdrRate: 16200,
+                      isCentAccount: rule.isCentAccount,
+                    });
+                    return (
+                      <div key={symCode} className="flex items-center justify-between gap-2">
+                        <span className="text-[#94A3B8] font-mono-num">{sym.code}</span>
+                        <span className="font-mono-num text-[#F8FAFC]">
+                          {rule.defaultScheme === 'fixed_per_lot'
+                            ? `Mitra $${partnerFixed.toFixed(2)} → ~$${est.memberCashbackPerLotUsd.toFixed(2)}`
+                            : `${rule.partnerSpreadSharePct}% → ~$${est.memberCashbackPerLotUsd.toFixed(2)}/lot`}
+                        </span>
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
-              <div className="text-right font-mono-num font-bold text-[#D4AF37] shrink-0">
-                {t.rebateModel === 'commission_percentage'
-                  ? `${Number(t.rebateRate).toFixed(0)}% Rebate`
-                  : `$${Number(t.rebateRate).toFixed(2)}/lot`}
-              </div>
-            </div>
-          ))}
+            );
+          })}
+        </div>
+        <div className="flex items-start gap-2 pt-2 border-t border-slate-800 text-[11px] text-[#94A3B8]">
+          <Info className="w-3.5 h-3.5 text-[#D4AF37] shrink-0 mt-0.5" />
+          <span>
+            {lang === 'id'
+              ? 'Angka di atas adalah estimasi simulasi level awal. Cashback aktual bergantung pada jenis akun, simbol, level mitra, dan laporan komisi broker.'
+              : 'Rates shown are initial-level simulated estimates. Actual cashback depends on account type, symbol, partner tier, and verified broker reports.'}
+          </span>
         </div>
       </div>
 

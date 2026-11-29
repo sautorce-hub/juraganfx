@@ -7,6 +7,7 @@ import { bootstrapDatabase } from './src/db/bootstrap.ts';
 import { closeDatabase } from './src/db/index.ts';
 import { createExpressApp } from './src/server/app.ts';
 import { startBackgroundJobScheduler, stopBackgroundJobScheduler } from './src/server/services/jobs.ts';
+import { attachVipChatWebSocketServer } from './src/server/services/vipChatWs.ts';
 
 dotenv.config();
 
@@ -29,7 +30,7 @@ async function startServer() {
     if (fs.existsSync(distDir)) {
       app.use(express.static(distDir));
       app.get('*', (req, res, next) => {
-        if (req.path.startsWith('/api/')) return next();
+        if (req.path.startsWith('/api/') || req.path.startsWith('/ws/')) return next();
         res.sendFile(path.join(distDir, 'index.html'));
       });
     }
@@ -38,6 +39,8 @@ async function startServer() {
   const server = app.listen(PORT, '0.0.0.0', () => {
     console.log(`Juragan FX server running on port ${PORT} (${IS_PROD ? 'production' : 'development'})`);
   });
+
+  attachVipChatWebSocketServer(server);
 
   startBackgroundJobScheduler();
 

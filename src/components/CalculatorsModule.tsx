@@ -1,6 +1,20 @@
-import React, { useMemo, useState } from 'react';
-import { Calculator } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Calculator, Info, RotateCcw } from 'lucide-react';
 import { Lang } from '../lib/i18n.ts';
+import {
+  CommissionScheme,
+  DEFAULT_REBATE_CONFIG,
+  DEFAULT_VIP_TIER_REBATE_RULES,
+  RebateSystemConfig,
+  VipTierKey,
+  calculateRebateEstimate,
+  findSymbolSpec,
+  getDefaultPartnerRateUsdPerLot,
+  getDefaultSpreadPipsForRule,
+  getPreferredSymbolsForRule,
+  getVipTierRebateRule,
+  mergeAccountRulesWithBrokerList,
+} from '../lib/rebateCatalog.ts';
 
 interface InstrumentSpec {
   symbol: string;
@@ -8,6 +22,20 @@ interface InstrumentSpec {
   pipSize: number;
   defaultPrice: number;
   label: string;
+}
+
+interface CalcBrokerOption {
+  id: number;
+  code: string;
+  name: string;
+  accountTypes: Array<{
+    id: number;
+    name: string;
+    rebateRate: string;
+    rebateModel: string;
+    minDeposit: string;
+    spreadInfo: string;
+  }>;
 }
 
 const INSTRUMENTS: InstrumentSpec[] = [
@@ -24,9 +52,15 @@ type CalcTab = 'position' | 'pip' | 'margin' | 'pnl' | 'rr' | 'exposure' | 'reba
 export function CalculatorsModule({
   lang,
   usdToIdrRate,
+  brokers,
+  rebateConfig,
+  userVipBonusPct = 0,
 }: {
   lang: Lang;
   usdToIdrRate: number | null;
+  brokers?: CalcBrokerOption[];
+  rebateConfig?: RebateSystemConfig;
+  userVipBonusPct?: number;
 }) {
   const [tab, setTab] = useState<CalcTab>('position');
   const [symbol, setSymbol] = useState('XAU/USD');
@@ -39,8 +73,99 @@ export function CalculatorsModule({
   const [exitPrice, setExitPrice] = useState('2665');
   const [direction, setDirection] = useState<'BUY' | 'SELL'>('BUY');
   const [tpPips, setTpPips] = useState('60');
-  const [rebatePerLot, setRebatePerLot] = useState('6.00');
   const [monthlyLots, setMonthlyLots] = useState('15');
+  const effectiveConfig = rebateConfig || DEFAULT_REBATE_CONFIG;
+  const brokerChoices: CalcBrokerOption[] =
+    brokers && brokers.length > 0
+      ? brokers
+      : [
+          { id: 1, code: 'exness', name: 'Exness', accountTypes: [] },
+          { id: 2, code: 'hfm', name: 'HFM', accountTypes: [] },
+        ];
+  const [rebateBrokerCode, setRebateBrokerCode] = useState<string>(brokerChoices[0]?.code || 'exness');
+  const activeRebateBroker =
+    brokerChoices.find((b) => b.code === rebateBrokerCode) || brokerChoices[0];
+  const mergedRebateAccounts = useMemo(
+    () =>
+      mergeAccountRulesWithBrokerList(
+        effectiveConfig,
+        activeRebateBroker?.code || 'exness',
+        activeRebateBroker?.accountTypes || []
+      ),
+    [effectiveConfig, activeRebateBroker]
+  );
+  const [rebateAcctKey, setRebateAcctKey] = useState<string>('raw spread');
+  const activeRebateAcct = useMemo(
+    () =>
+      mergedRebateAccounts.find((a) => a.commissionRule.accountTypeKey === rebateAcctKey) ||
+      mergedRebateAccounts[0],
+    [mergedRebateAccounts, rebateAcctKey]
+  );
+  const activeRebateRule = activeRebateAcct?.commissionRule || effectiveConfig.accounts[0];
+  const rebateSymbols = useMemo(
+    () => getPreferredSymbolsForRule(activeRebateRule, effectiveConfig.symbols),
+    [activeRebateRule, effectiveConfig.symbols]
+  );
+  const [rebateSymbolCode, setRebateSymbolCode] = useState<string>('XAUUSD');
+  const rebateSymbolSpec = useMemo(
+    () => findSymbolSpec(rebateSymbolCode, effectiveConfig.symbols),
+    [rebateSymbolCode, effectiveConfig.symbols]
+  );
+  const [rebateSchemeOverride, setRebateSchemeOverride] = useState<CommissionScheme | null>(null);
+  const activeRebateScheme: CommissionScheme =
+    rebateSchemeOverride && activeRebateRule.supportedSchemes.includes(rebateSchemeOverride)
+      ? rebateSchemeOverride
+      : activeRebateRule.defaultScheme;
+
+  const defaultFixedPartnerRate = getDefaultPartnerRateUsdPerLot(
+    activeRebateRule,
+    rebateSymbolSpec.code
+  );
+  const defaultRebateSpreadPips = getDefaultSpreadPipsForRule(
+    activeRebateRule,
+    rebateSymbolSpec
+  );
+  const [simFixedPartnerRate, setSimFixedPartnerRate] = useState(
+    defaultFixedPartnerRate.toFixed(2)
+  );
+  const [simSpreadPips, setSimSpreadPips] = useState(defaultRebateSpreadPips.toFixed(1));
+  const [simSpreadSharePct, setSimSpreadSharePct] = useState(
+    String(activeRebateRule.partnerSpreadSharePct)
+  );
+  const initialVipTier: VipTierKey =
+    userVipBonusPct >= 30
+      ? 'platinum'
+      : userVipBonusPct >= 20
+      ? 'gold'
+      : userVipBonusPct >= 10
+      ? 'silver'
+      : 'bronze';
+  const [selectedVipTier, setSelectedVipTier] = useState<VipTierKey>(initialVipTier);
+  const [simBoosterPct, setSimBoosterPct] = useState('0');
+  const vipTierChoices = useMemo(
+    () =>
+      effectiveConfig.vipTiers && effectiveConfig.vipTiers.length > 0
+        ? effectiveConfig.vipTiers
+        : DEFAULT_VIP_TIER_REBATE_RULES,
+    [effectiveConfig.vipTiers]
+  );
+  const activeVipRule = useMemo(
+    () => getVipTierRebateRule(effectiveConfig, selectedVipTier),
+    [effectiveConfig, selectedVipTier]
+  );
+
+  useEffect(() => {
+    setSimFixedPartnerRate(defaultFixedPartnerRate.toFixed(2));
+    setSimSpreadPips(defaultRebateSpreadPips.toFixed(1));
+    setSimSpreadSharePct(String(activeRebateRule.partnerSpreadSharePct));
+  }, [
+    activeRebateBroker?.code,
+    activeRebateRule.accountTypeKey,
+    rebateSymbolSpec.code,
+    defaultFixedPartnerRate,
+    defaultRebateSpreadPips,
+    activeRebateRule.partnerSpreadSharePct,
+  ]);
   const [convAmount, setConvAmount] = useState('100');
   const [convDir, setConvDir] = useState<'USD_IDR' | 'IDR_USD'>('USD_IDR');
   const [compMonths, setCompMonths] = useState('12');
@@ -105,13 +230,38 @@ export function CalculatorsModule({
   }, [stopLossPips, tpPips]);
 
   const rebateEst = useMemo(() => {
-    const mLots = Math.max(0, Number(monthlyLots) || 0);
-    const rate = Math.max(0, Number(rebatePerLot) || 0);
-    return {
-      monthly: (mLots * rate).toFixed(2),
-      annual: (mLots * rate * 12).toFixed(2),
-    };
-  }, [monthlyLots, rebatePerLot]);
+    const tierMaxCap = Math.min(
+      effectiveConfig.maxTotalPayoutPct,
+      activeVipRule.maxWithBoosterPct
+    );
+    return calculateRebateEstimate({
+      scheme: activeRebateScheme,
+      lots: Math.max(0, Number(monthlyLots) || 0),
+      fixedPartnerRateUsdPerLot: Number(simFixedPartnerRate) || 0,
+      typicalSpreadPips: Number(simSpreadPips) || 0,
+      pipValueUsdPerLot: rebateSymbolSpec.pipValueUsdPerLot,
+      partnerSpreadSharePct: Number(simSpreadSharePct) || 0,
+      baseMemberSharePct: activeVipRule.baseRebatePct,
+      vipBonusPct: 0,
+      boosterPct: Number(simBoosterPct) || 0,
+      maxTotalPayoutPct: tierMaxCap,
+      usdIdrRate: usdToIdrRate && usdToIdrRate > 0 ? usdToIdrRate : 16200,
+      isCentAccount: activeRebateRule.isCentAccount,
+    });
+  }, [
+    activeRebateScheme,
+    monthlyLots,
+    simFixedPartnerRate,
+    simSpreadPips,
+    rebateSymbolSpec.pipValueUsdPerLot,
+    simSpreadSharePct,
+    activeVipRule.baseRebatePct,
+    activeVipRule.maxWithBoosterPct,
+    effectiveConfig.maxTotalPayoutPct,
+    simBoosterPct,
+    usdToIdrRate,
+    activeRebateRule.isCentAccount,
+  ]);
 
   const convResult = useMemo(() => {
     const amt = Number(convAmount) || 0;
@@ -513,38 +663,296 @@ export function CalculatorsModule({
         )}
 
         {tab === 'rebate' && (
-          <div className="space-y-3">
-            <div className="grid grid-cols-2 gap-3">
+          <div className="space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
-                <label className="block text-xs text-[#94A3B8] mb-1">Est. Monthly Volume (Lots)</label>
-                <input
-                  type="number"
-                  step="0.1"
-                  value={monthlyLots}
-                  onChange={(e) => setMonthlyLots(e.target.value)}
-                  className="w-full rounded-xl bg-[#080D15] border border-slate-700 px-3 py-2 text-sm font-mono-num text-[#F8FAFC]"
-                />
+                <label className="block text-xs text-[#94A3B8] mb-1">
+                  {lang === 'id' ? 'Broker Partner' : 'Partner Broker'}
+                </label>
+                <select
+                  value={activeRebateBroker?.code || 'exness'}
+                  onChange={(e) => {
+                    const nextCode = e.target.value;
+                    setRebateBrokerCode(nextCode);
+                    setRebateSchemeOverride(null);
+                    const nextList = mergeAccountRulesWithBrokerList(
+                      effectiveConfig,
+                      nextCode,
+                      []
+                    );
+                    const firstKey = nextList[0]?.commissionRule.accountTypeKey || 'standard';
+                    setRebateAcctKey(firstKey);
+                    if (nextCode === 'hfm' && firstKey === 'pro') {
+                      setRebateSymbolCode('XAUUSDR');
+                    } else if (rebateSymbolCode === 'XAUUSDR' || rebateSymbolCode === 'EURUSDR') {
+                      setRebateSymbolCode(rebateSymbolCode.replace(/R$/, ''));
+                    }
+                  }}
+                  className="w-full rounded-xl bg-[#080D15] border border-slate-700 px-3 py-2 text-xs text-[#F8FAFC]"
+                >
+                  {brokerChoices.map((b) => (
+                    <option key={b.code} value={b.code}>
+                      {b.name}
+                    </option>
+                  ))}
+                </select>
               </div>
               <div>
-                <label className="block text-xs text-[#94A3B8] mb-1">Rebate Rate ($ / Lot)</label>
+                <label className="block text-xs text-[#94A3B8] mb-1">
+                  {lang === 'id' ? 'Tipe Akun' : 'Account Type'}
+                </label>
+                <select
+                  value={activeRebateRule.accountTypeKey}
+                  onChange={(e) => {
+                    const key = e.target.value;
+                    setRebateAcctKey(key);
+                    setRebateSchemeOverride(null);
+                    if (
+                      activeRebateBroker?.code === 'hfm' &&
+                      key === 'pro' &&
+                      rebateSymbolCode === 'XAUUSD'
+                    ) {
+                      setRebateSymbolCode('XAUUSDR');
+                    } else if (
+                      activeRebateBroker?.code === 'hfm' &&
+                      key === 'pro' &&
+                      rebateSymbolCode === 'EURUSD'
+                    ) {
+                      setRebateSymbolCode('EURUSDR');
+                    } else if (
+                      !(activeRebateBroker?.code === 'hfm' && key === 'pro') &&
+                      (rebateSymbolCode === 'XAUUSDR' || rebateSymbolCode === 'EURUSDR')
+                    ) {
+                      setRebateSymbolCode(rebateSymbolCode.replace(/R$/, ''));
+                    }
+                  }}
+                  className="w-full rounded-xl bg-[#080D15] border border-slate-700 px-3 py-2 text-xs text-[#F8FAFC]"
+                >
+                  {mergedRebateAccounts.map((a) => (
+                    <option
+                      key={a.commissionRule.accountTypeKey}
+                      value={a.commissionRule.accountTypeKey}
+                    >
+                      {a.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs text-[#94A3B8] mb-1">
+                  {lang === 'id' ? 'Simbol' : 'Symbol'}
+                </label>
+                <select
+                  value={rebateSymbolSpec.code}
+                  onChange={(e) => setRebateSymbolCode(e.target.value)}
+                  className="w-full rounded-xl bg-[#080D15] border border-slate-700 px-3 py-2 text-xs text-[#F8FAFC]"
+                >
+                  {rebateSymbols.map((s) => (
+                    <option key={s.code} value={s.code}>
+                      {s.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#080D15] border border-slate-800 p-3">
+              <div className="flex items-center gap-1.5">
+                <span className="text-[11px] text-[#94A3B8]">
+                  {lang === 'id' ? 'Skema:' : 'Scheme:'}
+                </span>
+                {(
+                  [
+                    ['fixed_per_lot', lang === 'id' ? 'Komisi Tetap ($/Lot)' : 'Fixed ($/Lot)'],
+                    ['spread_share', lang === 'id' ? 'Bagian Spread (%)' : 'Spread Share (%)'],
+                  ] as const
+                ).map(([val, label]) => {
+                  const supported = activeRebateRule.supportedSchemes.includes(val);
+                  const active = activeRebateScheme === val;
+                  return (
+                    <button
+                      key={val}
+                      type="button"
+                      disabled={!supported}
+                      onClick={() => setRebateSchemeOverride(val)}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors ${
+                        active
+                          ? 'bg-[#D4AF37] text-[#080D15]'
+                          : supported
+                          ? 'bg-[#17212F] text-[#94A3B8] hover:text-white'
+                          : 'bg-[#17212F]/40 text-slate-600 cursor-not-allowed'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  );
+                })}
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setRebateSchemeOverride(null);
+                  setSimFixedPartnerRate(defaultFixedPartnerRate.toFixed(2));
+                  setSimSpreadPips(defaultRebateSpreadPips.toFixed(1));
+                  setSimSpreadSharePct(String(activeRebateRule.partnerSpreadSharePct));
+                  setSelectedVipTier(initialVipTier);
+                  setSimBoosterPct('0');
+                }}
+                className="inline-flex items-center gap-1 text-[11px] text-[#94A3B8] hover:text-[#D4AF37]"
+              >
+                <RotateCcw className="w-3 h-3" />
+                <span>{lang === 'id' ? 'Reset' : 'Reset'}</span>
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <div>
+                <label className="block text-[11px] text-[#94A3B8] mb-1">
+                  {activeRebateRule.isCentAccount
+                    ? lang === 'id'
+                      ? 'Volume (Cent Lot)'
+                      : 'Volume (Cent Lots)'
+                    : lang === 'id'
+                    ? 'Volume / Bln (Lot)'
+                    : 'Monthly Lots'}
+                </label>
                 <input
                   type="number"
                   step="0.1"
-                  value={rebatePerLot}
-                  onChange={(e) => setRebatePerLot(e.target.value)}
-                  className="w-full rounded-xl bg-[#080D15] border border-slate-700 px-3 py-2 text-sm font-mono-num text-[#F8FAFC]"
+                  min="0"
+                  value={monthlyLots}
+                  onChange={(e) => setMonthlyLots(e.target.value)}
+                  className="w-full rounded-xl bg-[#080D15] border border-slate-700 px-3 py-2 text-xs font-mono-num text-[#F8FAFC]"
+                />
+              </div>
+
+              {activeRebateScheme === 'fixed_per_lot' ? (
+                <div>
+                  <label className="block text-[11px] text-[#94A3B8] mb-1">
+                    {lang === 'id' ? 'Komisi Partner ($/Lot)' : 'Partner Rate ($/Lot)'}
+                  </label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    value={simFixedPartnerRate}
+                    onChange={(e) => setSimFixedPartnerRate(e.target.value)}
+                    className="w-full rounded-xl bg-[#080D15] border border-slate-700 px-3 py-2 text-xs font-mono-num text-[#F8FAFC]"
+                  />
+                </div>
+              ) : (
+                <>
+                  <div>
+                    <label className="block text-[11px] text-[#94A3B8] mb-1">
+                      Est. Spread (Pips)
+                    </label>
+                    <input
+                      type="number"
+                      step="0.1"
+                      min="0"
+                      value={simSpreadPips}
+                      onChange={(e) => setSimSpreadPips(e.target.value)}
+                      className="w-full rounded-xl bg-[#080D15] border border-slate-700 px-3 py-2 text-xs font-mono-num text-[#F8FAFC]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] text-[#94A3B8] mb-1">
+                      {lang === 'id' ? 'Bagian Spread (%)' : 'Spread Share (%)'}
+                    </label>
+                    <input
+                      type="number"
+                      step="1"
+                      min="0"
+                      max="100"
+                      value={simSpreadSharePct}
+                      onChange={(e) => setSimSpreadSharePct(e.target.value)}
+                      className="w-full rounded-xl bg-[#080D15] border border-slate-700 px-3 py-2 text-xs font-mono-num text-[#F8FAFC]"
+                    />
+                  </div>
+                </>
+              )}
+
+              <div>
+                <label className="block text-[11px] text-[#94A3B8] mb-1">
+                  {lang === 'id' ? 'Level VIP (Base / Maks)' : 'VIP Tier (Base / Max)'}
+                </label>
+                <select
+                  value={selectedVipTier}
+                  onChange={(e) => setSelectedVipTier(e.target.value as VipTierKey)}
+                  className="w-full rounded-xl bg-[#080D15] border border-slate-700 px-3 py-2 text-xs text-[#F8FAFC]"
+                >
+                  {vipTierChoices.map((tier) => (
+                    <option key={tier.tier} value={tier.tier}>
+                      {tier.name} ({tier.baseRebatePct}% · Maks {tier.maxWithBoosterPct}%)
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-[11px] text-[#94A3B8] mb-1">
+                  Booster (%)
+                </label>
+                <input
+                  type="number"
+                  step="1"
+                  min="0"
+                  max="100"
+                  value={simBoosterPct}
+                  onChange={(e) => setSimBoosterPct(e.target.value)}
+                  className="w-full rounded-xl bg-[#080D15] border border-slate-700 px-3 py-2 text-xs font-mono-num text-[#F8FAFC]"
                 />
               </div>
             </div>
-            <div className="grid grid-cols-2 gap-3 pt-2 border-t border-slate-800">
-              <div>
-                <div className="text-[11px] text-[#94A3B8]">Estimated Monthly Cashback</div>
-                <div className="text-lg font-bold font-mono-num text-[#D4AF37]">${rebateEst.monthly}</div>
+
+            <div className="rounded-xl bg-[#080D15] border border-slate-800 p-3.5 space-y-2 text-xs">
+              <div className="flex justify-between text-[#94A3B8]">
+                <span>
+                  {lang === 'id' ? 'Komisi Mitra / Lot' : 'Partner Comm. / Lot'}
+                </span>
+                <span className="font-mono-num text-[#F8FAFC]">
+                  ${rebateEst.partnerCommissionPerLotUsd.toFixed(2)}
+                </span>
               </div>
-              <div>
-                <div className="text-[11px] text-[#94A3B8]">Estimated 12-Month Scenario</div>
-                <div className="text-lg font-semibold font-mono-num text-[#F8FAFC]">${rebateEst.annual}</div>
+              <div className="flex justify-between text-[#94A3B8]">
+                <span>
+                  {lang === 'id' ? 'Share Member (Batas Maks.)' : 'Member Share (Capped)'}
+                </span>
+                <span className="font-mono-num text-[#10B981]">
+                  {rebateEst.effectiveMemberSharePct.toFixed(0)}% /{' '}
+                  {rebateEst.effectiveMaxPayoutPct.toFixed(0)}% max
+                  {rebateEst.wasCapped ? ' (capped)' : ''}
+                </span>
               </div>
+              <div className="grid grid-cols-3 gap-2 pt-2 border-t border-slate-800">
+                <div>
+                  <div className="text-[10px] text-[#94A3B8]">Cashback / Lot</div>
+                  <div className="text-sm font-bold font-mono-num text-[#F8FAFC]">
+                    ${rebateEst.memberCashbackPerLotUsd.toFixed(2)}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[10px] text-[#94A3B8]">Est. Monthly</div>
+                  <div className="text-base font-bold font-mono-num text-[#D4AF37]">
+                    ${rebateEst.memberCashbackTotalUsd.toFixed(2)}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[10px] text-[#94A3B8]">Est. 12 Months</div>
+                  <div className="text-sm font-semibold font-mono-num text-[#F8FAFC]">
+                    ${rebateEst.yearlyCashbackUsd.toFixed(2)}
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div className="flex items-start gap-2 rounded-xl bg-[#080D15]/70 border border-[#D4AF37]/25 p-2.5 text-[11px] text-[#94A3B8]">
+              <Info className="w-3.5 h-3.5 text-[#D4AF37] shrink-0 mt-0.5" />
+              <span>
+                {lang === 'id'
+                  ? 'Hasil bersifat estimasi simulasi. Total cashback member (termasuk bonus VIP & Booster) dibatasi agar tidak melebihi batas payout dan komisi mitra aktual yang diterima.'
+                  : 'Results are simulated estimates. Total member cashback (including VIP bonus & Booster) is strictly capped so payouts never exceed configured limits or partner commissions received.'}
+              </span>
             </div>
           </div>
         )}

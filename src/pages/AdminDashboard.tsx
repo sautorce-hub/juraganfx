@@ -29,6 +29,11 @@ import { JfxLogo } from '../components/BrandAssets.tsx';
 import { AiCommunityMonitorAdmin } from '../components/admin/AiCommunityMonitorAdmin.tsx';
 import { SignalBacktestAdmin } from '../components/admin/SignalBacktestAdmin.tsx';
 import { apiRequest, getAdminSessionToken, setAdminSessionToken } from '../lib/api.ts';
+import {
+  DEFAULT_VIP_TIER_REBATE_RULES,
+  type CommissionScheme,
+  type RebateSystemConfig,
+} from '../lib/rebateCatalog.ts';
 
 type AdminSection =
   | 'overview'
@@ -170,7 +175,10 @@ export function AdminDashboard({ onExitToLanding }: { onExitToLanding: () => voi
   const [brokersData, setBrokersData] = useState<{
     brokers: Array<{ id: number; code: string; name: string; ibLink: string; officialUrl: string; isActive: boolean }>;
     cashbackRules: Array<{ id: number; brokerId: number; model: string; rateValue: string; version: number; isActive: boolean }>;
+    rebateConfig?: RebateSystemConfig;
   } | null>(null);
+  const [rebateDraft, setRebateDraft] = useState<RebateSystemConfig | null>(null);
+  const [savingRebateConfig, setSavingRebateConfig] = useState(false);
   const [accountsList, setAccountsList] = useState<Array<{ id: number; userId: number; brokerName: string; accountNumber: string; platform: string; accountTypeName: string; status: string; partnerNetworkVerified: boolean }>>([]);
   const [integrationsData, setIntegrationsData] = useState<{
     integrations: Array<{ brokerCode: string; status: string; authMode: string; lastSyncAt: string | null; lastError: string | null }>;
@@ -272,7 +280,11 @@ export function AdminDashboard({ onExitToLanding }: { onExitToLanding: () => voi
       const conv = sData.settings.find((s) => s.key === 'enable_points_cash_conversion')?.value === 'true';
       setCashConversionEnabled(conv);
     } else if (sec === 'brokers') {
-      setBrokersData(await apiRequest('/api/admin/brokers', { authMode: 'admin' }));
+      const bRes = await apiRequest<NonNullable<typeof brokersData>>('/api/admin/brokers', { authMode: 'admin' });
+      setBrokersData(bRes);
+      if (bRes.rebateConfig) {
+        setRebateDraft(bRes.rebateConfig);
+      }
     } else if (sec === 'accounts') {
       const r = await apiRequest<{ accounts: typeof accountsList }>('/api/admin/trading-accounts', { authMode: 'admin' });
       setAccountsList(r.accounts);
@@ -734,12 +746,12 @@ export function AdminDashboard({ onExitToLanding }: { onExitToLanding: () => voi
           {/* VIP & REWARD CENTER MANAGEMENT */}
           {section === 'gamification' && gamificationData && (
             <div className="space-y-6 text-xs">
-              {/* 5 VIP Tiers Config */}
+              {/* 4 VIP Tiers Config */}
               <div className="rounded-xl bg-[#17212F] border border-slate-800 p-4 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
                     <Crown className="w-4 h-4 text-[#D4AF37]" />
-                    <h3 className="text-sm font-bold text-[#F8FAFC]">5-Tier VIP Membership Config (Bronze to Diamond)</h3>
+                    <h3 className="text-sm font-bold text-[#F8FAFC]">4-Tier VIP Membership Config (Bronze to Platinum)</h3>
                   </div>
                   <label className="inline-flex items-center gap-2 rounded-lg bg-[#080D15] border border-slate-700 px-3 py-1.5 cursor-pointer">
                     <input
@@ -1136,7 +1148,6 @@ export function AdminDashboard({ onExitToLanding }: { onExitToLanding: () => voi
                           <option value="silver">silver</option>
                           <option value="gold">gold</option>
                           <option value="platinum">platinum</option>
-                          <option value="diamond">diamond</option>
                         </select>
                         <label className="inline-flex items-center gap-1">
                           <input id={`store-active-${item.id}`} type="checkbox" defaultChecked={item.isActive} className="accent-[#D4AF37]" />
@@ -1248,7 +1259,7 @@ export function AdminDashboard({ onExitToLanding }: { onExitToLanding: () => voi
 
           {/* BROKERS */}
           {section === 'brokers' && brokersData && (
-            <div className="space-y-4">
+            <div className="space-y-6">
               {brokersData.brokers.map((b) => (
                 <div key={b.id} className="rounded-xl bg-[#17212F] border border-slate-800 p-4 space-y-3 text-xs">
                   <div className="flex items-center justify-between">
@@ -1280,6 +1291,292 @@ export function AdminDashboard({ onExitToLanding }: { onExitToLanding: () => voi
                   </div>
                 </div>
               ))}
+
+              {/* Dual-Scheme Commission Matrix & Member Payout Cap Editor */}
+              {rebateDraft && (
+                <div className="rounded-xl bg-[#17212F] border border-[#D4AF37]/35 p-5 space-y-5 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <h3 className="text-sm font-bold text-[#F8FAFC]">
+                        Konfigurasi Skema Komisi Broker & Batas Cashback Member
+                      </h3>
+                      <p className="text-[#94A3B8] mt-0.5">
+                        Atur rate per simbol saat level mitra naik, bagian spread %, serta batas payout agar cashback (termasuk VIP & Booster) tidak melebihi komisi partner.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={savingRebateConfig}
+                      onClick={async () => {
+                        setSavingRebateConfig(true);
+                        try {
+                          const res = await apiRequest<{ rebateConfig: RebateSystemConfig }>(
+                            '/api/admin/rebate-config',
+                            {
+                              method: 'PUT',
+                              authMode: 'admin',
+                              body: JSON.stringify({
+                                baseMemberSharePct: rebateDraft.baseMemberSharePct,
+                                maxTotalPayoutPct: rebateDraft.maxTotalPayoutPct,
+                                vipTiers:
+                                  rebateDraft.vipTiers && rebateDraft.vipTiers.length > 0
+                                    ? rebateDraft.vipTiers
+                                    : DEFAULT_VIP_TIER_REBATE_RULES,
+                                accounts: rebateDraft.accounts,
+                              }),
+                            }
+                          );
+                          setRebateDraft(res.rebateConfig);
+                          setActionMsg(
+                            `Konfigurasi komisi & batas payout (${res.rebateConfig.baseMemberSharePct}% / maks ${res.rebateConfig.maxTotalPayoutPct}%) tersimpan`
+                          );
+                        } catch (err) {
+                          setActionMsg(
+                            err instanceof Error ? err.message : 'Gagal menyimpan konfigurasi komisi'
+                          );
+                        } finally {
+                          setSavingRebateConfig(false);
+                        }
+                      }}
+                      className="px-4 py-2.5 rounded-lg bg-[#D4AF37] text-[#080D15] font-bold disabled:opacity-50"
+                    >
+                      {savingRebateConfig ? 'Saving...' : 'Save Commission Matrix'}
+                    </button>
+                  </div>
+
+                  {/* Global Member Payout Bounds */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 rounded-xl bg-[#080D15] border border-slate-800 p-4">
+                    <div>
+                      <label className="block text-[11px] text-[#94A3B8] mb-1">
+                        Base Member Cashback Share (% Bronze dari Komisi Mitra)
+                      </label>
+                      <input
+                        type="number"
+                        min={1}
+                        max={100}
+                        step="1"
+                        value={rebateDraft.baseMemberSharePct}
+                        onChange={(e) => {
+                          const nextBase = Math.min(100, Math.max(1, Number(e.target.value) || 1));
+                          const currentTiers =
+                            rebateDraft.vipTiers && rebateDraft.vipTiers.length > 0
+                              ? rebateDraft.vipTiers
+                              : DEFAULT_VIP_TIER_REBATE_RULES;
+                          setRebateDraft({
+                            ...rebateDraft,
+                            baseMemberSharePct: nextBase,
+                            vipTiers: currentTiers.map((t) =>
+                              t.tier === 'bronze' ? { ...t, baseRebatePct: nextBase } : t
+                            ),
+                          });
+                        }}
+                        className="w-full rounded-lg bg-[#17212F] border border-slate-700 px-3 py-2 font-mono-num text-[#F8FAFC]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] text-[#94A3B8] mb-1">
+                        Max Total Payout Ceiling % (Batas Maks. Global Termasuk Booster, ≤ 100%)
+                      </label>
+                      <input
+                        type="number"
+                        min={1}
+                        max={100}
+                        step="1"
+                        value={rebateDraft.maxTotalPayoutPct}
+                        onChange={(e) =>
+                          setRebateDraft({
+                            ...rebateDraft,
+                            maxTotalPayoutPct: Math.min(100, Math.max(1, Number(e.target.value) || 1)),
+                          })
+                        }
+                        className="w-full rounded-lg bg-[#17212F] border border-slate-700 px-3 py-2 font-mono-num text-[#F8FAFC]"
+                      />
+                    </div>
+                  </div>
+
+                  {/* 4-Tier VIP Rebate & Safe Booster Cap Matrix */}
+                  <div className="rounded-xl bg-[#080D15] border border-slate-800 p-4 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <h4 className="text-xs font-bold text-[#F8FAFC]">
+                          Aturan 4 Level VIP & Batas Aman Cashback Booster
+                        </h4>
+                        <p className="text-[11px] text-[#94A3B8]">
+                          Atur rebate dasar & batas maksimum total (termasuk Booster) per level agar tidak melebihi komisi partner.
+                        </p>
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                      {(rebateDraft.vipTiers && rebateDraft.vipTiers.length > 0
+                        ? rebateDraft.vipTiers
+                        : DEFAULT_VIP_TIER_REBATE_RULES
+                      ).map((tierRule, tIdx, arr) => (
+                        <div
+                          key={tierRule.tier}
+                          className="rounded-xl bg-[#111827] border border-slate-800 p-3 space-y-2.5"
+                        >
+                          <div className="flex items-center justify-between">
+                            <span className="font-bold text-xs text-[#D4AF37]">
+                              {tierRule.name}
+                            </span>
+                            <span className="text-[10px] font-mono-num uppercase text-[#94A3B8]">
+                              {tierRule.tier}
+                            </span>
+                          </div>
+                          <div>
+                            <label className="block text-[10px] text-[#94A3B8] mb-1">
+                              Rebate Dasar (%)
+                            </label>
+                            <input
+                              type="number"
+                              min={1}
+                              max={100}
+                              step="1"
+                              value={tierRule.baseRebatePct}
+                              onChange={(e) => {
+                                const val = Math.min(100, Math.max(1, Number(e.target.value) || 1));
+                                const nextTiers = arr.map((item, idx2) =>
+                                  idx2 === tIdx
+                                    ? {
+                                        ...item,
+                                        baseRebatePct: val,
+                                        maxWithBoosterPct: Math.max(item.maxWithBoosterPct, val),
+                                      }
+                                    : item
+                                );
+                                setRebateDraft({
+                                  ...rebateDraft,
+                                  baseMemberSharePct:
+                                    tierRule.tier === 'bronze' ? val : rebateDraft.baseMemberSharePct,
+                                  vipTiers: nextTiers,
+                                });
+                              }}
+                              className="w-full rounded-lg bg-[#080D15] border border-slate-700 px-2.5 py-1.5 font-mono-num text-[#F8FAFC]"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[10px] text-[#94A3B8] mb-1">
+                              Maks. dengan Booster (%)
+                            </label>
+                            <input
+                              type="number"
+                              min={1}
+                              max={100}
+                              step="1"
+                              value={tierRule.maxWithBoosterPct}
+                              onChange={(e) => {
+                                const val = Math.min(100, Math.max(1, Number(e.target.value) || 1));
+                                const nextTiers = arr.map((item, idx2) =>
+                                  idx2 === tIdx ? { ...item, maxWithBoosterPct: val } : item
+                                );
+                                setRebateDraft({
+                                  ...rebateDraft,
+                                  vipTiers: nextTiers,
+                                });
+                              }}
+                              className="w-full rounded-lg bg-[#080D15] border border-slate-700 px-2.5 py-1.5 font-mono-num text-[#F8FAFC]"
+                            />
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Per Account Type & Symbol Rates */}
+                  <div className="space-y-3">
+                    {rebateDraft.accounts.map((acc, idx) => (
+                      <div
+                        key={`${acc.brokerCode}:${acc.accountTypeKey}`}
+                        className="rounded-xl bg-[#080D15] border border-slate-800 p-4 space-y-3"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-3">
+                          <div className="flex items-center gap-2">
+                            <span className="uppercase font-mono-num px-2 py-0.5 rounded bg-[#17212F] text-[#D4AF37] font-bold">
+                              {acc.brokerCode}
+                            </span>
+                            <span className="font-bold text-sm text-[#F8FAFC]">
+                              {acc.accountTypeName}
+                            </span>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-3">
+                            <label className="flex items-center gap-1.5 text-[#94A3B8]">
+                              <span>Default Scheme:</span>
+                              <select
+                                value={acc.defaultScheme}
+                                onChange={(e) => {
+                                  const next = [...rebateDraft.accounts];
+                                  next[idx] = {
+                                    ...acc,
+                                    defaultScheme: e.target.value as CommissionScheme,
+                                  };
+                                  setRebateDraft({ ...rebateDraft, accounts: next });
+                                }}
+                                className="rounded-lg bg-[#17212F] border border-slate-700 px-2.5 py-1 text-xs text-[#F8FAFC]"
+                              >
+                                <option value="fixed_per_lot">Fixed $/Lot</option>
+                                <option value="spread_share">Spread Share %</option>
+                              </select>
+                            </label>
+                            <label className="flex items-center gap-1.5 text-[#94A3B8]">
+                              <span>Spread Share %:</span>
+                              <input
+                                type="number"
+                                min={0}
+                                max={100}
+                                step="1"
+                                value={acc.partnerSpreadSharePct}
+                                onChange={(e) => {
+                                  const next = [...rebateDraft.accounts];
+                                  next[idx] = {
+                                    ...acc,
+                                    partnerSpreadSharePct: Math.min(
+                                      100,
+                                      Math.max(0, Number(e.target.value) || 0)
+                                    ),
+                                  };
+                                  setRebateDraft({ ...rebateDraft, accounts: next });
+                                }}
+                                className="w-20 rounded-lg bg-[#17212F] border border-slate-700 px-2 py-1 font-mono-num text-[#F8FAFC]"
+                              />
+                            </label>
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-2.5">
+                          {(['XAUUSD', 'XAUUSDR', 'EURUSD', 'EURUSDR', 'GBPUSD', 'USDJPY'] as const).map(
+                            (sym) => (
+                              <div key={sym}>
+                                <label className="block text-[10px] text-[#94A3B8] mb-1">
+                                  {sym} ($/lot)
+                                </label>
+                                <input
+                                  type="number"
+                                  min={0}
+                                  step="0.01"
+                                  value={acc.fixedPartnerUsdPerLot[sym] ?? 0}
+                                  onChange={(e) => {
+                                    const next = [...rebateDraft.accounts];
+                                    next[idx] = {
+                                      ...acc,
+                                      fixedPartnerUsdPerLot: {
+                                        ...acc.fixedPartnerUsdPerLot,
+                                        [sym]: Math.max(0, Number(e.target.value) || 0),
+                                      },
+                                    };
+                                    setRebateDraft({ ...rebateDraft, accounts: next });
+                                  }}
+                                  className="w-full rounded-lg bg-[#17212F] border border-slate-700 px-2.5 py-1.5 font-mono-num text-[#F8FAFC]"
+                                />
+                              </div>
+                            )
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
           )}
 

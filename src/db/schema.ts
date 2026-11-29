@@ -1345,3 +1345,41 @@ export const notificationQueue = pgTable(
   (table) => [index('notification_queue_status_idx').on(table.status)]
 );
 
+// 19. Exclusive VIP Member Discussion Chat
+export const vipChatRooms = pgTable('vip_chat_rooms', {
+  id: serial('id').primaryKey(),
+  code: text('code').notNull().unique(), // vip-lounge | gold-desk | platinum-circle
+  nameId: text('name_id').notNull(),
+  nameEn: text('name_en').notNull(),
+  descriptionId: text('description_id').notNull().default(''),
+  descriptionEn: text('description_en').notNull().default(''),
+  minMembershipTier: text('min_membership_tier').notNull().default('silver'), // silver | gold | platinum | diamond
+  sortOrder: integer('sort_order').notNull().default(1),
+  isActive: boolean('is_active').notNull().default(true),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const vipChatMessages = pgTable(
+  'vip_chat_messages',
+  {
+    id: serial('id').primaryKey(),
+    roomId: integer('room_id')
+      .notNull()
+      .references(() => vipChatRooms.id, { onDelete: 'cascade' }),
+    userId: integer('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    replyToMessageId: integer('reply_to_message_id'),
+    instrumentTag: text('instrument_tag'),
+    message: text('message').notNull(),
+    clientNonce: text('client_nonce'),
+    isPinned: boolean('is_pinned').notNull().default(false),
+    isDeleted: boolean('is_deleted').notNull().default(false),
+    deletedAt: timestamp('deleted_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index('vip_chat_messages_room_created_idx').on(table.roomId, table.createdAt),
+    index('vip_chat_messages_user_idx').on(table.userId),
+  ]
+);

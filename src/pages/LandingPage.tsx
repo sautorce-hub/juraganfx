@@ -5,6 +5,7 @@ import {
   BarChart3,
   ChevronDown,
   Crown,
+  Globe,
   Lock,
   ShieldCheck,
   Wallet,
@@ -19,9 +20,15 @@ import {
 import { XauRealtimeChartSection } from '../components/landing/XauRealtimeChartSection.tsx';
 import { PublicAiChatbot } from '../components/landing/PublicAiChatbot.tsx';
 import { apiRequest } from '../lib/api.ts';
+import { Lang } from '../lib/i18n.ts';
+import {
+  DEFAULT_VIP_TIER_REBATE_RULES,
+  type RebateSystemConfig,
+} from '../lib/rebateCatalog.ts';
 
 interface LandingData {
   brokers: LandingBroker[];
+  rebateConfig?: RebateSystemConfig;
   memberships?: Array<{
     id: number;
     tier: string;
@@ -33,7 +40,9 @@ interface LandingData {
     id: number;
     slug: string;
     titleId: string;
+    titleEn?: string;
     summaryId: string;
+    summaryEn?: string;
     coverImageUrl: string | null;
     readMinutes: number;
   }>;
@@ -51,32 +60,64 @@ interface LandingData {
   };
 }
 
-const FAQS = [
-  {
-    q: 'Apa itu Juragan FX?',
-    a: 'Juragan FX adalah platform mitra multi-broker untuk Exness dan HFM. Kami membantu trader melacak rebate cashback terverifikasi, menghitung risiko posisi, memantau jadwal ekonomi, mengakses sinyal kuantitatif, dan menarik cashback secara transparan.',
-  },
-  {
-    q: 'Apakah Juragan FX menerima deposit dana trading?',
-    a: 'Tidak. Juragan FX bukan broker eksekusi dan tidak menerima deposit maupun mengeksekusi transaksi trading. Seluruh dana trading dan eksekusi order berada langsung di akun broker Exness atau HFM milik Anda.',
-  },
-  {
-    q: 'Bagaimana cashback dihitung dan dicairkan?',
-    a: 'Setelah akun trading MT4/MT5 Anda terverifikasi berada di jaringan mitra Juragan FX, setiap pembagian komisi mitra yang terkonfirmasi dari broker dihitung sesuai aturan cashback dan dicatat dalam ledger dompet yang dapat ditarik ke bank lokal Indonesia, e-wallet, PayPal, atau USDT.',
-  },
-  {
-    q: 'Apakah spread atau komisi trading saya bertambah?',
-    a: 'Tidak ada markup tersembunyi dari Juragan FX. Rebate berasal dari pembagian komisi kemitraan standar yang dibayarkan broker kepada mitra resmi.',
-  },
-];
+const FAQS = {
+  id: [
+    {
+      q: 'Apa itu Juragan FX?',
+      a: 'Juragan FX adalah platform mitra multi-broker untuk Exness dan HFM. Kami membantu trader melacak rebate cashback terverifikasi, menghitung risiko posisi, memantau jadwal ekonomi, mengakses sinyal kuantitatif, dan menarik cashback secara transparan.',
+    },
+    {
+      q: 'Apakah Juragan FX menerima deposit dana trading?',
+      a: 'Tidak. Juragan FX bukan broker eksekusi dan tidak menerima deposit maupun mengeksekusi transaksi trading. Seluruh dana trading dan eksekusi order berada langsung di akun broker Exness atau HFM milik Anda.',
+    },
+    {
+      q: 'Bagaimana cashback dihitung dan dicairkan?',
+      a: 'Setelah akun trading MT4/MT5 Anda terverifikasi berada di jaringan mitra Juragan FX, setiap pembagian komisi mitra yang terkonfirmasi dari broker dihitung sesuai aturan cashback dan dicatat dalam ledger dompet yang dapat ditarik ke bank lokal Indonesia, e-wallet, PayPal, atau USDT.',
+    },
+    {
+      q: 'Apakah spread atau komisi trading saya bertambah?',
+      a: 'Tidak ada markup tersembunyi dari Juragan FX. Rebate berasal dari pembagian komisi kemitraan standar yang dibayarkan broker kepada mitra resmi.',
+    },
+  ],
+  en: [
+    {
+      q: 'What is Juragan FX?',
+      a: 'Juragan FX is a multi-broker official partner platform for Exness and HFM. We help traders track verified cashback rebates, calculate position risk, monitor economic calendars, access quantitative signals, and withdraw rebates transparently.',
+    },
+    {
+      q: 'Does Juragan FX accept trading deposits?',
+      a: 'No. Juragan FX is not an executing broker and never accepts trading deposits or executes orders. All trading funds and order execution remain directly in your Exness or HFM brokerage account.',
+    },
+    {
+      q: 'How is cashback calculated and withdrawn?',
+      a: 'Once your MT4/MT5 account is verified under the Juragan FX partner network, confirmed partner commissions from the broker are calculated per rebate rules and credited into an audited wallet ledger ready for withdrawal via Indonesian banks, e-wallets, PayPal, or USDT.',
+    },
+    {
+      q: 'Do my trading spreads or commissions increase?',
+      a: 'There is zero hidden markup from Juragan FX. Rebates are shared directly from the standard partnership commission paid by the broker to official partners.',
+    },
+  ],
+} as const;
 
-const VIP_TIER_PREVIEW = [
-  { key: 'bronze', label: 'Bronze', dot: '#CD7F32', note: 'Dasar & Edukasi' },
-  { key: 'silver', label: 'Silver', dot: '#CBD5E1', note: 'Sinyal Terpilih' },
-  { key: 'gold', label: 'Gold', dot: '#E5B95C', note: 'Scanner & VIP Group' },
-  { key: 'platinum', label: 'Platinum', dot: '#F8FAFC', note: 'AI & Smart Journal' },
-  { key: 'diamond', label: 'Diamond', dot: '#38BDF8', note: 'Akses Penuh & Prioritas' },
-];
+const VIP_TIER_META: Record<
+  'bronze' | 'silver' | 'gold' | 'platinum',
+  { dot: string; noteId: string; noteEn: string }
+> = {
+  bronze: { dot: '#CD7F32', noteId: 'Dasar & Edukasi', noteEn: 'Core & Education' },
+  silver: { dot: '#CBD5E1', noteId: 'Sinyal Terpilih', noteEn: 'Selected Signals' },
+  gold: { dot: '#E5B95C', noteId: 'Scanner & VIP Group', noteEn: 'Scanner & VIP Group' },
+  platinum: { dot: '#F9ECC4', noteId: 'AI & Prioritas Penuh', noteEn: 'Full AI & Priority' },
+};
+
+function getInitialLandingLang(): Lang {
+  try {
+    const saved = window.localStorage.getItem('jfx_landing_lang');
+    if (saved === 'en' || saved === 'id') return saved;
+  } catch {
+    // Ignore storage restriction
+  }
+  return 'id';
+}
 
 function CountUpNumber({
   target,
@@ -149,11 +190,27 @@ export function LandingPage({
   onLaunchWebApp: () => void;
   onOpenAdmin: () => void;
 }) {
+  const [lang, setLang] = useState<Lang>(getInitialLandingLang);
   const [data, setData] = useState<LandingData | null>(null);
   const [tickerQuotes, setTickerQuotes] = useState<PublicTickerQuote[]>([]);
   const [engineOnline, setEngineOnline] = useState<boolean | null>(null);
   const [openFaq, setOpenFaq] = useState<number | null>(0);
   const [legalModal, setLegalModal] = useState<'risk' | 'privacy' | 'terms' | null>(null);
+
+  const isEn = lang === 'en';
+
+  const changeLang = (next: Lang) => {
+    setLang(next);
+    try {
+      window.localStorage.setItem('jfx_landing_lang', next);
+    } catch {
+      // Ignore storage restriction
+    }
+  };
+
+  useEffect(() => {
+    document.documentElement.lang = lang;
+  }, [lang]);
 
   useEffect(() => {
     apiRequest<LandingData>('/api/public/landing', { authMode: 'none' })
@@ -216,6 +273,7 @@ export function LandingPage({
   const usdIdrRate = Number(data?.exchangeRate?.rate) > 0 ? Number(data?.exchangeRate?.rate) : 16200;
   const totalLedgerCashback = data?.stats?.totalCashbackUsd || 0;
   const paymentChannels = data?.stats?.activePaymentChannels || 14;
+  const faqs = FAQS[lang];
 
   const scrollToSimulator = () => {
     const el = document.getElementById('simulator');
@@ -228,7 +286,7 @@ export function LandingPage({
     <div className="min-h-screen bg-[#07080B] text-[#F8FAFC] selection:bg-[#E5B95C]/30 selection:text-[#F8FAFC]">
       {/* Floating Glass Navbar */}
       <header className="sticky top-0 z-40 border-b border-white/[0.07] bg-[#07080B]/75 backdrop-blur-xl">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4 sm:gap-8">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3 sm:gap-6">
           {/* Zone 1: Metallic Brand Lockup */}
           <a href="/" className="flex items-center gap-2.5 whitespace-nowrap shrink-0">
             <JfxLogo size={32} />
@@ -240,27 +298,63 @@ export function LandingPage({
           {/* Zone 2: Clean Single-Line Nav Links */}
           <nav className="hidden md:flex items-center gap-7 text-xs font-medium text-slate-300">
             <a href="#simulator" className="hover:text-[#F9ECC4] transition-colors whitespace-nowrap shrink-0">
-              Simulasi
+              {isEn ? 'Simulator' : 'Simulasi'}
             </a>
             <a href="#xau-chart" className="hover:text-[#F9ECC4] transition-colors whitespace-nowrap shrink-0">
-              Chart XAU
+              {isEn ? 'XAU Chart' : 'Chart XAU'}
             </a>
             <a href="#brokers" className="hover:text-[#F9ECC4] transition-colors whitespace-nowrap shrink-0">
-              Broker
+              {isEn ? 'Brokers' : 'Broker'}
             </a>
             <a href="#cashback" className="hover:text-[#F9ECC4] transition-colors whitespace-nowrap shrink-0">
-              Arsitektur
+              {isEn ? 'Architecture' : 'Arsitektur'}
             </a>
             <a href="#faq" className="hover:text-[#F9ECC4] transition-colors whitespace-nowrap shrink-0">
               FAQ
             </a>
           </nav>
 
-          {/* Zone 3: Live Engine Telemetry + Primary Gold CTA */}
-          <div className="flex items-center gap-3 shrink-0">
+          {/* Zone 3: Language Switcher + Live Engine Telemetry + Primary Gold CTA */}
+          <div className="flex items-center gap-2.5 sm:gap-3 shrink-0">
+            <div
+              role="group"
+              aria-label={isEn ? 'Select language' : 'Pilih bahasa'}
+              className="inline-flex items-center gap-0.5 p-1 rounded-lg bg-[#0D1017] border border-white/[0.08]"
+            >
+              <Globe className="w-3.5 h-3.5 text-[#E5B95C] ml-1.5 mr-1 hidden sm:block" />
+              <button
+                type="button"
+                onClick={() => changeLang('id')}
+                aria-pressed={lang === 'id'}
+                className={`px-2 py-1 rounded-md text-[11px] font-bold transition-colors whitespace-nowrap ${
+                  lang === 'id'
+                    ? 'bg-[#E5B95C] text-[#07080B]'
+                    : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                ID
+              </button>
+              <button
+                type="button"
+                onClick={() => changeLang('en')}
+                aria-pressed={lang === 'en'}
+                className={`px-2 py-1 rounded-md text-[11px] font-bold transition-colors whitespace-nowrap ${
+                  lang === 'en'
+                    ? 'bg-[#E5B95C] text-[#07080B]'
+                    : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                EN
+              </button>
+            </div>
+
             <div
               className="hidden lg:inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#0D1017] border border-white/[0.07] text-[11px] font-medium text-slate-300 whitespace-nowrap shrink-0"
-              title="Status koneksi live ke server ledger Juragan FX"
+              title={
+                isEn
+                  ? 'Live connection status to Juragan FX ledger server'
+                  : 'Status koneksi live ke server ledger Juragan FX'
+              }
             >
               <span
                 aria-hidden="true"
@@ -278,9 +372,9 @@ export function LandingPage({
             <button
               type="button"
               onClick={onLaunchWebApp}
-              className="min-h-[40px] px-4 py-2 rounded-lg bg-[#E5B95C] text-[#07080B] text-xs font-bold hover:bg-[#F3D283] transition-colors whitespace-nowrap shrink-0 shadow-[0_0_20px_-6px_rgba(229,185,92,0.55)]"
+              className="min-h-[40px] px-3.5 sm:px-4 py-2 rounded-lg bg-[#E5B95C] text-[#07080B] text-xs font-bold hover:bg-[#F3D283] transition-colors whitespace-nowrap shrink-0 shadow-[0_0_20px_-6px_rgba(229,185,92,0.55)]"
             >
-              Buka Mini App
+              {isEn ? 'Open Mini App' : 'Buka Mini App'}
             </button>
           </div>
         </div>
@@ -326,13 +420,25 @@ export function LandingPage({
                     textWrap: 'balance',
                   }}
                 >
-                  Standar Baru{' '}
-                  <span className="jfx-text-champagne">Cashback Forex</span> &{' '}
-                  Ekosistem VIP.
+                  {isEn ? (
+                    <>
+                      The New Standard for{' '}
+                      <span className="jfx-text-champagne">Forex Cashback</span> &{' '}
+                      VIP Ecosystem.
+                    </>
+                  ) : (
+                    <>
+                      Standar Baru{' '}
+                      <span className="jfx-text-champagne">Cashback Forex</span> &{' '}
+                      Ekosistem VIP.
+                    </>
+                  )}
                 </h1>
 
                 <p className="text-sm sm:text-[15px] leading-relaxed text-slate-300 max-w-xl">
-                  Hubungkan akun trading Exness atau HFM Anda ke jaringan mitra Juragan FX. Nikmati pencatatan rebate berbasis ledger audit, sinyal kuantitatif tervalidasi, serta pencairan cepat ke bank lokal Indonesia, e-wallet, dan USDT.
+                  {isEn
+                    ? 'Connect your Exness or HFM trading account to the Juragan FX partner network. Enjoy audit-grade ledger rebate tracking, validated quantitative signals, and fast payouts to Indonesian banks, e-wallets, and USDT.'
+                    : 'Hubungkan akun trading Exness atau HFM Anda ke jaringan mitra Juragan FX. Nikmati pencatatan rebate berbasis ledger audit, sinyal kuantitatif tervalidasi, serta pencairan cepat ke bank lokal Indonesia, e-wallet, dan USDT.'}
                 </p>
               </div>
 
@@ -343,7 +449,7 @@ export function LandingPage({
                   onClick={onLaunchWebApp}
                   className="jfx-shimmer min-h-[48px] inline-flex items-center justify-center gap-2.5 px-6 py-3 rounded-xl bg-[#E5B95C] text-[#07080B] text-sm font-bold hover:bg-[#F3D283] transition-colors whitespace-nowrap shadow-[0_12px_30px_-10px_rgba(229,185,92,0.5)]"
                 >
-                  <span>Masuk ke Juragan FX</span>
+                  <span>{isEn ? 'Enter Juragan FX' : 'Masuk ke Juragan FX'}</span>
                   <ArrowRight className="w-4 h-4" />
                 </button>
 
@@ -352,7 +458,7 @@ export function LandingPage({
                   onClick={scrollToSimulator}
                   className="min-h-[48px] inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-transparent border border-white/[0.16] text-sm font-semibold text-[#F8FAFC] hover:border-[#E5B95C]/60 hover:bg-white/[0.03] transition-colors whitespace-nowrap"
                 >
-                  <span>Hitung Estimasi Rebate</span>
+                  <span>{isEn ? 'Estimate Rebates' : 'Hitung Estimasi Rebate'}</span>
                 </button>
               </div>
 
@@ -364,7 +470,11 @@ export function LandingPage({
                     rel="noopener noreferrer"
                     className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-400 hover:text-[#E5B95C] transition-colors"
                   >
-                    <span>Atau luncurkan langsung melalui Telegram Mini App</span>
+                    <span>
+                      {isEn
+                        ? 'Or launch directly via Telegram Mini App'
+                        : 'Atau luncurkan langsung melalui Telegram Mini App'}
+                    </span>
                     <ArrowRight className="w-3.5 h-3.5" />
                   </a>
                 </div>
@@ -373,24 +483,41 @@ export function LandingPage({
               {/* Count-Up Proof Metrics Strip */}
               <div className="pt-6 border-t border-white/[0.07] grid grid-cols-3 gap-4 sm:gap-6">
                 <div>
-                  <div className="text-[11px] text-slate-400">Maksimal Rebate</div>
+                  <div className="text-[11px] text-slate-400">
+                    {isEn ? 'Max Rebate Cap' : 'Batas Maks. Rebate'}
+                  </div>
                   <div className="text-lg sm:text-xl font-bold text-[#F9ECC4] mt-1">
-                    <CountUpNumber target={50} suffix="%" />
+                    <CountUpNumber
+                      target={Number(data?.rebateConfig?.maxTotalPayoutPct ?? 90)}
+                      suffix="%"
+                    />
                   </div>
-                  <div className="text-[11px] text-slate-500 mt-0.5">Hingga 50% · ~$2.50/lot</div>
-                </div>
-
-                <div>
-                  <div className="text-[11px] text-slate-400">Kecepatan Review</div>
-                  <div className="text-lg sm:text-xl font-bold text-[#F8FAFC] mt-1">
-                    <CountUpNumber target={15} prefix="< " suffix=" Min" />
+                  <div className="text-[11px] text-slate-500 mt-0.5">
+                    {isEn
+                      ? 'Bronze 50% → Platinum 90%'
+                      : 'Bronze 50% → Platinum 90%'}
                   </div>
-                  <div className="text-[11px] text-slate-500 mt-0.5">Payout Prioritas</div>
                 </div>
 
                 <div>
                   <div className="text-[11px] text-slate-400">
-                    {totalLedgerCashback > 0 ? 'Cashback Ledger' : 'Kanal Pencairan'}
+                    {isEn ? 'Review Speed' : 'Kecepatan Review'}
+                  </div>
+                  <div className="text-lg sm:text-xl font-bold text-[#F8FAFC] mt-1">
+                    <CountUpNumber target={15} prefix="< " suffix=" Min" />
+                  </div>
+                  <div className="text-[11px] text-slate-500 mt-0.5">
+                    {isEn ? 'Priority Payout' : 'Payout Prioritas'}
+                  </div>
+                </div>
+
+                <div>
+                  <div className="text-[11px] text-slate-400">
+                    {totalLedgerCashback > 0
+                      ? 'Cashback Ledger'
+                      : isEn
+                      ? 'Payout Channels'
+                      : 'Kanal Pencairan'}
                   </div>
                   <div className="text-lg sm:text-xl font-bold text-emerald-400 mt-1">
                     {totalLedgerCashback > 0 ? (
@@ -400,18 +527,24 @@ export function LandingPage({
                     )}
                   </div>
                   <div className="text-[11px] text-slate-500 mt-0.5">
-                    {totalLedgerCashback > 0 ? 'Terkonfirmasi' : 'Bank IDR · USDT'}
+                    {totalLedgerCashback > 0
+                      ? isEn
+                        ? 'Confirmed'
+                        : 'Terkonfirmasi'
+                      : 'Bank IDR · USDT'}
                   </div>
                 </div>
               </div>
             </div>
 
-            {/* Interactive 3D-Tilt Layered Live Ledger & Diamond VIP Card Preview */}
+            {/* Interactive 3D-Tilt Layered Live Ledger & 4-Tier VIP Card Preview */}
             <div className="lg:col-span-6">
               <HeroLedgerPreview
                 usdIdrRate={usdIdrRate}
                 tickerQuotes={tickerQuotes}
+                vipTiers={data?.rebateConfig?.vipTiers}
                 onLaunchWebApp={onLaunchWebApp}
+                lang={lang}
               />
             </div>
           </div>
@@ -421,20 +554,24 @@ export function LandingPage({
       {/* Section 2: Interactive Instant Cashback Simulator */}
       <RebateSimulatorSection
         brokers={data?.brokers || []}
+        rebateConfig={data?.rebateConfig}
         usdIdrRate={usdIdrRate}
         onLaunchWebApp={onLaunchWebApp}
+        lang={lang}
       />
 
       {/* Section 2.5: Live Real-Time XAU/USD Candlestick Chart */}
-      <XauRealtimeChartSection onLaunchWebApp={onLaunchWebApp} />
+      <XauRealtimeChartSection onLaunchWebApp={onLaunchWebApp} lang={lang} />
 
       {/* Section 3: Broker Partner Bento Grid */}
       <BrokerBentoSection
         brokers={data?.brokers || []}
+        rebateConfig={data?.rebateConfig}
         onLaunchWebApp={onLaunchWebApp}
+        lang={lang}
       />
 
-      {/* Section 4: Asymmetric Bento Architecture & 5-Tier VIP Showcase */}
+      {/* Section 4: Asymmetric Bento Architecture & 4-Tier VIP Showcase */}
       <section
         id="cashback"
         className="border-t border-white/[0.07] bg-[#0D1017] py-14 sm:py-20"
@@ -442,16 +579,20 @@ export function LandingPage({
         <div className="max-w-6xl mx-auto px-4 sm:px-6 space-y-8">
           <div className="max-w-2xl space-y-2">
             <span className="text-xs font-medium text-[#E5B95C]">
-              Keamanan & Keunggulan Institusi
+              {isEn ? 'Institutional Security & Integrity' : 'Keamanan & Keunggulan Institusi'}
             </span>
             <h2
               className="text-2xl sm:text-3xl font-bold tracking-tight text-[#F8FAFC]"
               style={{ textWrap: 'balance' }}
             >
-              Arsitektur Ledger, Risk Tools & Keanggotaan VIP
+              {isEn
+                ? 'Ledger Architecture, Risk Tools & VIP Membership'
+                : 'Arsitektur Ledger, Risk Tools & Keanggotaan VIP'}
             </h2>
             <p className="text-xs sm:text-sm text-slate-400">
-              Dirancang dengan kontrol integritas keuangan double-entry agar saldo rebate dan riwayat verifikasi selalu transparan.
+              {isEn
+                ? 'Engineered with double-entry financial integrity controls so rebate balances and verification history stay completely transparent.'
+                : 'Dirancang dengan kontrol integritas keuangan double-entry agar saldo rebate dan riwayat verifikasi selalu transparan.'}
             </p>
           </div>
 
@@ -465,10 +606,14 @@ export function LandingPage({
                 </span>
               </div>
               <h3 className="text-base sm:text-lg font-semibold text-[#F8FAFC]">
-                01. Double-Entry Ledger & Pencairan Multi-Kanal
+                {isEn
+                  ? '01. Double-Entry Ledger & Multi-Channel Payouts'
+                  : '01. Double-Entry Ledger & Pencairan Multi-Kanal'}
               </h3>
               <p className="text-xs sm:text-sm text-slate-400 leading-relaxed">
-                Cashback hanya dikreditkan dari laporan komisi broker yang terkonfirmasi, dengan proteksi idempotensi anti-duplikasi dan penarikan fleksibel ke rekening lokal maupun aset kripto.
+                {isEn
+                  ? 'Cashback is credited strictly from confirmed broker commission reports, protected by anti-duplication idempotency with flexible withdrawals to local banks and crypto assets.'
+                  : 'Cashback hanya dikreditkan dari laporan komisi broker yang terkonfirmasi, dengan proteksi idempotensi anti-duplikasi dan penarikan fleksibel ke rekening lokal maupun aset kripto.'}
               </p>
               <div className="pt-2 border-t border-white/[0.07] flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-300 font-mono-num">
                 <span>BCA</span>
@@ -495,10 +640,14 @@ export function LandingPage({
                 <span className="text-[11px] text-slate-400">Non-Custodial</span>
               </div>
               <h3 className="text-base sm:text-lg font-semibold text-[#F8FAFC]">
-                02. Verifikasi Akun Tanpa Kata Sandi
+                {isEn
+                  ? '02. Zero-Password Account Verification'
+                  : '02. Verifikasi Akun Tanpa Kata Sandi'}
               </h3>
               <p className="text-xs sm:text-sm text-slate-400 leading-relaxed">
-                Kami hanya memverifikasi nomor akun MT4/MT5 melalui jaringan partner resmi Exness dan HFM—tidak pernah meminta kata sandi trading maupun investor, dan tidak pernah menyimpan dana deposit trading Anda.
+                {isEn
+                  ? 'We only verify your MT4/MT5 account number through official Exness and HFM partner networks—never requesting trading or investor passwords, and never holding your trading capital.'
+                  : 'Kami hanya memverifikasi nomor akun MT4/MT5 melalui jaringan partner resmi Exness dan HFM—tidak pernah meminta kata sandi trading maupun investor, dan tidak pernah menyimpan dana deposit trading Anda.'}
               </p>
             </div>
 
@@ -509,48 +658,72 @@ export function LandingPage({
             >
               <div className="flex items-center justify-between gap-4">
                 <BarChart3 className="w-5 h-5 text-[#E5B95C]" />
-                <span className="text-[11px] text-slate-400">Gold – Diamond VIP</span>
+                <span className="text-[11px] text-slate-400">Gold – Platinum VIP</span>
               </div>
               <h3 className="text-base sm:text-lg font-semibold text-[#F8FAFC]">
-                03. Sinyal Kuantitatif & Smart Journal
+                {isEn
+                  ? '03. Quantitative Signals & Smart Journal'
+                  : '03. Sinyal Kuantitatif & Smart Journal'}
               </h3>
               <p className="text-xs sm:text-sm text-slate-400 leading-relaxed">
-                Akses market scanner multi-timeframe, pemantauan siklus sinyal MFE/MAE, kalkulator ukuran lot presisi, serta jurnal trading otomatis dari laporan MT4/MT5.
+                {isEn
+                  ? 'Access multi-timeframe market scanners, MFE/MAE signal lifecycle tracking, precision lot size calculators, and automated trading journals from MT4/MT5 statements.'
+                  : 'Akses market scanner multi-timeframe, pemantauan siklus sinyal MFE/MAE, kalkulator ukuran lot presisi, serta jurnal trading otomatis dari laporan MT4/MT5.'}
               </p>
             </div>
 
-            {/* Bento 4: 5-Tier VIP Membership */}
+            {/* Bento 4: 4-Tier VIP Membership */}
             <div
               className="jfx-reveal md:col-span-7 rounded-2xl bg-[#131722] border border-white/[0.07] p-6 space-y-4"
               style={{ transitionDelay: '200ms' }}
             >
               <div className="flex items-center justify-between gap-4">
                 <Crown className="w-5 h-5 text-[#E5B95C]" />
-                <span className="text-[11px] text-slate-400">Gratis untuk Member Eligible</span>
+                <span className="text-[11px] text-slate-400">
+                  {isEn ? 'Free for Eligible Members' : 'Gratis untuk Member Eligible'}
+                </span>
               </div>
               <h3 className="text-base sm:text-lg font-semibold text-[#F8FAFC]">
-                04. 5 Tingkat Keanggotaan VIP & JFX Points
+                {isEn
+                  ? '04. 4-Tier VIP Rebate Structure & JFX Points'
+                  : '04. 4 Tingkat Keanggotaan VIP & Batas Aman'}
               </h3>
               <p className="text-xs sm:text-sm text-slate-400 leading-relaxed">
-                Kenaikan tier otomatis berdasarkan verifikasi broker tanpa biaya langganan wajib, dilengkapi streak check-in harian dan penukaran voucher utilitas.
+                {isEn
+                  ? 'Automatic tier progression with zero mandatory subscription fees—scaling base rebate from 50% (Bronze) up to 80% (Platinum), strictly capped with Cashback Booster for sustainable payouts.'
+                  : 'Kenaikan tier otomatis tanpa biaya langganan wajib—rebate dasar meningkat dari 50% (Bronze) hingga 80% (Platinum), dengan batas aman maksimal booster agar payout tetap berkelanjutan.'}
               </p>
-              <div className="pt-2 border-t border-white/[0.07] grid grid-cols-2 sm:grid-cols-5 gap-2.5">
-                {VIP_TIER_PREVIEW.map((tier) => (
-                  <div
-                    key={tier.key}
-                    className="rounded-xl bg-[#07080B] border border-white/[0.07] p-2.5 space-y-1"
-                  >
-                    <div className="flex items-center gap-1.5 text-xs font-semibold text-[#F8FAFC]">
-                      <span
-                        aria-hidden="true"
-                        className="w-2 h-2 rounded-full shrink-0"
-                        style={{ backgroundColor: tier.dot }}
-                      />
-                      <span className="truncate">{tier.label}</span>
+              <div className="pt-2 border-t border-white/[0.07] grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                {(data?.rebateConfig?.vipTiers?.length
+                  ? data.rebateConfig.vipTiers
+                  : DEFAULT_VIP_TIER_REBATE_RULES
+                ).map((tier) => {
+                  const meta = VIP_TIER_META[tier.tier];
+                  return (
+                    <div
+                      key={tier.tier}
+                      className="rounded-xl bg-[#07080B] border border-white/[0.08] p-3 space-y-1.5"
+                    >
+                      <div className="flex items-center gap-1.5 text-xs font-semibold text-[#F8FAFC]">
+                        <span
+                          aria-hidden="true"
+                          className="w-2 h-2 rounded-full shrink-0"
+                          style={{ backgroundColor: meta.dot }}
+                        />
+                        <span className="truncate">{tier.name}</span>
+                      </div>
+                      <div className="font-mono-num text-xs font-bold text-[#F9ECC4]">
+                        {tier.baseRebatePct}%{' '}
+                        <span className="text-[10px] font-normal text-slate-400">
+                          ({isEn ? 'max' : 'maks'} {tier.maxWithBoosterPct}%)
+                        </span>
+                      </div>
+                      <div className="text-[10px] text-slate-400 truncate">
+                        {isEn ? meta.noteEn : meta.noteId}
+                      </div>
                     </div>
-                    <div className="text-[10px] text-slate-400 truncate">{tier.note}</div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
           </div>
@@ -564,13 +737,15 @@ export function LandingPage({
             <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
               <div className="space-y-1.5">
                 <span className="text-xs font-medium text-[#E5B95C]">
-                  Edukasi & Manajemen Risiko
+                  {isEn ? 'Education & Risk Management' : 'Edukasi & Manajemen Risiko'}
                 </span>
                 <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-[#F8FAFC]">
                   Juragan FX Trading Academy
                 </h2>
                 <p className="text-xs sm:text-sm text-slate-400">
-                  Materi edukasi terstruktur untuk disiplin ukuran lot, psikologi eksekusi, dan pemahaman instrumen.
+                  {isEn
+                    ? 'Structured educational guides for position sizing discipline, execution psychology, and instrument fundamentals.'
+                    : 'Materi edukasi terstruktur untuk disiplin ukuran lot, psikologi eksekusi, dan pemahaman instrumen.'}
                 </p>
               </div>
               <button
@@ -578,49 +753,53 @@ export function LandingPage({
                 onClick={onLaunchWebApp}
                 className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#E5B95C] hover:text-[#F9ECC4] transition-colors whitespace-nowrap shrink-0"
               >
-                <span>Baca Semua Materi</span>
+                <span>{isEn ? 'Read All Guides' : 'Baca Semua Materi'}</span>
                 <ArrowRight className="w-3.5 h-3.5" />
               </button>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-              {data.articles.map((art, i) => (
-                <article
-                  key={art.id}
-                  onClick={onLaunchWebApp}
-                  style={{ transitionDelay: `${i * 70}ms` }}
-                  className="jfx-reveal cursor-pointer rounded-2xl bg-[#0D1017] border border-white/[0.07] overflow-hidden hover:border-[#E5B95C]/40 transition-colors flex flex-col"
-                >
-                  <div className="aspect-[16/10] bg-[#131722] overflow-hidden border-b border-white/[0.06]">
-                    {art.coverImageUrl ? (
-                      <img
-                        src={art.coverImageUrl}
-                        alt={art.titleId}
-                        referrerPolicy="no-referrer"
-                        className="w-full h-full object-cover"
-                      />
-                    ) : (
-                      <div className="w-full h-full flex flex-col items-center justify-center gap-2 bg-gradient-to-br from-[#131722] to-[#07080B] text-xs text-slate-400">
-                        <Activity className="w-5 h-5 text-[#E5B95C]/70" />
-                        <span>Juragan FX Academy</span>
-                      </div>
-                    )}
-                  </div>
-                  <div className="p-5 space-y-2 flex-1 flex flex-col justify-between">
-                    <div className="space-y-2">
-                      <div className="text-[11px] font-mono-num text-slate-400">
-                        Academy · {art.readMinutes} menit baca
-                      </div>
-                      <h3 className="text-sm sm:text-base font-semibold text-[#F8FAFC] leading-snug">
-                        {art.titleId}
-                      </h3>
-                      <p className="text-xs text-slate-400 line-clamp-2 leading-relaxed">
-                        {art.summaryId}
-                      </p>
+              {data.articles.map((art, i) => {
+                const title = isEn ? art.titleEn || art.titleId : art.titleId;
+                const summary = isEn ? art.summaryEn || art.summaryId : art.summaryId;
+                return (
+                  <article
+                    key={art.id}
+                    onClick={onLaunchWebApp}
+                    style={{ transitionDelay: `${i * 70}ms` }}
+                    className="jfx-reveal cursor-pointer rounded-2xl bg-[#0D1017] border border-white/[0.07] overflow-hidden hover:border-[#E5B95C]/40 transition-colors flex flex-col"
+                  >
+                    <div className="aspect-[16/10] bg-[#131722] overflow-hidden border-b border-white/[0.06]">
+                      {art.coverImageUrl ? (
+                        <img
+                          src={art.coverImageUrl}
+                          alt={title}
+                          referrerPolicy="no-referrer"
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        <div className="w-full h-full flex flex-col items-center justify-center gap-2 bg-gradient-to-br from-[#131722] to-[#07080B] text-xs text-slate-400">
+                          <Activity className="w-5 h-5 text-[#E5B95C]/70" />
+                          <span>Juragan FX Academy</span>
+                        </div>
+                      )}
                     </div>
-                  </div>
-                </article>
-              ))}
+                    <div className="p-5 space-y-2 flex-1 flex flex-col justify-between">
+                      <div className="space-y-2">
+                        <div className="text-[11px] font-mono-num text-slate-400">
+                          Academy · {art.readMinutes} {isEn ? 'min read' : 'menit baca'}
+                        </div>
+                        <h3 className="text-sm sm:text-base font-semibold text-[#F8FAFC] leading-snug">
+                          {title}
+                        </h3>
+                        <p className="text-xs text-slate-400 line-clamp-2 leading-relaxed">
+                          {summary}
+                        </p>
+                      </div>
+                    </div>
+                  </article>
+                );
+              })}
             </div>
           </div>
         </section>
@@ -633,14 +812,16 @@ export function LandingPage({
       >
         <div className="max-w-4xl mx-auto px-4 sm:px-6 space-y-6">
           <div className="space-y-1.5">
-            <span className="text-xs font-medium text-[#E5B95C]">Kejelasan Operasional</span>
+            <span className="text-xs font-medium text-[#E5B95C]">
+              {isEn ? 'Operational Clarity' : 'Kejelasan Operasional'}
+            </span>
             <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-[#F8FAFC]">
-              Pertanyaan Umum
+              {isEn ? 'Frequently Asked Questions' : 'Pertanyaan Umum'}
             </h2>
           </div>
 
           <div className="divide-y divide-white/[0.07] border border-white/[0.07] rounded-2xl bg-[#131722]">
-            {FAQS.map((item, idx) => (
+            {faqs.map((item, idx) => (
               <div key={item.q} className="p-5">
                 <button
                   type="button"
@@ -671,8 +852,12 @@ export function LandingPage({
           <div className="rounded-xl bg-[#0D1017] border border-white/[0.07] p-4 sm:p-5 text-xs text-slate-400 leading-relaxed flex items-start gap-3">
             <ShieldCheck className="w-4 h-4 text-[#E5B95C] shrink-0 mt-0.5" />
             <div>
-              <strong className="text-[#F8FAFC]">Pengungkapan Risiko & Kepatuhan:</strong>{' '}
-              Perdagangan Forex dan CFD dengan margin memiliki tingkat risiko tinggi dan mungkin tidak sesuai untuk semua investor. Juragan FX bertindak semata-mata sebagai platform mitra resmi independen, bukan broker eksekusi, tidak menerima deposit dana trading, dan tidak menjanjikan keuntungan atau akurasi sinyal. Pastikan layanan broker tersedia secara legal di yurisdiksi Anda sebelum mendaftar.
+              <strong className="text-[#F8FAFC]">
+                {isEn ? 'Risk & Compliance Disclosure:' : 'Pengungkapan Risiko & Kepatuhan:'}
+              </strong>{' '}
+              {isEn
+                ? 'Trading leveraged Forex and CFDs carries a high level of risk and may not be suitable for all investors. Juragan FX operates solely as an independent official partner platform, is not an executing broker, does not accept trading deposits, and never guarantees trading profits or signal accuracy. Ensure broker services are legally available in your jurisdiction before registering.'
+                : 'Perdagangan Forex dan CFD dengan leverage memiliki tingkat risiko tinggi dan mungkin tidak sesuai untuk semua investor. Juragan FX bertindak semata-mata sebagai platform mitra resmi independen, bukan broker eksekusi, tidak menerima deposit dana trading, dan tidak menjanjikan keuntungan atau akurasi sinyal. Pastikan layanan broker tersedia secara legal di yurisdiksi Anda sebelum mendaftar.'}
             </div>
           </div>
 
@@ -738,12 +923,12 @@ export function LandingPage({
               onClick={() => setLegalModal(null)}
               className="w-full min-h-[44px] py-2.5 rounded-xl bg-[#E5B95C] text-[#07080B] text-xs font-bold hover:bg-[#F3D283] transition-colors"
             >
-              Tutup
+              {isEn ? 'Close' : 'Tutup'}
             </button>
           </div>
         </div>
       )}
-      <PublicAiChatbot />
+      <PublicAiChatbot lang={lang} />
     </div>
   );
 }

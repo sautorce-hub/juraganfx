@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { ArrowRight, RefreshCw, TrendingDown, TrendingUp } from 'lucide-react';
 import { apiRequest } from '../../lib/api.ts';
+import { Lang } from '../../lib/i18n.ts';
 import { TradingChart } from '../TradingChart.tsx';
 
 type XauTimeframe = 'M5' | 'M15' | 'M30' | 'H1' | 'H4' | 'D1';
@@ -29,9 +30,12 @@ const TIMEFRAMES: XauTimeframe[] = ['M5', 'M15', 'M30', 'H1', 'H4', 'D1'];
 
 export function XauRealtimeChartSection({
   onLaunchWebApp,
+  lang = 'id',
 }: {
   onLaunchWebApp: () => void;
+  lang?: Lang;
 }) {
+  const isEn = lang === 'en';
   const [timeframe, setTimeframe] = useState<XauTimeframe>('M15');
   const [chartData, setChartData] = useState<XauChartResponse | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
@@ -87,12 +91,14 @@ export function XauRealtimeChartSection({
               className="text-2xl sm:text-3xl font-bold tracking-tight text-[#F8FAFC]"
               style={{ textWrap: 'balance' }}
             >
-              Chart XAU/USD Real-Time
+              {isEn ? 'Real-Time XAU/USD Chart' : 'Chart XAU/USD Real-Time'}
             </h2>
           </div>
 
           <p className="text-xs sm:text-sm text-slate-400 max-w-md">
-            Pantau pergerakan harga emas spot secara langsung lintas timeframe dengan pembaruan candlestick otomatis setiap 10 detik.
+            {isEn
+              ? 'Monitor live spot gold price action across multiple timeframes with automatic 10-second candlestick updates.'
+              : 'Pantau pergerakan harga emas spot secara langsung lintas timeframe dengan pembaruan candlestick otomatis setiap 10 detik.'}
           </p>
         </div>
 
@@ -163,7 +169,7 @@ export function XauRealtimeChartSection({
               <button
                 type="button"
                 onClick={() => loadChart(timeframe, true)}
-                aria-label="Muat ulang chart XAU/USD"
+                aria-label={isEn ? 'Reload XAU/USD chart' : 'Muat ulang chart XAU/USD'}
                 className="min-h-[40px] px-3 py-2 rounded-xl bg-[#131722] border border-white/[0.08] text-xs font-medium text-slate-300 hover:text-white hover:border-[#E5B95C]/45 transition-colors inline-flex items-center gap-1.5 whitespace-nowrap"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin text-[#E5B95C]' : ''}`} />
@@ -175,7 +181,7 @@ export function XauRealtimeChartSection({
           {/* Chart Viewport */}
           {loading && !chartData ? (
             <div className="h-[340px] rounded-xl bg-[#0B111C] border border-white/[0.06] jfx-skeleton flex items-center justify-center text-xs text-slate-400">
-              Menghubungkan feed candlestick XAU/USD...
+              {isEn ? 'Connecting XAU/USD candlestick feed...' : 'Menghubungkan feed candlestick XAU/USD...'}
             </div>
           ) : (
             <TradingChart
@@ -192,7 +198,11 @@ export function XauRealtimeChartSection({
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1 text-xs text-slate-400">
             <span>
               {chartData?.updatedAt
-                ? `Pembaruan terakhir: ${new Date(chartData.updatedAt).toLocaleTimeString('id-ID')} WIB · Auto-refresh 10 detik`
+                ? isEn
+                  ? `Last updated: ${new Date(chartData.updatedAt).toLocaleTimeString('en-US')} · Auto-refresh 10s`
+                  : `Pembaruan terakhir: ${new Date(chartData.updatedAt).toLocaleTimeString('id-ID')} WIB · Auto-refresh 10 detik`
+                : isEn
+                ? 'Auto-refreshes every 10 seconds'
                 : 'Pembaruan otomatis setiap 10 detik'}
             </span>
             <button
@@ -200,7 +210,11 @@ export function XauRealtimeChartSection({
               onClick={onLaunchWebApp}
               className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#E5B95C] hover:text-[#F9ECC4] transition-colors whitespace-nowrap"
             >
-              <span>Buka Scanner & Sinyal Lengkap di Mini App</span>
+              <span>
+                {isEn
+                  ? 'Open Full Scanner & Signals in Mini App'
+                  : 'Buka Scanner & Sinyal Lengkap di Mini App'}
+              </span>
               <ArrowRight className="w-3.5 h-3.5" />
             </button>
           </div>

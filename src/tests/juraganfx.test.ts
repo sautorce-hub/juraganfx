@@ -60,6 +60,19 @@ import {
   getUserJournalDashboard,
   parseAndImportJournalFile,
 } from '../server/services/tradingJournal.ts';
+import {
+  deleteVipChatMessage,
+  getVipChatRoomsForUser,
+  getVipRoomMessages,
+  postVipChatMessage,
+} from '../server/services/vipChat.ts';
+import {
+  DEFAULT_REBATE_CONFIG,
+  calculateRebateEstimate,
+  findAccountCommissionRule,
+  getDefaultPartnerRateUsdPerLot,
+} from '../lib/rebateCatalog.ts';
+import { getRebateSystemConfig, saveRebateSystemConfig } from '../server/services/rebateConfig.ts';
 import { addDec, cmpDec, pctDec, subDec } from '../server/utils/decimal.ts';
 
 function buildSignedInitData(userObj: Record<string, unknown>, botToken: string, authDateOffsetSec = 0, startParam?: string) {
@@ -215,13 +228,13 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
     expect(job.skippedRows).toBe(1);
     expect(job.failedRows).toBe(1);
 
-    // u2 should have received 45% of $20 = $9.00 (under max 50% rebate cap)
+    // u2 (Bronze) should have received 50% of $20 = $10.00
     const [w2] = await db.select().from(wallets).where(eq(wallets.userId, u2.id));
-    expect(Number(w2.availableBalance)).toBeCloseTo(9.0, 4);
+    expect(Number(w2.availableBalance)).toBeCloseTo(10.0, 4);
 
-    // u1 (referrer) should have received 20% of platform revenue ($11.00 * 20% = $2.20)
+    // u1 (referrer) should have received 20% of platform revenue ($10.00 * 20% = $2.00)
     const [w1] = await db.select().from(wallets).where(eq(wallets.userId, u1.id));
-    expect(Number(w1.availableBalance)).toBeCloseTo(2.2, 4);
+    expect(Number(w1.availableBalance)).toBeCloseTo(2.0, 4);
 
     // Test commission reversal
     const [comm] = await db
@@ -419,9 +432,9 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
     }
   });
 
-  it('auto-upgrades VIP across 5 tiers (Bronze -> Silver -> Gold -> Platinum -> Diamond) and respects manual admin override', async () => {
+  it('auto-upgrades VIP across 4 tiers (Bronze -> Silver -> Gold -> Platinum) and respects manual admin override', async () => {
     const activeTiers = await db.select().from(memberships).where(eq(memberships.isActive, true));
-    expect(activeTiers.map((t) => t.tier).sort()).toEqual(['bronze', 'diamond', 'gold', 'platinum', 'silver']);
+    expect(activeTiers.map((t) => t.tier).sort()).toEqual(['bronze', 'gold', 'platinum', 'silver']);
 
     const { user: vipTrader } = await upsertTelegramUser({
       id: '200001',
@@ -622,9 +635,9 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
       .returning();
 
     await processVerifiedBrokerCommission(commBoost.id);
-    // Base 45% + 3% booster = $48.00 cashback (capped at max 50%)
+    // Bronze base 50% + 3% booster = $53.00 cashback (under Bronze max 65%)
     const [walletAfterBoost] = await db.select().from(wallets).where(eq(wallets.userId, gamer.id));
-    expect(Number(walletAfterBoost.availableBalance)).toBeCloseTo(48.0, 4);
+    expect(Number(walletAfterBoost.availableBalance)).toBeCloseTo(53.0, 4);
 
     // Cash conversion item must be rejected by default when enable_points_cash_conversion is false
     await expect(redeemStoreItem(gamer.id, usd2.id)).rejects.toThrow();
@@ -643,7 +656,7 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
 
     await redeemStoreItem(gamer.id, usd2.id);
     const [walletAfterUsd] = await db.select().from(wallets).where(eq(wallets.userId, gamer.id));
-    expect(Number(walletAfterUsd.availableBalance)).toBeCloseTo(50.0, 4);
+    expect(Number(walletAfterUsd.availableBalance)).toBeCloseTo(55.0, 4);
 
     // Restore non-cash default for subsequent tests
     await db
@@ -660,27 +673,27 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
     expect(rewardsState.recentRedemptions.length).toBe(3);
   });
 
-  it('enforces Diamond VIP rules, membership expiration downgrade, membership_history, and backend 403 permission gates', async () => {
+  it('enforces Platinum VIP rules, membership expiration downgrade, membership_history, and backend 403 permission gates', async () => {
     const { user: bronzeUser } = await upsertTelegramUser({
       id: '300001',
       first_name: 'BronzeGate',
       username: 'bronze_gate',
     });
-    const { user: diamondUser } = await upsertTelegramUser({
+    const { user: platinumUser } = await upsertTelegramUser({
       id: '300002',
-      first_name: 'DiamondVip',
-      username: 'diamond_vip',
+      first_name: 'PlatinumVip',
+      username: 'platinum_vip',
     });
 
-    const [diamondTier] = await db.select().from(memberships).where(eq(memberships.tier, 'diamond'));
+    const [platinumTier] = await db.select().from(memberships).where(eq(memberships.tier, 'platinum'));
     const [bronzeTier] = await db.select().from(memberships).where(eq(memberships.tier, 'bronze'));
-    expect(diamondTier).toBeTruthy();
+    expect(platinumTier).toBeTruthy();
 
-    // Grant expired temporary Diamond override -> runMembershipAndRewardLifecycle downgrades to Bronze & logs membership_history
+    // Grant expired temporary Platinum override -> runMembershipAndRewardLifecycle downgrades to Bronze & logs membership_history
     await db
       .update(users)
       .set({
-        membershipId: diamondTier.id,
+        membershipId: platinumTier.id,
         vipOverrideManual: true,
         membershipExpiresAt: new Date(Date.now() - 60_000),
       })
@@ -693,15 +706,15 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
     const histRows = await db.select().from(membershipHistory).where(eq(membershipHistory.userId, bronzeUser.id));
     expect(histRows.length).toBeGreaterThanOrEqual(1);
 
-    // Grant permanent Diamond override to diamondUser
+    // Grant permanent Platinum override to platinumUser
     await db
       .update(users)
       .set({
-        membershipId: diamondTier.id,
+        membershipId: platinumTier.id,
         vipOverrideManual: true,
         membershipExpiresAt: null,
       })
-      .where(eq(users.id, diamondUser.id));
+      .where(eq(users.id, platinumUser.id));
 
     const app = createExpressApp();
     const server = await new Promise<import('node:http').Server>((resolve) => {
@@ -722,18 +735,18 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
         }),
       }).then((r) => r.json() as Promise<{ token: string }>);
 
-      const diamondAuth = await fetch(`${baseUrl}/api/auth/telegram`, {
+      const platinumAuth = await fetch(`${baseUrl}/api/auth/telegram`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           initData: buildSignedInitData(
-            { id: 300002, first_name: 'DiamondVip', username: 'diamond_vip' },
+            { id: 300002, first_name: 'PlatinumVip', username: 'platinum_vip' },
             process.env.TELEGRAM_BOT_TOKEN!
           ),
         }),
       }).then((r) => r.json() as Promise<{ token: string }>);
 
-      // Bronze user must receive HTTP 403 on Gold+ scanner and Platinum+ Smart Journal
+      // Bronze user must receive HTTP 403 on Gold+ scanner and Platinum Smart Journal
       const bronzeScanner = await fetch(`${baseUrl}/api/scanner`, {
         headers: { Authorization: `Bearer ${bronzeAuth.token}` },
       });
@@ -744,16 +757,16 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
       });
       expect(bronzeJournal.status).toBe(403);
 
-      // Diamond VIP user gets 200 on both scanner and Smart Journal
-      const diamondScanner = await fetch(`${baseUrl}/api/scanner`, {
-        headers: { Authorization: `Bearer ${diamondAuth.token}` },
+      // Platinum VIP user gets 200 on both scanner and Smart Journal
+      const platinumScanner = await fetch(`${baseUrl}/api/scanner`, {
+        headers: { Authorization: `Bearer ${platinumAuth.token}` },
       });
-      expect(diamondScanner.status).toBe(200);
+      expect(platinumScanner.status).toBe(200);
 
-      const diamondJournal = await fetch(`${baseUrl}/api/journal`, {
-        headers: { Authorization: `Bearer ${diamondAuth.token}` },
+      const platinumJournal = await fetch(`${baseUrl}/api/journal`, {
+        headers: { Authorization: `Bearer ${platinumAuth.token}` },
       });
-      expect(diamondJournal.status).toBe(200);
+      expect(platinumJournal.status).toBe(200);
     } finally {
       await new Promise<void>((resolve, reject) => server.close((e) => (e ? reject(e) : resolve())));
     }
@@ -879,7 +892,7 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           initData: buildSignedInitData(
-            { id: 300002, first_name: 'DiamondVip', username: 'diamond_vip' },
+            { id: 300002, first_name: 'PlatinumVip', username: 'platinum_vip' },
             process.env.TELEGRAM_BOT_TOKEN!
           ),
         }),
@@ -1105,9 +1118,9 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
     const comms = await getCommunitiesForUser(commUser.id);
     expect(comms.communities.length).toBeGreaterThanOrEqual(4);
     const publicGroup = comms.communities.find((c) => c.minMembershipTier === 'bronze');
-    const diamondGroup = comms.communities.find((c) => c.minMembershipTier === 'diamond');
+    const platinumGroup = comms.communities.find((c) => c.minMembershipTier === 'platinum');
     expect(publicGroup?.eligible).toBe(true);
-    expect(diamondGroup?.eligible).toBe(false);
+    expect(platinumGroup?.eligible).toBe(false);
 
     // Enqueue in-app notification & verify queue delivery
     const queued = await enqueueNotification({
@@ -1125,6 +1138,278 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
     const [doneRow] = await db.select().from(notificationQueue).where(eq(notificationQueue.id, queued.id));
     expect(doneRow.status).toBe('sent');
     expect(telegramCommunities).toBeDefined();
+  });
+
+  it('enforces VIP tier gating, idempotency, replies, and ownership deletion in VIP member discussion chat', async () => {
+    const { user: bronzeTrader } = await upsertTelegramUser({
+      id: '300010',
+      first_name: 'BronzeUser',
+      username: 'bronze_user',
+    });
+    const { user: silverTrader } = await upsertTelegramUser({
+      id: '300011',
+      first_name: 'SilverVip',
+      username: 'silver_vip',
+    });
+    const { user: goldTrader } = await upsertTelegramUser({
+      id: '300012',
+      first_name: 'GoldVip',
+      username: 'gold_vip',
+    });
+
+    const [silverTier] = await db.select().from(memberships).where(eq(memberships.tier, 'silver'));
+    const [goldTier] = await db.select().from(memberships).where(eq(memberships.tier, 'gold'));
+
+    await db
+      .update(users)
+      .set({ membershipId: silverTier.id, vipOverrideManual: true })
+      .where(eq(users.id, silverTrader.id));
+    await db
+      .update(users)
+      .set({ membershipId: goldTier.id, vipOverrideManual: true })
+      .where(eq(users.id, goldTrader.id));
+
+    // Bronze user is locked out of all VIP rooms
+    const bronzeRooms = await getVipChatRoomsForUser(bronzeTrader.id);
+    expect(bronzeRooms.isVipMember).toBe(false);
+    expect(bronzeRooms.rooms.every((r) => !r.eligible)).toBe(true);
+    await expect(getVipRoomMessages(bronzeTrader.id, 'vip-lounge')).rejects.toThrow(/SILVER VIP/i);
+    await expect(
+      postVipChatMessage(bronzeTrader.id, 'vip-lounge', { message: 'Should be blocked' })
+    ).rejects.toThrow(/SILVER VIP/i);
+
+    // Silver user can access vip-lounge, blocked from gold-desk
+    const silverRooms = await getVipChatRoomsForUser(silverTrader.id);
+    expect(silverRooms.isVipMember).toBe(true);
+    expect(silverRooms.rooms.find((r) => r.code === 'vip-lounge')?.eligible).toBe(true);
+    expect(silverRooms.rooms.find((r) => r.code === 'gold-desk')?.eligible).toBe(false);
+    await expect(getVipRoomMessages(silverTrader.id, 'gold-desk')).rejects.toThrow(/GOLD VIP/i);
+
+    // Post with clientNonce idempotency
+    const msg1 = await postVipChatMessage(silverTrader.id, 'vip-lounge', {
+      message: 'XAU/USD konsolidasi jelang sesi London',
+      instrumentTag: 'XAU/USD',
+      clientNonce: 'nonce-silver-1',
+    });
+    const msg1Dup = await postVipChatMessage(silverTrader.id, 'vip-lounge', {
+      message: 'XAU/USD konsolidasi jelang sesi London',
+      instrumentTag: 'XAU/USD',
+      clientNonce: 'nonce-silver-1',
+    });
+    expect(msg1Dup.id).toBe(msg1.id);
+    expect(msg1.instrumentTag).toBe('XAU/USD');
+
+    // Gold user replies in vip-lounge and also posts in gold-desk
+    const replyMsg = await postVipChatMessage(goldTrader.id, 'vip-lounge', {
+      message: 'Setuju, pantau area demand H1 dulu.',
+      replyToMessageId: msg1.id,
+    });
+    expect(replyMsg.replyTo?.id).toBe(msg1.id);
+    expect(replyMsg.replyTo?.authorName).toContain('SilverVip');
+
+    const goldDeskMsg = await postVipChatMessage(goldTrader.id, 'gold-desk', {
+      message: 'Confluence Gold H4 bullish intact.',
+      instrumentTag: 'XAU/USD',
+    });
+    expect(goldDeskMsg.roomCode).toBe('gold-desk');
+
+    // Silver user cannot delete Gold user's message, Gold user can delete own message
+    await expect(deleteVipChatMessage(silverTrader.id, replyMsg.id)).rejects.toThrow();
+    const delRes = await deleteVipChatMessage(goldTrader.id, replyMsg.id);
+    expect(delRes.ok).toBe(true);
+
+    const loungeFeed = await getVipRoomMessages(silverTrader.id, 'vip-lounge');
+    expect(loungeFeed.messages.some((m) => m.id === msg1.id)).toBe(true);
+    expect(loungeFeed.messages.some((m) => m.id === replyMsg.id)).toBe(false);
+  });
+
+  it('supports dual-scheme rebate calculations (fixed $/lot vs spread %) and enforces admin-configured payout cap without exceeding partner commission', async () => {
+    // 1. Verify initial fixed-per-lot partner figures per symbol & account type
+    const exRaw = findAccountCommissionRule(DEFAULT_REBATE_CONFIG, 'exness', 'Raw Spread');
+    const exZero = findAccountCommissionRule(DEFAULT_REBATE_CONFIG, 'exness', 'Zero');
+    const hfmPrem = findAccountCommissionRule(DEFAULT_REBATE_CONFIG, 'hfm', 'Premium');
+    const hfmPro = findAccountCommissionRule(DEFAULT_REBATE_CONFIG, 'hfm', 'Pro');
+
+    expect(exRaw.defaultScheme).toBe('fixed_per_lot');
+    expect(getDefaultPartnerRateUsdPerLot(exRaw, 'XAUUSD')).toBeCloseTo(1.5, 4);
+    expect(getDefaultPartnerRateUsdPerLot(exRaw, 'EURUSD')).toBeCloseTo(0.43, 4);
+    expect(getDefaultPartnerRateUsdPerLot(exZero, 'XAUUSD')).toBeCloseTo(1.5, 4);
+    expect(getDefaultPartnerRateUsdPerLot(exZero, 'EURUSD')).toBeCloseTo(0.43, 4);
+
+    expect(getDefaultPartnerRateUsdPerLot(hfmPrem, 'XAUUSD')).toBeCloseTo(5.0, 4);
+    expect(getDefaultPartnerRateUsdPerLot(hfmPrem, 'EURUSD')).toBeCloseTo(4.0, 4);
+    expect(getDefaultPartnerRateUsdPerLot(hfmPro, 'XAUUSDR')).toBeCloseTo(1.0, 4);
+    expect(getDefaultPartnerRateUsdPerLot(hfmPro, 'EURUSDR')).toBeCloseTo(0.5, 4);
+
+    // 2. Verify spread-share scheme defaults: 20% Standard/Cent, 17% Pro
+    const exStd = findAccountCommissionRule(DEFAULT_REBATE_CONFIG, 'exness', 'Standard');
+    const hfmCent = findAccountCommissionRule(DEFAULT_REBATE_CONFIG, 'hfm', 'Cent');
+    const exPro = findAccountCommissionRule(DEFAULT_REBATE_CONFIG, 'exness', 'Pro');
+
+    expect(exStd.defaultScheme).toBe('spread_share');
+    expect(exStd.partnerSpreadSharePct).toBe(20);
+    expect(hfmCent.partnerSpreadSharePct).toBe(20);
+    expect(exPro.partnerSpreadSharePct).toBe(17);
+
+    // Spread-share math: 2.0 pips * $10 pip value = $20 spread cost/lot * 20% = $4 partner comm/lot * 50% Bronze base = $2.00/lot
+    const spreadSim = calculateRebateEstimate({
+      scheme: 'spread_share',
+      lots: 10,
+      fixedPartnerRateUsdPerLot: 0,
+      typicalSpreadPips: 2.0,
+      pipValueUsdPerLot: 10,
+      partnerSpreadSharePct: 20,
+      baseMemberSharePct: 50,
+      vipBonusPct: 0,
+      maxTotalPayoutPct: 65,
+      usdIdrRate: 16200,
+    });
+    expect(spreadSim.spreadCostPerLotUsd).toBeCloseTo(20, 4);
+    expect(spreadSim.partnerCommissionPerLotUsd).toBeCloseTo(4.0, 4);
+    expect(spreadSim.memberCashbackPerLotUsd).toBeCloseTo(2.0, 4);
+    expect(spreadSim.memberCashbackTotalUsd).toBeCloseTo(20.0, 4);
+
+    // 3. Payout cap guarantee per VIP tier: Bronze 50% base + 20% Booster = 70% -> strictly capped at Bronze 65%
+    const bronzeCappedSim = calculateRebateEstimate({
+      scheme: 'fixed_per_lot',
+      lots: 2,
+      fixedPartnerRateUsdPerLot: 5.0,
+      typicalSpreadPips: 0,
+      pipValueUsdPerLot: 10,
+      partnerSpreadSharePct: 0,
+      baseMemberSharePct: 50,
+      vipBonusPct: 0,
+      boosterPct: 20,
+      maxTotalPayoutPct: 65,
+      usdIdrRate: 16200,
+    });
+    expect(bronzeCappedSim.uncappedMemberSharePct).toBe(70);
+    expect(bronzeCappedSim.effectiveMemberSharePct).toBe(65);
+    expect(bronzeCappedSim.wasCapped).toBe(true);
+    expect(bronzeCappedSim.memberCashbackTotalUsd).toBeCloseTo(6.5, 4); // 65% of $10 partner commission
+
+    // Platinum 80% base + 15% Booster = 95% -> strictly capped at Platinum 90%
+    const platinumCappedSim = calculateRebateEstimate({
+      scheme: 'fixed_per_lot',
+      lots: 2,
+      fixedPartnerRateUsdPerLot: 5.0,
+      typicalSpreadPips: 0,
+      pipValueUsdPerLot: 10,
+      partnerSpreadSharePct: 0,
+      baseMemberSharePct: 80,
+      vipBonusPct: 0,
+      boosterPct: 15,
+      maxTotalPayoutPct: 90,
+      usdIdrRate: 16200,
+    });
+    expect(platinumCappedSim.uncappedMemberSharePct).toBe(95);
+    expect(platinumCappedSim.effectiveMemberSharePct).toBe(90);
+    expect(platinumCappedSim.wasCapped).toBe(true);
+    expect(platinumCappedSim.memberCashbackTotalUsd).toBeCloseTo(9.0, 4);
+
+    // 4. Admin config persistence & 4-tier VIP cap enforcement in cashbackEngine
+    const saved = await saveRebateSystemConfig(
+      {
+        baseMemberSharePct: 50,
+        maxTotalPayoutPct: 90,
+        vipTiers: DEFAULT_REBATE_CONFIG.vipTiers,
+        accounts: DEFAULT_REBATE_CONFIG.accounts.map((a) =>
+          a.brokerCode === 'exness' && a.accountTypeKey === 'raw spread'
+            ? {
+                ...a,
+                fixedPartnerUsdPerLot: {
+                  ...a.fixedPartnerUsdPerLot,
+                  XAUUSD: 2.25,
+                },
+              }
+            : a
+        ),
+      },
+      1
+    );
+    expect(saved.baseMemberSharePct).toBe(50);
+    expect(saved.maxTotalPayoutPct).toBe(90);
+    expect(saved.vipTiers.map((t) => [t.tier, t.baseRebatePct, t.maxWithBoosterPct])).toEqual([
+      ['bronze', 50, 65],
+      ['silver', 60, 75],
+      ['gold', 70, 85],
+      ['platinum', 80, 90],
+    ]);
+    const reloaded = await getRebateSystemConfig();
+    expect(
+      getDefaultPartnerRateUsdPerLot(
+        findAccountCommissionRule(reloaded, 'exness', 'Raw Spread'),
+        'XAUUSD'
+      )
+    ).toBeCloseTo(2.25, 4);
+
+    // Engine respects Platinum 80% base + Cashback Boosters -> capped strictly at 90% ($9.00 on $10.00)
+    const { user: capUser } = await upsertTelegramUser({
+      id: '300020',
+      first_name: 'CapTester',
+      username: 'cap_tester',
+    });
+    const [platinumTier] = await db.select().from(memberships).where(eq(memberships.tier, 'platinum'));
+    await db
+      .update(users)
+      .set({ membershipId: platinumTier.id, vipOverrideManual: true, rewardPointsBalance: 5000 })
+      .where(eq(users.id, capUser.id));
+
+    const storeItems = await db.select().from(rewardStoreItems);
+    const booster3 = storeItems.find((i) => i.code === 'booster_3_3d')!;
+    const booster5 = storeItems.find((i) => i.code === 'booster_5_7d') || booster3;
+    // Stack boosters so uncapped = 80% (Platinum) + 3% + 5% + 5% = 93% > 90% cap
+    await redeemStoreItem(capUser.id, booster3.id);
+    await redeemStoreItem(capUser.id, booster5.id);
+    await redeemStoreItem(capUser.id, booster5.id);
+
+    const [exness] = await db.select().from(brokers).where(eq(brokers.code, 'exness'));
+    const [capAcct] = await db
+      .insert(tradingAccounts)
+      .values({
+        userId: capUser.id,
+        brokerId: exness.id,
+        accountNumber: 'EXNCAP7788',
+        platform: 'MT5',
+        accountTypeName: 'Standard',
+        accountCurrency: 'USD',
+        status: 'verified',
+        partnerNetworkVerified: true,
+      })
+      .returning();
+
+    const [capComm] = await db
+      .insert(brokerCommissions)
+      .values({
+        brokerId: exness.id,
+        externalTxId: 'CAP-TEST-TX-1',
+        accountNumber: capAcct.accountNumber,
+        tradingAccountId: capAcct.id,
+        symbol: 'XAUUSD',
+        volumeLots: '1.000000',
+        commissionUsd: '10.000000',
+        status: 'confirmed',
+        periodDate: '2026-11-28',
+        sourceType: 'api',
+      })
+      .returning();
+
+    const cbRes = await processVerifiedBrokerCommission(capComm.id);
+    expect(cbRes.processed).toBe(true);
+    const [capWallet] = await db.select().from(wallets).where(eq(wallets.userId, capUser.id));
+    expect(Number(capWallet.availableBalance)).toBeCloseTo(9.0, 4); // Capped strictly at Platinum 90% of $10.00
+    expect(Number(capWallet.availableBalance)).toBeLessThanOrEqual(10);
+
+    // Restore default 50% / 90% 4-tier rebate config
+    await saveRebateSystemConfig(
+      {
+        baseMemberSharePct: 50,
+        maxTotalPayoutPct: 90,
+        vipTiers: DEFAULT_REBATE_CONFIG.vipTiers,
+        accounts: DEFAULT_REBATE_CONFIG.accounts,
+      },
+      1
+    );
   });
 
   afterAll(async () => {

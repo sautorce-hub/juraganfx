@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Award, CheckCircle2, Crown, ExternalLink, Lock, Send, Users } from 'lucide-react';
+import { Award, CheckCircle2, Crown, ExternalLink, Lock, MessageSquare, Send, Users } from 'lucide-react';
 import { apiRequest } from '../../lib/api.ts';
 import { Lang } from '../../lib/i18n.ts';
 import { hapticResult, hapticTap } from '../../lib/telegram.ts';
@@ -95,12 +95,21 @@ export function VipCommunityView({
           </p>
         </div>
         {onNavigate && (
-          <button
-            onClick={() => onNavigate('vip')}
-            className="px-3 py-1.5 rounded-xl bg-[#080D15] border border-[#D4AF37]/40 text-[#F3D97E] font-bold shrink-0"
-          >
-            VIP Center
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              onClick={() => onNavigate('vip_chat')}
+              className="px-3 py-1.5 rounded-xl bg-[#D4AF37] text-[#080D15] font-bold inline-flex items-center gap-1"
+            >
+              <MessageSquare className="w-3.5 h-3.5" />
+              <span>{lang === 'id' ? 'Chat Diskusi VIP' : 'VIP Chat'}</span>
+            </button>
+            <button
+              onClick={() => onNavigate('vip')}
+              className="px-3 py-1.5 rounded-xl bg-[#080D15] border border-[#D4AF37]/40 text-[#F3D97E] font-bold"
+            >
+              VIP Center
+            </button>
+          </div>
         )}
       </div>
 

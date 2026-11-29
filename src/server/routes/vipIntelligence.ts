@@ -41,6 +41,12 @@ import {
   parseAndImportJournalFile,
   updateRiskSettings,
 } from '../services/tradingJournal.ts';
+import {
+  deleteVipChatMessage,
+  getVipChatRoomsForUser,
+  getVipRoomMessages,
+  postVipChatMessage,
+} from '../services/vipChat.ts';
 
 export const vipIntelligenceRouter = Router();
 
@@ -686,3 +692,78 @@ vipIntelligenceRouter.post('/rewards/redemptions/:id/cancel', requireUserAuth, a
     next(err);
   }
 });
+
+// 7. Exclusive VIP Member Discussion Chat
+vipIntelligenceRouter.get('/vip-chat/rooms', requireUserAuth, async (req: AuthenticatedRequest, res, next) => {
+  try {
+    const data = await getVipChatRoomsForUser(req.user!.id);
+    res.json(data);
+  } catch (err) {
+    next(err);
+  }
+});
+
+vipIntelligenceRouter.get(
+  '/vip-chat/rooms/:roomCode/messages',
+  requireUserAuth,
+  async (req: AuthenticatedRequest, res, next) => {
+    try {
+      const roomCode = String(req.params.roomCode || '').trim();
+      const limit = Number(req.query.limit || 60);
+      const beforeId = req.query.beforeId ? Number(req.query.beforeId) : undefined;
+      const data = await getVipRoomMessages(req.user!.id, roomCode, limit, beforeId);
+      res.json(data);
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+vipIntelligenceRouter.post(
+  '/vip-chat/rooms/:roomCode/messages',
+  requireUserAuth,
+  async (req: AuthenticatedRequest, res, next) => {
+    try {
+      if (req.isDevPreview) {
+        return res.status(403).json({
+          error: 'Preview mode cannot send live VIP chat messages. Please use an authenticated VIP member account.',
+        });
+      }
+      const roomCode = String(req.params.roomCode || '').trim();
+      const input = z
+        .object({
+          message: z.string().trim().min(1).max(1000),
+          instrumentTag: z.string().max(20).nullable().optional(),
+          replyToMessageId: z.number().int().positive().nullable().optional(),
+          clientNonce: z.string().max(80).nullable().optional(),
+        })
+        .parse(req.body);
+
+      const created = await postVipChatMessage(req.user!.id, roomCode, input);
+      res.status(201).json({ message: created });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+vipIntelligenceRouter.delete(
+  '/vip-chat/messages/:id',
+  requireUserAuth,
+  async (req: AuthenticatedRequest, res, next) => {
+    try {
+      if (req.isDevPreview) {
+        return res.status(403).json({ error: 'Preview mode cannot delete messages.' });
+      }
+      const messageId = Number(req.params.id);
+      if (!Number.isInteger(messageId) || messageId <= 0) {
+        return res.status(400).json({ error: 'Invalid message ID' });
+      }
+      const result = await deleteVipChatMessage(req.user!.id, messageId);
+      res.json(result);
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+

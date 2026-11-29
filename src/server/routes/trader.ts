@@ -57,6 +57,7 @@ import { fetchCandlesFromProvider, getStoredCandles, SupportedTimeframe } from '
 import { getSignalPerformanceMetrics } from '../services/signalMonitor.ts';
 import { dispatchTelegramNotification } from '../services/telegram.ts';
 import { parseDec, formatDec } from '../utils/decimal.ts';
+import { getRebateSystemConfig } from '../services/rebateConfig.ts';
 import { vipIntelligenceRouter } from './vipIntelligence.ts';
 
 export const traderRouter = Router();
@@ -119,6 +120,7 @@ traderRouter.get('/public/landing', async (_req, res, next) => {
         : null;
 
     const rateInfo = await getLatestUsdToIdrRate();
+    const rebateConfig = await getRebateSystemConfig();
 
     res.json({
       brokers: activeBrokers.map((b) => ({
@@ -128,6 +130,7 @@ traderRouter.get('/public/landing', async (_req, res, next) => {
       memberships: tiers,
       articles: featuredArticles,
       promotions: activePromos,
+      rebateConfig,
       telegramMiniAppUrl,
       telegramBotUrl: telegramMiniAppUrl,
       exchangeRate: rateInfo,
@@ -238,6 +241,7 @@ traderRouter.get('/public/xau-chart', async (req, res) => {
 });
 
 const publicChatSchema = z.object({
+  language: z.enum(['id', 'en']).optional(),
   messages: z
     .array(
       z.object({
@@ -251,7 +255,7 @@ const publicChatSchema = z.object({
 
 traderRouter.post('/public/chat', publicChatLimiter, async (req, res, next) => {
   try {
-    const { messages } = publicChatSchema.parse(req.body);
+    const { messages, language } = publicChatSchema.parse(req.body);
     const [rateInfo, ticker] = await Promise.all([
       getLatestUsdToIdrRate().catch(() => null),
       publicTickerCache && Date.now() - publicTickerCache.fetchedAt < 60_000
@@ -261,6 +265,7 @@ traderRouter.post('/public/chat', publicChatLimiter, async (req, res, next) => {
     const xauPrice = ticker?.quotes?.find((q) => q.symbol === 'XAU/USD')?.price ?? null;
     const out = await runPublicChatbotTurn({
       messages,
+      language,
       liveContext: {
         xauPrice,
         usdIdrRate: rateInfo?.rate ?? null,
@@ -375,6 +380,8 @@ traderRouter.get('/dashboard', requireUserAuth, async (req: AuthenticatedRequest
         }
       : wallet;
 
+    const rebateConfig = await getRebateSystemConfig();
+
     res.json({
       isDevPreview,
       user: {
@@ -422,6 +429,7 @@ traderRouter.get('/dashboard', requireUserAuth, async (req: AuthenticatedRequest
         ...b,
         accountTypes: acctTypes.filter((t) => t.brokerId === b.id),
       })),
+      rebateConfig,
       latestSignals: formattedSignals,
       upcomingEvents,
       announcements: recentNotifications.filter((n) => n.userId === null || n.category === 'announcement').slice(0, 3),
@@ -439,12 +447,14 @@ traderRouter.get('/brokers', requireUserAuth, async (_req, res, next) => {
     const list = await db.select().from(brokers).where(eq(brokers.isActive, true)).orderBy(brokers.sortOrder);
     const types = await db.select().from(brokerAccountTypes).where(eq(brokerAccountTypes.isActive, true));
     const rules = await db.select().from(cashbackRules).where(eq(cashbackRules.isActive, true));
+    const rebateConfig = await getRebateSystemConfig();
     res.json({
       brokers: list.map((b) => ({
         ...b,
         accountTypes: types.filter((t) => t.brokerId === b.id),
         cashbackRules: rules.filter((r) => r.brokerId === b.id),
       })),
+      rebateConfig,
     });
   } catch (err) {
     next(err);

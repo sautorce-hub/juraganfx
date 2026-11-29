@@ -429,16 +429,20 @@ export interface ChatTurnMessage {
 
 export async function runPublicChatbotTurn(params: {
   messages: ChatTurnMessage[];
+  language?: 'id' | 'en';
   liveContext?: { xauPrice?: string | null; usdIdrRate?: string | null };
 }): Promise<{
   reply: string;
   model: string;
   timestamp: string;
 }> {
+  const lang = params.language === 'en' ? 'en' : 'id';
   const geminiKey = process.env.GEMINI_API_KEY?.trim();
   if (!geminiKey) {
     const err = new Error(
-      'Asisten AI Gemini belum aktif karena GEMINI_API_KEY belum dikonfigurasi pada server.'
+      lang === 'en'
+        ? 'Juragan AI assistant is currently unavailable on the server (AI service not configured).'
+        : 'Asisten AI Gemini belum aktif karena layanan AI belum dikonfigurasi pada server.'
     ) as Error & { statusCode?: number };
     err.statusCode = 503;
     throw err;
@@ -446,35 +450,66 @@ export async function runPublicChatbotTurn(params: {
 
   const lastMsg = params.messages[params.messages.length - 1];
   if (!lastMsg || lastMsg.role !== 'user' || !lastMsg.content.trim()) {
-    const err = new Error('Pesan pengguna tidak boleh kosong.') as Error & { statusCode?: number };
+    const err = new Error(
+      lang === 'en' ? 'Message cannot be empty.' : 'Pesan pengguna tidak boleh kosong.'
+    ) as Error & { statusCode?: number };
     err.statusCode = 400;
     throw err;
   }
 
   const model = 'gemini-4-hydrogen';
   const startMs = Date.now();
-  const xauInfo = params.liveContext?.xauPrice ? `$${params.liveContext.xauPrice}` : 'belum tersedia';
+  const xauInfo = params.liveContext?.xauPrice
+    ? `$${params.liveContext.xauPrice}`
+    : lang === 'en'
+    ? 'unavailable'
+    : 'belum tersedia';
   const idrInfo = params.liveContext?.usdIdrRate
     ? `Rp ${Math.round(Number(params.liveContext.usdIdrRate)).toLocaleString('id-ID')}/USD`
+    : lang === 'en'
+    ? 'follows reference rate'
     : 'mengikuti kurs referensi';
 
   const systemInstruction = [
-    'Anda adalah Juragan AI, asisten virtual resmi platform Juragan FX.',
-    'Jawab dalam Bahasa Indonesia yang ringkas, elegan, jelas, dan membantu (atau ikuti bahasa pengguna).',
+    lang === 'en'
+      ? 'You are Juragan AI, the official virtual assistant for the Juragan FX platform.'
+      : 'Anda adalah Juragan AI, asisten virtual resmi platform Juragan FX.',
+    lang === 'en'
+      ? 'Reply in concise, clear, helpful English (or match the language the user writes in).'
+      : 'Jawab dalam Bahasa Indonesia yang ringkas, elegan, jelas, dan membantu (atau ikuti bahasa yang digunakan pengguna).',
     'Fakta platform Juragan FX:',
     '- Platform mitra multi-broker resmi untuk Exness dan HFM (HF Markets) dengan pencatatan rebate cashback berbasis ledger audit.',
     '- Non-custodial: Juragan FX bukan broker eksekusi, tidak menerima deposit trading, dan TIDAK PERNAH meminta password MT4/MT5.',
-    '- Kebijakan rebate transparan: maksimal 50% dari komisi mitra yang terverifikasi (sekitar $0.80 – $2.50 per standard lot tergantung tipe akun Exness/HFM), dihitung presisi melalui ledger audit.',
+    '- Struktur rebate transparan 4-Tier VIP: Bronze (dasar 50%, maks. 65% dgn booster), Silver (60%, maks. 75%), Gold (70%, maks. 85%), dan Platinum (80%, maks. 90% dari komisi mitra yang diterima).',
+    '- Mendukung dua skema komisi estimasi broker: Komisi Tetap per Lot (mis. XAUUSD Raw/Zero $1.50, HFM Premium $5.00, XAUUSDR Pro $1.00) & Bagian Spread (20% Standard/Cent, 17% Pro). Hasil simulasi bersifat estimasi dan bergantung pada aturan broker.',
     '- Metode pencairan cashback: Bank lokal Indonesia (BCA, BRI, BNI, Mandiri, CIMB, BSI), E-Wallet (DANA, OVO, GoPay, ShopeePay), PayPal, dan USDT (TRC20/BEP20).',
     '- Fitur VIP Club gratis sesuai verifikasi akun & aktivitas: sinyal kuantitatif, scanner market, AI outlook, Smart Trading Journal, Risk Guardian, dan JFX Points.',
-    `- Data referensi saat ini: XAU/USD = ${xauInfo}, Kurs USD/IDR = ${idrInfo}.`,
-    'Batasan kepatuhan: Jangan pernah menjanjikan keuntungan pasti, jangan memberikan saran beli/jual pribadi, dan jangan menggunakan singkatan "IB" secara berlebihan—gunakan istilah "mitra resmi" atau "partner". Batasi jawaban maksimal 140 kata agar nyaman dibaca di chat widget.',
+    `- Live reference context: XAU/USD = ${xauInfo}, USD/IDR = ${idrInfo}.`,
+    'Compliance rules: Never promise guaranteed profits, never give personal buy/sell financial advice, and prefer "official partner" over overusing "IB". Keep replies under 140 words for readability in the chat widget.',
   ].join('\n');
 
-  const history = params.messages.slice(0, -1).slice(-8).map((m) => ({
-    role: m.role === 'assistant' ? ('model' as const) : ('user' as const),
-    parts: [{ text: m.content }],
-  }));
+  // Build strict alternating user/model history for Gemini chats API, ending on 'model'
+  const rawHistory = params.messages.slice(0, -1).slice(-8);
+  const normalizedHistory: Array<{ role: 'user' | 'model'; parts: Array<{ text: string }> }> = [];
+  for (const m of rawHistory) {
+    const content = m.content.trim();
+    if (!content) continue;
+    const role: 'user' | 'model' = m.role === 'assistant' ? 'model' : 'user';
+    if (normalizedHistory.length === 0 && role === 'model') {
+      continue;
+    }
+    const prev = normalizedHistory[normalizedHistory.length - 1];
+    if (prev && prev.role === role) {
+      prev.parts[0].text = `${prev.parts[0].text}\n${content}`;
+    } else {
+      normalizedHistory.push({ role, parts: [{ text: content }] });
+    }
+  }
+  let finalMessage = lastMsg.content.trim();
+  if (normalizedHistory.length > 0 && normalizedHistory[normalizedHistory.length - 1].role === 'user') {
+    const trailingUser = normalizedHistory.pop()!;
+    finalMessage = `${trailingUser.parts[0].text}\n${finalMessage}`;
+  }
 
   try {
     const ai = new GoogleGenAI({
@@ -488,16 +523,20 @@ export async function runPublicChatbotTurn(params: {
 
     const chat = ai.chats.create({
       model,
-      history,
+      history: normalizedHistory,
       config: {
         systemInstruction,
       },
     });
 
-    const response = await chat.sendMessage({ message: lastMsg.content });
+    const response = await chat.sendMessage({ message: finalMessage });
     const replyText = response.text?.trim();
     if (!replyText) {
-      throw new Error('Respons AI kosong dari Gemini API.');
+      throw new Error(
+        lang === 'en'
+          ? 'Empty response received from Gemini AI.'
+          : 'Respons AI kosong dari Gemini API.'
+      );
     }
 
     await db.insert(aiUsageLogs).values({
@@ -525,7 +564,11 @@ export async function runPublicChatbotTurn(params: {
       latencyMs: Date.now() - startMs,
       errorMessage: msg,
     });
-    const outErr = new Error(msg) as Error & { statusCode?: number };
+    const outErr = new Error(
+      lang === 'en'
+        ? `Unable to reach AI assistant right now (${msg}).`
+        : `Asisten AI sedang mengalami gangguan sementara (${msg}).`
+    ) as Error & { statusCode?: number };
     outErr.statusCode = 502;
     throw outErr;
   }

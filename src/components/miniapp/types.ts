@@ -1,3 +1,5 @@
+import type { RebateSystemConfig } from '../../lib/rebateCatalog.ts';
+
 export type MiniAppView =
   | 'home'
   | 'brokers'
@@ -14,6 +16,7 @@ export type MiniAppView =
   | 'journal'
   | 'risk_guardian'
   | 'community'
+  | 'vip_chat'
   | 'badges'
   | 'market'
   | 'calendar'
@@ -204,6 +207,7 @@ export interface DashboardPayload {
       rebateModel: string;
     }>;
   }>;
+  rebateConfig?: RebateSystemConfig;
   latestSignals: TradingSignalItem[];
   upcomingEvents: Array<{
     id: number;

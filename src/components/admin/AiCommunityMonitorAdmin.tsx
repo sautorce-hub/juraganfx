@@ -274,7 +274,6 @@ export function AiCommunityMonitorAdmin({ onNotify }: { onNotify: (msg: string) 
                       <option value="silver">Silver</option>
                       <option value="gold">Gold</option>
                       <option value="platinum">Platinum</option>
-                      <option value="diamond">Diamond</option>
                     </select>
                   </div>
                 </div>

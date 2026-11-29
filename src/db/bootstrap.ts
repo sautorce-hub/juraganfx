@@ -21,6 +21,7 @@ import {
   synchronizationJobs,
   telegramCommunities,
   users,
+  vipChatRooms,
 } from './schema.ts';
 
 const SCHEMA_DDL = `
@@ -1080,6 +1081,35 @@ CREATE TABLE IF NOT EXISTS notification_queue (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS notification_queue_status_idx ON notification_queue(status);
+
+CREATE TABLE IF NOT EXISTS vip_chat_rooms (
+  id SERIAL PRIMARY KEY,
+  code TEXT NOT NULL UNIQUE,
+  name_id TEXT NOT NULL,
+  name_en TEXT NOT NULL,
+  description_id TEXT NOT NULL DEFAULT '',
+  description_en TEXT NOT NULL DEFAULT '',
+  min_membership_tier TEXT NOT NULL DEFAULT 'silver',
+  sort_order INTEGER NOT NULL DEFAULT 1,
+  is_active BOOLEAN NOT NULL DEFAULT true,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS vip_chat_messages (
+  id SERIAL PRIMARY KEY,
+  room_id INTEGER NOT NULL REFERENCES vip_chat_rooms(id) ON DELETE CASCADE,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  reply_to_message_id INTEGER,
+  instrument_tag TEXT,
+  message TEXT NOT NULL,
+  client_nonce TEXT,
+  is_pinned BOOLEAN NOT NULL DEFAULT false,
+  is_deleted BOOLEAN NOT NULL DEFAULT false,
+  deleted_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS vip_chat_messages_room_created_idx ON vip_chat_messages(room_id, created_at);
+CREATE INDEX IF NOT EXISTS vip_chat_messages_user_idx ON vip_chat_messages(user_id);
 `;
 
 export async function bootstrapDatabase(): Promise<void> {
@@ -1110,7 +1140,7 @@ export async function bootstrapDatabase(): Promise<void> {
     await db.insert(ledgerAccounts).values(l).onConflictDoNothing({ target: ledgerAccounts.code });
   }
 
-  // Seed 5-tier VIP membership hierarchy: Bronze, Silver, Gold, Platinum, Diamond VIP
+  // Seed 4-tier VIP membership hierarchy: Bronze (50%/65%), Silver (60%/75%), Gold (70%/85%), Platinum (80%/90%)
   const tierSeeds = [
     {
       tier: 'bronze',
@@ -1119,8 +1149,8 @@ export async function bootstrapDatabase(): Promise<void> {
       icon: 'shield',
       color: '#CD7F32',
       badgeStyle: 'bronze',
-      descriptionId: 'Keanggotaan dasar bagi seluruh trader terdaftar Juragan FX.',
-      descriptionEn: 'Default membership tier for all registered Juragan FX traders.',
+      descriptionId: 'Keanggotaan dasar bagi seluruh trader terdaftar Juragan FX (rebate dasar 50%, maks. 65% dgn booster).',
+      descriptionEn: 'Default membership tier for all registered Juragan FX traders (50% base rebate, max 65% w/ booster).',
       cashbackBonusPct: '0.0000',
       minVerifiedAccounts: 0,
       minVolumeLots: '0.000000',
@@ -1145,7 +1175,7 @@ export async function bootstrapDatabase(): Promise<void> {
         autoUpgrade: true,
       },
       benefitsJson: [
-        'Rebate cashback standar Exness & HFM',
+        'Rebate dasar 50% dari komisi mitra (maks. 65% dengan Cashback Booster)',
         'Ringkasan pasar & kalender ekonomi dasar',
         'Kalkulator risiko dasar & Akademi Forex Juragan FX',
       ],
@@ -1158,9 +1188,9 @@ export async function bootstrapDatabase(): Promise<void> {
       icon: 'award',
       color: '#CBD5E1',
       badgeStyle: 'silver',
-      descriptionId: 'Terbuka bagi member dengan akun broker terverifikasi di jaringan Juragan FX.',
-      descriptionEn: 'Unlocked for members with a verified eligible broker account under Juragan FX.',
-      cashbackBonusPct: '2.5000',
+      descriptionId: 'Terbuka bagi member dengan akun broker terverifikasi di jaringan Juragan FX (rebate dasar 60%, maks. 75%).',
+      descriptionEn: 'Unlocked for members with a verified eligible broker account under Juragan FX (60% base rebate, max 75% w/ booster).',
+      cashbackBonusPct: '10.0000',
       minVerifiedAccounts: 0,
       minVolumeLots: '10.000000',
       minLifetimeCashbackUsd: '50.000000',
@@ -1186,7 +1216,7 @@ export async function bootstrapDatabase(): Promise<void> {
         autoUpgrade: true,
       },
       benefitsJson: [
-        'Ekstra +2.5% cashback terkonfirmasi sesuai ketentuan mitra',
+        'Rebate dasar 60% dari komisi mitra (maks. 75% dengan Cashback Booster)',
         'Analisis pasar harian & sinyal trading pilihan',
         'Notifikasi berita ekonomi berimpak tinggi via Telegram',
         'Sumber edukasi Forex tambahan & penarikan Fast Queue',
@@ -1200,9 +1230,9 @@ export async function bootstrapDatabase(): Promise<void> {
       icon: 'crown',
       color: '#D4AF37',
       badgeStyle: 'gold',
-      descriptionId: 'Akses sinyal premium, Market Scanner, dan komunitas Telegram eksklusif.',
-      descriptionEn: 'Unlocks premium trading signals, Market Scanner, and exclusive Gold Telegram community.',
-      cashbackBonusPct: '5.0000',
+      descriptionId: 'Akses sinyal premium, Market Scanner, dan komunitas Telegram eksklusif (rebate dasar 70%, maks. 85%).',
+      descriptionEn: 'Unlocks premium trading signals, Market Scanner, and Gold Telegram community (70% base rebate, max 85% w/ booster).',
+      cashbackBonusPct: '20.0000',
       minVerifiedAccounts: 0,
       minVolumeLots: '50.000000',
       minLifetimeCashbackUsd: '250.000000',
@@ -1231,10 +1261,10 @@ export async function bootstrapDatabase(): Promise<void> {
         autoUpgrade: true,
       },
       benefitsJson: [
+        'Rebate dasar 70% dari komisi mitra (maks. 85% dengan Cashback Booster)',
         'Akses Sinyal Trading AI Premium & analisis teknikal lanjutan',
         'Akses Market Scanner multi-instrumen & watchlist alert',
-        'Grup komunitas Telegram Gold eksklusif',
-        'Ekstra +5.0% cashback & kalkulator trading lanjutan',
+        'Grup komunitas Telegram Gold eksklusif & prioritas penarikan',
       ],
       isActive: true,
     },
@@ -1243,68 +1273,18 @@ export async function bootstrapDatabase(): Promise<void> {
       name: 'Platinum',
       rank: 4,
       icon: 'gem',
-      color: '#E2E8F0',
+      color: '#E5B95C',
       badgeStyle: 'platinum',
-      descriptionId: 'Dilengkapi AI Market Analysis, Smart Trading Journal, dan Risk Guardian.',
-      descriptionEn: 'Includes AI Market Analysis, Smart Trading Journal, Risk Guardian, and priority support.',
-      cashbackBonusPct: '10.0000',
+      descriptionId: 'Tier tertinggi dengan rebate dasar 80% (maks. 90% dgn booster), AI Market Intelligence lengkap, Smart Journal, dan Risk Guardian.',
+      descriptionEn: 'Top-tier membership with 80% base rebate (max 90% w/ booster), full AI Market Intelligence, Smart Journal, and Risk Guardian.',
+      cashbackBonusPct: '30.0000',
       minVerifiedAccounts: 0,
       minVolumeLots: '200.000000',
       minLifetimeCashbackUsd: '1000.000000',
       vipSignalsAccess: true,
       withdrawalPriority: 'instant_vip',
-      birthdayBonusPoints: 1500,
-      monthlyBonusPoints: 1000,
-      durationDays: 0,
-      isSubscriptionRequired: false,
-      featuresJson: {
-        basicCalculators: true,
-        advancedCalculators: true,
-        dailyAnalysis: true,
-        selectedSignals: true,
-        premiumSignals: true,
-        marketScanner: true,
-        aiAnalysis: true,
-        smartJournal: true,
-        riskMonitor: true,
-        prioritySupport: true,
-        priorityWithdrawal: true,
-        vipCommunity: true,
-        premiumEducation: true,
-      },
-      eligibilityRulesJson: {
-        requireVerifiedAccount: true,
-        minVerifiedAccounts: 1,
-        minTenureDays: 30,
-        minVolumeLots: 200,
-        minLifetimeCashbackUsd: 1000,
-        autoUpgrade: true,
-      },
-      benefitsJson: [
-        'Semua benefit Gold + AI Market Analysis & Briefing Berita',
-        'Smart Trading Journal (import MT4/MT5) & analitik performa',
-        'Risk Guardian monitoring & peringatan disiplin risiko',
-        'Prioritas dukungan pelanggan & edukasi premium',
-      ],
-      isActive: true,
-    },
-    {
-      tier: 'diamond',
-      name: 'Diamond VIP',
-      rank: 5,
-      icon: 'sparkles',
-      color: '#38BDF8',
-      badgeStyle: 'diamond',
-      descriptionId: 'Tier tertinggi dengan akses penuh seluruh kecerdasan trading, komunitas VIP Diamond, dan sumber daya eksklusif.',
-      descriptionEn: 'Top-tier membership with unlimited access to all AI intelligence tools, Diamond community, and priority reviews.',
-      cashbackBonusPct: '12.5000',
-      minVerifiedAccounts: 0,
-      minVolumeLots: '500.000000',
-      minLifetimeCashbackUsd: '2500.000000',
-      vipSignalsAccess: true,
-      withdrawalPriority: 'priority_diamond',
-      birthdayBonusPoints: 3000,
-      monthlyBonusPoints: 2000,
+      birthdayBonusPoints: 2500,
+      monthlyBonusPoints: 1500,
       durationDays: 0,
       isSubscriptionRequired: false,
       featuresJson: {
@@ -1328,16 +1308,16 @@ export async function bootstrapDatabase(): Promise<void> {
       eligibilityRulesJson: {
         requireVerifiedAccount: true,
         minVerifiedAccounts: 1,
-        minTenureDays: 90,
-        minVolumeLots: 500,
-        minLifetimeCashbackUsd: 2500,
+        minTenureDays: 30,
+        minVolumeLots: 200,
+        minLifetimeCashbackUsd: 1000,
         autoUpgrade: true,
       },
       benefitsJson: [
-        'Akses tak terbatas seluruh Sinyal Trading AI VIP & notifikasi real-time',
-        'Grup Telegram VIP Diamond eksklusif & webinar terbatas',
-        'AI Market Intelligence lengkap, Smart Journal & Risk Guardian penuh',
-        'Review penarikan prioritas tertinggi (tetap melalui kontrol keamanan) & indikator eksklusif',
+        'Rebate dasar 80% dari komisi mitra (maks. 90% dengan Cashback Booster)',
+        'Akses tak terbatas seluruh Sinyal AI VIP, Market Intelligence & indikator eksklusif',
+        'Smart Trading Journal (import MT4/MT5) & Risk Guardian penuh',
+        'Komunitas Telegram Platinum eksklusif & prioritas penarikan tertinggi',
       ],
       isActive: true,
     },
@@ -1372,17 +1352,19 @@ export async function bootstrapDatabase(): Promise<void> {
       });
   }
 
-  // Deactivate legacy 'vip' tier if present and migrate users to Platinum
+  // Deactivate legacy 'vip' and 'diamond' tiers if present and migrate users cleanly to Platinum
   const [platinumTier] = await db.select().from(memberships).where(eq(memberships.tier, 'platinum'));
-  const [legacyVipTier] = await db.select().from(memberships).where(eq(memberships.tier, 'vip'));
-  if (legacyVipTier) {
-    if (platinumTier) {
-      await db
-        .update(users)
-        .set({ membershipId: platinumTier.id })
-        .where(eq(users.membershipId, legacyVipTier.id));
+  for (const legacySlug of ['vip', 'diamond']) {
+    const [legacyTier] = await db.select().from(memberships).where(eq(memberships.tier, legacySlug));
+    if (legacyTier) {
+      if (platinumTier) {
+        await db
+          .update(users)
+          .set({ membershipId: platinumTier.id })
+          .where(eq(users.membershipId, legacyTier.id));
+      }
+      await db.update(memberships).set({ isActive: false }).where(eq(memberships.id, legacyTier.id));
     }
-    await db.update(memberships).set({ isActive: false }).where(eq(memberships.id, legacyVipTier.id));
   }
 
   // Seed initial brokers (Exness & HFM)
@@ -1494,7 +1476,7 @@ export async function bootstrapDatabase(): Promise<void> {
           minDeposit: '$500',
           spreadInfo: 'From 0.0 pips',
           commissionInfo: 'Up to $3.50 / side',
-          rebateRate: '45.000000',
+          rebateRate: '50.000000',
           rebateModel: 'commission_percentage',
         },
         {
@@ -1504,7 +1486,7 @@ export async function bootstrapDatabase(): Promise<void> {
           minDeposit: '$500',
           spreadInfo: 'From 0.0 pips',
           commissionInfo: 'From $0.20 / side',
-          rebateRate: '45.000000',
+          rebateRate: '50.000000',
           rebateModel: 'commission_percentage',
         },
       ])
@@ -1530,7 +1512,7 @@ export async function bootstrapDatabase(): Promise<void> {
           minDeposit: '$100',
           spreadInfo: 'From 0.5 pips',
           commissionInfo: 'No commission',
-          rebateRate: '45.000000',
+          rebateRate: '50.000000',
           rebateModel: 'commission_percentage',
         },
         {
@@ -1540,7 +1522,7 @@ export async function bootstrapDatabase(): Promise<void> {
           minDeposit: '$0',
           spreadInfo: 'From 0.0 pips',
           commissionInfo: '$3 / lot / side',
-          rebateRate: '40.000000',
+          rebateRate: '50.000000',
           rebateModel: 'commission_percentage',
         },
       ])
@@ -1551,7 +1533,7 @@ export async function bootstrapDatabase(): Promise<void> {
         brokerId: exness.id,
         accountTypeId: exStd.id,
         model: 'commission_percentage',
-        rateValue: '45.000000',
+        rateValue: '50.000000',
         version: 1,
         isActive: true,
       },
@@ -1559,7 +1541,7 @@ export async function bootstrapDatabase(): Promise<void> {
         brokerId: hfm.id,
         accountTypeId: hfmPrem.id,
         model: 'commission_percentage',
-        rateValue: '45.000000',
+        rateValue: '50.000000',
         version: 1,
         isActive: true,
       },
@@ -1612,19 +1594,15 @@ export async function bootstrapDatabase(): Promise<void> {
     }
   }
 
-  // Enforce global maximum 50% rebate cap across existing percentage-based account types and rules
+  // Enforce global maximum 90% rebate cap across existing percentage-based account types and rules
   await executeRawSql(`
     UPDATE broker_account_types
-    SET rebate_rate = CASE
-      WHEN rebate_rate >= 75 THEN 50.000000
-      WHEN rebate_rate >= 70 THEN 45.000000
-      ELSE 40.000000
-    END
-    WHERE rebate_model = 'commission_percentage' AND rebate_rate > 50;
+    SET rebate_rate = 90.000000
+    WHERE rebate_model = 'commission_percentage' AND rebate_rate > 90;
 
     UPDATE cashback_rules
-    SET rate_value = 45.000000
-    WHERE model = 'commission_percentage' AND rate_value > 50;
+    SET rate_value = 90.000000
+    WHERE model = 'commission_percentage' AND rate_value > 90;
   `);
 
   // Broker integration statuses reflecting actual environment configuration
@@ -2152,12 +2130,12 @@ export async function bootstrapDatabase(): Promise<void> {
     { code: 'consistent_learner', titleId: 'Pembelajar Konsisten', titleEn: 'Consistent Learner', descriptionId: 'Meraih streak check-in harian minimal 7 hari berturut-turut.', descriptionEn: 'Completed a 7-day daily check-in streak.', badgeIcon: 'flame', badgeColor: '#F59E0B', category: 'loyalty', criteriaJson: { minCheckinStreak: 7 }, pointsReward: 100, sortOrder: 5 },
     { code: 'community_contributor', titleId: 'Kontributor Komunitas', titleEn: 'Community Contributor', descriptionId: 'Mengajak minimal 1 trader bergabung via kode referral resmi.', descriptionEn: 'Invited at least 1 trader via official referral code.', badgeIcon: 'users', badgeColor: '#EC4899', category: 'community', criteriaJson: { minReferrals: 1 }, pointsReward: 100, sortOrder: 6 },
     { code: 'gold_vip_badge', titleId: 'Anggota Gold VIP', titleEn: 'Gold VIP Member', descriptionId: 'Mencapai tier keanggotaan Gold VIP Juragan FX.', descriptionEn: 'Achieved Juragan FX Gold VIP membership.', badgeIcon: 'crown', badgeColor: '#D4AF37', category: 'vip', criteriaJson: { tier: 'gold' }, pointsReward: 200, sortOrder: 7 },
-    { code: 'platinum_vip_badge', titleId: 'Anggota Platinum VIP', titleEn: 'Platinum VIP Member', descriptionId: 'Mencapai tier keanggotaan Platinum VIP Juragan FX.', descriptionEn: 'Achieved Juragan FX Platinum VIP membership.', badgeIcon: 'gem', badgeColor: '#E2E8F0', category: 'vip', criteriaJson: { tier: 'platinum' }, pointsReward: 350, sortOrder: 8 },
-    { code: 'diamond_vip_badge', titleId: 'Anggota Diamond VIP', titleEn: 'Diamond VIP Member', descriptionId: 'Mencapai tier puncak Diamond VIP Juragan FX.', descriptionEn: 'Achieved top-tier Juragan FX Diamond VIP membership.', badgeIcon: 'sparkles', badgeColor: '#38BDF8', category: 'vip', criteriaJson: { tier: 'diamond' }, pointsReward: 500, sortOrder: 9 },
+    { code: 'platinum_vip_badge', titleId: 'Anggota Platinum VIP', titleEn: 'Platinum VIP Member', descriptionId: 'Mencapai tier puncak Platinum VIP Juragan FX.', descriptionEn: 'Achieved top-tier Juragan FX Platinum VIP membership.', badgeIcon: 'gem', badgeColor: '#E5B95C', category: 'vip', criteriaJson: { tier: 'platinum' }, pointsReward: 500, sortOrder: 8 },
   ];
   for (const a of achievementSeeds) {
     await db.insert(achievements).values(a).onConflictDoNothing({ target: achievements.code });
   }
+  await db.update(achievements).set({ isActive: false }).where(eq(achievements.code, 'diamond_vip_badge'));
 
   // Seed Educational Quizzes
   const quizSeeds = [
@@ -2257,13 +2235,13 @@ export async function bootstrapDatabase(): Promise<void> {
           optionsId: [
             'Ya, setiap minggu',
             'Tidak pernah. Juragan FX tidak pernah meminta password akun trading Anda.',
-            'Hanya untuk Diamond VIP',
+            'Hanya untuk Platinum VIP',
             'Hanya saat penarikan',
           ],
           optionsEn: [
             'Yes, weekly',
             'Never. Juragan FX never requests your trading account password.',
-            'Only for Diamond VIP',
+            'Only for Platinum VIP',
             'Only during withdrawal',
           ],
           correctIndex: 1,
@@ -2314,8 +2292,8 @@ export async function bootstrapDatabase(): Promise<void> {
       communityType: 'gold',
       chatId: process.env.TELEGRAM_GOLD_GROUP_ID?.trim() || '',
       minMembershipTier: 'gold',
-      descriptionId: 'Grup diskusi eksklusif member Gold, Platinum, dan Diamond.',
-      descriptionEn: 'Exclusive discussion group for Gold, Platinum, and Diamond VIP members.',
+      descriptionId: 'Grup diskusi eksklusif member Gold dan Platinum VIP.',
+      descriptionEn: 'Exclusive discussion group for Gold and Platinum VIP members.',
       isActive: true,
     },
     {
@@ -2324,22 +2302,50 @@ export async function bootstrapDatabase(): Promise<void> {
       communityType: 'platinum',
       chatId: process.env.TELEGRAM_PLATINUM_GROUP_ID?.trim() || '',
       minMembershipTier: 'platinum',
-      descriptionId: 'Komunitas privat Platinum & Diamond untuk diskusi AI outlook dan evaluasi jurnal.',
-      descriptionEn: 'Private Platinum & Diamond circle for AI market outlook and journal discipline reviews.',
-      isActive: true,
-    },
-    {
-      code: 'diamond',
-      name: 'Juragan FX Diamond VIP Sanctuary',
-      communityType: 'diamond',
-      chatId: process.env.TELEGRAM_DIAMOND_GROUP_ID?.trim() || '',
-      minMembershipTier: 'diamond',
-      descriptionId: 'Grup puncak khusus anggota Diamond VIP dengan briefing intensif dan webinar eksklusif.',
-      descriptionEn: 'Top-tier Diamond VIP sanctuary with high-touch briefings and exclusive webinars.',
+      descriptionId: 'Komunitas puncak privat Platinum VIP untuk diskusi AI outlook dan evaluasi jurnal.',
+      descriptionEn: 'Top-tier private Platinum VIP circle for AI market outlook and journal discipline reviews.',
       isActive: true,
     },
   ];
   for (const c of communitySeeds) {
     await db.insert(telegramCommunities).values(c).onConflictDoNothing({ target: telegramCommunities.code });
+  }
+  await db.update(telegramCommunities).set({ isActive: false }).where(eq(telegramCommunities.code, 'diamond'));
+
+  // Seed VIP Member Discussion Rooms
+  const vipRoomSeeds = [
+    {
+      code: 'vip-lounge',
+      nameId: 'VIP Member Lounge',
+      nameEn: 'VIP Member Lounge',
+      descriptionId: 'Ruang diskusi utama member VIP Silver+ untuk setup harian, broker, dan manajemen risiko.',
+      descriptionEn: 'Primary discussion room for Silver+ VIP members covering daily setups, brokers, and risk discipline.',
+      minMembershipTier: 'silver',
+      sortOrder: 1,
+      isActive: true,
+    },
+    {
+      code: 'gold-desk',
+      nameId: 'Gold+ Trading Desk',
+      nameEn: 'Gold+ Trading Desk',
+      descriptionId: 'Diskusi teknikal XAU/USD, FX majors, dan konfluensi sinyal khusus member Gold & Platinum VIP.',
+      descriptionEn: 'Technical XAU/USD, FX majors, and signal confluence discussion exclusively for Gold & Platinum VIP members.',
+      minMembershipTier: 'gold',
+      sortOrder: 2,
+      isActive: true,
+    },
+    {
+      code: 'platinum-circle',
+      nameId: 'Platinum Inner Circle',
+      nameEn: 'Platinum Inner Circle',
+      descriptionId: 'Forum privat member Platinum VIP untuk strategi makro, evaluasi jurnal, dan portofolio.',
+      descriptionEn: 'Private Platinum VIP forum for macro strategy, journal reviews, and portfolio risk.',
+      minMembershipTier: 'platinum',
+      sortOrder: 3,
+      isActive: true,
+    },
+  ];
+  for (const room of vipRoomSeeds) {
+    await db.insert(vipChatRooms).values(room).onConflictDoNothing({ target: vipChatRooms.code });
   }
 }

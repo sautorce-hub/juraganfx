@@ -20,6 +20,7 @@ import {
   FeatureGatesConfig,
   IbVerificationStatus,
   MembershipTierSlug,
+  VIP_SUPER_ADMIN_BYPASS_GATES,
   computeTierLotShortfall,
   getTierRank,
   normalizeMembershipTier,
@@ -230,15 +231,21 @@ export async function getUserFeatureAccessSnapshot(
     getUserEffectiveTier(dbConn, userId),
   ]);
 
-  const userTierRow =
-    ibState.ibVerified
-      ? effective.membership || allTiers.find((t) => t.id === ibState.user?.membershipId) || allTiers[0]
-      : null;
+  const isVipSuperAdmin = Boolean(effective.isVipSuperAdmin);
+  const hasVipAccess = ibState.ibVerified || isVipSuperAdmin;
 
-  const currentTierSlug = ibState.ibVerified
-    ? normalizeMembershipTier(effective.tier || userTierRow?.tier || 'bronze')
+  const userTierRow = hasVipAccess
+    ? effective.membership || allTiers.find((t) => t.id === ibState.user?.membershipId) || allTiers[0]
+    : null;
+
+  const currentTierSlug = hasVipAccess
+    ? normalizeMembershipTier(effective.tier || userTierRow?.tier || (isVipSuperAdmin ? 'diamond' : 'bronze'))
     : 'unverified';
-  const currentRank = ibState.ibVerified ? Math.max(1, effective.rank || getTierRank(currentTierSlug)) : 0;
+  const currentRank = isVipSuperAdmin
+    ? Math.max(5, effective.rank || getTierRank('diamond'))
+    : ibState.ibVerified
+    ? Math.max(1, effective.rank || getTierRank(currentTierSlug))
+    : 0;
 
   const tierMap = new Map(allTiers.map((t) => [normalizeMembershipTier(t.tier), t]));
   const gates = {} as Record<FeatureGateKey, FeatureGateStatusDto>;
@@ -252,7 +259,11 @@ export async function getUserFeatureAccessSnapshot(
 
     let allowed = false;
     let reason: FeatureGateStatusDto['reason'] = 'ib_unverified';
-    if (!ibState.ibVerified) {
+    if (isVipSuperAdmin && VIP_SUPER_ADMIN_BYPASS_GATES.has(key)) {
+      // Super admin bypass grants full VIP & intelligence features without weakening financial gates
+      allowed = true;
+      reason = 'ok';
+    } else if (!ibState.ibVerified) {
       allowed = false;
       reason = 'ib_unverified';
     } else if (currentRank >= reqRank) {
@@ -291,13 +302,14 @@ export async function getUserFeatureAccessSnapshot(
       currentLots: lotStats.currentLots,
       requiredLots: lotStats.requiredLots,
       missingLots: lotStats.missingLots,
-      progressPct: lotStats.progressPct,
+      progressPct: isVipSuperAdmin && VIP_SUPER_ADMIN_BYPASS_GATES.has(key) ? 100 : lotStats.progressPct,
       benefits: Array.isArray(reqTierRow?.benefitsJson) ? reqTierRow!.benefitsJson : [],
     };
   }
 
   return {
     ibVerified: ibState.ibVerified,
+    isVipSuperAdmin,
     ibStatus: ibState.ibStatus,
     ibStatusReason: ibState.user?.ibStatusReason || null,
     ibVerifiedAt: ibState.user?.ibVerifiedAt ? ibState.user.ibVerifiedAt.toISOString() : null,
@@ -307,7 +319,11 @@ export async function getUserFeatureAccessSnapshot(
     reservedBalanceUsd: ibState.reservedBalanceUsd,
     currentTier: currentTierSlug,
     currentRank,
-    aiDailyQuota: ibState.ibVerified ? Math.max(1, userTierRow?.aiDailyQuota ?? 5) : 0,
+    aiDailyQuota: isVipSuperAdmin
+      ? Math.max(999, effective.aiDailyQuota || 999)
+      : ibState.ibVerified
+      ? Math.max(1, userTierRow?.aiDailyQuota ?? 5)
+      : 0,
     verifiedLots: metrics.verifiedLotsNum,
     gates,
     featureGatesConfig: gatesConfig,
@@ -861,9 +877,13 @@ export async function adminReviewTradingAccount(params: {
   });
 
   if (outcome.ibSync.ibStatus !== 'verified') {
-    evictUserVipSockets(existing.userId, outcome.ibSync.ibStatus);
-    const { revokeUserCommunityAccess } = await import('./community.ts');
-    await revokeUserCommunityAccess(existing.userId, `IB status changed to ${outcome.ibSync.ibStatus}`);
+    const [targetUser] = await db.select().from(users).where(eq(users.id, existing.userId));
+    const { isUserVipSuperAdmin } = await import('../utils/superAdmin.ts');
+    if (!(await isUserVipSuperAdmin(db, targetUser))) {
+      evictUserVipSockets(existing.userId, outcome.ibSync.ibStatus);
+      const { revokeUserCommunityAccess } = await import('./community.ts');
+      await revokeUserCommunityAccess(existing.userId, `IB status changed to ${outcome.ibSync.ibStatus}`);
+    }
   }
 
   if (params.status === 'verified') {

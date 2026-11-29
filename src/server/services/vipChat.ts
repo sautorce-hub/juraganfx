@@ -1,6 +1,7 @@
 import { and, asc, desc, eq, inArray, lt, sql } from 'drizzle-orm';
 import { db } from '../../db/index.ts';
 import { memberships, users, vipChatMessages, vipChatRooms } from '../../db/schema.ts';
+import { getConfiguredSuperAdminTelegramIds } from '../utils/superAdmin.ts';
 import { getTierRank, getUserEffectiveTier } from './gamification.ts';
 import { getUserFeatureAccessSnapshot } from './ibVerification.ts';
 import { LedgerError } from './ledger.ts';
@@ -100,7 +101,8 @@ export async function assertVipRoomAccess(userId: number, roomCode: string) {
   }
 
   const snapshot = await getUserFeatureAccessSnapshot(db, userId);
-  if (!snapshot.ibVerified) {
+  const hasVipAccess = snapshot.ibVerified || snapshot.isVipSuperAdmin;
+  if (!hasVipAccess) {
     throw new LedgerError(
       'Verifikasi akun trading IB Juragan FX diperlukan untuk mengakses VIP Live Chat.',
       403
@@ -116,7 +118,7 @@ export async function assertVipRoomAccess(userId: number, roomCode: string) {
 
   const eff = await getUserEffectiveTier(db, userId);
   const requiredRank = getTierRank(room.minMembershipTier);
-  if (eff.rank < requiredRank) {
+  if (!eff.isVipSuperAdmin && eff.rank < requiredRank) {
     throw new LedgerError(
       `This discussion room requires ${room.minMembershipTier.toUpperCase()} VIP membership or higher (current: ${eff.tier.toUpperCase()}).`,
       403
@@ -146,18 +148,19 @@ export async function getVipChatRoomsForUser(userId: number) {
     .groupBy(vipChatMessages.roomId);
 
   const countMap = new Map(counts.map((c) => [c.roomId, c]));
-  const gateAllowed = snapshot.ibVerified && snapshot.gates.vip_chat.allowed;
+  const gateAllowed = (snapshot.ibVerified || snapshot.isVipSuperAdmin) && snapshot.gates.vip_chat.allowed;
 
   return {
     ibVerified: snapshot.ibVerified,
+    isVipSuperAdmin: snapshot.isVipSuperAdmin,
     ibStatus: snapshot.ibStatus,
     effectiveTier: snapshot.currentTier,
     effectiveRank: snapshot.currentRank,
     gate: snapshot.gates.vip_chat,
-    isVipMember: gateAllowed && eff.rank >= getTierRank('silver'),
+    isVipMember: gateAllowed && (snapshot.isVipSuperAdmin || eff.rank >= getTierRank('silver')),
     rooms: rooms.map((r) => {
       const requiredRank = getTierRank(r.minMembershipTier);
-      const eligible = gateAllowed && eff.rank >= requiredRank;
+      const eligible = gateAllowed && (snapshot.isVipSuperAdmin || eff.rank >= requiredRank);
       const stats = countMap.get(r.id);
       const online = presenceProviderFn ? presenceProviderFn(r.code) : [];
       return {
@@ -216,27 +219,34 @@ async function hydrateMessages(
     }
   }
 
-  return rows.map(({ msg, user, tier }) => ({
-    id: msg.id,
-    roomId: msg.roomId,
-    roomCode,
-    userId: msg.userId,
-    author: {
-      id: user.id,
-      firstName: user.firstName,
-      lastName: user.lastName,
-      username: user.username,
-      photoUrl: user.photoUrl,
-      tier: (tier || 'bronze').toLowerCase(),
-    },
-    instrumentTag: msg.instrumentTag,
-    message: msg.message,
-    replyToMessageId: msg.replyToMessageId,
-    replyTo: msg.replyToMessageId ? replyMap.get(msg.replyToMessageId) || null : null,
-    clientNonce: msg.clientNonce,
-    isPinned: msg.isPinned,
-    createdAt: msg.createdAt.toISOString(),
-  }));
+  const superAdminIds = await getConfiguredSuperAdminTelegramIds();
+
+  return rows.map(({ msg, user, tier }) => {
+    const isAuthorSuperAdmin = Boolean(
+      user.telegramId && !user.isBanned && superAdminIds.has(user.telegramId)
+    );
+    return {
+      id: msg.id,
+      roomId: msg.roomId,
+      roomCode,
+      userId: msg.userId,
+      author: {
+        id: user.id,
+        firstName: user.firstName,
+        lastName: user.lastName,
+        username: user.username,
+        photoUrl: user.photoUrl,
+        tier: isAuthorSuperAdmin ? 'diamond' : (tier || 'bronze').toLowerCase(),
+      },
+      instrumentTag: msg.instrumentTag,
+      message: msg.message,
+      replyToMessageId: msg.replyToMessageId,
+      replyTo: msg.replyToMessageId ? replyMap.get(msg.replyToMessageId) || null : null,
+      clientNonce: msg.clientNonce,
+      isPinned: msg.isPinned,
+      createdAt: msg.createdAt.toISOString(),
+    };
+  });
 }
 
 export async function getVipRoomMessages(

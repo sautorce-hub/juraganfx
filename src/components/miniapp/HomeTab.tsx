@@ -86,10 +86,12 @@ export function HomeTab({
   const t = DICTIONARY[lang];
   const { user, wallet, stats, vip, rewardPoints, featureAccess } = data;
   const ibVerified = featureAccess ? featureAccess.ibVerified : user.ibVerified !== false;
+  const isVipSuperAdmin = Boolean(featureAccess?.isVipSuperAdmin || user.isVipSuperAdmin);
+  const hasVipAccess = ibVerified || isVipSuperAdmin;
   const ibStatus = featureAccess?.ibStatus || user.ibStatus || (ibVerified ? 'verified' : 'unverified');
   const ibBadge = getIbStatusBadge(ibStatus, lang);
-  const currentTier = ibVerified ? vip?.currentTier : null;
-  const claimableCount = ibVerified ? rewardPoints?.claimableCount || 0 : 0;
+  const currentTier = hasVipAccess ? vip?.currentTier : null;
+  const claimableCount = hasVipAccess ? rewardPoints?.claimableCount || 0 : 0;
   const activeRebatePct = currentTier
     ? getVipTierRebateRule(data.rebateConfig, currentTier.tier).baseRebatePct
     : 0;
@@ -160,13 +162,13 @@ export function HomeTab({
               <span className="truncate">
                 {user.firstName} {user.lastName || ''}
               </span>
-              {ibVerified ? (
+              {hasVipAccess ? (
                 <span
                   className={`px-2 py-0.5 rounded-full text-[10px] font-bold border shrink-0 ${getVipBadgeStyle(
-                    currentTier?.tier
+                    currentTier?.tier || (isVipSuperAdmin ? 'diamond' : undefined)
                   )}`}
                 >
-                  {user.membershipTier}
+                  {isVipSuperAdmin ? 'SUPER ADMIN · DIAMOND' : user.membershipTier}
                 </span>
               ) : (
                 <button
@@ -210,7 +212,7 @@ export function HomeTab({
       </div>
 
       {/* Unverified / Pending / Rejected / Revoked Membership Activation Callout */}
-      {!ibVerified && (
+      {!hasVipAccess && (
         <div className="rounded-2xl jfx-glass-gold border border-[#D4AF37]/40 p-4 space-y-3">
           <div className="flex items-start justify-between gap-3">
             <div className="space-y-1">
@@ -319,8 +321,8 @@ export function HomeTab({
         </div>
       </div>
 
-      {/* Interactive Metallic / Crystal VIP Membership Card (Visible when IB Verified) */}
-      {vip && ibVerified && currentTier && (
+      {/* Interactive Metallic / Crystal VIP Membership Card (Visible when IB Verified or Super Admin) */}
+      {vip && hasVipAccess && currentTier && (
         <div
           onClick={() => {
             hapticTap();
@@ -402,24 +404,24 @@ export function HomeTab({
         </div>
       )}
 
-      {/* Reward & Daily Check-In Quick Strip (Locked visually if !ibVerified) */}
+      {/* Reward & Daily Check-In Quick Strip (Locked visually if !hasVipAccess) */}
       {rewardPoints && (
         <div
           onClick={() => handleQuickItemClick('rewards')}
           className={`cursor-pointer rounded-2xl jfx-glass p-4 flex items-center justify-between gap-3 transition-colors ${
-            ibVerified ? 'hover:border-[#D4AF37]/50' : 'opacity-80 hover:border-amber-500/40'
+            hasVipAccess ? 'hover:border-[#D4AF37]/50' : 'opacity-80 hover:border-amber-500/40'
           }`}
         >
           <div className="flex items-center gap-3 min-w-0">
             <div className="relative w-10 h-10 rounded-xl bg-[#D4AF37]/12 border border-[#D4AF37]/30 flex items-center justify-center shrink-0">
-              {!ibVerified ? (
+              {!hasVipAccess ? (
                 <Lock className="w-4 h-4 text-[#B89B5E]" />
               ) : rewardPoints.todayCheckinClaimed ? (
                 <Coins className="w-5 h-5 text-[#D4AF37]" />
               ) : (
                 <Flame className="w-5 h-5 text-[#F3D97E]" />
               )}
-              {ibVerified && claimableCount > 0 && (
+              {hasVipAccess && claimableCount > 0 && (
                 <span className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-[#D4AF37] text-[#080D15] text-[10px] font-extrabold flex items-center justify-center jfx-badge-pulse tabular-nums">
                   {claimableCount}
                 </span>
@@ -430,14 +432,14 @@ export function HomeTab({
                 <span className="text-xs font-bold text-[#F8FAFC]">
                   {lang === 'id' ? 'Pusat Reward & Misi' : 'Reward Center & Missions'}
                 </span>
-                {ibVerified && rewardPoints.activeBoosters.length > 0 && (
+                {hasVipAccess && rewardPoints.activeBoosters.length > 0 && (
                   <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-[#10B981]/20 text-[#10B981] text-[10px] font-bold">
                     <Zap className="w-2.5 h-2.5" /> Booster
                   </span>
                 )}
               </div>
               <div className="text-[11px] text-[#94A3B8] truncate tabular-nums">
-                {ibVerified ? (
+                {hasVipAccess ? (
                   <>
                     <strong className="font-mono-num text-[#F3D97E]">
                       {rewardPoints.balance.toLocaleString()} Pts
@@ -461,9 +463,9 @@ export function HomeTab({
             </div>
           </div>
           <span className="px-3 py-1.5 rounded-xl bg-[#D4AF37]/12 border border-[#D4AF37]/30 text-[#CBD5E1] text-[11px] font-semibold shrink-0 flex items-center gap-1">
-            {ibVerified ? <Sparkles className="w-3 h-3 text-[#F3D97E]" /> : <Lock className="w-3 h-3 text-[#B89B5E]" />}
+            {hasVipAccess ? <Sparkles className="w-3 h-3 text-[#F3D97E]" /> : <Lock className="w-3 h-3 text-[#B89B5E]" />}
             <span>
-              {!ibVerified
+              {!hasVipAccess
                 ? lang === 'id'
                   ? 'Khusus Member'
                   : 'Members Only'
@@ -606,7 +608,7 @@ export function HomeTab({
               {lang === 'id' ? 'Semua' : 'All'}
             </button>
           </div>
-          {!ibVerified ? (
+          {!hasVipAccess ? (
             <div className="py-3 text-xs text-[#94A3B8] flex items-center gap-2">
               <Lock className="w-3.5 h-3.5 text-[#B89B5E] shrink-0" />
               <span>
@@ -661,7 +663,7 @@ export function HomeTab({
               {lang === 'id' ? 'Jadwal' : 'Schedule'}
             </button>
           </div>
-          {!ibVerified ? (
+          {!hasVipAccess ? (
             <div className="py-3 text-xs text-[#94A3B8] flex items-center gap-2">
               <Lock className="w-3.5 h-3.5 text-[#B89B5E] shrink-0" />
               <span>

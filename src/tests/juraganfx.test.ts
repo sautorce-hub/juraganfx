@@ -2245,6 +2245,412 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
     await expect(parseSpreadsheetBuffer(ole2Fake, 'legacy.xls')).rejects.toThrow(/Legacy binary \.xls/i);
   });
 
+  it('grants @kenz_saa full Diamond VIP access across HTTP and WebSocket via verified Telegram ID while blocking username spoofing and preserving financial security', async () => {
+    const app = createExpressApp();
+    const server = await new Promise<import('node:http').Server>((resolve) => {
+      const s = app.listen(0, '127.0.0.1', () => resolve(s));
+    });
+    const wss = attachVipChatWebSocketServer(server);
+    const prevKenzId = process.env.TELEGRAM_ADMIN_KENZ_SAA_ID;
+    const prevSuperIds = process.env.TELEGRAM_SUPER_ADMIN_IDS;
+    const prevEnableAi = process.env.ENABLE_AI_ANALYSIS;
+    const KENZ_NUMERIC_ID = 999888777;
+
+    try {
+      const addr = server.address() as { port: number };
+      const baseHttp = `http://127.0.0.1:${addr.port}`;
+      const baseWs = `ws://127.0.0.1:${addr.port}/ws/vip-chat`;
+      const { admin, token: adminToken } = await createTestSuperAdminToken();
+
+      // 1. Admin settings rejects mutable username entries for telegram_super_admin_ids
+      const badSettingRes = await fetch(`${baseHttp}/api/admin/settings`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+        body: JSON.stringify({ key: 'telegram_super_admin_ids', value: '@kenz_saa' }),
+      });
+      expect(badSettingRes.status).toBe(400);
+
+      // Admin settings accepts valid numeric ID and integrationFlags reports kenzSaaAdminConfigured
+      process.env.TELEGRAM_ADMIN_KENZ_SAA_ID = String(KENZ_NUMERIC_ID);
+      process.env.ENABLE_AI_ANALYSIS = 'true';
+
+      const settingsGetRes = await fetch(`${baseHttp}/api/admin/settings`, {
+        headers: { Authorization: `Bearer ${adminToken}` },
+      });
+      expect(settingsGetRes.status).toBe(200);
+      const settingsJson = (await settingsGetRes.json()) as {
+        integrationFlags: { kenzSaaAdminConfigured: boolean };
+      };
+      expect(settingsJson.integrationFlags.kenzSaaAdminConfigured).toBe(true);
+
+      // Seed a Diamond-only approved signal with indicator/structure payload
+      const [diamondSig] = await db
+        .insert(tradingSignals)
+        .values({
+          instrument: 'XAU/USD',
+          direction: 'BUY',
+          timeframe: 'H1',
+          entryRange: '2640.00 - 2642.00',
+          stopLoss: '2632.00',
+          tp1: '2655.00',
+          tp2: '2668.00',
+          tp3: '2685.00',
+          confluenceScore: 92,
+          analysis: 'Institutional Diamond liquidity sweep setup',
+          vipOnly: true,
+          minMembershipTier: 'diamond',
+          approvalStatus: 'approved',
+          status: 'active',
+          indicatorsJson: { rsi14: 44.2, adx: 31.5, ema20: 2639.5 },
+          marketStructureJson: { regime: 'bullish_trend', bias: 'long' },
+        })
+        .returning();
+
+      // 2. Authenticate real @kenz_saa by verified Telegram User ID (unverified IB, 0 lots, 0 trading accounts)
+      const kenzAuth = await fetch(`${baseHttp}/api/auth/telegram`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          initData: buildSignedInitData(
+            { id: KENZ_NUMERIC_ID, first_name: 'Kenz', username: 'kenz_saa' },
+            process.env.TELEGRAM_BOT_TOKEN!
+          ),
+        }),
+      }).then((r) => r.json() as Promise<{ token: string; user: { id: number; ibStatus: string; isVipSuperAdmin: boolean } }>);
+
+      expect(kenzAuth.user.ibStatus).toBe('unverified');
+      expect(kenzAuth.user.isVipSuperAdmin).toBe(true);
+
+      const meRes = await fetch(`${baseHttp}/api/auth/me`, {
+        headers: { Authorization: `Bearer ${kenzAuth.token}` },
+      }).then((r) => r.json() as Promise<{ user: { isVipSuperAdmin: boolean; ibStatus: string } }>);
+      expect(meRes.user.isVipSuperAdmin).toBe(true);
+      expect(meRes.user.ibStatus).toBe('unverified');
+
+      const dashRes = await fetch(`${baseHttp}/api/dashboard`, {
+        headers: { Authorization: `Bearer ${kenzAuth.token}` },
+      });
+      expect(dashRes.status).toBe(200);
+      const dashJson = (await dashRes.json()) as {
+        user: { ibStatus: string; isVipSuperAdmin: boolean };
+        featureAccess: { isVipSuperAdmin: boolean; currentTier: string; currentRank: number };
+      };
+      expect(dashJson.user.ibStatus).toBe('unverified');
+      expect(dashJson.user.isVipSuperAdmin).toBe(true);
+      expect(dashJson.featureAccess.isVipSuperAdmin).toBe(true);
+      expect(dashJson.featureAccess.currentTier).toBe('diamond');
+      expect(dashJson.featureAccess.currentRank).toBeGreaterThanOrEqual(5);
+
+      const vipRes = await fetch(`${baseHttp}/api/vip`, {
+        headers: { Authorization: `Bearer ${kenzAuth.token}` },
+      });
+      expect(vipRes.status).toBe(200);
+      const vipJson = (await vipRes.json()) as {
+        isVipSuperAdmin: boolean;
+        vipSignalAccess: boolean;
+        currentTier: { tier: string; rank: number };
+      };
+      expect(vipJson.isVipSuperAdmin).toBe(true);
+      expect(vipJson.vipSignalAccess).toBe(true);
+      expect(vipJson.currentTier.tier).toBe('diamond');
+
+      // 3. Verify all VIP HTTP endpoints unlock for unverified @kenz_saa
+      const signalsRes = await fetch(`${baseHttp}/api/signals`, {
+        headers: { Authorization: `Bearer ${kenzAuth.token}` },
+      });
+      expect(signalsRes.status).toBe(200);
+      const signalsJson = (await signalsRes.json()) as {
+        signals: Array<{ id: number; locked: boolean; indicatorsJson: unknown }>;
+      };
+      const unlockedDiamondSig = signalsJson.signals.find((s) => s.id === diamondSig.id);
+      expect(unlockedDiamondSig).toBeDefined();
+      expect(unlockedDiamondSig?.locked).toBe(false);
+      expect(unlockedDiamondSig?.indicatorsJson).toBeTruthy();
+
+      expect(
+        (await fetch(`${baseHttp}/api/signals/${diamondSig.id}/chart`, {
+          headers: { Authorization: `Bearer ${kenzAuth.token}` },
+        })).status
+      ).toBe(200);
+      expect(
+        (await fetch(`${baseHttp}/api/scanner`, { headers: { Authorization: `Bearer ${kenzAuth.token}` } })).status
+      ).toBe(200);
+      expect(
+        (await fetch(`${baseHttp}/api/alerts`, { headers: { Authorization: `Bearer ${kenzAuth.token}` } })).status
+      ).toBe(200);
+      expect(
+        (await fetch(`${baseHttp}/api/ai-analysis/outlook`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${kenzAuth.token}` },
+          body: JSON.stringify({ timeframe: 'H4' }),
+        })).status
+      ).toBe(201);
+      expect(
+        (await fetch(`${baseHttp}/api/news-analyzer`, { headers: { Authorization: `Bearer ${kenzAuth.token}` } })).status
+      ).toBe(200);
+      expect(
+        (await fetch(`${baseHttp}/api/news-analyzer/briefing`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${kenzAuth.token}` },
+          body: JSON.stringify({ currency: 'USD' }),
+        })).status
+      ).toBe(201);
+
+      expect(
+        (await fetch(`${baseHttp}/api/journal`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${kenzAuth.token}` },
+          body: JSON.stringify({
+            symbol: 'XAU/USD',
+            direction: 'BUY',
+            lotSize: 0.5,
+            entryPrice: 2641.5,
+            exitPrice: 2652.5,
+            pnlUsd: 550,
+            followedPlan: true,
+          }),
+        })).status
+      ).toBe(201);
+      expect(
+        (await fetch(`${baseHttp}/api/journal`, { headers: { Authorization: `Bearer ${kenzAuth.token}` } })).status
+      ).toBe(200);
+      expect(
+        (await fetch(`${baseHttp}/api/journal/ai-review`, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${kenzAuth.token}` },
+        })).status
+      ).toBe(201);
+      expect(
+        (await fetch(`${baseHttp}/api/risk-guardian`, { headers: { Authorization: `Bearer ${kenzAuth.token}` } })).status
+      ).toBe(200);
+
+      const commRes = await fetch(`${baseHttp}/api/community`, {
+        headers: { Authorization: `Bearer ${kenzAuth.token}` },
+      });
+      expect(commRes.status).toBe(200);
+      const commJson = (await commRes.json()) as {
+        communities: Array<{ eligible: boolean }>;
+      };
+      expect(commJson.communities.length).toBeGreaterThan(0);
+      expect(commJson.communities.every((c) => c.eligible)).toBe(true);
+
+      const roomsRes = await fetch(`${baseHttp}/api/vip-chat/rooms`, {
+        headers: { Authorization: `Bearer ${kenzAuth.token}` },
+      });
+      expect(roomsRes.status).toBe(200);
+      const roomsJson = (await roomsRes.json()) as {
+        isVipSuperAdmin?: boolean;
+        rooms: Array<{ roomCode: string; eligible: boolean }>;
+      };
+      expect(roomsJson.isVipSuperAdmin).toBe(true);
+      expect(roomsJson.rooms.length).toBe(4);
+      expect(roomsJson.rooms.every((r) => r.eligible)).toBe(true);
+
+      // Post into diamond-vault over HTTP
+      const chatPostRes = await fetch(`${baseHttp}/api/vip-chat/rooms/diamond-vault/messages`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${kenzAuth.token}` },
+        body: JSON.stringify({ message: 'Admin Super Bypass Diamond Room Check', instrumentTag: 'XAU/USD' }),
+      });
+      expect(chatPostRes.status).toBe(201);
+
+      // Moderation delete: create a Diamond user message and verify @kenz_saa can moderate-delete it
+      const { user: diamondSender } = await upsertTelegramUser({
+        id: '999888111',
+        first_name: 'MemberDia',
+        username: 'member_dia_test',
+      });
+      await verifyUserTradingAccountForTest(diamondSender.id, 'exness', 'EXN-KENZ-MOD-1');
+      const [diaTier] = await db.select().from(memberships).where(eq(memberships.tier, 'diamond'));
+      await db
+        .update(users)
+        .set({ membershipId: diaTier.id, vipOverrideManual: true })
+        .where(eq(users.id, diamondSender.id));
+      const memberMsg = await postVipChatMessage(diamondSender.id, 'diamond-vault', {
+        message: 'Member message to moderate',
+      });
+      const modDelRes = await fetch(`${baseHttp}/api/vip-chat/messages/${memberMsg.id}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${kenzAuth.token}` },
+      });
+      expect(modDelRes.status).toBe(200);
+
+      expect(
+        (await fetch(`${baseHttp}/api/exclusive-indicators`, {
+          headers: { Authorization: `Bearer ${kenzAuth.token}` },
+        })).status
+      ).toBe(200);
+      expect(
+        (await fetch(`${baseHttp}/api/concierge`, {
+          headers: { Authorization: `Bearer ${kenzAuth.token}` },
+        })).status
+      ).toBe(200);
+      expect(
+        (await fetch(`${baseHttp}/api/rewards`, {
+          headers: { Authorization: `Bearer ${kenzAuth.token}` },
+        })).status
+      ).toBe(200);
+      expect(
+        (await fetch(`${baseHttp}/api/rewards/checkin`, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${kenzAuth.token}` },
+        })).status
+      ).toBe(201);
+
+      // 4. WebSocket /ws/vip-chat connects, joins diamond-vault, and sends message cleanly for unverified @kenz_saa
+      const kenzWs = await new Promise<WebSocket>((resolve, reject) => {
+        const sock = new WebSocket(`${baseWs}?token=${encodeURIComponent(kenzAuth.token)}`);
+        sock.once('message', (data) => {
+          const msg = JSON.parse(data.toString()) as { type: string };
+          expect(msg.type).toBe('connected');
+          resolve(sock);
+        });
+        sock.once('error', reject);
+      });
+
+      const wsJoinedPromise = new Promise<void>((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error('Timed out waiting for room:joined and chat:message')), 4000);
+        let sawJoined = false;
+        let sawMessage = false;
+        kenzWs.on('message', (raw) => {
+          const payload = JSON.parse(raw.toString()) as { type: string; roomCode?: string };
+          if (payload.type === 'room:joined' && payload.roomCode === 'diamond-vault') {
+            sawJoined = true;
+            kenzWs.send(JSON.stringify({ type: 'chat:send', roomCode: 'diamond-vault', message: 'WS Diamond Ping' }));
+          } else if (payload.type === 'chat:message' && payload.roomCode === 'diamond-vault') {
+            sawMessage = true;
+          }
+          if (sawJoined && sawMessage) {
+            clearTimeout(timer);
+            resolve();
+          }
+        });
+      });
+      kenzWs.send(JSON.stringify({ type: 'room:join', roomCode: 'diamond-vault' }));
+      await wsJoinedPromise;
+      kenzWs.close();
+
+      // 5. Username spoofing MUST FAIL: another Telegram User ID claiming username='kenz_saa'
+      const spoofAuth = await fetch(`${baseHttp}/api/auth/telegram`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          initData: buildSignedInitData(
+            { id: 777666555, first_name: 'Spoofer', username: 'kenz_saa' },
+            process.env.TELEGRAM_BOT_TOKEN!
+          ),
+        }),
+      }).then((r) => r.json() as Promise<{ token: string; user: { id: number; isVipSuperAdmin: boolean } }>);
+
+      expect(spoofAuth.user.isVipSuperAdmin).toBe(false);
+      expect(
+        (await fetch(`${baseHttp}/api/signals`, { headers: { Authorization: `Bearer ${spoofAuth.token}` } })).status
+      ).toBe(403);
+      expect(
+        (await fetch(`${baseHttp}/api/scanner`, { headers: { Authorization: `Bearer ${spoofAuth.token}` } })).status
+      ).toBe(403);
+      expect(
+        (await fetch(`${baseHttp}/api/vip-chat/rooms`, { headers: { Authorization: `Bearer ${spoofAuth.token}` } })).status
+      ).toBe(403);
+      expect(
+        (await fetch(`${baseHttp}/api/exclusive-indicators`, { headers: { Authorization: `Bearer ${spoofAuth.token}` } })).status
+      ).toBe(403);
+      expect(
+        (await fetch(`${baseHttp}/api/concierge`, { headers: { Authorization: `Bearer ${spoofAuth.token}` } })).status
+      ).toBe(403);
+
+      // Spoofer rejected on WebSocket upgrade
+      await new Promise<void>((resolve, reject) => {
+        const sock = new WebSocket(`${baseWs}?token=${encodeURIComponent(spoofAuth.token)}`);
+        sock.on('open', () => {
+          sock.close();
+          reject(new Error('Expected spoofed user WebSocket handshake to be rejected'));
+        });
+        sock.on('unexpected-response', (_req, res) => {
+          expect(res.statusCode).toBe(403);
+          res.resume();
+          resolve();
+        });
+        sock.on('error', () => resolve());
+      });
+
+      // Dev preview sandbox gets isVipSuperAdmin=false and cannot access VIP routes
+      const previewAuth = await fetch(`${baseHttp}/api/auth/dev-preview`, { method: 'POST' })
+        .then((r) => r.json() as Promise<{ token: string; isDevPreview: boolean }>);
+      expect(previewAuth.isDevPreview).toBe(true);
+      const previewMe = await fetch(`${baseHttp}/api/auth/me`, {
+        headers: { Authorization: `Bearer ${previewAuth.token}` },
+      }).then((r) => r.json() as Promise<{ user: { isVipSuperAdmin: boolean } }>);
+      expect(previewMe.user.isVipSuperAdmin).toBe(false);
+      expect(
+        (await fetch(`${baseHttp}/api/exclusive-indicators`, { headers: { Authorization: `Bearer ${previewAuth.token}` } })).status
+      ).toBe(403);
+
+      // 6. Financial endpoints & wallet_usd conversion remain strictly IB-verified even for @kenz_saa
+      expect(
+        (await fetch(`${baseHttp}/api/wallet`, { headers: { Authorization: `Bearer ${kenzAuth.token}` } })).status
+      ).toBe(403);
+      expect(
+        (await fetch(`${baseHttp}/api/withdrawals`, { headers: { Authorization: `Bearer ${kenzAuth.token}` } })).status
+      ).toBe(403);
+      expect(
+        (await fetch(`${baseHttp}/api/wallet/cashback-history`, {
+          headers: { Authorization: `Bearer ${kenzAuth.token}` },
+        })).status
+      ).toBe(403);
+      expect(
+        (await fetch(`${baseHttp}/api/referrals`, { headers: { Authorization: `Bearer ${kenzAuth.token}` } })).status
+      ).toBe(403);
+      expect(
+        (await fetch(`${baseHttp}/api/leaderboard`, { headers: { Authorization: `Bearer ${kenzAuth.token}` } })).status
+      ).toBe(403);
+
+      const storeItems = await db.select().from(rewardStoreItems);
+      const usd2 = storeItems.find((i) => i.code === 'wallet_usd_2')!;
+      await db
+        .update(users)
+        .set({ rewardPointsBalance: 10000 })
+        .where(eq(users.id, kenzAuth.user.id));
+      await db
+        .insert(appSettings)
+        .values({ key: 'enable_points_cash_conversion', value: 'true', updatedByAdminId: admin.id })
+        .onConflictDoUpdate({
+          target: appSettings.key,
+          set: { value: 'true', updatedByAdminId: admin.id },
+        });
+      await db
+        .update(rewardStoreItems)
+        .set({ isActive: true })
+        .where(eq(rewardStoreItems.id, usd2.id));
+
+      await expect(redeemStoreItem(kenzAuth.user.id, usd2.id)).rejects.toThrow(/IB/i);
+      const usdRedeemHttp = await fetch(`${baseHttp}/api/rewards/store/redeem`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${kenzAuth.token}` },
+        body: JSON.stringify({ itemId: usd2.id }),
+      });
+      expect(usdRedeemHttp.status).toBe(403);
+
+      await db
+        .update(appSettings)
+        .set({ value: 'false' })
+        .where(eq(appSettings.key, 'enable_points_cash_conversion'));
+      await db
+        .update(rewardStoreItems)
+        .set({ isActive: false })
+        .where(eq(rewardStoreItems.id, usd2.id));
+    } finally {
+      if (prevKenzId === undefined) delete process.env.TELEGRAM_ADMIN_KENZ_SAA_ID;
+      else process.env.TELEGRAM_ADMIN_KENZ_SAA_ID = prevKenzId;
+      if (prevSuperIds === undefined) delete process.env.TELEGRAM_SUPER_ADMIN_IDS;
+      else process.env.TELEGRAM_SUPER_ADMIN_IDS = prevSuperIds;
+      if (prevEnableAi === undefined) delete process.env.ENABLE_AI_ANALYSIS;
+      else process.env.ENABLE_AI_ANALYSIS = prevEnableAi;
+      wss.close();
+      await new Promise<void>((resolve, reject) => server.close((e) => (e ? reject(e) : resolve())));
+    }
+  }, 30_000);
+
   afterAll(async () => {
     await closeDatabase();
   }, 25_000);

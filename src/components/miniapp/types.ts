@@ -52,6 +52,7 @@ export interface FeatureGateStatusDto {
 
 export interface FeatureAccessSnapshot {
   ibVerified: boolean;
+  isVipSuperAdmin?: boolean;
   ibStatus: IbVerificationStatus;
   ibStatusReason: string | null;
   ibVerifiedAt: string | null;
@@ -94,6 +95,8 @@ export interface VipTierRecord {
 
 export interface VipSummaryPayload {
   ibVerified?: boolean;
+  isVipSuperAdmin?: boolean;
+  vipAccess?: boolean;
   ibStatus?: IbVerificationStatus;
   currentTier: VipTierRecord | null;
   effectiveTier?: VipTierRecord | null;
@@ -189,6 +192,7 @@ export interface DashboardPayload {
     referralCode: string;
     ibStatus?: IbVerificationStatus;
     ibVerified?: boolean;
+    isVipSuperAdmin?: boolean;
     ibStatusReason?: string | null;
     membershipTier: string;
   };

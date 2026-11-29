@@ -2,7 +2,7 @@ import { NextFunction, Request, Response } from 'express';
 import { eq } from 'drizzle-orm';
 import { db } from '../../db/index.ts';
 import { adminUsers, userSessions, users } from '../../db/schema.ts';
-import { FeatureGateKey } from '../../lib/featureGates.ts';
+import { FeatureGateKey, VIP_SUPER_ADMIN_BYPASS_GATES } from '../../lib/featureGates.ts';
 import { hashToken, verifySessionToken } from '../utils/crypto.ts';
 import { LedgerError } from '../services/ledger.ts';
 import { getTierRank, getUserEffectiveTier } from '../services/gamification.ts';
@@ -32,7 +32,12 @@ export async function resolveFeatureAccess(req: AuthenticatedRequest): Promise<U
     throw new LedgerError('Authentication required', 401);
   }
   if (!req.featureAccess) {
-    req.featureAccess = await getUserFeatureAccessSnapshot(db, req.user.id);
+    const snapshot = await getUserFeatureAccessSnapshot(db, req.user.id);
+    // Dev preview sessions can never act as verified super admin
+    if (req.isDevPreview && snapshot.isVipSuperAdmin) {
+      snapshot.isVipSuperAdmin = false;
+    }
+    req.featureAccess = snapshot;
   }
   return req.featureAccess;
 }
@@ -116,7 +121,10 @@ export function requireAdminRole(allowedRoles: string[]) {
   };
 }
 
-export function requireVerifiedIb(options?: { allowEarnedBalance?: boolean }) {
+export function requireVerifiedIb(options?: {
+  allowEarnedBalance?: boolean;
+  allowVipSuperAdmin?: boolean;
+}) {
   return async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
       if (!req.user) {
@@ -124,6 +132,9 @@ export function requireVerifiedIb(options?: { allowEarnedBalance?: boolean }) {
       }
       const snapshot = await resolveFeatureAccess(req);
       if (snapshot.ibVerified) {
+        return next();
+      }
+      if (options?.allowVipSuperAdmin && !req.isDevPreview && snapshot.isVipSuperAdmin) {
         return next();
       }
       if (options?.allowEarnedBalance && snapshot.hasEarnedBalance) {
@@ -155,6 +166,14 @@ export function requireFeatureGate(
       }
       const snapshot = await resolveFeatureAccess(req);
       const gate = snapshot.gates[featureKey];
+      const canBypassVip =
+        !req.isDevPreview &&
+        snapshot.isVipSuperAdmin &&
+        VIP_SUPER_ADMIN_BYPASS_GATES.has(featureKey);
+
+      if (canBypassVip && gate.allowed) {
+        return next();
+      }
 
       if (!snapshot.ibVerified) {
         if (options?.allowEarnedBalance && snapshot.hasEarnedBalance) {
@@ -208,7 +227,8 @@ export function requireMembershipTier(minTier: 'bronze' | 'silver' | 'gold' | 'p
         return res.status(401).json({ error: 'Authentication required' });
       }
       const eff = await getUserEffectiveTier(db, req.user.id);
-      if (!eff.ibVerified) {
+      const isSuperAdmin = !req.isDevPreview && eff.isVipSuperAdmin;
+      if (!eff.ibVerified && !isSuperAdmin) {
         return res.status(403).json({
           error: 'Verifikasi akun trading IB Juragan FX diperlukan.',
           code: 'IB_VERIFICATION_REQUIRED',
@@ -239,7 +259,8 @@ export function requireMembershipFeature(featureKey: string) {
         return res.status(401).json({ error: 'Authentication required' });
       }
       const eff = await getUserEffectiveTier(db, req.user.id);
-      if (!eff.ibVerified) {
+      const isSuperAdmin = !req.isDevPreview && eff.isVipSuperAdmin;
+      if (!eff.ibVerified && !isSuperAdmin) {
         return res.status(403).json({
           error: 'Verifikasi akun trading IB Juragan FX diperlukan.',
           code: 'IB_VERIFICATION_REQUIRED',

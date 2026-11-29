@@ -68,10 +68,12 @@ async function invokeStructuredLlm(params: {
 }> {
   const cfg = await getAiRuntimeConfig();
   let effectiveDailyLimit = cfg.dailyLimit;
+  let isVipSuperAdmin = false;
 
   if (params.userId !== null) {
     const eff = await getUserEffectiveTier(db, params.userId);
-    if (!eff.ibVerified) {
+    isVipSuperAdmin = Boolean(eff.isVipSuperAdmin);
+    if (!eff.ibVerified && !isVipSuperAdmin) {
       throw new LedgerError(
         'Verifikasi akun trading IB Juragan FX diperlukan untuk menggunakan fitur analisis AI.',
         403
@@ -94,7 +96,9 @@ async function invokeStructuredLlm(params: {
     return { ok: false, provider: 'rule_based', model: 'deterministic', error: 'disabled' };
   }
 
-  const quota = await checkUserAiQuota(params.userId, effectiveDailyLimit);
+  const quota = isVipSuperAdmin
+    ? { allowed: true, used: 0, limit: 999999 }
+    : await checkUserAiQuota(params.userId, effectiveDailyLimit);
   if (!quota.allowed) {
     await db.insert(aiUsageLogs).values({
       userId: params.userId,

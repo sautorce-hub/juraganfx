@@ -37,6 +37,8 @@ interface VipChatRoomItem {
 }
 
 interface VipChatRoomsPayload {
+  ibVerified?: boolean;
+  isVipSuperAdmin?: boolean;
   effectiveTier: string;
   effectiveRank: number;
   isVipMember: boolean;
@@ -463,7 +465,7 @@ export function VipChatView({
       )}
 
       {/* Room Switcher */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
         {(roomsData?.rooms || []).map((room) => {
           const active = room.code === selectedRoomCode;
           return (
@@ -717,7 +719,7 @@ export function VipChatView({
                           <CornerUpLeft className="w-3 h-3" />
                           <span>{lang === 'id' ? 'Balas' : 'Reply'}</span>
                         </button>
-                        {isOwn && !isDevPreview && (
+                        {(isOwn || roomsData?.isVipSuperAdmin) && !isDevPreview && (
                           <button
                             type="button"
                             onClick={() => handleDeleteMessage(msg.id)}

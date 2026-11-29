@@ -29,6 +29,28 @@ export type FeatureGateKey =
   | 'exclusive_indicators'
   | 'priority_concierge';
 
+export const STRICT_FINANCIAL_GATES: ReadonlySet<FeatureGateKey> = new Set([
+  'cashback',
+  'withdrawals',
+  'referral',
+]);
+
+export const VIP_SUPER_ADMIN_BYPASS_GATES: ReadonlySet<FeatureGateKey> = new Set([
+  'rewards_loyalty',
+  'signals_basic',
+  'vip_club',
+  'news_analyzer',
+  'vip_chat',
+  'vip_community',
+  'signals_vip',
+  'market_scanner',
+  'ai_outlook',
+  'trading_journal',
+  'risk_guardian',
+  'exclusive_indicators',
+  'priority_concierge',
+]);
+
 export interface FeatureGateRule {
   key: FeatureGateKey;
   labelId: string;

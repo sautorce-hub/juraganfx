@@ -116,7 +116,9 @@ export function VipClubView({
 
   const ibVerified =
     featureAccess?.ibVerified ?? (vip.ibVerified !== false && Boolean(vip.currentTier));
-  const current = ibVerified ? vip.effectiveTier || vip.currentTier : null;
+  const isVipSuperAdmin = Boolean(featureAccess?.isVipSuperAdmin || vip.isVipSuperAdmin);
+  const hasVipAccess = ibVerified || isVipSuperAdmin || Boolean(vip.vipAccess);
+  const current = hasVipAccess ? vip.effectiveTier || vip.currentTier : null;
   const tiers: VipTierRecord[] = vip.allTiers || [];
   const features = vip.features || current?.featuresJson || {};
   const isDiamond = current?.tier === 'diamond';
@@ -208,7 +210,11 @@ export function VipClubView({
   const handleFeatureClick = (view: MiniAppView, gateKey: FeatureGateKey) => {
     hapticTap();
     const gate = featureAccess?.gates?.[gateKey];
-    if (!ibVerified) {
+    if (gate && gate.allowed) {
+      onNavigate(view);
+      return;
+    }
+    if (!hasVipAccess) {
       if (gate && onOpenUpgradeModal) {
         onOpenUpgradeModal(gate);
       } else {
@@ -228,7 +234,7 @@ export function VipClubView({
   return (
     <div className="space-y-5">
       {/* Membership Activation Callout */}
-      {!ibVerified && (
+      {!hasVipAccess && (
         <div className="jfx-glass-gold rounded-2xl p-5 border border-[#D4AF37]/40 space-y-3">
           <div className="flex items-start gap-3">
             <div className="w-10 h-10 rounded-xl bg-[#D4AF37]/12 border border-[#D4AF37]/30 flex items-center justify-center shrink-0">
@@ -261,7 +267,7 @@ export function VipClubView({
       )}
 
       {/* Metallic / Crystal Active VIP Membership Card */}
-      {ibVerified && current && (
+      {hasVipAccess && current && (
         <div className={`rounded-2xl p-5 space-y-4 jfx-shimmer ${getVipCardClass(current.tier)}`}>
           <div className="flex items-start justify-between gap-3">
             <div className="space-y-1">
@@ -418,7 +424,7 @@ export function VipClubView({
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
           {featureChecklist.map((feat, idx) => {
             const gate = featureAccess?.gates?.[feat.gateKey];
-            const unlocked = gate ? gate.allowed : ibVerified && Boolean(features[feat.legacyKey]);
+            const unlocked = gate ? gate.allowed : hasVipAccess && Boolean(features[feat.legacyKey]);
             return (
               <button
                 key={`${feat.gateKey}-${idx}`}
@@ -537,7 +543,7 @@ export function VipClubView({
                 <td className="py-2.5 pr-3 text-[#94A3B8]">Signals & Scanner</td>
                 {tiers.map((tier) => (
                   <td key={tier.id} className="py-2.5 px-2 text-center">
-                    {tier.featuresJson?.vipSignals || tier.vipSignalsAccess ? (
+                    {tier.featuresJson?.vipSignals || tier.featuresJson?.premiumSignals || tier.vipSignalsAccess ? (
                       <CheckCircle2 className="w-4 h-4 text-[#10B981] mx-auto" />
                     ) : (
                       <span className="text-slate-600">—</span>

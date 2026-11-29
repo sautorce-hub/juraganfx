@@ -1287,12 +1287,15 @@ adminRouter.get('/settings', requireAdminAuth, async (_req, res, next) => {
     const settings = await db.select().from(appSettings);
     const methods = await db.select().from(paymentMethods).orderBy(paymentMethods.sortOrder);
     const tiers = await db.select().from(memberships).orderBy(memberships.rank);
+    const { getConfiguredSuperAdminTelegramIds } = await import('../utils/superAdmin.ts');
+    const configuredSuperAdmins = await getConfiguredSuperAdminTelegramIds();
     res.json({
       settings: settings.filter((s) => !s.isSecret),
       paymentMethods: methods,
       memberships: tiers,
       integrationFlags: {
         telegramBotConfigured: Boolean(process.env.TELEGRAM_BOT_TOKEN?.trim()),
+        kenzSaaAdminConfigured: configuredSuperAdmins.size > 0,
         exnessApiConfigured: Boolean(process.env.EXNESS_API_KEY?.trim() && process.env.EXNESS_SECRET_KEY?.trim()),
         hfmApiConfigured: Boolean(process.env.HFM_API_KEY?.trim() && process.env.HFM_API_SECRET?.trim()),
         marketDataApiConfigured: Boolean(process.env.MARKET_DATA_API_KEY?.trim()),
@@ -1318,13 +1321,38 @@ adminRouter.patch('/settings', requireAdminAuth, requireAdminRole(['super_admin'
       })
       .parse(req.body);
 
+    let normalizedValue = input.value;
+    if (input.key === 'telegram_super_admin_ids') {
+      const tokens = input.value
+        .split(/[\s,;]+/)
+        .map((t) => t.trim())
+        .filter(Boolean);
+      if (tokens.some((t) => !/^\d{5,20}$/.test(t))) {
+        return res.status(400).json({
+          error: 'telegram_super_admin_ids must contain only numeric Telegram User IDs (5-20 digits, comma-separated). Usernames are not allowed.',
+        });
+      }
+      normalizedValue = Array.from(new Set(tokens)).join(',');
+    }
+
     await db
       .insert(appSettings)
-      .values({ key: input.key, value: input.value, updatedByAdminId: req.admin!.id, updatedAt: new Date() })
+      .values({ key: input.key, value: normalizedValue, updatedByAdminId: req.admin!.id, updatedAt: new Date() })
       .onConflictDoUpdate({
         target: appSettings.key,
-        set: { value: input.value, updatedByAdminId: req.admin!.id, updatedAt: new Date() },
+        set: { value: normalizedValue, updatedByAdminId: req.admin!.id, updatedAt: new Date() },
       });
+
+    if (input.key === 'telegram_super_admin_ids') {
+      await db.insert(auditLogs).values({
+        actorType: 'admin',
+        actorId: String(req.admin!.id),
+        action: 'telegram_super_admin_ids_updated',
+        resourceType: 'app_settings',
+        resourceId: input.key,
+        detailsJson: { count: normalizedValue ? normalizedValue.split(',').length : 0 },
+      });
+    }
 
     res.json({ ok: true });
   } catch (err) {

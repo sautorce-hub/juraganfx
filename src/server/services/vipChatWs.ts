@@ -46,6 +46,9 @@ async function authenticateWsRequest(req: IncomingMessage) {
   if (!user || user.isBanned) return null;
 
   const snapshot = await getUserFeatureAccessSnapshot(db, user.id);
+  const effectiveSuperAdmin = !isDevPreview && snapshot.isVipSuperAdmin;
+  const hasVipChatAccess =
+    (snapshot.ibVerified || effectiveSuperAdmin) && snapshot.gates.vip_chat.allowed;
 
   return {
     userId: user.id,
@@ -53,12 +56,14 @@ async function authenticateWsRequest(req: IncomingMessage) {
     username: user.username,
     tier: snapshot.currentTier,
     ibVerified: snapshot.ibVerified,
-    vipChatAllowed: snapshot.ibVerified && snapshot.gates.vip_chat.allowed,
-    forbiddenReason: !snapshot.ibVerified
-      ? 'IB verification required'
-      : !snapshot.gates.vip_chat.allowed
-      ? `Requires ${snapshot.gates.vip_chat.minTier.toUpperCase()} VIP membership`
-      : null,
+    isVipSuperAdmin: effectiveSuperAdmin,
+    vipChatAllowed: hasVipChatAccess,
+    forbiddenReason:
+      !snapshot.ibVerified && !effectiveSuperAdmin
+        ? 'IB verification required'
+        : !snapshot.gates.vip_chat.allowed
+        ? `Requires ${snapshot.gates.vip_chat.minTier.toUpperCase()} VIP membership`
+        : null,
     isDevPreview,
   };
 }
@@ -147,7 +152,7 @@ export function attachVipChatWebSocketServer(httpServer: HttpServer) {
         return;
       }
 
-      if (!auth.ibVerified || !auth.vipChatAllowed) {
+      if (!auth.vipChatAllowed) {
         socket.write('HTTP/1.1 403 Forbidden\r\n\r\n');
         socket.destroy();
         return;
@@ -219,7 +224,8 @@ export function attachVipChatWebSocketServer(httpServer: HttpServer) {
               })
             );
             const snapshot = await getUserFeatureAccessSnapshot(db, ws.userId!);
-            if (!snapshot.ibVerified || !snapshot.gates.vip_chat.allowed) {
+            const hasAccess = (snapshot.ibVerified || (!ws.isDevPreview && snapshot.isVipSuperAdmin)) && snapshot.gates.vip_chat.allowed;
+            if (!hasAccess) {
               ws.close(4003, 'VIP Chat access revoked');
             }
           }
@@ -259,7 +265,8 @@ export function attachVipChatWebSocketServer(httpServer: HttpServer) {
         );
         if (ws.userId) {
           const snapshot = await getUserFeatureAccessSnapshot(db, ws.userId);
-          if (!snapshot.ibVerified || !snapshot.gates.vip_chat.allowed) {
+          const hasAccess = (snapshot.ibVerified || (!ws.isDevPreview && snapshot.isVipSuperAdmin)) && snapshot.gates.vip_chat.allowed;
+          if (!hasAccess) {
             ws.close(4003, 'Access denied');
           }
         }

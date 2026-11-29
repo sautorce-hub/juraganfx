@@ -11,6 +11,7 @@ import { AuthenticatedRequest, requireUserAuth } from '../middleware/auth.ts';
 import { ensureWalletTx } from '../services/ledger.ts';
 import { upsertTelegramUser, verifyTelegramInitData } from '../services/telegram.ts';
 import { hashToken, signSessionToken } from '../utils/crypto.ts';
+import { isUserVipSuperAdmin } from '../utils/superAdmin.ts';
 
 export const authRouter = Router();
 
@@ -62,6 +63,8 @@ authRouter.post('/telegram', async (req, res) => {
       expiresAt: new Date(Date.now() + 7 * 86400 * 1000),
     });
 
+    const isVipSuperAdmin = await isUserVipSuperAdmin(db, user, { isDevPreview: false });
+
     res.json({
       token,
       isNew,
@@ -78,6 +81,7 @@ authRouter.post('/telegram', async (req, res) => {
         referralCode: user.referralCode,
         ibStatus: user.ibStatus,
         membershipId: user.membershipId,
+        isVipSuperAdmin,
       },
     });
   } catch (err) {
@@ -177,6 +181,9 @@ authRouter.get('/me', requireUserAuth, async (req: AuthenticatedRequest, res, ne
       .select()
       .from(userPreferences)
       .where(eq(userPreferences.userId, u.id));
+    const isVipSuperAdmin = await isUserVipSuperAdmin(db, u, {
+      isDevPreview: Boolean(req.isDevPreview),
+    });
     res.json({
       isDevPreview: Boolean(req.isDevPreview),
       user: {
@@ -193,6 +200,7 @@ authRouter.get('/me', requireUserAuth, async (req: AuthenticatedRequest, res, ne
         ibStatus: u.ibStatus,
         ibStatusReason: u.ibStatusReason,
         kycStatus: u.kycStatus,
+        isVipSuperAdmin,
         createdAt: u.createdAt,
       },
       preferences: prefs || null,

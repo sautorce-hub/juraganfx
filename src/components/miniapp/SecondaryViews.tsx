@@ -1071,13 +1071,15 @@ export function ProfileTab({
                     : 'AI Studio Preview'}
                 </span>
                 <span>·</span>
-                {data.user.ibVerified !== false && data.featureAccess?.ibVerified !== false ? (
+                {data.user.isVipSuperAdmin || data.featureAccess?.isVipSuperAdmin || (data.user.ibVerified !== false && data.featureAccess?.ibVerified !== false) ? (
                   <span
                     className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${getVipBadgeStyle(
-                      data.vip?.currentTier?.tier
+                      data.vip?.currentTier?.tier || (data.user.isVipSuperAdmin || data.featureAccess?.isVipSuperAdmin ? 'diamond' : undefined)
                     )}`}
                   >
-                    {data.user.membershipTier} VIP
+                    {data.user.isVipSuperAdmin || data.featureAccess?.isVipSuperAdmin
+                      ? 'Super Admin · Diamond VIP'
+                      : `${data.user.membershipTier} VIP`}
                   </span>
                 ) : (
                   <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold border bg-[#111827] border-[#D4AF37]/25 text-[#CBD5E1]">
@@ -1096,15 +1098,19 @@ export function ProfileTab({
             <button
               onClick={() => {
                 hapticTap();
-                onNavigate(data.user.ibVerified === false || data.featureAccess?.ibVerified === false ? 'onboarding' : 'vip');
+                const hasVip =
+                  Boolean(data.user.isVipSuperAdmin || data.featureAccess?.isVipSuperAdmin) ||
+                  (data.user.ibVerified !== false && data.featureAccess?.ibVerified !== false);
+                onNavigate(hasVip ? 'vip' : 'onboarding');
               }}
               className="px-3 py-1.5 rounded-xl bg-[#080D15]/80 border border-[#D4AF37]/40 text-[11px] font-bold text-[#F3D97E] shrink-0"
             >
-              {data.user.ibVerified === false || data.featureAccess?.ibVerified === false
-                ? lang === 'id'
-                  ? 'Aktivasi'
-                  : 'Activate'
-                : 'VIP Club'}
+              {Boolean(data.user.isVipSuperAdmin || data.featureAccess?.isVipSuperAdmin) ||
+              (data.user.ibVerified !== false && data.featureAccess?.ibVerified !== false)
+                ? 'VIP Club'
+                : lang === 'id'
+                ? 'Aktivasi'
+                : 'Activate'}
             </button>
           )}
         </div>

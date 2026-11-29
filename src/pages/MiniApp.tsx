@@ -155,6 +155,13 @@ export function MiniApp({ onExitToLanding }: { onExitToLanding: () => void }) {
     if (!dash) return { allowed: true };
     const featureAccess = dash.featureAccess;
     const ibVerified = featureAccess ? featureAccess.ibVerified : dash.user.ibVerified !== false;
+    const isVipSuperAdmin = Boolean(featureAccess?.isVipSuperAdmin || dash.user.isVipSuperAdmin);
+    const gateKey = VIEW_GATE_MAP[target];
+    const gate = gateKey ? featureAccess?.gates?.[gateKey] : undefined;
+
+    if (isVipSuperAdmin && gate?.allowed) {
+      return { allowed: true };
+    }
 
     if (!ibVerified) {
       if (target === 'wallet' && featureAccess?.hasEarnedBalance) {
@@ -163,23 +170,18 @@ export function MiniApp({ onExitToLanding }: { onExitToLanding: () => void }) {
       if (UNVERIFIED_ALLOWED_VIEWS.has(target)) {
         return { allowed: true };
       }
-      const gateKey = VIEW_GATE_MAP[target];
       return {
         allowed: false,
-        gate: gateKey ? featureAccess?.gates?.[gateKey] : undefined,
+        gate,
         redirectTo: 'onboarding',
       };
     }
 
-    const gateKey = VIEW_GATE_MAP[target];
-    if (gateKey && featureAccess?.gates?.[gateKey]) {
-      const gate = featureAccess.gates[gateKey];
-      if (!gate.allowed) {
-        if (target === 'wallet' && featureAccess.hasEarnedBalance) {
-          return { allowed: true };
-        }
-        return { allowed: false, gate };
+    if (gate && !gate.allowed) {
+      if (target === 'wallet' && featureAccess?.hasEarnedBalance) {
+        return { allowed: true };
       }
+      return { allowed: false, gate };
     }
     return { allowed: true };
   }, []);
@@ -511,13 +513,15 @@ export function MiniApp({ onExitToLanding }: { onExitToLanding: () => void }) {
 
   const featureAccess = dashboard.featureAccess;
   const ibVerified = featureAccess ? featureAccess.ibVerified : dashboard.user.ibVerified !== false;
+  const isVipSuperAdmin = Boolean(featureAccess?.isVipSuperAdmin || dashboard.user.isVipSuperAdmin);
+  const hasVipAccess = ibVerified || isVipSuperAdmin;
   const isSecondary = !PRIMARY_TABS.includes(view);
-  const claimableCount = ibVerified ? dashboard.rewardPoints?.claimableCount || 0 : 0;
+  const claimableCount = hasVipAccess ? dashboard.rewardPoints?.claimableCount || 0 : 0;
 
   const navItems: Array<{ id: MiniAppView; label: string; icon: React.ReactNode; badge?: number; locked?: boolean }> = [
     { id: 'home', label: t.navHome, icon: <Home className="w-5 h-5" /> },
     { id: 'brokers', label: t.navBrokers, icon: <Briefcase className="w-5 h-5" /> },
-    { id: 'rewards', label: t.navRewards, icon: <Gift className="w-5 h-5" />, badge: claimableCount, locked: !ibVerified },
+    { id: 'rewards', label: t.navRewards, icon: <Gift className="w-5 h-5" />, badge: claimableCount, locked: !hasVipAccess },
     {
       id: 'wallet',
       label: t.navWallet,
@@ -574,7 +578,9 @@ export function MiniApp({ onExitToLanding }: { onExitToLanding: () => void }) {
     return children;
   };
 
-  const headerStatusLabel = ibVerified
+  const headerStatusLabel = isVipSuperAdmin
+    ? 'Diamond VIP'
+    : ibVerified
     ? dashboard.user.membershipTier
     : getIbStatusBadge(dashboard.user.ibStatus || 'unverified', lang).label;
 
@@ -607,14 +613,14 @@ export function MiniApp({ onExitToLanding }: { onExitToLanding: () => void }) {
 
           <div className="flex items-center gap-1.5 sm:gap-2 text-xs shrink-0">
             <button
-              onClick={() => navigateToView(ibVerified ? 'vip' : 'onboarding')}
+              onClick={() => navigateToView(hasVipAccess ? 'vip' : 'onboarding')}
               className={`px-2.5 py-1 rounded-lg border font-semibold inline-flex items-center gap-1 whitespace-nowrap shrink-0 ${
-                ibVerified
+                hasVipAccess
                   ? 'bg-[#D4AF37]/15 border-[#D4AF37]/40 text-[#F3D97E]'
                   : 'bg-[#111827]/90 border-[#D4AF37]/25 text-[#CBD5E1]'
               }`}
             >
-              {ibVerified ? (
+              {hasVipAccess ? (
                 <Crown className="w-3 h-3 text-[#D4AF37]" />
               ) : (
                 <Lock className="w-3 h-3 text-[#B89B5E]" />

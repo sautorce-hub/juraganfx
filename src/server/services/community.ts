@@ -6,6 +6,7 @@ import {
   telegramCommunities,
   users,
 } from '../../db/schema.ts';
+import { isSuperAdminTelegramId, isUserVipSuperAdmin } from '../utils/superAdmin.ts';
 import { getTierRank, getUserEffectiveTier } from './gamification.ts';
 import { getUserFeatureAccessSnapshot } from './ibVerification.ts';
 import { dispatchTelegramNotification, getTelegramBot } from './telegram.ts';
@@ -29,7 +30,8 @@ export async function getCommunitiesForUser(userId: number) {
   const snapshot = await getUserFeatureAccessSnapshot(db, userId);
   const eff = await getUserEffectiveTier(db, userId);
   const userRank = eff.rank;
-  const gateAllowed = snapshot.ibVerified && snapshot.gates.vip_community.allowed;
+  const gateAllowed =
+    (snapshot.ibVerified || snapshot.isVipSuperAdmin) && snapshot.gates.vip_community.allowed;
 
   const list = await db
     .select()
@@ -82,7 +84,7 @@ export async function createExpiringCommunityInvite(userId: number, communityId:
   }
 
   const snapshot = await getUserFeatureAccessSnapshot(db, userId);
-  if (!snapshot.ibVerified) {
+  if (!snapshot.ibVerified && !snapshot.isVipSuperAdmin) {
     throw Object.assign(
       new Error('Verifikasi akun trading IB Juragan FX diperlukan untuk mengakses komunitas VIP.'),
       { statusCode: 403 }
@@ -187,18 +189,24 @@ export async function handleTelegramChatJoinRequest(telegramUserId: string, chat
   const bot = getTelegramBot();
   if (!bot) return { handled: false, reason: 'bot_unconfigured' };
 
-  if (!user || user.isBanned) {
+  const isSuperAdminByTgId = await isSuperAdminTelegramId(telegramUserId);
+  if ((!user && !isSuperAdminByTgId) || user?.isBanned) {
     await bot.api.declineChatJoinRequest(chatId, Number(telegramUserId)).catch(() => undefined);
     return { handled: true, approved: false, reason: 'unregistered_or_banned' };
   }
 
-  const eff = await getUserEffectiveTier(db, user.id);
+  if (isSuperAdminByTgId) {
+    await bot.api.approveChatJoinRequest(chatId, Number(telegramUserId));
+    return { handled: true, approved: true };
+  }
+
+  const eff = await getUserEffectiveTier(db, user!.id);
   const eligible = eff.rank >= getTierRank(community.minMembershipTier);
 
   if (!eligible) {
     await bot.api.declineChatJoinRequest(chatId, Number(telegramUserId)).catch(() => undefined);
     await dispatchTelegramNotification({
-      userId: user.id,
+      userId: user!.id,
       category: 'announcement',
       title: `Akses ${community.name}`,
       body: `Grup ini khusus member ${community.minMembershipTier.toUpperCase()} ke atas. Tier Anda saat ini: ${eff.membership?.name || eff.tier}.`,
@@ -239,6 +247,10 @@ export async function handleTelegramChatJoinRequest(telegramUserId: string, chat
 }
 
 export async function revokeUserCommunityAccess(userId: number, reason: string) {
+  const [targetUser] = await db.select().from(users).where(eq(users.id, userId));
+  if (await isUserVipSuperAdmin(db, targetUser)) {
+    return { revoked: 0 };
+  }
   const eff = await getUserEffectiveTier(db, userId);
   const userRank = eff.rank;
 
@@ -251,7 +263,7 @@ export async function revokeUserCommunityAccess(userId: number, reason: string) 
 
   const allCommunities = await db.select().from(telegramCommunities);
   const communityMap = new Map(allCommunities.map((c) => [c.id, c]));
-  const [user] = await db.select().from(users).where(eq(users.id, userId));
+  const user = targetUser;
   const bot = getTelegramBot();
 
   let revoked = 0;

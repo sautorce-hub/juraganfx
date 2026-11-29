@@ -107,9 +107,22 @@ function fmtStatusLabel(status: string): { label: string; cls: string } {
       return { label: 'UNCERTAIN', cls: 'text-amber-400' };
     case 'pending_entry':
       return { label: 'PENDING', cls: 'text-[#F3D97E]' };
+    case 'active':
+      return { label: 'RUNNING', cls: 'text-[#D4AF37]' };
     default:
-      return { label: 'ACTIVE', cls: 'text-[#D4AF37]' };
+      return { label: status.toUpperCase(), cls: 'text-[#D4AF37]' };
   }
+}
+
+function fmtSignedPips(val?: number | null): string {
+  if (val === null || val === undefined || !Number.isFinite(val)) return '—';
+  return `${val >= 0 ? '+' : ''}${val.toFixed(1)} pips`;
+}
+
+function fmtSignedUsd(val?: number | null): string {
+  if (val === null || val === undefined || !Number.isFinite(val)) return '—';
+  const abs = Math.abs(val).toFixed(2);
+  return `${val >= 0 ? '+' : '-'}$${abs}`;
 }
 
 export function SignalsIntelligenceView({
@@ -153,14 +166,17 @@ export function SignalsIntelligenceView({
       if (statusFilter !== 'all') params.set('status', statusFilter);
       if (feedBucket !== 'all' && statusFilter === 'all') params.set('bucket', feedBucket);
 
-      const res = await apiRequest<{
-        signals: TradingSignalItem[];
-        waitSetups?: WaitSetupItem[];
-        marketHealth?: MarketFeedHealth;
-        availableInstruments?: string[];
-        vipSignalAccess: boolean;
-        effectiveTier?: string;
-      }>(`/api/signals?${params.toString()}`);
+      const [res, perfRes] = await Promise.all([
+        apiRequest<{
+          signals: TradingSignalItem[];
+          waitSetups?: WaitSetupItem[];
+          marketHealth?: MarketFeedHealth;
+          availableInstruments?: string[];
+          vipSignalAccess: boolean;
+          effectiveTier?: string;
+        }>(`/api/signals?${params.toString()}`),
+        apiRequest<PerformanceStatsPayload>(`/api/signals/performance?${params.toString()}`).catch(() => null),
+      ]);
 
       setSignals(res.signals || []);
       setWaitSetups(res.waitSetups || []);
@@ -168,6 +184,7 @@ export function SignalsIntelligenceView({
       if (res.availableInstruments?.length) setAvailableInstruments(res.availableInstruments);
       setVipSignalAccess(Boolean(res.vipSignalAccess));
       setEffectiveTier(res.effectiveTier || 'bronze');
+      if (perfRes) setPerf(perfRes);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Signals locked');
     } finally {
@@ -187,6 +204,14 @@ export function SignalsIntelligenceView({
   useEffect(() => {
     loadSignals();
   }, [instrumentFilter, timeframeFilter, statusFilter, feedBucket]);
+
+  useEffect(() => {
+    if (subTab !== 'feed') return;
+    const timer = setInterval(() => {
+      loadSignals();
+    }, 15_000);
+    return () => clearInterval(timer);
+  }, [subTab, instrumentFilter, timeframeFilter, statusFilter, feedBucket]);
 
   useEffect(() => {
     if (subTab === 'performance') {
@@ -454,7 +479,7 @@ export function SignalsIntelligenceView({
               aria-label="Filter by outcome status"
             >
               <option value="all">{lang === 'id' ? 'Semua Status' : 'All Statuses'}</option>
-              <option value="active">ACTIVE</option>
+              <option value="active">RUNNING</option>
               <option value="tp1_reached">TP1 HIT</option>
               <option value="tp2_reached">TP2 HIT</option>
               <option value="tp3_reached">TP3 HIT</option>
@@ -463,6 +488,40 @@ export function SignalsIntelligenceView({
               <option value="closed">CLOSED</option>
             </select>
           </div>
+
+          {perf && (
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs font-mono-num tabular-nums">
+              <div className="rounded-xl bg-[#0B111C] border border-slate-800 px-3 py-2">
+                <div className="text-[10px] text-[#64748B] font-sans">Win Rate (Settled)</div>
+                <div className="text-sm font-extrabold text-[#10B981]">
+                  {perf.summary.winRatePct.toFixed(1)}%
+                </div>
+              </div>
+              <div className="rounded-xl bg-[#0B111C] border border-slate-800 px-3 py-2">
+                <div className="text-[10px] text-[#64748B] font-sans">Menang / Kalah</div>
+                <div className="text-sm font-extrabold text-[#F8FAFC]">
+                  {perf.summary.wins}W / {perf.summary.losses}L
+                </div>
+              </div>
+              <div className="rounded-xl bg-[#0B111C] border border-slate-800 px-3 py-2">
+                <div className="text-[10px] text-[#64748B] font-sans">Sinyal Running</div>
+                <div className="text-sm font-extrabold text-[#D4AF37]">
+                  {perf.summary.activeCount} Aktif
+                </div>
+              </div>
+              <div className="rounded-xl bg-[#0B111C] border border-slate-800 px-3 py-2">
+                <div className="text-[10px] text-[#64748B] font-sans">Net Realized R</div>
+                <div
+                  className={`text-sm font-extrabold ${
+                    (perf.summary.netHypotheticalR ?? 0) >= 0 ? 'text-[#10B981]' : 'text-[#EF4444]'
+                  }`}
+                >
+                  {(perf.summary.netHypotheticalR ?? 0) >= 0 ? '+' : ''}
+                  {(perf.summary.netHypotheticalR ?? 0).toFixed(2)}R
+                </div>
+              </div>
+            </div>
+          )}
 
           {signals.length === 0 ? (
             <div className="rounded-2xl bg-[#0B111C] border border-slate-800 p-8 text-center space-y-2 text-xs text-[#94A3B8]">
@@ -560,6 +619,75 @@ export function SignalsIntelligenceView({
                       </div>
                     ) : (
                       <>
+                        {/* Live Market Price & Running / Realized P/L Telemetry Strip */}
+                        <div className="rounded-xl bg-[#080D15] border border-slate-800/90 p-3 grid grid-cols-2 sm:grid-cols-4 gap-2.5 font-mono-num tabular-nums">
+                          <div>
+                            <span className="text-[#64748B] block text-[10px] font-sans">
+                              {lang === 'id' ? 'Harga Entry' : 'Entry Price'}
+                            </span>
+                            <span className="text-[#F8FAFC] font-bold">
+                              {s.entryRange}
+                            </span>
+                          </div>
+                          <div>
+                            <span className="text-[#64748B] block text-[10px] font-sans">
+                              {lang === 'id' ? 'Harga Sekarang (Market)' : 'Current Market Price'}
+                            </span>
+                            {s.currentPrice ? (
+                              <div>
+                                <span className="text-sky-300 font-bold">{s.currentPrice}</span>
+                                {s.currentPriceSource && (
+                                  <span className="block text-[9px] text-[#64748B] font-sans truncate">
+                                    {s.currentPriceSource}
+                                  </span>
+                                )}
+                              </div>
+                            ) : (
+                              <span className="text-[#94A3B8] text-[11px] font-sans">
+                                {lang === 'id' ? 'Feed belum tersedia' : 'Unavailable'}
+                              </span>
+                            )}
+                          </div>
+                          <div>
+                            <span className="text-[#64748B] block text-[10px] font-sans">
+                              {lang === 'id' ? `P/L Berjalan (${s.lotBasis || '1.00 lot'})` : `Running P/L (${s.lotBasis || '1.00 lot'})`}
+                            </span>
+                            {s.runningPips !== null && s.runningPips !== undefined ? (
+                              <div className={s.runningPips >= 0 ? 'text-[#10B981] font-bold' : 'text-[#EF4444] font-bold'}>
+                                <span>{fmtSignedPips(s.runningPips)}</span>
+                                <span className="block text-[11px]">{fmtSignedUsd(s.runningUsd)}</span>
+                              </div>
+                            ) : (
+                              <span className="text-[#64748B] text-[11px] font-sans">
+                                {['active', 'tp1_reached', 'tp2_reached'].includes(s.status) && !s.closedAt
+                                  ? lang === 'id'
+                                    ? 'Menunggu quote live'
+                                    : 'Awaiting quote'
+                                  : '—'}
+                              </span>
+                            )}
+                          </div>
+                          <div>
+                            <span className="text-[#64748B] block text-[10px] font-sans">
+                              {s.realizedTargetLabel
+                                ? `Pips Didapat (${s.realizedTargetLabel})`
+                                : lang === 'id'
+                                ? 'Hasil Terealisasi'
+                                : 'Realized Outcome'}
+                            </span>
+                            {s.realizedPips !== null && s.realizedPips !== undefined ? (
+                              <div className={s.realizedPips >= 0 ? 'text-[#10B981] font-bold' : 'text-[#EF4444] font-bold'}>
+                                <span>{fmtSignedPips(s.realizedPips)}</span>
+                                <span className="block text-[11px]">{fmtSignedUsd(s.realizedUsd)}</span>
+                              </div>
+                            ) : (
+                              <span className="text-[#CBD5E1] text-[11px] font-sans">
+                                {lang === 'id' ? 'Berjalan' : 'In Progress'}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+
                         {/* Entry / SL / TP1 / TP2 / TP3 / R:R separated cells */}
                         <div className="grid grid-cols-2 sm:grid-cols-6 gap-2.5 pt-1 font-mono-num tabular-nums">
                           <div>
@@ -977,8 +1105,13 @@ export function SignalsIntelligenceView({
                     <div className="text-right font-mono-num tabular-nums">
                       <div className={`font-bold ${stMeta.cls}`}>{stMeta.label}</div>
                       <div className="text-[11px] text-[#94A3B8]">
-                        {s.realizedR ? `R: ${Number(s.realizedR).toFixed(2)}` : 'Open'}{' '}
-                        {s.mfeR ? `· MFE +${Number(s.mfeR).toFixed(2)}R` : ''}
+                        {s.realizedPips !== null && s.realizedPips !== undefined
+                          ? `${fmtSignedPips(s.realizedPips)} (${fmtSignedUsd(s.realizedUsd)})`
+                          : s.runningPips !== null && s.runningPips !== undefined
+                          ? `${fmtSignedPips(s.runningPips)} (${fmtSignedUsd(s.runningUsd)})`
+                          : s.realizedR
+                          ? `R: ${Number(s.realizedR).toFixed(2)}`
+                          : 'Running'}
                       </div>
                     </div>
                   </div>
@@ -1056,6 +1189,38 @@ export function SignalsIntelligenceView({
                   {Number(detailSignal.signal.maeR || 0).toFixed(2)}R · {detailSignal.signal.riskReward}
                 </div>
               </div>
+              {detailSignal.signal.currentPrice && (
+                <div className="p-3 rounded-xl bg-[#080D15] border border-slate-800">
+                  <div className="text-[#64748B] text-[10px]">Harga Sekarang</div>
+                  <div className="text-sky-300 font-bold">{detailSignal.signal.currentPrice}</div>
+                </div>
+              )}
+              {detailSignal.signal.runningPips !== null && detailSignal.signal.runningPips !== undefined && (
+                <div className="p-3 rounded-xl bg-[#080D15] border border-slate-800">
+                  <div className="text-[#64748B] text-[10px]">P/L Berjalan</div>
+                  <div
+                    className={
+                      detailSignal.signal.runningPips >= 0 ? 'text-[#10B981] font-bold' : 'text-[#EF4444] font-bold'
+                    }
+                  >
+                    {fmtSignedPips(detailSignal.signal.runningPips)} ({fmtSignedUsd(detailSignal.signal.runningUsd)})
+                  </div>
+                </div>
+              )}
+              {detailSignal.signal.realizedPips !== null && detailSignal.signal.realizedPips !== undefined && (
+                <div className="p-3 rounded-xl bg-[#080D15] border border-slate-800">
+                  <div className="text-[#64748B] text-[10px]">
+                    Pips Didapat ({detailSignal.signal.realizedTargetLabel || 'HIT'})
+                  </div>
+                  <div
+                    className={
+                      detailSignal.signal.realizedPips >= 0 ? 'text-[#10B981] font-bold' : 'text-[#EF4444] font-bold'
+                    }
+                  >
+                    {fmtSignedPips(detailSignal.signal.realizedPips)} ({fmtSignedUsd(detailSignal.signal.realizedUsd)})
+                  </div>
+                </div>
+              )}
             </div>
 
             {detailSignal.signal.indicatorsJson && (() => {

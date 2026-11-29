@@ -33,7 +33,9 @@ import {
   telegramCommunities,
   tradingAccounts,
   tradingSignals,
+  userSessions,
   users,
+  vipUpgradeOrders,
   wallets,
 } from '../db/schema.ts';
 import { and, eq } from 'drizzle-orm';
@@ -91,8 +93,15 @@ import {
   runAutomatedSignalScan,
   validateSignalCandidate,
 } from '../server/services/signalEngine.ts';
-import { evaluateSignalLifecycleTick, getSignalPerformanceMetrics } from '../server/services/signalMonitor.ts';
+import {
+  computeSignalLiveMetrics,
+  evaluateSignalLifecycleTick,
+  getSignalPerformanceMetrics,
+} from '../server/services/signalMonitor.ts';
 import { enqueueNotification, processNotificationQueue, upsertTelegramUser, verifyTelegramInitData } from '../server/services/telegram.ts';
+import {
+  computeCrc16Ccitt,
+} from '../server/services/vipQris.ts';
 import {
   createJournalEntry,
   getAndEvaluateRiskGuardian,
@@ -114,7 +123,7 @@ import {
 } from '../lib/rebateCatalog.ts';
 import { buildTradingViewCalendarUrl } from '../components/miniapp/EconomicCalendarView.tsx';
 import { getRebateSystemConfig, saveRebateSystemConfig } from '../server/services/rebateConfig.ts';
-import { hashPassword, signSessionToken } from '../server/utils/crypto.ts';
+import { hashPassword, hashToken, signSessionToken } from '../server/utils/crypto.ts';
 import { addDec, cmpDec, pctDec, subDec } from '../server/utils/decimal.ts';
 
 async function verifyUserTradingAccountForTest(
@@ -3564,6 +3573,395 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
       else process.env.OPENAI_API_KEY = prevOpenKey;
     }
   }, 20_000);
+
+  it('syncs Telegram Mini App referral links, validates account linking errors, supports Lot+QRIS VIP upgrades & real-time signal P/L monitoring', async () => {
+    const http = await import('node:http');
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+
+    // Create test admin & test user + HTTP session tokens
+    const [existingAdmin] = await db.select().from(adminUsers).limit(1);
+    const adminRow =
+      existingAdmin ||
+      (
+        await db
+          .insert(adminUsers)
+          .values({
+            email: 'vip-qris-admin@juraganfx.test',
+            name: 'VIP Admin',
+            roleSlug: 'super_admin',
+            passwordHash: hashPassword('TestAdminPass123!'),
+            isActive: true,
+          })
+          .returning()
+      )[0];
+
+    const adminToken = signSessionToken({
+      kind: 'admin',
+      adminId: adminRow.id,
+      role: adminRow.roleSlug,
+    });
+
+    const { user: trader } = await upsertTelegramUser({
+      id: '88112233',
+      first_name: 'UpgradeTester',
+      username: 'upgrade_tester',
+    });
+    await verifyUserTradingAccountForTest(trader.id, 'exness', 'EXN-UPG-881122');
+
+    const userToken = signSessionToken({
+      kind: 'user',
+      userId: trader.id,
+      telegramId: '88112233',
+    });
+    await db.insert(userSessions).values({
+      userId: trader.id,
+      tokenHash: hashToken(userToken),
+      authSource: 'telegram',
+      expiresAt: new Date(Date.now() + 3600_000),
+    });
+
+    const app = createExpressApp();
+    const server = http.createServer(app);
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+    const addr = server.address();
+    const baseUrl = `http://127.0.0.1:${typeof addr === 'object' && addr ? addr.port : 0}`;
+
+    try {
+      // 1. Referral link & QR sync with @juraganfxvip_bot/app
+      const refRes = await fetch(`${baseUrl}/api/referrals`, {
+        headers: { Authorization: `Bearer ${userToken}` },
+      });
+      expect(refRes.status).toBe(200);
+      const refBody = (await refRes.json()) as {
+        referralCode: string;
+        referralUrl: string;
+        qrDataUrl: string;
+      };
+      expect(refBody.referralUrl).toBe(
+        `https://t.me/juraganfxvip_bot/app?startapp=ref_${refBody.referralCode}`
+      );
+      expect(refBody.qrDataUrl).toContain('data:image/');
+
+      const refUiSrc = fs.readFileSync(
+        path.resolve(process.cwd(), 'src/components/miniapp/WalletAndReferral.tsx'),
+        'utf8'
+      );
+      expect(refUiSrc).toContain('https://t.me/juraganfxvip_bot/app?startapp=ref_');
+
+      // 2. Trading account validation returns clean error JSON (modal stays open on failure)
+      const badAccRes = await fetch(`${baseUrl}/api/trading-accounts`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${userToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          brokerId: 1,
+          accountNumber: '12',
+          platform: 'MT5',
+          accountTypeName: 'Standard',
+        }),
+      });
+      expect(badAccRes.status).toBe(400);
+      const badAccJson = (await badAccRes.json()) as { error?: string };
+      expect(badAccJson.error).toBeTruthy();
+
+      const acctUiSrc = fs.readFileSync(
+        path.resolve(process.cwd(), 'src/components/miniapp/BrokersAndAccounts.tsx'),
+        'utf8'
+      );
+      expect(acctUiSrc).toContain('setError(');
+      expect(acctUiSrc).toContain('role="alert"');
+
+      // 3. VIP Upgrade via QRIS (Admin prices + merchant QRIS + secure server verification)
+      const sampleStaticQris =
+        '00020101021126580013ID.CO.BRI.WWW0118936000020000001234021000000123450303UMI5204599953033605802ID5910JURAGAN FX6007JAKARTA6304ABCD';
+      const cfgSaveRes = await fetch(`${baseUrl}/api/admin/vip/qris-config`, {
+        method: 'PUT',
+        headers: {
+          Authorization: `Bearer ${adminToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          merchantName: 'Juragan FX VIP Desk',
+          qrisStaticString: sampleStaticQris,
+          durationDays: 30,
+        }),
+      });
+      expect(cfgSaveRes.status).toBe(200);
+
+      const [goldTier] = await db.select().from(memberships).where(eq(memberships.tier, 'gold'));
+      const [silverTier] = await db.select().from(memberships).where(eq(memberships.tier, 'silver'));
+      expect(goldTier).toBeTruthy();
+
+      // Enabling QRIS without price must fail 400
+      const invalidEnableRes = await fetch(`${baseUrl}/api/admin/memberships/${goldTier.id}`, {
+        method: 'PATCH',
+        headers: {
+          Authorization: `Bearer ${adminToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ qrisEnabled: true, qrisPriceIdr: null }),
+      });
+      expect(invalidEnableRes.status).toBe(400);
+
+      // Admin sets dynamic price for Gold tier
+      const enableGoldRes = await fetch(`${baseUrl}/api/admin/memberships/${goldTier.id}`, {
+        method: 'PATCH',
+        headers: {
+          Authorization: `Bearer ${adminToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ qrisEnabled: true, qrisPriceIdr: 250000 }),
+      });
+      expect(enableGoldRes.status).toBe(200);
+
+      // User creates QRIS order even if attempting to inject client amountIdr/status (ignored by backend)
+      const createOrdRes = await fetch(`${baseUrl}/api/vip/qris-orders`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${userToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          targetTier: 'gold',
+          amountIdr: 1,
+          status: 'paid_verified',
+        }),
+      });
+      expect(createOrdRes.status).toBe(201);
+      const createOrdBody = (await createOrdRes.json()) as {
+        order: typeof vipUpgradeOrders.$inferSelect & { qrDataUrl: string | null };
+      };
+      expect(createOrdBody.order.amountIdr).toBe(250000);
+      expect(createOrdBody.order.status).toBe('pending_payment');
+      expect(createOrdBody.order.qrisPayload).toContain('5406250000');
+      const payloadStr = createOrdBody.order.qrisPayload || '';
+      expect(payloadStr.slice(-4)).toBe(computeCrc16Ccitt(payloadStr.slice(0, -4)));
+      expect(createOrdBody.order.qrDataUrl).toContain('data:image/');
+
+      // User confirms payment -> moves ONLY to awaiting_verification, VIP remains Bronze
+      const confirmRes = await fetch(`${baseUrl}/api/vip/qris-orders/${createOrdBody.order.id}/confirm`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${userToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          payerName: 'Budi Trader',
+          paymentReference: 'QRIS-REF-99100',
+        }),
+      });
+      expect(confirmRes.status).toBe(200);
+      const [userBeforeApprove] = await db.select().from(users).where(eq(users.id, trader.id));
+      expect(userBeforeApprove.membershipId).not.toBe(goldTier.id);
+
+      // Admin mismatched verifiedAmountIdr rejected 400
+      const badVerifyRes = await fetch(
+        `${baseUrl}/api/admin/vip/qris-orders/${createOrdBody.order.id}/verify`,
+        {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${adminToken}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ action: 'approve', verifiedAmountIdr: 10000 }),
+        }
+      );
+      expect(badVerifyRes.status).toBe(400);
+
+      // Admin approves with exact amount -> activates Gold VIP atomically
+      const okVerifyRes = await fetch(
+        `${baseUrl}/api/admin/vip/qris-orders/${createOrdBody.order.id}/verify`,
+        {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${adminToken}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ action: 'approve', verifiedAmountIdr: 250000 }),
+        }
+      );
+      expect(okVerifyRes.status).toBe(200);
+
+      // Double-approve rejected 409
+      const dupVerifyRes = await fetch(
+        `${baseUrl}/api/admin/vip/qris-orders/${createOrdBody.order.id}/verify`,
+        {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${adminToken}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ action: 'approve', verifiedAmountIdr: 250000 }),
+        }
+      );
+      expect(dupVerifyRes.status).toBe(409);
+
+      const [userAfterApprove] = await db.select().from(users).where(eq(users.id, trader.id));
+      expect(userAfterApprove.membershipId).toBe(goldTier.id);
+
+      // Higher verified trading lot volume promotes automatically past QRIS/manual lower tier
+      const [acctRow] = await db
+        .select()
+        .from(tradingAccounts)
+        .where(eq(tradingAccounts.userId, trader.id));
+      const [exnessBroker] = await db.select().from(brokers).where(eq(brokers.code, 'exness'));
+      const [commPlat] = await db
+        .insert(brokerCommissions)
+        .values({
+          brokerId: exnessBroker.id,
+          tradingAccountId: acctRow.id,
+          accountNumber: acctRow.accountNumber,
+          externalTxId: `TEST-LOT-PROMO-${Date.now()}`,
+          symbol: 'XAU/USD',
+          volumeLots: '220.000000',
+          commissionUsd: '880.000000',
+          status: 'confirmed',
+          periodDate: '2026-11-29',
+          sourceType: 'api',
+        })
+        .returning();
+      await processVerifiedBrokerCommission(commPlat.id);
+      const vipAfterLots = await getUserVipSummary(db, trader.id);
+      expect(vipAfterLots.effectiveTier?.tier).toBe('platinum');
+
+      // Signed QRIS webhook verification
+      const prevWebhookSecret = process.env.QRIS_WEBHOOK_SECRET;
+      process.env.QRIS_WEBHOOK_SECRET = 'test_qris_hmac_secret_32_chars_min';
+      try {
+        await db
+          .update(memberships)
+          .set({ qrisEnabled: true, qrisPriceIdr: 500000 })
+          .where(eq(memberships.tier, 'diamond'));
+
+        const dOrderRes = await fetch(`${baseUrl}/api/vip/qris-orders`, {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${userToken}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ targetTier: 'diamond' }),
+        });
+        expect(dOrderRes.status).toBe(201);
+        const dOrder = ((await dOrderRes.json()) as { order: typeof vipUpgradeOrders.$inferSelect }).order;
+
+        const webhookPayload = JSON.stringify({
+          orderCode: dOrder.orderCode,
+          amountIdr: dOrder.amountIdr,
+          status: 'PAID',
+          paymentReference: 'MIDTRANS-QRIS-777',
+        });
+        const sig = crypto
+          .createHmac('sha256', process.env.QRIS_WEBHOOK_SECRET)
+          .update(webhookPayload)
+          .digest('hex');
+
+        const whRes = await fetch(`${baseUrl}/api/vip/qris-webhook`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-qris-signature': sig,
+          },
+          body: webhookPayload,
+        });
+        expect(whRes.status).toBe(200);
+        const vipAfterDiamond = await getUserVipSummary(db, trader.id);
+        expect(vipAfterDiamond.effectiveTier?.tier).toBe('diamond');
+      } finally {
+        if (prevWebhookSecret === undefined) delete process.env.QRIS_WEBHOOK_SECRET;
+        else process.env.QRIS_WEBHOOK_SECRET = prevWebhookSecret;
+      }
+
+      // Check chatbot is embedded inside MiniApp
+      const miniAppSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/pages/MiniApp.tsx'), 'utf8');
+      expect(miniAppSrc).toContain('<PublicAiChatbot');
+      const sigUiSrc = fs.readFileSync(
+        path.resolve(process.cwd(), 'src/components/miniapp/SignalsIntelligenceView.tsx'),
+        'utf8'
+      );
+      expect(sigUiSrc).toContain('RUNNING');
+      expect(sigUiSrc).toContain('P/L Berjalan');
+
+      // 4. Real-Time Signal Monitoring & Pip/USD Calculation
+      const now = new Date();
+      const [liveXauSig] = await db
+        .insert(tradingSignals)
+        .values({
+          instrument: 'XAU/USD',
+          direction: 'BUY',
+          entryRange: '2650.00 - 2650.00',
+          entryMin: '2650.00',
+          entryMax: '2650.00',
+          stopLoss: '2640.00',
+          stopLossNum: '2640.00',
+          tp1: '2660.00',
+          tp1Num: '2660.00',
+          tp2: '2675.00',
+          tp2Num: '2675.00',
+          riskReward: '1:2.5',
+          timeframe: 'H1',
+          strategyCode: 'trend_pullback',
+          confluenceScore: 84,
+          approvalStatus: 'approved',
+          status: 'active',
+          minMembershipTier: 'bronze',
+          analysis: 'Live spot signal monitor check',
+          publishedAt: now,
+        })
+        .returning();
+
+      const calcCheck = computeSignalLiveMetrics(
+        liveXauSig,
+        {
+          symbol: 'XAU/USD',
+          price: 2655.0,
+          source: 'Gold-API Spot Live',
+          fetchedAt: now.toISOString(),
+          status: 'live',
+        },
+        { decimals: 2, pipSize: '0.01', contractSize: '100' }
+      );
+      expect(calcCheck.runningPips).toBe(500);
+      expect(calcCheck.runningUsd).toBe(500);
+
+      // Fresh spot quote triggers TP1 HIT transition automatically
+      await db
+        .update(marketInstruments)
+        .set({
+          lastPrice: '2662.000000',
+          lastFetchedAt: new Date(),
+          source: 'Gold-API Spot Live',
+        })
+        .where(eq(marketInstruments.symbol, 'XAU/USD'));
+
+      const sigFeedRes = await fetch(`${baseUrl}/api/signals`, {
+        headers: { Authorization: `Bearer ${userToken}` },
+      });
+      expect(sigFeedRes.status).toBe(200);
+      const sigFeedJson = (await sigFeedRes.json()) as {
+        signals: Array<{
+          id: number;
+          status: string;
+          currentPrice: string | null;
+          runningPips: number | null;
+          realizedPips: number | null;
+          realizedTargetLabel: string | null;
+        }>;
+      };
+      const tracked = sigFeedJson.signals.find((s) => s.id === liveXauSig.id);
+      expect(tracked).toBeTruthy();
+      expect(tracked?.status).toBe('tp1_reached');
+      expect(tracked?.currentPrice).toBe('2662.00');
+      expect(tracked?.runningPips).toBe(1200);
+      expect(tracked?.realizedTargetLabel).toBe('TP1');
+      expect(tracked?.realizedPips).toBe(1000);
+      expect(silverTier?.id).toBeGreaterThan(0);
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  }, 25_000);
 
   afterAll(async () => {
     await closeDatabase();

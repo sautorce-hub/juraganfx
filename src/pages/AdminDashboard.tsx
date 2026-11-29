@@ -142,6 +142,8 @@ export function AdminDashboard({ onExitToLanding }: { onExitToLanding: () => voi
       aiDailyQuota?: number;
       birthdayBonusPoints: number;
       monthlyBonusPoints: number;
+      qrisPriceIdr?: number | null;
+      qrisEnabled?: boolean;
       benefitsJson?: string[];
       featuresJson?: Record<string, unknown>;
     }>;
@@ -192,6 +194,39 @@ export function AdminDashboard({ onExitToLanding }: { onExitToLanding: () => voi
   const [featureGatesDraft, setFeatureGatesDraft] = useState<FeatureGatesConfig | null>(null);
   const [savingFeatureGates, setSavingFeatureGates] = useState(false);
   const [cashConversionEnabled, setCashConversionEnabled] = useState(false);
+  const [qrisConfigDraft, setQrisConfigDraft] = useState<{
+    merchantName: string;
+    qrisStaticString: string;
+    qrisImageUrl: string;
+    durationDays: number;
+    instructionsId: string;
+    instructionsEn: string;
+  } | null>(null);
+  const [savingQrisConfig, setSavingQrisConfig] = useState(false);
+  const [qrisOrders, setQrisOrders] = useState<
+    Array<{
+      id: number;
+      orderCode: string;
+      userId: number;
+      userFirstName?: string;
+      userUsername?: string | null;
+      targetTier: string;
+      targetTierName: string;
+      amountIdr: number;
+      status: string;
+      payerName: string | null;
+      paymentReference: string | null;
+      proofNote: string | null;
+      verificationNote: string | null;
+      createdAt: string;
+      submittedAt: string | null;
+    }>
+  >([]);
+  const [qrisOrderFilter, setQrisOrderFilter] = useState<
+    'all' | 'awaiting_verification' | 'pending_payment' | 'paid_verified' | 'rejected'
+  >('all');
+  const [qrisReviewNoteMap, setQrisReviewNoteMap] = useState<Record<number, string>>({});
+  const [qrisVerifiedAmtMap, setQrisVerifiedAmtMap] = useState<Record<number, string>>({});
   const [brokersData, setBrokersData] = useState<{
     brokers: Array<{ id: number; code: string; name: string; ibLink: string; officialUrl: string; isActive: boolean }>;
     cashbackRules: Array<{ id: number; brokerId: number; model: string; rateValue: string; version: number; isActive: boolean }>;
@@ -354,13 +389,17 @@ export function AdminDashboard({ onExitToLanding }: { onExitToLanding: () => voi
       setUsersList(r.users);
       setAdminMemberships(r.memberships || []);
     } else if (sec === 'gamification') {
-      const [gData, sData, fgData] = await Promise.all([
+      const [gData, sData, fgData, qCfg, qOrd] = await Promise.all([
         apiRequest<NonNullable<typeof gamificationData>>('/api/admin/gamification', { authMode: 'admin' }),
         apiRequest<{ settings: Array<{ key: string; value: string }> }>('/api/admin/settings', { authMode: 'admin' }),
         apiRequest<{ config: FeatureGatesConfig }>('/api/admin/feature-gates', { authMode: 'admin' }).catch(() => null),
+        apiRequest<{ config: NonNullable<typeof qrisConfigDraft> }>('/api/admin/vip/qris-config', { authMode: 'admin' }).catch(() => null),
+        apiRequest<{ orders: typeof qrisOrders }>('/api/admin/vip/qris-orders', { authMode: 'admin' }).catch(() => null),
       ]);
       setGamificationData(gData);
       if (fgData?.config) setFeatureGatesDraft(fgData.config);
+      if (qCfg?.config) setQrisConfigDraft(qCfg.config);
+      if (qOrd?.orders) setQrisOrders(qOrd.orders);
       const conv = sData.settings.find((s) => s.key === 'enable_points_cash_conversion')?.value === 'true';
       setCashConversionEnabled(conv);
     } else if (sec === 'brokers') {
@@ -1319,6 +1358,19 @@ export function AdminDashboard({ onExitToLanding }: { onExitToLanding: () => voi
                               className="w-full mt-0.5 rounded-lg bg-[#111827] border border-slate-700 px-2 py-1.5 font-mono-num"
                             />
                           </div>
+                          <div>
+                            <label className="text-[10px] text-[#D4AF37]">Harga QRIS (IDR)</label>
+                            <input
+                              id={`tier-qris-price-${tier.id}`}
+                              type="number"
+                              min={0}
+                              step={1000}
+                              placeholder="Kosong / Rp"
+                              defaultValue={tier.qrisPriceIdr ?? ''}
+                              disabled={tier.tier === 'bronze'}
+                              className="w-full mt-0.5 rounded-lg bg-[#111827] border border-[#D4AF37]/40 px-2 py-1.5 font-mono-num disabled:opacity-50"
+                            />
+                          </div>
                         </div>
 
                         <div>
@@ -1332,6 +1384,16 @@ export function AdminDashboard({ onExitToLanding }: { onExitToLanding: () => voi
                         </div>
 
                         <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5 pt-1 text-[11px] text-[#CBD5E1]">
+                          <label className="inline-flex items-center gap-1.5 cursor-pointer text-[#F3D97E]">
+                            <input
+                              id={`tier-qris-enabled-${tier.id}`}
+                              type="checkbox"
+                              defaultChecked={Boolean(tier.qrisEnabled)}
+                              disabled={tier.tier === 'bronze'}
+                              className="accent-[#D4AF37]"
+                            />
+                            <span>Upgrade QRIS</span>
+                          </label>
                           <label className="inline-flex items-center gap-1.5 cursor-pointer">
                             <input id={`tier-vipsig-${tier.id}`} type="checkbox" defaultChecked={tier.vipSignalsAccess} className="accent-[#D4AF37]" />
                             <span>VIP Signals</span>
@@ -1362,51 +1424,60 @@ export function AdminDashboard({ onExitToLanding }: { onExitToLanding: () => voi
                         <div className="flex justify-end pt-1">
                           <button
                             onClick={async () => {
-                              const name = (document.getElementById(`tier-name-${tier.id}`) as HTMLInputElement).value.trim();
-                              const cashbackBonusPct = (document.getElementById(`tier-bonus-${tier.id}`) as HTMLInputElement).value;
-                              const minVolumeLots = (document.getElementById(`tier-lots-${tier.id}`) as HTMLInputElement).value;
-                              const minLifetimeCashbackUsd = (document.getElementById(`tier-cb-${tier.id}`) as HTMLInputElement).value;
-                              const aiDailyQuota = Math.max(1, Number((document.getElementById(`tier-aiquota-${tier.id}`) as HTMLInputElement).value) || 2);
-                              const durationDaysNum = Number((document.getElementById(`tier-dur-${tier.id}`) as HTMLInputElement).value);
-                              const withdrawalPriority = (document.getElementById(`tier-wd-${tier.id}`) as HTMLSelectElement).value;
-                              const monthlyBonusPoints = Number((document.getElementById(`tier-mpts-${tier.id}`) as HTMLInputElement).value);
-                              const birthdayBonusPoints = Number((document.getElementById(`tier-bpts-${tier.id}`) as HTMLInputElement).value);
-                              const vipSignalsAccess = (document.getElementById(`tier-vipsig-${tier.id}`) as HTMLInputElement).checked;
-                              const benefitsRaw = (document.getElementById(`tier-benefits-${tier.id}`) as HTMLTextAreaElement).value;
-                              const benefitsJson = benefitsRaw
-                                .split('\n')
-                                .map((s) => s.trim())
-                                .filter(Boolean);
-                              const updatedFeatures = {
-                                ...features,
-                                marketScanner: (document.getElementById(`tier-feat-${tier.id}-marketScanner`) as HTMLInputElement).checked,
-                                aiAnalysis: (document.getElementById(`tier-feat-${tier.id}-aiAnalysis`) as HTMLInputElement).checked,
-                                smartJournal: (document.getElementById(`tier-feat-${tier.id}-smartJournal`) as HTMLInputElement).checked,
-                                riskGuardian: (document.getElementById(`tier-feat-${tier.id}-riskGuardian`) as HTMLInputElement).checked,
-                                vipCommunity: (document.getElementById(`tier-feat-${tier.id}-vipCommunity`) as HTMLInputElement).checked,
-                                exclusiveIndicators: (document.getElementById(`tier-feat-${tier.id}-exclusiveIndicators`) as HTMLInputElement).checked,
-                                prioritySupport: (document.getElementById(`tier-feat-${tier.id}-prioritySupport`) as HTMLInputElement).checked,
-                              };
-                              await apiRequest(`/api/admin/memberships/${tier.id}`, {
-                                method: 'PATCH',
-                                authMode: 'admin',
-                                body: JSON.stringify({
-                                  name,
-                                  cashbackBonusPct,
-                                  minVolumeLots,
-                                  minLifetimeCashbackUsd,
-                                  aiDailyQuota,
-                                  durationDays: durationDaysNum > 0 ? durationDaysNum : 0,
-                                  withdrawalPriority,
-                                  monthlyBonusPoints,
-                                  birthdayBonusPoints,
-                                  vipSignalsAccess,
-                                  benefitsJson,
-                                  featuresJson: updatedFeatures,
-                                }),
-                              });
-                              setActionMsg(`Updated VIP tier ${name}`);
-                              loadSectionData('gamification');
+                              try {
+                                const name = (document.getElementById(`tier-name-${tier.id}`) as HTMLInputElement).value.trim();
+                                const cashbackBonusPct = (document.getElementById(`tier-bonus-${tier.id}`) as HTMLInputElement).value;
+                                const minVolumeLots = (document.getElementById(`tier-lots-${tier.id}`) as HTMLInputElement).value;
+                                const minLifetimeCashbackUsd = (document.getElementById(`tier-cb-${tier.id}`) as HTMLInputElement).value;
+                                const aiDailyQuota = Math.max(1, Number((document.getElementById(`tier-aiquota-${tier.id}`) as HTMLInputElement).value) || 2);
+                                const durationDaysNum = Number((document.getElementById(`tier-dur-${tier.id}`) as HTMLInputElement).value);
+                                const withdrawalPriority = (document.getElementById(`tier-wd-${tier.id}`) as HTMLSelectElement).value;
+                                const monthlyBonusPoints = Number((document.getElementById(`tier-mpts-${tier.id}`) as HTMLInputElement).value);
+                                const birthdayBonusPoints = Number((document.getElementById(`tier-bpts-${tier.id}`) as HTMLInputElement).value);
+                                const qrisPriceRaw = (document.getElementById(`tier-qris-price-${tier.id}`) as HTMLInputElement).value.trim();
+                                const qrisPriceIdr = qrisPriceRaw === '' ? null : Math.max(0, Math.round(Number(qrisPriceRaw) || 0));
+                                const qrisEnabled = (document.getElementById(`tier-qris-enabled-${tier.id}`) as HTMLInputElement).checked;
+                                const vipSignalsAccess = (document.getElementById(`tier-vipsig-${tier.id}`) as HTMLInputElement).checked;
+                                const benefitsRaw = (document.getElementById(`tier-benefits-${tier.id}`) as HTMLTextAreaElement).value;
+                                const benefitsJson = benefitsRaw
+                                  .split('\n')
+                                  .map((s) => s.trim())
+                                  .filter(Boolean);
+                                const updatedFeatures = {
+                                  ...features,
+                                  marketScanner: (document.getElementById(`tier-feat-${tier.id}-marketScanner`) as HTMLInputElement).checked,
+                                  aiAnalysis: (document.getElementById(`tier-feat-${tier.id}-aiAnalysis`) as HTMLInputElement).checked,
+                                  smartJournal: (document.getElementById(`tier-feat-${tier.id}-smartJournal`) as HTMLInputElement).checked,
+                                  riskGuardian: (document.getElementById(`tier-feat-${tier.id}-riskGuardian`) as HTMLInputElement).checked,
+                                  vipCommunity: (document.getElementById(`tier-feat-${tier.id}-vipCommunity`) as HTMLInputElement).checked,
+                                  exclusiveIndicators: (document.getElementById(`tier-feat-${tier.id}-exclusiveIndicators`) as HTMLInputElement).checked,
+                                  prioritySupport: (document.getElementById(`tier-feat-${tier.id}-prioritySupport`) as HTMLInputElement).checked,
+                                };
+                                await apiRequest(`/api/admin/memberships/${tier.id}`, {
+                                  method: 'PATCH',
+                                  authMode: 'admin',
+                                  body: JSON.stringify({
+                                    name,
+                                    cashbackBonusPct,
+                                    minVolumeLots,
+                                    minLifetimeCashbackUsd,
+                                    aiDailyQuota,
+                                    durationDays: durationDaysNum > 0 ? durationDaysNum : 0,
+                                    withdrawalPriority,
+                                    monthlyBonusPoints,
+                                    birthdayBonusPoints,
+                                    qrisPriceIdr,
+                                    qrisEnabled,
+                                    vipSignalsAccess,
+                                    benefitsJson,
+                                    featuresJson: updatedFeatures,
+                                  }),
+                                });
+                                setActionMsg(`Updated VIP tier ${name}`);
+                                loadSectionData('gamification');
+                              } catch (err) {
+                                setActionMsg(err instanceof Error ? err.message : 'Gagal menyimpan tier VIP');
+                              }
                             }}
                             className="px-3 py-1.5 rounded-lg bg-[#D4AF37] text-[#080D15] font-bold"
                           >
@@ -1416,6 +1487,222 @@ export function AdminDashboard({ onExitToLanding }: { onExitToLanding: () => voi
                       </div>
                     );
                   })}
+                </div>
+              </div>
+
+              {/* Admin VIP QRIS Merchant Configuration & Payment Verification Queue */}
+              <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
+                {qrisConfigDraft && (
+                  <div className="rounded-xl bg-[#17212F] border border-[#D4AF37]/35 p-4 space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <div>
+                        <h3 className="text-sm font-bold text-[#F8FAFC]">Konfigurasi QRIS Upgrade VIP</h3>
+                        <p className="text-[11px] text-[#94A3B8]">
+                          Atur merchant QRIS (EMVCo string statis atau gambar QR) & masa aktif default upgrade berbayar.
+                        </p>
+                      </div>
+                      <button
+                        disabled={savingQrisConfig}
+                        onClick={async () => {
+                          setSavingQrisConfig(true);
+                          try {
+                            const res = await apiRequest<{ config: NonNullable<typeof qrisConfigDraft> }>('/api/admin/vip/qris-config', {
+                              method: 'PUT',
+                              authMode: 'admin',
+                              body: JSON.stringify(qrisConfigDraft),
+                            });
+                            setQrisConfigDraft(res.config);
+                            setActionMsg('Konfigurasi Merchant QRIS VIP tersimpan.');
+                          } catch (err) {
+                            setActionMsg(err instanceof Error ? err.message : 'Gagal menyimpan konfigurasi QRIS');
+                          } finally {
+                            setSavingQrisConfig(false);
+                          }
+                        }}
+                        className="px-3 py-1.5 rounded-lg bg-[#D4AF37] text-[#080D15] font-bold disabled:opacity-50 shrink-0"
+                      >
+                        {savingQrisConfig ? 'Menyimpan...' : 'Simpan QRIS'}
+                      </button>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <div>
+                        <label className="text-[10px] text-[#94A3B8]">Nama Merchant QRIS</label>
+                        <input
+                          value={qrisConfigDraft.merchantName}
+                          onChange={(e) => setQrisConfigDraft((p) => (p ? { ...p, merchantName: e.target.value } : p))}
+                          className="w-full mt-0.5 rounded-lg bg-[#080D15] border border-slate-700 px-2.5 py-1.5"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-[10px] text-[#94A3B8]">Durasi Default (Hari, 0 = Permanen)</label>
+                        <input
+                          type="number"
+                          min={0}
+                          max={3650}
+                          value={qrisConfigDraft.durationDays}
+                          onChange={(e) =>
+                            setQrisConfigDraft((p) => (p ? { ...p, durationDays: Math.max(0, Number(e.target.value) || 0) } : p))
+                          }
+                          className="w-full mt-0.5 rounded-lg bg-[#080D15] border border-slate-700 px-2.5 py-1.5 font-mono-num"
+                        />
+                      </div>
+                    </div>
+                    <div>
+                      <label className="text-[10px] text-[#94A3B8]">
+                        Payload String QRIS Statis (Opsional — Otomatis injeksi nominal dinamis tag 54 & CRC16)
+                      </label>
+                      <textarea
+                        rows={2}
+                        placeholder="00020101021126..."
+                        value={qrisConfigDraft.qrisStaticString}
+                        onChange={(e) => setQrisConfigDraft((p) => (p ? { ...p, qrisStaticString: e.target.value } : p))}
+                        className="w-full mt-0.5 rounded-lg bg-[#080D15] border border-slate-700 px-2.5 py-1.5 font-mono-num text-[11px]"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[10px] text-[#94A3B8]">URL / Data Image QRIS Merchant (Fallback jika tanpa string EMVCo)</label>
+                      <input
+                        placeholder="https://... atau unggah file gambar QR"
+                        value={qrisConfigDraft.qrisImageUrl}
+                        onChange={(e) => setQrisConfigDraft((p) => (p ? { ...p, qrisImageUrl: e.target.value } : p))}
+                        className="w-full mt-0.5 rounded-lg bg-[#080D15] border border-slate-700 px-2.5 py-1.5 text-[11px]"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[10px] text-[#94A3B8]">Instruksi Pembayaran (ID)</label>
+                      <textarea
+                        rows={2}
+                        value={qrisConfigDraft.instructionsId}
+                        onChange={(e) => setQrisConfigDraft((p) => (p ? { ...p, instructionsId: e.target.value } : p))}
+                        className="w-full mt-0.5 rounded-lg bg-[#080D15] border border-slate-700 px-2.5 py-1.5 text-[11px]"
+                      />
+                    </div>
+                  </div>
+                )}
+
+                <div className="rounded-xl bg-[#17212F] border border-slate-800 p-4 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h3 className="text-sm font-bold text-[#F8FAFC]">Verifikasi Pembayaran VIP QRIS</h3>
+                      <p className="text-[11px] text-[#94A3B8]">
+                        VIP hanya aktif setelah nominal pembayaran terverifikasi cocok di server.
+                      </p>
+                    </div>
+                    <select
+                      value={qrisOrderFilter}
+                      onChange={(e) => setQrisOrderFilter(e.target.value as typeof qrisOrderFilter)}
+                      className="rounded-lg bg-[#080D15] border border-slate-700 px-2.5 py-1 text-[11px]"
+                    >
+                      <option value="all">Semua Status</option>
+                      <option value="awaiting_verification">Menunggu Verifikasi</option>
+                      <option value="pending_payment">Menunggu Bayar</option>
+                      <option value="paid_verified">Terverifikasi</option>
+                      <option value="rejected">Ditolak</option>
+                    </select>
+                  </div>
+                  <div className="space-y-2.5 max-h-[380px] overflow-y-auto pr-1">
+                    {qrisOrders
+                      .filter((o) => qrisOrderFilter === 'all' || o.status === qrisOrderFilter)
+                      .map((o) => {
+                        const actionable = o.status === 'pending_payment' || o.status === 'awaiting_verification';
+                        return (
+                          <div key={o.id} className="rounded-lg bg-[#080D15] border border-slate-800 p-3 space-y-2 text-[11px]">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div>
+                                <span className="font-mono-num font-bold text-[#F3D97E]">{o.orderCode}</span> ·{' '}
+                                <strong className="text-[#F8FAFC]">{o.userFirstName || `User #${o.userId}`}</strong> →{' '}
+                                <span className="text-sky-300 font-bold">{o.targetTierName}</span>
+                              </div>
+                              <div className="flex items-center gap-2">
+                                <span className="font-mono-num font-bold text-[#10B981]">
+                                  Rp {Number(o.amountIdr).toLocaleString('id-ID')}
+                                </span>
+                                <span className="uppercase font-bold px-1.5 py-0.5 rounded bg-slate-800 text-[#CBD5E1]">
+                                  {o.status}
+                                </span>
+                              </div>
+                            </div>
+                            {(o.payerName || o.paymentReference || o.proofNote) && (
+                              <div className="text-[#CBD5E1] space-y-0.5 bg-[#111827]/70 rounded p-2">
+                                {o.payerName && <div>Pengirim: <strong>{o.payerName}</strong></div>}
+                                {o.paymentReference && (
+                                  <div className="font-mono-num">Ref QRIS: <strong>{o.paymentReference}</strong></div>
+                                )}
+                                {o.proofNote && <div className="text-[#94A3B8]">Catatan: {o.proofNote}</div>}
+                              </div>
+                            )}
+                            {actionable ? (
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+                                <input
+                                  type="number"
+                                  placeholder={`Cek Nominal (Rp ${o.amountIdr})`}
+                                  value={qrisVerifiedAmtMap[o.id] ?? String(o.amountIdr)}
+                                  onChange={(e) => setQrisVerifiedAmtMap((p) => ({ ...p, [o.id]: e.target.value }))}
+                                  className="rounded bg-[#111827] border border-slate-700 px-2 py-1 font-mono-num"
+                                />
+                                <input
+                                  placeholder="Catatan verifikasi admin"
+                                  value={qrisReviewNoteMap[o.id] ?? ''}
+                                  onChange={(e) => setQrisReviewNoteMap((p) => ({ ...p, [o.id]: e.target.value }))}
+                                  className="rounded bg-[#111827] border border-slate-700 px-2 py-1"
+                                />
+                                <button
+                                  onClick={async () => {
+                                    try {
+                                      const amtRaw = (qrisVerifiedAmtMap[o.id] ?? String(o.amountIdr)).trim();
+                                      await apiRequest(`/api/admin/vip/qris-orders/${o.id}/verify`, {
+                                        method: 'POST',
+                                        authMode: 'admin',
+                                        body: JSON.stringify({
+                                          action: 'approve',
+                                          verifiedAmountIdr: amtRaw ? Number(amtRaw) : o.amountIdr,
+                                          note: qrisReviewNoteMap[o.id]?.trim() || undefined,
+                                        }),
+                                      });
+                                      setActionMsg(`Order ${o.orderCode} diverifikasi & VIP ${o.targetTierName} diaktifkan.`);
+                                      loadSectionData('gamification');
+                                    } catch (err) {
+                                      setActionMsg(err instanceof Error ? err.message : 'Gagal verifikasi order QRIS');
+                                    }
+                                  }}
+                                  className="px-3 py-1.5 rounded bg-[#10B981] text-[#080D15] font-bold"
+                                >
+                                  Approve & Aktifkan VIP
+                                </button>
+                                <button
+                                  onClick={async () => {
+                                    try {
+                                      await apiRequest(`/api/admin/vip/qris-orders/${o.id}/verify`, {
+                                        method: 'POST',
+                                        authMode: 'admin',
+                                        body: JSON.stringify({
+                                          action: 'reject',
+                                          note: qrisReviewNoteMap[o.id]?.trim() || 'Pembayaran tidak ditemukan / nominal tidak sesuai',
+                                        }),
+                                      });
+                                      setActionMsg(`Order ${o.orderCode} ditolak.`);
+                                      loadSectionData('gamification');
+                                    } catch (err) {
+                                      setActionMsg(err instanceof Error ? err.message : 'Gagal menolak order QRIS');
+                                    }
+                                  }}
+                                  className="px-3 py-1.5 rounded bg-[#EF4444]/20 border border-[#EF4444]/40 text-[#FCA5A5] font-bold"
+                                >
+                                  Tolak Order
+                                </button>
+                              </div>
+                            ) : (
+                              o.verificationNote && (
+                                <div className="text-[#94A3B8]">Verifikasi: {o.verificationNote}</div>
+                              )
+                            )}
+                          </div>
+                        );
+                      })}
+                    {qrisOrders.filter((o) => qrisOrderFilter === 'all' || o.status === qrisOrderFilter).length === 0 && (
+                      <p className="text-[#94A3B8] text-center py-6">Belum ada transaksi upgrade VIP QRIS.</p>
+                    )}
+                  </div>
                 </div>
               </div>
 

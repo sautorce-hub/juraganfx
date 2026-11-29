@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { Router } from 'express';
+import { Request, Router } from 'express';
 import rateLimit from 'express-rate-limit';
 import { and, desc, eq, gte, ilike, inArray, isNull, lte, or, sql } from 'drizzle-orm';
 import QRCode from 'qrcode';
@@ -69,10 +69,22 @@ import {
   getStoredCandles,
   SupportedTimeframe,
 } from '../services/ohlcvProvider.ts';
-import { getSignalPerformanceMetrics } from '../services/signalMonitor.ts';
+import {
+  computeSignalLiveMetrics,
+  evaluateSignalLifecycleTick,
+  getRealTimeQuotesForSymbols,
+  getSignalPerformanceMetrics,
+} from '../services/signalMonitor.ts';
 import { dispatchTelegramNotification } from '../services/telegram.ts';
 import { parseDec, formatDec } from '../utils/decimal.ts';
 import { getRebateSystemConfig } from '../services/rebateConfig.ts';
+import {
+  cancelVipQrisOrder,
+  createVipQrisUpgradeOrder,
+  getUserVipUpgradeState,
+  processSignedQrisWebhook,
+  submitVipQrisPaymentProof,
+} from '../services/vipQris.ts';
 import { vipIntelligenceRouter } from './vipIntelligence.ts';
 
 export const traderRouter = Router();
@@ -125,14 +137,9 @@ traderRouter.get('/public/landing', async (_req, res, next) => {
       .from(paymentMethods)
       .where(eq(paymentMethods.isActive, true));
 
-    const botUsername = process.env.TELEGRAM_BOT_USERNAME?.trim() || '';
-    const appShortName = process.env.TELEGRAM_MINI_APP_SHORT_NAME?.trim() || '';
-    const telegramMiniAppUrl =
-      botUsername && appShortName
-        ? `https://t.me/${botUsername}/${appShortName}`
-        : botUsername
-        ? `https://t.me/${botUsername}`
-        : null;
+    const botUsername = (process.env.TELEGRAM_BOT_USERNAME?.trim() || 'juraganfxvip_bot').replace(/^@+/, '');
+    const appShortName = process.env.TELEGRAM_MINI_APP_SHORT_NAME?.trim() || 'app';
+    const telegramMiniAppUrl = `https://t.me/${botUsername}/${appShortName}`;
 
     const rateInfo = await getLatestUsdToIdrRate();
     const rebateConfig = await getRebateSystemConfig();
@@ -971,8 +978,8 @@ traderRouter.get(
   async (req: AuthenticatedRequest, res, next) => {
   try {
     const userId = req.user!.id;
-    const botUsername = process.env.TELEGRAM_BOT_USERNAME?.trim() || 'BOT_USERNAME';
-    const shortName = process.env.TELEGRAM_MINI_APP_SHORT_NAME?.trim() || 'APP_SHORT_NAME';
+    const botUsername = (process.env.TELEGRAM_BOT_USERNAME?.trim() || 'juraganfxvip_bot').replace(/^@+/, '');
+    const shortName = process.env.TELEGRAM_MINI_APP_SHORT_NAME?.trim() || 'app';
     const referralUrl = `https://t.me/${botUsername}/${shortName}?startapp=ref_${req.user!.referralCode}`;
     const qrDataUrl = await QRCode.toDataURL(referralUrl, {
       color: { dark: '#D4AF37', light: '#080D15' },
@@ -984,7 +991,7 @@ traderRouter.get(
       return res.json({
         referralCode: req.user!.referralCode,
         referralUrl,
-        telegramConfigured: Boolean(process.env.TELEGRAM_BOT_USERNAME && process.env.TELEGRAM_MINI_APP_SHORT_NAME),
+        telegramConfigured: true,
         qrDataUrl,
         stats: {
           totalReferred: 0,
@@ -1016,7 +1023,7 @@ traderRouter.get(
     res.json({
       referralCode: req.user!.referralCode,
       referralUrl,
-      telegramConfigured: Boolean(process.env.TELEGRAM_BOT_USERNAME && process.env.TELEGRAM_MINI_APP_SHORT_NAME),
+      telegramConfigured: true,
       qrDataUrl,
       stats: {
         totalReferred: refs.length,
@@ -1115,6 +1122,8 @@ traderRouter.get(
       const status = typeof req.query.status === 'string' ? req.query.status.trim() : '';
       const bucket = typeof req.query.bucket === 'string' ? req.query.bucket.trim().toLowerCase() : 'all';
 
+      await evaluateSignalLifecycleTick().catch(() => null);
+
       const conditions = [eq(tradingSignals.approvalStatus, 'approved')];
       if (instrument) conditions.push(eq(tradingSignals.instrument, instrument));
       if (timeframe) conditions.push(eq(tradingSignals.timeframe, timeframe));
@@ -1128,7 +1137,7 @@ traderRouter.get(
         );
       }
 
-      const [list, marketHealth, scannerRows, enabledInsts] = await Promise.all([
+      const [list, marketHealth, scannerRows, allInstSpecs] = await Promise.all([
         db
           .select()
           .from(tradingSignals)
@@ -1141,19 +1150,32 @@ traderRouter.get(
           timeframe: timeframe || undefined,
         }),
         db
-          .select({ symbol: marketInstruments.symbol, decimals: marketInstruments.decimals })
-          .from(marketInstruments)
-          .where(and(eq(marketInstruments.isEnabled, true), eq(marketInstruments.providerSupported, true))),
+          .select({
+            symbol: marketInstruments.symbol,
+            decimals: marketInstruments.decimals,
+            pipSize: marketInstruments.pipSize,
+            contractSize: marketInstruments.contractSize,
+            isEnabled: marketInstruments.isEnabled,
+            providerSupported: marketInstruments.providerSupported,
+          })
+          .from(marketInstruments),
       ]);
 
-      const instDecimalsMap = new Map(enabledInsts.map((i) => [i.symbol, i.decimals]));
+      const enabledInsts = allInstSpecs.filter((i) => i.isEnabled && i.providerSupported);
+      const instDecimalsMap = new Map(allInstSpecs.map((i) => [i.symbol.toUpperCase(), i.decimals]));
+      const instSpecMap = new Map(allInstSpecs.map((i) => [i.symbol.toUpperCase(), i]));
+
+      const signalSymbols = Array.from(new Set(list.map((s) => s.instrument)));
+      const liveQuotes =
+        signalSymbols.length > 0 ? await getRealTimeQuotesForSymbols(signalSymbols) : new Map();
+
       const waitSetups = scannerRows
         .map((r) => {
           const ind = (r.indicatorsJson || {}) as Record<string, unknown>;
           return {
             symbol: r.symbol,
             timeframe: r.timeframe,
-            decimals: typeof ind.decimals === 'number' ? ind.decimals : (instDecimalsMap.get(r.symbol) ?? 2),
+            decimals: typeof ind.decimals === 'number' ? ind.decimals : (instDecimalsMap.get(r.symbol.toUpperCase()) ?? 2),
             decision: String(ind.signalDecision || 'WAIT'),
             confidenceScore: r.strengthScore,
             price: r.price,
@@ -1181,38 +1203,58 @@ traderRouter.get(
             snapshot.isVipSuperAdmin ||
             userRank >= effectiveMinRank ||
             (vipSignalAccess && effectiveMinRank <= getTierRank('gold'));
-          const decimals = instDecimalsMap.get(sig.instrument) ?? 2;
+          const upperSym = sig.instrument.toUpperCase();
+          const decimals = instDecimalsMap.get(upperSym) ?? 2;
 
-          return !unlocked
-            ? {
-                ...sig,
-                decimals,
-                locked: true,
-                entryRange: 'VIP ONLY',
-                entryMin: null,
-                entryMax: null,
-                stopLoss: '••••',
-                stopLossNum: null,
-                tp1: '••••',
-                tp1Num: null,
-                tp2: null,
-                tp2Num: null,
-                tp3: null,
-                tp3Num: null,
-                indicatorsJson: null,
-                marketStructureJson: null,
-                supportingLevelsJson: null,
-                confidenceReasonsJson: null,
-                trendStrengthJson: null,
-                analysis: `Khusus member ${reqTier.toUpperCase()} VIP ke atas atau pemegang Voucher Akses Sinyal VIP.`,
-              }
-            : {
-                ...sig,
-                decimals,
-                locked: false,
-                indicatorsJson: exclusiveIndAllowed ? sig.indicatorsJson : null,
-                marketStructureJson: exclusiveIndAllowed ? sig.marketStructureJson : null,
-              };
+          if (!unlocked) {
+            return {
+              ...sig,
+              decimals,
+              locked: true,
+              entryRange: 'VIP ONLY',
+              entryMin: null,
+              entryMax: null,
+              stopLoss: '••••',
+              stopLossNum: null,
+              tp1: '••••',
+              tp1Num: null,
+              tp2: null,
+              tp2Num: null,
+              tp3: null,
+              tp3Num: null,
+              indicatorsJson: null,
+              marketStructureJson: null,
+              supportingLevelsJson: null,
+              confidenceReasonsJson: null,
+              trendStrengthJson: null,
+              entryPriceUsed: null,
+              currentPrice: null,
+              currentPriceSource: null,
+              currentPriceAt: null,
+              runningPips: null,
+              runningUsd: null,
+              realizedPips: null,
+              realizedUsd: null,
+              realizedTargetLabel: null,
+              lotBasis: '1.00 lot',
+              analysis: `Khusus member ${reqTier.toUpperCase()} VIP ke atas atau pemegang Voucher Akses Sinyal VIP.`,
+            };
+          }
+
+          const liveMetrics = computeSignalLiveMetrics(
+            sig,
+            liveQuotes.get(upperSym) ?? null,
+            instSpecMap.get(upperSym) ?? null
+          );
+
+          return {
+            ...sig,
+            decimals,
+            locked: false,
+            indicatorsJson: exclusiveIndAllowed ? sig.indicatorsJson : null,
+            marketStructureJson: exclusiveIndAllowed ? sig.marketStructureJson : null,
+            ...liveMetrics,
+          };
         }),
       });
     } catch (err) {
@@ -1228,6 +1270,8 @@ traderRouter.get(
   requireFeatureGate('signals_basic'),
   async (req, res, next) => {
     try {
+      await evaluateSignalLifecycleTick().catch(() => null);
+
       const instrument = typeof req.query.instrument === 'string' ? req.query.instrument : undefined;
       const timeframe = typeof req.query.timeframe === 'string' ? req.query.timeframe : undefined;
       const strategyCode = typeof req.query.strategyCode === 'string' ? req.query.strategyCode : undefined;
@@ -1246,7 +1290,35 @@ traderRouter.get(
         return res.send([header, ...rows].join('\n'));
       }
 
-      res.json(stats);
+      const instSpecs = await db
+        .select({
+          symbol: marketInstruments.symbol,
+          decimals: marketInstruments.decimals,
+          pipSize: marketInstruments.pipSize,
+          contractSize: marketInstruments.contractSize,
+        })
+        .from(marketInstruments);
+      const specMap = new Map(instSpecs.map((i) => [i.symbol.toUpperCase(), i]));
+      const syms = Array.from(new Set(stats.signals.map((s) => s.instrument)));
+      const quotes = syms.length > 0 ? await getRealTimeQuotesForSymbols(syms) : new Map();
+
+      const enrichedSignals = stats.signals.map((sig) => {
+        const upperSym = sig.instrument.toUpperCase();
+        const metrics = computeSignalLiveMetrics(
+          sig,
+          quotes.get(upperSym) ?? null,
+          specMap.get(upperSym) ?? null
+        );
+        return {
+          ...sig,
+          ...metrics,
+        };
+      });
+
+      res.json({
+        ...stats,
+        signals: enrichedSignals,
+      });
     } catch (err) {
       next(err);
     }
@@ -1720,6 +1792,108 @@ traderRouter.get('/vip', requireUserAuth, requireVerifiedIb({ allowVipSuperAdmin
     const summary = await getUserVipSummary(db, req.user!.id);
     const vipSignalAccess = await hasActiveVipSignalAccess(db, req.user!.id);
     res.json({ ...summary, vipSignalAccess, featureAccess });
+  } catch (err) {
+    next(err);
+  }
+});
+
+traderRouter.get(
+  '/vip/upgrade-options',
+  requireUserAuth,
+  requireVerifiedIb({ allowVipSuperAdmin: true }),
+  requireFeatureGate('vip_club'),
+  async (req: AuthenticatedRequest, res, next) => {
+    try {
+      const data = await getUserVipUpgradeState(req.user!.id);
+      res.json(data);
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+traderRouter.post(
+  '/vip/qris-orders',
+  requireUserAuth,
+  requireVerifiedIb({ allowVipSuperAdmin: true }),
+  requireFeatureGate('vip_club'),
+  async (req: AuthenticatedRequest, res, next) => {
+    try {
+      if (req.isDevPreview) {
+        return res.status(403).json({ error: 'Mode preview tidak dapat membuat tagihan QRIS.' });
+      }
+      const input = z
+        .object({
+          targetTier: z.enum(['silver', 'gold', 'platinum', 'diamond']),
+        })
+        .parse(req.body);
+      const result = await createVipQrisUpgradeOrder(req.user!.id, input.targetTier);
+      res.status(201).json(result);
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+traderRouter.post(
+  '/vip/qris-orders/:id/confirm',
+  requireUserAuth,
+  requireVerifiedIb({ allowVipSuperAdmin: true }),
+  requireFeatureGate('vip_club'),
+  async (req: AuthenticatedRequest, res, next) => {
+    try {
+      if (req.isDevPreview) {
+        return res.status(403).json({ error: 'Mode preview tidak dapat mengirim bukti pembayaran.' });
+      }
+      const orderId = Number(req.params.id);
+      if (!Number.isInteger(orderId) || orderId <= 0) {
+        return res.status(400).json({ error: 'ID order QRIS tidak valid' });
+      }
+      const input = z
+        .object({
+          payerName: z.string().trim().min(2, 'Nama pengirim minimal 2 karakter').max(100),
+          paymentReference: z.string().trim().min(3, 'Referensi pembayaran minimal 3 karakter').max(120),
+          proofNote: z.string().trim().max(400).optional(),
+        })
+        .parse(req.body);
+
+      const result = await submitVipQrisPaymentProof(req.user!.id, orderId, input);
+      res.json(result);
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+traderRouter.post(
+  '/vip/qris-orders/:id/cancel',
+  requireUserAuth,
+  requireVerifiedIb({ allowVipSuperAdmin: true }),
+  requireFeatureGate('vip_club'),
+  async (req: AuthenticatedRequest, res, next) => {
+    try {
+      if (req.isDevPreview) {
+        return res.status(403).json({ error: 'Mode preview tidak dapat membatalkan order QRIS.' });
+      }
+      const orderId = Number(req.params.id);
+      if (!Number.isInteger(orderId) || orderId <= 0) {
+        return res.status(400).json({ error: 'ID order QRIS tidak valid' });
+      }
+      const result = await cancelVipQrisOrder(req.user!.id, orderId);
+      res.json(result);
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+traderRouter.post('/vip/qris-webhook', async (req, res, next) => {
+  try {
+    const rawBody =
+      (req as Request & { rawBody?: string }).rawBody ?? JSON.stringify(req.body ?? {});
+    const signature = String(req.headers['x-qris-signature'] || '');
+    const result = await processSignedQrisWebhook(rawBody, signature);
+    res.json(result);
   } catch (err) {
     next(err);
   }

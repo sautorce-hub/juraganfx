@@ -289,7 +289,18 @@ export function apiErrorHandler(err: unknown, _req: Request, res: Response, _nex
     return res.status(err.statusCode).json({ error: err.message });
   }
   if (err && typeof err === 'object' && 'name' in err && err.name === 'ZodError') {
-    return res.status(400).json({ error: 'Validation error', details: (err as { issues?: unknown }).issues });
+    const zodLike = err as unknown as { issues?: Array<{ path?: Array<string | number>; message?: string }> };
+    const issues = Array.isArray(zodLike.issues) ? zodLike.issues : [];
+    const formatted =
+      issues.length > 0
+        ? issues
+            .map((issue) => {
+              const field = issue.path && issue.path.length > 0 ? issue.path.join('.') : 'input';
+              return `${field}: ${issue.message || 'Invalid value'}`;
+            })
+            .join('; ')
+        : 'Validation error';
+    return res.status(400).json({ error: formatted, details: issues });
   }
   if (
     err &&

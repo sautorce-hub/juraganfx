@@ -50,7 +50,13 @@ const CHAT_COPY = {
   },
 } as const;
 
-export function PublicAiChatbot({ lang = 'id' }: { lang?: Lang }) {
+export function PublicAiChatbot({
+  lang = 'id',
+  containerClassName = 'fixed bottom-4 right-4 sm:bottom-6 sm:right-6 z-50 flex flex-col items-end',
+}: {
+  lang?: Lang;
+  containerClassName?: string;
+}) {
   const copy = CHAT_COPY[lang];
   const [open, setOpen] = useState(false);
   const [input, setInput] = useState('');
@@ -130,7 +136,7 @@ export function PublicAiChatbot({ lang = 'id' }: { lang?: Lang }) {
   };
 
   return (
-    <div className="fixed bottom-4 right-4 sm:bottom-6 sm:right-6 z-50 flex flex-col items-end">
+    <div className={containerClassName}>
       {open && (
         <div
           role="dialog"

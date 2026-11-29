@@ -213,18 +213,6 @@ export async function syncUserVipTier(tx: DbOrTx, userId: number) {
     return { tier: null, upgraded: false, metrics, activeTiers, ibVerified: false, isVipSuperAdmin: false };
   }
 
-  // Check manual override or unexpired assignment (only valid when IB verified)
-  if (user.vipOverrideManual && user.membershipId) {
-    if (!user.membershipExpiresAt || user.membershipExpiresAt > now) {
-      const manualTier = activeTiers.find((t) => t.id === user.membershipId) || activeTiers[0];
-      return { tier: manualTier, upgraded: false, metrics, activeTiers, ibVerified: true, isVipSuperAdmin: false };
-    }
-    await tx
-      .update(users)
-      .set({ vipOverrideManual: false, membershipExpiresAt: null, updatedAt: now })
-      .where(eq(users.id, userId));
-  }
-
   // Evaluate highest qualified tier strictly from verified broker volume lots (Bronze unlocked on IB verification)
   let qualifiedTier = activeTiers[0];
   for (const tier of activeTiers) {
@@ -287,6 +275,25 @@ export async function syncUserVipTier(tx: DbOrTx, userId: number) {
     }
   }
 
+  // Check manual/QRIS override or unexpired assignment (only valid when IB verified).
+  // Preserve manual/QRIS tier when it is >= lot-qualified tier; if verified lots surpass it, auto-upgrade via lot rules.
+  let manualOverrideExpiredOrSuperseded = false;
+  if (user.vipOverrideManual && user.membershipId) {
+    if (!user.membershipExpiresAt || user.membershipExpiresAt > now) {
+      const manualTier = activeTiers.find((t) => t.id === user.membershipId) || activeTiers[0];
+      if (manualTier.rank >= qualifiedTier.rank) {
+        return { tier: manualTier, upgraded: false, metrics, activeTiers, ibVerified: true, isVipSuperAdmin: false };
+      }
+      manualOverrideExpiredOrSuperseded = true;
+    } else {
+      manualOverrideExpiredOrSuperseded = true;
+      await tx
+        .update(users)
+        .set({ vipOverrideManual: false, membershipExpiresAt: null, updatedAt: now })
+        .where(eq(users.id, userId));
+    }
+  }
+
   const prevTier = activeTiers.find((t) => t.id === user.membershipId);
   let upgraded = false;
 
@@ -300,6 +307,7 @@ export async function syncUserVipTier(tx: DbOrTx, userId: number) {
       .update(users)
       .set({
         membershipId: qualifiedTier.id,
+        vipOverrideManual: manualOverrideExpiredOrSuperseded ? false : user.vipOverrideManual,
         membershipActivatedAt: now,
         membershipExpiresAt: expiresAt,
         updatedAt: now,

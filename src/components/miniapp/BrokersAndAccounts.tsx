@@ -41,17 +41,21 @@ export function LinkAccountSheet({
   lang,
   onClose,
   onSuccess,
+  onRefresh,
 }: {
   brokers: DashboardPayload['brokers'];
   defaultBrokerId?: number;
   lang: Lang;
   onClose: () => void;
   onSuccess: () => void;
+  onRefresh?: () => void;
 }) {
   const [brokerId, setBrokerId] = useState<number>(defaultBrokerId || brokers[0]?.id || 1);
   const [accountNumber, setAccountNumber] = useState('');
   const [platform, setPlatform] = useState<'MT4' | 'MT5'>('MT5');
-  const [accountTypeName, setAccountTypeName] = useState('Standard');
+  const [accountTypeName, setAccountTypeName] = useState(
+    () => (brokers.find((b) => b.id === (defaultBrokerId || brokers[0]?.id)) || brokers[0])?.accountTypes[0]?.name || 'Standard'
+  );
   const [accountCurrency, setAccountCurrency] = useState<'USD' | 'EUR' | 'USC' | 'IDR'>('USD');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
@@ -59,45 +63,116 @@ export function LinkAccountSheet({
   const selectedBroker = brokers.find((b) => b.id === brokerId) || brokers[0];
 
   useEffect(() => {
-    if (selectedBroker?.accountTypes[0]) {
-      setAccountTypeName(selectedBroker.accountTypes[0].name);
+    if (selectedBroker?.accountTypes?.length) {
+      const stillValid = selectedBroker.accountTypes.some((t) => t.name === accountTypeName);
+      if (!stillValid) {
+        setAccountTypeName(selectedBroker.accountTypes[0].name);
+      }
     }
-  }, [brokerId]);
+  }, [brokerId, selectedBroker, accountTypeName]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting) return;
     setError('');
+
+    const trimmedAccount = accountNumber.trim();
+    if (!selectedBroker || !brokerId) {
+      hapticResult('error');
+      setError(lang === 'id' ? 'Silakan pilih broker terlebih dahulu.' : 'Please select a broker first.');
+      return;
+    }
+    if (!trimmedAccount) {
+      hapticResult('error');
+      setError(lang === 'id' ? 'Nomor akun trading wajib diisi.' : 'Trading account number is required.');
+      return;
+    }
+    if (trimmedAccount.length < 4 || trimmedAccount.length > 32) {
+      hapticResult('error');
+      setError(
+        lang === 'id'
+          ? 'Nomor akun trading harus terdiri dari 4 hingga 32 karakter.'
+          : 'Trading account number must be between 4 and 32 characters.'
+      );
+      return;
+    }
+    if (!/^[A-Za-z0-9_-]+$/.test(trimmedAccount)) {
+      hapticResult('error');
+      setError(
+        lang === 'id'
+          ? 'Nomor akun hanya boleh berisi huruf, angka, tanda hubung (-), atau garis bawah (_).'
+          : 'Account number may only contain letters, digits, hyphens (-), or underscores (_).'
+      );
+      return;
+    }
+    if (!accountTypeName.trim()) {
+      hapticResult('error');
+      setError(lang === 'id' ? 'Pilih tipe akun trading.' : 'Please select a trading account type.');
+      return;
+    }
+
     setSubmitting(true);
     try {
-      const matchedType = selectedBroker?.accountTypes.find((t) => t.name === accountTypeName);
-      const res = await apiRequest<{ account: TradingAccountRow }>('/api/trading-accounts', {
+      const matchedType = selectedBroker.accountTypes.find((t) => t.name === accountTypeName);
+      const res = await apiRequest<{ account?: TradingAccountRow; error?: string }>('/api/trading-accounts', {
         method: 'POST',
         body: JSON.stringify({
-          brokerId,
-          accountNumber: accountNumber.trim(),
+          brokerId: selectedBroker.id,
+          accountNumber: trimmedAccount,
           platform,
           accountTypeId: matchedType?.id,
-          accountTypeName,
+          accountTypeName: accountTypeName.trim(),
           accountCurrency,
         }),
       });
+
+      if (!res?.account) {
+        hapticResult('error');
+        setError(
+          res?.error ||
+            (lang === 'id'
+              ? 'Respons server tidak valid saat menautkan akun. Silakan coba lagi.'
+              : 'Invalid server response while linking account. Please try again.')
+        );
+        return;
+      }
+
       if (res.account.status === 'rejected') {
         hapticResult('error');
         setError(
           res.account.rejectedReason ||
             res.account.verificationNote ||
             (lang === 'id'
-              ? 'Akun belum terdeteksi di bawah jaringan IB Juragan FX.'
-              : 'Account is not under Juragan FX IB network.')
+              ? 'Akun ditolak: nomor akun belum terdeteksi di bawah jaringan IB Juragan FX.'
+              : 'Account rejected: account is not detected under the Juragan FX IB network.')
         );
-        onSuccess();
+        onRefresh?.();
         return;
       }
+
+      if (res.account.status !== 'verified' && res.account.status !== 'pending') {
+        hapticResult('error');
+        setError(
+          res.account.verificationNote ||
+            (lang === 'id'
+              ? `Penautan akun gagal dengan status: ${res.account.status}.`
+              : `Account linking failed with status: ${res.account.status}.`)
+        );
+        onRefresh?.();
+        return;
+      }
+
       hapticResult('success');
       onSuccess();
     } catch (err) {
       hapticResult('error');
-      setError(err instanceof Error ? err.message : 'Failed to register trading account');
+      setError(
+        err instanceof Error && err.message
+          ? err.message
+          : lang === 'id'
+          ? 'Gagal menautkan akun trading. Periksa data dan coba lagi.'
+          : 'Failed to link trading account. Please check your input and try again.'
+      );
     } finally {
       setSubmitting(false);
     }
@@ -111,7 +186,7 @@ export function LinkAccountSheet({
           <h3 className="text-base font-bold text-[#F8FAFC]">
             {lang === 'id' ? 'Tautkan Akun Trading' : 'Link Trading Account'}
           </h3>
-          <button onClick={onClose} className="p-2 text-[#94A3B8] hover:text-[#F8FAFC]">
+          <button type="button" onClick={onClose} className="p-2 text-[#94A3B8] hover:text-[#F8FAFC]">
             <X className="w-4 h-4" />
           </button>
         </div>
@@ -195,7 +270,15 @@ export function LinkAccountSheet({
               : 'Security notice: Juragan FX never requests MT4/MT5 trading or investor passwords.'}
           </div>
 
-          {error && <p className="text-xs text-[#EF4444]">{error}</p>}
+          {error && (
+            <div
+              role="alert"
+              className="rounded-xl bg-[#EF4444]/10 border border-[#EF4444]/40 px-3 py-2.5 text-xs text-[#FCA5A5] flex items-start gap-2"
+            >
+              <ShieldAlert className="w-4 h-4 text-[#EF4444] shrink-0 mt-0.5" />
+              <span className="leading-relaxed">{error}</span>
+            </div>
+          )}
 
           <button
             type="submit"
@@ -469,6 +552,7 @@ export function BrokersTab({
           defaultBrokerId={linkingBrokerId}
           lang={lang}
           onClose={() => setLinkingBrokerId(null)}
+          onRefresh={onAccountLinked}
           onSuccess={() => {
             setLinkingBrokerId(null);
             onAccountLinked();
@@ -620,6 +704,10 @@ export function TradingAccountsView({
           brokers={brokers}
           lang={lang}
           onClose={() => setShowAdd(false)}
+          onRefresh={() => {
+            load();
+            onChanged();
+          }}
           onSuccess={() => {
             setShowAdd(false);
             load();

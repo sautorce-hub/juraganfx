@@ -88,9 +88,82 @@ export interface VipTierRecord {
   withdrawalPriority: string;
   birthdayBonusPoints: number;
   monthlyBonusPoints: number;
+  qrisPriceIdr?: number | null;
+  qrisEnabled?: boolean;
   featuresJson?: Record<string, boolean>;
   eligibilityRulesJson?: Record<string, unknown>;
   benefitsJson: string[];
+}
+
+export interface VipQrisOrderDto {
+  id: number;
+  orderCode: string;
+  userId: number;
+  targetMembershipId: number;
+  targetTier: string;
+  targetTierName: string;
+  previousTier: string | null;
+  amountIdr: number;
+  durationDays: number;
+  qrisPayload: string | null;
+  qrisImageUrl: string | null;
+  qrDataUrl?: string | null;
+  payerName: string | null;
+  paymentReference: string | null;
+  proofNote: string | null;
+  status: string;
+  verificationNote: string | null;
+  submittedAt: string | null;
+  verifiedAt: string | null;
+  activatedExpiresAt: string | null;
+  expiresAt: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface VipUpgradeTierOption {
+  id: number;
+  tier: string;
+  name: string;
+  rank: number;
+  color: string;
+  cashbackBonusPct: string;
+  minVolumeLots: string;
+  aiDailyQuota: number;
+  vipSignalsAccess: boolean;
+  withdrawalPriority: string;
+  durationDays: number;
+  qrisPriceIdr: number | null;
+  qrisEnabled: boolean;
+  isCurrent: boolean;
+  isHigherThanCurrent: boolean;
+  eligibleForQris: boolean;
+  benefitsJson: string[];
+  descriptionId: string;
+  descriptionEn: string;
+}
+
+export interface VipUpgradeOptionsPayload {
+  ibVerified: boolean;
+  isVipSuperAdmin: boolean;
+  currentTier: string;
+  currentRank: number;
+  verifiedLots: string;
+  lotsProgressPct: number;
+  lotsRemainingToNext: string;
+  nextTier: VipUpgradeTierOption | null;
+  nextQrisTier: VipUpgradeTierOption | null;
+  qrisConfigured: boolean;
+  merchant: {
+    merchantName: string;
+    hasStaticString: boolean;
+    qrisImageUrl: string | null;
+    instructionsId: string;
+    instructionsEn: string;
+  };
+  tiers: VipUpgradeTierOption[];
+  activeOrder: VipQrisOrderDto | null;
+  orders: VipQrisOrderDto[];
 }
 
 export interface VipSummaryPayload {
@@ -205,6 +278,16 @@ export interface TradingSignalItem {
   locked?: boolean;
   status: string;
   publishedAt: string;
+  entryPriceUsed?: number | null;
+  currentPrice?: string | null;
+  currentPriceSource?: string | null;
+  currentPriceAt?: string | null;
+  runningPips?: number | null;
+  runningUsd?: number | null;
+  realizedPips?: number | null;
+  realizedUsd?: number | null;
+  realizedTargetLabel?: 'TP1' | 'TP2' | 'TP3' | 'SL' | 'CLOSED' | null;
+  lotBasis?: string;
 }
 
 export interface DashboardPayload {

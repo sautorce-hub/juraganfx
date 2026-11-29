@@ -725,9 +725,14 @@ export function ReferralTab({ lang }: { lang: Lang }) {
     return <div className="h-48 rounded-2xl bg-[#17212F] animate-pulse" />;
   }
 
+  const referralUrl =
+    data.referralUrl && data.referralUrl.includes('t.me/') && !data.referralUrl.includes('BOT_USERNAME')
+      ? data.referralUrl
+      : `https://t.me/juraganfxvip_bot/app?startapp=ref_${data.referralCode}`;
+
   const handleCopy = async () => {
     hapticTap();
-    await navigator.clipboard.writeText(data.referralUrl);
+    await navigator.clipboard.writeText(referralUrl);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   };
@@ -754,7 +759,7 @@ export function ReferralTab({ lang }: { lang: Lang }) {
         </div>
 
         <div className="rounded-xl bg-[#080D15] border border-slate-800 px-3 py-2.5 text-xs font-mono-num text-[#F8FAFC] break-all">
-          {data.referralUrl}
+          {referralUrl}
         </div>
 
         <div className="grid grid-cols-2 gap-3">
@@ -769,7 +774,7 @@ export function ReferralTab({ lang }: { lang: Lang }) {
             onClick={() => {
               hapticTap('medium');
               shareOnTelegram(
-                data.referralUrl,
+                referralUrl,
                 'Gabung Juragan FX untuk pantau rebate cashback Exness & HFM secara transparan.'
               );
               apiRequest('/api/rewards/missions/share_mini_app/track-share', { method: 'POST' }).catch(() => {});
@@ -825,6 +830,7 @@ export function ReferralTab({ lang }: { lang: Lang }) {
             </div>
             <img src={data.qrDataUrl} alt="Referral QR" className="mx-auto rounded-xl border border-slate-800" />
             <div className="text-xs font-mono-num text-[#D4AF37]">{data.referralCode}</div>
+            <div className="text-[10px] font-mono-num text-[#94A3B8] break-all">{referralUrl}</div>
           </div>
         </div>
       )}

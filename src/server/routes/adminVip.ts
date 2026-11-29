@@ -30,6 +30,12 @@ import { revokeUserCommunityAccess, syncAllCommunityAccess } from '../services/c
 import { cancelAndRefundRedemption, getUserVipSummary } from '../services/gamification.ts';
 import { runJobByKey } from '../services/jobs.ts';
 import { enqueueNotification, formatSignalTelegramMessage } from '../services/telegram.ts';
+import {
+  adminReviewVipQrisOrder,
+  getVipQrisMerchantConfig,
+  listAdminVipQrisOrders,
+  saveVipQrisMerchantConfig,
+} from '../services/vipQris.ts';
 
 export const adminVipRouter = Router();
 
@@ -139,6 +145,76 @@ adminVipRouter.post(
 
       const summary = await getUserVipSummary(db, userId);
       res.json({ vip: summary });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+adminVipRouter.get('/vip/qris-config', requireAdminAuth, async (_req, res, next) => {
+  try {
+    const config = await getVipQrisMerchantConfig();
+    res.json({ config });
+  } catch (err) {
+    next(err);
+  }
+});
+
+adminVipRouter.put(
+  '/vip/qris-config',
+  requireAdminAuth,
+  requireAdminRole(['super_admin', 'finance_admin']),
+  async (req: AdminRequest, res, next) => {
+    try {
+      const input = z
+        .object({
+          merchantName: z.string().trim().min(2).max(100).optional(),
+          qrisStaticString: z.string().trim().max(1500).optional(),
+          qrisImageUrl: z.string().trim().max(350_000).optional(),
+          durationDays: z.number().int().min(0).max(3650).optional(),
+          instructionsId: z.string().trim().max(800).optional(),
+          instructionsEn: z.string().trim().max(800).optional(),
+        })
+        .parse(req.body);
+
+      const config = await saveVipQrisMerchantConfig(input, req.admin!.id);
+      res.json({ config });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+adminVipRouter.get('/vip/qris-orders', requireAdminAuth, async (req, res, next) => {
+  try {
+    const status = typeof req.query.status === 'string' ? req.query.status.trim() : undefined;
+    const orders = await listAdminVipQrisOrders(status || undefined);
+    res.json({ orders });
+  } catch (err) {
+    next(err);
+  }
+});
+
+adminVipRouter.post(
+  '/vip/qris-orders/:id/verify',
+  requireAdminAuth,
+  requireAdminRole(['super_admin', 'finance_admin']),
+  async (req: AdminRequest, res, next) => {
+    try {
+      const orderId = Number(req.params.id);
+      if (!Number.isInteger(orderId) || orderId <= 0) {
+        return res.status(400).json({ error: 'Invalid QRIS order ID' });
+      }
+      const input = z
+        .object({
+          action: z.enum(['approve', 'reject']),
+          note: z.string().trim().max(400).optional(),
+          verifiedAmountIdr: z.number().int().positive().optional(),
+        })
+        .parse(req.body);
+
+      const result = await adminReviewVipQrisOrder(orderId, req.admin!.id, input);
+      res.json(result);
     } catch (err) {
       next(err);
     }

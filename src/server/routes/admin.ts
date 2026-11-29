@@ -1420,15 +1420,42 @@ adminRouter.patch(
           aiDailyQuota: z.number().int().min(1).max(2000).optional(),
           birthdayBonusPoints: z.number().int().min(0).optional(),
           monthlyBonusPoints: z.number().int().min(0).optional(),
+          qrisPriceIdr: z.number().int().min(0).max(500_000_000).nullable().optional(),
+          qrisEnabled: z.boolean().optional(),
           featuresJson: z.record(z.string(), z.unknown()).optional(),
           eligibilityRulesJson: z.record(z.string(), z.unknown()).optional(),
           benefitsJson: z.array(z.string()).optional(),
         })
         .parse(req.body);
 
+      const [existing] = await db.select().from(memberships).where(eq(memberships.id, id));
+      if (!existing) return res.status(404).json({ error: 'VIP tier not found' });
+
+      const normalizedPrice =
+        input.qrisPriceIdr === undefined
+          ? undefined
+          : input.qrisPriceIdr === 0
+          ? null
+          : input.qrisPriceIdr;
+
+      const finalQrisEnabled = input.qrisEnabled !== undefined ? input.qrisEnabled : existing.qrisEnabled;
+      const finalQrisPrice =
+        normalizedPrice !== undefined ? normalizedPrice : existing.qrisPriceIdr;
+
+      if (finalQrisEnabled && (!finalQrisPrice || finalQrisPrice <= 0)) {
+        return res.status(400).json({
+          error: 'Harga QRIS harus lebih dari Rp 0 sebelum mengaktifkan upgrade QRIS untuk tier ini.',
+        });
+      }
+
+      const updatePayload = {
+        ...input,
+        ...(normalizedPrice !== undefined ? { qrisPriceIdr: normalizedPrice } : {}),
+      };
+
       const [updated] = await db
         .update(memberships)
-        .set(input)
+        .set(updatePayload)
         .where(eq(memberships.id, id))
         .returning();
       if (!updated) return res.status(404).json({ error: 'VIP tier not found' });
@@ -1439,7 +1466,7 @@ adminRouter.patch(
         action: 'admin_update_vip_tier',
         resourceType: 'membership',
         resourceId: String(id),
-        detailsJson: input,
+        detailsJson: updatePayload,
       });
 
       res.json({ membership: updated });

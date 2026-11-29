@@ -16,19 +16,14 @@ import { isUserVipSuperAdmin } from '../utils/superAdmin.ts';
 export const authRouter = Router();
 
 function getPublicBotLinks() {
-  const botUsername = process.env.TELEGRAM_BOT_USERNAME?.trim() || '';
-  const shortName = process.env.TELEGRAM_MINI_APP_SHORT_NAME?.trim() || '';
-  const telegramBotUrl =
-    botUsername && shortName
-      ? `https://t.me/${botUsername}/${shortName}`
-      : botUsername
-      ? `https://t.me/${botUsername}`
-      : null;
+  const botUsername = (process.env.TELEGRAM_BOT_USERNAME?.trim() || 'juraganfxvip_bot').replace(/^@+/, '');
+  const shortName = process.env.TELEGRAM_MINI_APP_SHORT_NAME?.trim() || 'app';
+  const telegramBotUrl = `https://t.me/${botUsername}/${shortName}`;
 
   return {
     telegramBotUrl,
-    telegramBotUsername: botUsername || null,
-    telegramMiniAppShortName: shortName || null,
+    telegramBotUsername: botUsername,
+    telegramMiniAppShortName: shortName,
     devPreviewEnabled: process.env.NODE_ENV !== 'production',
   };
 }

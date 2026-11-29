@@ -203,11 +203,9 @@ export function getTelegramBot(): Bot | null {
     if (appUrl && appUrl.startsWith('https://')) {
       kb.webApp('Buka Juragan FX', `${appUrl}/app`);
     } else {
-      const botUsername = process.env.TELEGRAM_BOT_USERNAME?.trim();
-      const shortName = process.env.TELEGRAM_MINI_APP_SHORT_NAME?.trim();
-      if (botUsername && shortName) {
-        kb.url('Buka Juragan FX', `https://t.me/${botUsername}/${shortName}`);
-      }
+      const botUsername = (process.env.TELEGRAM_BOT_USERNAME?.trim() || 'juraganfxvip_bot').replace(/^@+/, '');
+      const shortName = process.env.TELEGRAM_MINI_APP_SHORT_NAME?.trim() || 'app';
+      kb.url('Buka Juragan FX', `https://t.me/${botUsername}/${shortName}`);
     }
     return kb;
   };
@@ -264,8 +262,8 @@ export function getTelegramBot(): Bot | null {
   bot.command('referral', async (ctx) => {
     const tgId = ctx.from ? String(ctx.from.id) : '';
     const [u] = tgId ? await db.select().from(users).where(eq(users.telegramId, tgId)) : [];
-    const botUsername = process.env.TELEGRAM_BOT_USERNAME?.trim() || 'BOT_USERNAME';
-    const shortName = process.env.TELEGRAM_MINI_APP_SHORT_NAME?.trim() || 'APP_SHORT_NAME';
+    const botUsername = (process.env.TELEGRAM_BOT_USERNAME?.trim() || 'juraganfxvip_bot').replace(/^@+/, '');
+    const shortName = process.env.TELEGRAM_MINI_APP_SHORT_NAME?.trim() || 'app';
     if (!u) {
       await ctx.reply('Buka Juragan FX melalui /start untuk mendapatkan tautan referral unik Anda.');
       return;

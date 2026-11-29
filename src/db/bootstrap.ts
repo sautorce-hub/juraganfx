@@ -710,6 +710,35 @@ ALTER TABLE memberships ADD COLUMN IF NOT EXISTS is_subscription_required BOOLEA
 ALTER TABLE memberships ADD COLUMN IF NOT EXISTS features_json JSONB NOT NULL DEFAULT '{}'::jsonb;
 ALTER TABLE memberships ADD COLUMN IF NOT EXISTS eligibility_rules_json JSONB NOT NULL DEFAULT '{}'::jsonb;
 ALTER TABLE memberships ADD COLUMN IF NOT EXISTS ai_daily_quota INTEGER NOT NULL DEFAULT 5;
+ALTER TABLE memberships ADD COLUMN IF NOT EXISTS qris_price_idr INTEGER;
+ALTER TABLE memberships ADD COLUMN IF NOT EXISTS qris_enabled BOOLEAN NOT NULL DEFAULT false;
+
+CREATE TABLE IF NOT EXISTS vip_upgrade_orders (
+  id SERIAL PRIMARY KEY,
+  order_code TEXT NOT NULL UNIQUE,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  target_membership_id INTEGER NOT NULL REFERENCES memberships(id),
+  target_tier TEXT NOT NULL,
+  previous_tier TEXT,
+  amount_idr INTEGER NOT NULL,
+  duration_days INTEGER NOT NULL DEFAULT 30,
+  qris_payload TEXT NOT NULL,
+  qris_image_url TEXT,
+  merchant_name TEXT NOT NULL DEFAULT 'Juragan FX',
+  status TEXT NOT NULL DEFAULT 'pending_payment',
+  payer_name TEXT,
+  payment_reference TEXT,
+  proof_note TEXT,
+  verified_by_admin_id INTEGER,
+  verification_note TEXT,
+  verified_at TIMESTAMPTZ,
+  activated_expires_at TIMESTAMPTZ,
+  expires_at TIMESTAMPTZ NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS vip_upgrade_orders_user_idx ON vip_upgrade_orders(user_id);
+CREATE INDEX IF NOT EXISTS vip_upgrade_orders_status_idx ON vip_upgrade_orders(status);
 
 ALTER TABLE users ADD COLUMN IF NOT EXISTS membership_activated_at TIMESTAMPTZ;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS membership_expires_at TIMESTAMPTZ;
@@ -1828,7 +1857,7 @@ export async function bootstrapDatabase(): Promise<void> {
 
   // Background synchronization jobs
   const sigScanInterval = Math.max(60, Number(process.env.SIGNAL_SCAN_INTERVAL_SECONDS || 300));
-  const sigMonitorInterval = Math.max(60, Number(process.env.SIGNAL_MONITOR_INTERVAL_SECONDS || 120));
+  const sigMonitorInterval = Math.max(15, Number(process.env.SIGNAL_MONITOR_INTERVAL_SECONDS || 30));
   const jobSeeds = [
     { jobKey: 'exness_sync', brokerCode: 'exness', intervalSeconds: 300, isEnabled: true },
     { jobKey: 'hfm_sync', brokerCode: 'hfm', intervalSeconds: 600, isEnabled: true },
@@ -1864,6 +1893,20 @@ export async function bootstrapDatabase(): Promise<void> {
     { key: 'ai_daily_limit_per_user', value: '10', isSecret: false },
     { key: 'checkin_reset_timezone', value: 'Asia/Jakarta', isSecret: false },
     { key: FEATURE_GATES_SETTINGS_KEY, value: JSON.stringify(DEFAULT_FEATURE_GATES_CONFIG), isSecret: false },
+    {
+      key: 'vip_qris_config',
+      value: JSON.stringify({
+        merchantName: 'Juragan FX',
+        qrisStaticString: process.env.VIP_QRIS_STATIC_PAYLOAD?.trim() || '',
+        qrisImageUrl: '',
+        durationDays: 30,
+        instructionsId:
+          'Scan QRIS di atas menggunakan e-wallet atau mobile banking sesuai nominal IDR yang tertera, lalu kirim nama pengirim & nomor referensi transaksi QRIS.',
+        instructionsEn:
+          'Scan the QRIS code using your e-wallet or mobile banking app for the exact IDR total shown, then submit your sender name & transaction reference.',
+      }),
+      isSecret: false,
+    },
   ];
   for (const s of defaultSettings) {
     await db.insert(appSettings).values(s).onConflictDoNothing({ target: appSettings.key });

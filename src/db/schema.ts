@@ -66,6 +66,8 @@ export const memberships = pgTable('memberships', {
   featuresJson: jsonb('features_json').$type<MembershipFeatures>().notNull().default({}),
   eligibilityRulesJson: jsonb('eligibility_rules_json').$type<MembershipEligibilityRules>().notNull().default({}),
   benefitsJson: jsonb('benefits_json').$type<string[]>().notNull().default([]),
+  qrisPriceIdr: integer('qris_price_idr'),
+  qrisEnabled: boolean('qris_enabled').notNull().default(false),
   isActive: boolean('is_active').notNull().default(true),
 });
 
@@ -127,6 +129,42 @@ export const membershipHistory = pgTable(
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [index('membership_history_user_idx').on(table.userId)]
+);
+
+export const vipUpgradeOrders = pgTable(
+  'vip_upgrade_orders',
+  {
+    id: serial('id').primaryKey(),
+    orderCode: text('order_code').notNull().unique(),
+    userId: integer('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    targetMembershipId: integer('target_membership_id')
+      .notNull()
+      .references(() => memberships.id),
+    targetTier: text('target_tier').notNull(),
+    previousTier: text('previous_tier'),
+    amountIdr: integer('amount_idr').notNull(),
+    durationDays: integer('duration_days').notNull().default(30),
+    qrisPayload: text('qris_payload').notNull(),
+    qrisImageUrl: text('qris_image_url'),
+    merchantName: text('merchant_name').notNull().default('Juragan FX'),
+    status: text('status').notNull().default('pending_payment'), // pending_payment | awaiting_verification | paid_verified | rejected | cancelled | expired
+    payerName: text('payer_name'),
+    paymentReference: text('payment_reference'),
+    proofNote: text('proof_note'),
+    verifiedByAdminId: integer('verified_by_admin_id'),
+    verificationNote: text('verification_note'),
+    verifiedAt: timestamp('verified_at', { withTimezone: true }),
+    activatedExpiresAt: timestamp('activated_expires_at', { withTimezone: true }),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index('vip_upgrade_orders_user_idx').on(table.userId),
+    index('vip_upgrade_orders_status_idx').on(table.status),
+  ]
 );
 
 export const userSessions = pgTable(

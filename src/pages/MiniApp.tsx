@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { CalculatorsModule } from '../components/CalculatorsModule.tsx';
 import { JfxLogo } from '../components/BrandAssets.tsx';
+import { PublicAiChatbot } from '../components/landing/PublicAiChatbot.tsx';
 import { BrokersTab, TradingAccountsView } from '../components/miniapp/BrokersAndAccounts.tsx';
 import { BadgesView, VipCommunityView } from '../components/miniapp/CommunityAndBadgesView.tsx';
 import { HomeTab, VIEW_GATE_MAP } from '../components/miniapp/HomeTab.tsx';
@@ -727,6 +728,7 @@ export function MiniApp({ onExitToLanding }: { onExitToLanding: () => void }) {
               rebateConfig={dashboard.rebateConfig}
               onNavigate={navigateToView}
               onOpenUpgradeModal={(g) => setUpgradeModalGate(g)}
+              onUpgraded={loadDashboard}
             />
           )}
 
@@ -862,6 +864,12 @@ export function MiniApp({ onExitToLanding }: { onExitToLanding: () => void }) {
           setUpgradeModalGate(null);
           navigateToView(v);
         }}
+      />
+
+      {/* Mini App AI Assistant Chatbot */}
+      <PublicAiChatbot
+        lang={lang}
+        containerClassName="fixed bottom-[calc(64px+var(--jfx-inset-bottom)+12px)] right-3 sm:right-5 z-40 flex flex-col items-end"
       />
 
       {/* Fixed 5-Item Mobile Glass Bottom Navigation with Telegram Safe Area Inset */}

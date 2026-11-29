@@ -3,18 +3,35 @@ import { Award, CheckCircle2, Lock, ShieldAlert, Sparkles, TrendingUp, X } from 
 import type { Lang } from '../../lib/i18n.ts';
 import type { FeatureGateStatusDto, MiniAppView } from './types.ts';
 
+export function formatMinTierLabel(tier: string): string {
+  switch (tier.toLowerCase()) {
+    case 'diamond':
+      return 'Diamond';
+    case 'platinum':
+      return 'Platinum+';
+    case 'gold':
+      return 'Gold+';
+    case 'silver':
+      return 'Silver+';
+    case 'bronze':
+      return 'Bronze+';
+    default:
+      return tier;
+  }
+}
+
 function tierAccentClasses(tier: string) {
   switch (tier.toLowerCase()) {
     case 'diamond':
-      return 'border-sky-400/50 bg-sky-500/10 text-sky-300';
+      return 'border-sky-400/35 bg-sky-500/10 text-sky-200';
     case 'platinum':
-      return 'border-slate-300/45 bg-slate-300/10 text-slate-200';
+      return 'border-slate-300/35 bg-slate-300/10 text-slate-200';
     case 'gold':
-      return 'border-[#D4AF37]/50 bg-[#D4AF37]/15 text-[#F3D97E]';
+      return 'border-[#D4AF37]/40 bg-[#D4AF37]/12 text-[#E5C76B]';
     case 'silver':
-      return 'border-slate-400/40 bg-slate-400/10 text-slate-300';
+      return 'border-slate-400/30 bg-slate-400/10 text-slate-300';
     default:
-      return 'border-amber-600/40 bg-amber-600/10 text-amber-300';
+      return 'border-[#B89B5E]/35 bg-[#B89B5E]/10 text-[#D4B475]';
   }
 }
 
@@ -28,22 +45,22 @@ export function FeatureLockBadge({
   if (!gate || gate.allowed) return null;
   if (gate.reason === 'ib_unverified') {
     return (
-      <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-rose-500/15 border border-rose-500/35 text-[9px] font-bold text-rose-300">
-        <Lock className="w-2.5 h-2.5" />
-        <span>IB LOCKED</span>
+      <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-[#0B111C]/80 border border-[#D4AF37]/20 text-[9px] font-medium text-[#94A3B8]">
+        <Lock className="w-2.5 h-2.5 text-[#B89B5E]" />
+        <span>{lang === 'id' ? 'Khusus Member' : 'Members Only'}</span>
       </span>
     );
   }
   return (
     <span
-      className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border text-[9px] font-bold uppercase ${tierAccentClasses(
+      className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border text-[9px] font-semibold ${tierAccentClasses(
         gate.minTier
       )}`}
     >
-      <Lock className="w-2.5 h-2.5" />
-      <span>{gate.minTier}</span>
+      <Lock className="w-2.5 h-2.5 text-[#B89B5E] opacity-90" />
+      <span>{formatMinTierLabel(gate.minTier)}</span>
       {gate.requiredLots > 0 && (
-        <span className="opacity-80">· {gate.progressPct}%</span>
+        <span className="opacity-75">· {gate.progressPct}%</span>
       )}
     </span>
   );
@@ -67,32 +84,32 @@ export function LockedFeatureView({
       ? gate.descriptionId
       : gate.descriptionEn
     : lang === 'id'
-    ? 'Aktifkan verifikasi IB dan penuhi persyaratan tier untuk membuka fitur ini.'
-    : 'Verify IB affiliation and meet the tier requirement to unlock this feature.';
+    ? 'Hubungkan akun trading untuk mengaktifkan keanggotaan Anda dan membuka fitur ini.'
+    : 'Link a trading account to activate your membership and unlock this feature.';
 
   return (
     <div className="px-4 py-6">
-      <div className="rounded-3xl bg-[#111827] border border-[#D4AF37]/35 p-5 space-y-4">
+      <div className="rounded-3xl bg-[#111827] border border-[#D4AF37]/30 p-5 space-y-4">
         <div className="flex items-start gap-3">
-          <div className="w-11 h-11 rounded-2xl bg-[#D4AF37]/15 border border-[#D4AF37]/40 flex items-center justify-center shrink-0">
+          <div className="w-11 h-11 rounded-2xl bg-[#D4AF37]/10 border border-[#D4AF37]/30 flex items-center justify-center shrink-0">
             {isIbBlock ? (
-              <ShieldAlert className="w-5 h-5 text-amber-300" />
+              <ShieldAlert className="w-5 h-5 text-[#C9A84C]" />
             ) : (
-              <Lock className="w-5 h-5 text-[#F3D97E]" />
+              <Lock className="w-5 h-5 text-[#B89B5E]" />
             )}
           </div>
           <div className="flex-1 min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-[#D4AF37]">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-[#C9A84C]">
                 {isIbBlock
                   ? lang === 'id'
-                    ? 'VERIFIKASI IB DIPERLUKAN'
-                    : 'IB VERIFICATION REQUIRED'
-                  : `MINIMUM ${gate?.minTierName.toUpperCase()} TIER`}
+                    ? 'AKTIVASI MEMBERSHIP'
+                    : 'MEMBERSHIP ACTIVATION'
+                  : `MINIMUM ${formatMinTierLabel(gate?.minTier || '').toUpperCase()}`}
               </span>
               {gate && !isIbBlock && (
-                <span className={`px-2 py-0.5 rounded-md border text-[10px] font-bold uppercase ${tierAccentClasses(gate.minTier)}`}>
-                  {gate.minTier}
+                <span className={`px-2 py-0.5 rounded-md border text-[10px] font-semibold ${tierAccentClasses(gate.minTier)}`}>
+                  {formatMinTierLabel(gate.minTier)}
                 </span>
               )}
             </div>
@@ -117,7 +134,7 @@ export function LockedFeatureView({
                 style={{ width: `${Math.max(4, gate.progressPct)}%` }}
               />
             </div>
-            <div className="text-[11px] text-amber-300">
+            <div className="text-[11px] text-[#E5C76B]">
               {lang === 'id'
                 ? `Kekurangan lot untuk membuka ${gate.minTierName}: ${gate.missingLots.toFixed(2)} Lots terverifikasi`
                 : `Lot shortfall to unlock ${gate.minTierName}: ${gate.missingLots.toFixed(2)} verified lots`}
@@ -131,7 +148,7 @@ export function LockedFeatureView({
               onClick={() => onNavigate('onboarding')}
               className="flex-1 h-11 rounded-xl bg-gradient-to-r from-[#D4AF37] to-[#B6891B] text-[#070B12] font-bold text-xs"
             >
-              {lang === 'id' ? 'Aktifkan Keanggotaan IB Sekarang' : 'Activate IB Membership Now'}
+              {lang === 'id' ? 'Aktifkan Membership Sekarang' : 'Activate Membership Now'}
             </button>
           ) : (
             gate && (
@@ -172,25 +189,30 @@ export function UpgradeMembershipModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-4"
+      className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 pt-safe"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-md rounded-3xl bg-[#111827] border border-[#D4AF37]/45 p-5 space-y-4 shadow-2xl"
+        className="w-full max-w-md rounded-t-3xl sm:rounded-3xl bg-[#111827] border-t sm:border border-[#D4AF37]/40 p-5 pb-safe-sheet sm:pb-5 space-y-4 shadow-2xl max-h-[90dvh] overflow-y-auto"
         onClick={(e) => e.stopPropagation()}
       >
+        <div className="w-10 h-1 bg-slate-600/80 rounded-full mx-auto sm:hidden" />
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-2.5">
-            <div className="w-10 h-10 rounded-2xl bg-[#D4AF37]/15 border border-[#D4AF37]/40 flex items-center justify-center shrink-0">
+            <div className="w-10 h-10 rounded-2xl bg-[#D4AF37]/12 border border-[#D4AF37]/30 flex items-center justify-center shrink-0">
               {isIbLocked ? (
-                <ShieldAlert className="w-5 h-5 text-amber-300" />
+                <Lock className="w-4 h-4 text-[#B89B5E]" />
               ) : (
                 <Award className="w-5 h-5 text-[#F3D97E]" />
               )}
             </div>
             <div>
-              <div className="text-[10px] font-bold uppercase tracking-widest text-[#D4AF37]">
-                {isIbLocked ? 'IB VERIFICATION GATE' : 'UPGRADE MEMBERSHIP'}
+              <div className="text-[10px] font-bold uppercase tracking-widest text-[#C9A84C]">
+                {isIbLocked
+                  ? lang === 'id'
+                    ? 'AKTIVASI MEMBERSHIP'
+                    : 'MEMBERSHIP ACTIVATION'
+                  : 'UPGRADE MEMBERSHIP'}
               </div>
               <h3 className="font-display font-bold text-base text-[#F8FAFC]">
                 {lang === 'id' ? gate.labelId : gate.labelEn}
@@ -211,14 +233,14 @@ export function UpgradeMembershipModal({
         </p>
 
         {isIbLocked ? (
-          <div className="rounded-2xl bg-amber-500/10 border border-amber-500/35 p-3.5 text-xs text-amber-200 space-y-1.5">
-            <div className="font-bold">
-              {lang === 'id' ? 'Akun IB Belum Terverifikasi' : 'IB Account Not Verified'}
+          <div className="rounded-2xl bg-[#080D15]/80 border border-[#D4AF37]/25 p-3.5 text-xs text-[#CBD5E1] space-y-1.5">
+            <div className="font-bold text-[#F3D97E]">
+              {lang === 'id' ? 'Keanggotaan Belum Aktif' : 'Membership Not Active'}
             </div>
-            <p className="text-[11px] leading-relaxed">
+            <p className="text-[11px] leading-relaxed text-[#94A3B8]">
               {lang === 'id'
-                ? 'Fitur member hanya terbuka setelah Anda memiliki minimal 1 akun trading Exness atau HFM yang terverifikasi di bawah jaringan IB Admin Juragan FX.'
-                : 'Member features unlock only after verifying at least one Exness or HFM trading account under Admin IB.'}
+                ? 'Hubungkan akun trading untuk mengaktifkan keanggotaan Anda dan membuka seluruh fitur member Exness atau HFM Juragan FX.'
+                : 'Link a trading account to activate your membership and unlock all Juragan FX member features.'}
             </p>
           </div>
         ) : (
@@ -234,8 +256,8 @@ export function UpgradeMembershipModal({
                 <span className="text-[#94A3B8]">
                   {lang === 'id' ? 'Minimum Level Dibutuhkan' : 'Minimum Tier Required'}
                 </span>
-                <span className={`px-2 py-0.5 rounded-md border text-[10px] font-bold uppercase ${tierAccentClasses(gate.minTier)}`}>
-                  {gate.minTierName}
+                <span className={`px-2 py-0.5 rounded-md border text-[10px] font-semibold ${tierAccentClasses(gate.minTier)}`}>
+                  {formatMinTierLabel(gate.minTier)}
                 </span>
               </div>
 
@@ -255,7 +277,7 @@ export function UpgradeMembershipModal({
                   />
                 </div>
                 <div className="flex items-center justify-between text-[11px] pt-0.5">
-                  <span className="text-amber-300 font-semibold">
+                  <span className="text-[#E5C76B] font-semibold">
                     {lang === 'id' ? 'Kekurangan Lot:' : 'Lot Shortfall:'} {gate.missingLots.toFixed(2)} Lots
                   </span>
                   <span className="text-[#94A3B8]">{gate.progressPct}%</span>
@@ -293,7 +315,7 @@ export function UpgradeMembershipModal({
               }}
               className="flex-1 h-11 rounded-xl bg-gradient-to-r from-[#D4AF37] to-[#B6891B] text-[#070B12] font-bold text-xs"
             >
-              Aktifkan Keanggotaan IB
+              {lang === 'id' ? 'Hubungkan Broker' : 'Connect Broker'}
             </button>
           ) : (
             <button

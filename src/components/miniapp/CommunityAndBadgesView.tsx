@@ -3,6 +3,7 @@ import { Award, CheckCircle2, Crown, ExternalLink, Lock, MessageSquare, Send, Us
 import { apiRequest } from '../../lib/api.ts';
 import { Lang } from '../../lib/i18n.ts';
 import { hapticResult, hapticTap } from '../../lib/telegram.ts';
+import { formatMinTierLabel } from './MembershipGateUi.tsx';
 import { MiniAppView } from './types.ts';
 
 interface CommunityPayload {
@@ -168,19 +169,19 @@ export function VipCommunityView({
                   </div>
                   <p className="text-[#94A3B8]">{lang === 'id' ? comm.descriptionId : comm.descriptionEn}</p>
                 </div>
-                <span className="px-2.5 py-1 rounded-lg bg-[#080D15] border border-slate-700 text-[10px] font-bold uppercase text-[#F3D97E] shrink-0">
-                  {comm.minMembershipTier}+
+                <span className="px-2.5 py-1 rounded-lg bg-[#080D15] border border-slate-700 text-[10px] font-semibold text-[#E5C76B] shrink-0">
+                  {formatMinTierLabel(comm.minMembershipTier)}
                 </span>
               </div>
 
               {!comm.eligible ? (
                 <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-800">
                   <span className="inline-flex items-center gap-1.5 text-[#94A3B8]">
-                    <Lock className="w-3.5 h-3.5 text-[#D4AF37]" />
+                    <Lock className="w-3.5 h-3.5 text-[#B89B5E]" />
                     <span>
                       {lang === 'id'
-                        ? `Khusus member ${comm.minMembershipTier.toUpperCase()} VIP ke atas.`
-                        : `Requires ${comm.minMembershipTier.toUpperCase()} VIP or higher.`}
+                        ? `Khusus member ${formatMinTierLabel(comm.minMembershipTier)}.`
+                        : `Requires ${formatMinTierLabel(comm.minMembershipTier)}.`}
                     </span>
                   </span>
                   {onNavigate && (

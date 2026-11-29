@@ -20,7 +20,7 @@ import { JfxLogo } from '../components/BrandAssets.tsx';
 import { BrokersTab, TradingAccountsView } from '../components/miniapp/BrokersAndAccounts.tsx';
 import { BadgesView, VipCommunityView } from '../components/miniapp/CommunityAndBadgesView.tsx';
 import { HomeTab, VIEW_GATE_MAP } from '../components/miniapp/HomeTab.tsx';
-import { IbOnboardingView } from '../components/miniapp/IbOnboardingView.tsx';
+import { getIbStatusBadge, IbOnboardingView } from '../components/miniapp/IbOnboardingView.tsx';
 import { RiskGuardianView, SmartJournalView } from '../components/miniapp/JournalAndRiskView.tsx';
 import { LockedFeatureView, UpgradeMembershipModal } from '../components/miniapp/MembershipGateUi.tsx';
 import { RewardsCenterView } from '../components/miniapp/RewardsCenterView.tsx';
@@ -47,6 +47,7 @@ import { ReferralTab, WalletTab } from '../components/miniapp/WalletAndReferral.
 import { apiRequest, getUserSessionToken, setUserSessionToken } from '../lib/api.ts';
 import { DICTIONARY, DisplayCurrency, Lang } from '../lib/i18n.ts';
 import {
+  bindTelegramLayoutListeners,
   getTelegramWebApp,
   hapticResult,
   hapticTap,
@@ -286,6 +287,10 @@ export function MiniApp({ onExitToLanding }: { onExitToLanding: () => void }) {
   }, [loadDashboard]);
 
   useEffect(() => {
+    return bindTelegramLayoutListeners();
+  }, []);
+
+  useEffect(() => {
     authenticateWithTelegram();
   }, [authenticateWithTelegram]);
 
@@ -340,7 +345,7 @@ export function MiniApp({ onExitToLanding }: { onExitToLanding: () => void }) {
 
   if (authState === 'authenticating') {
     return (
-      <div className="min-h-[100dvh] bg-[#070B12] flex flex-col items-center justify-center p-6 relative overflow-hidden">
+      <div className="min-h-tg-stable bg-[#070B12] flex flex-col items-center justify-center p-6 pt-safe pb-safe px-safe relative overflow-hidden">
         <div className="absolute inset-0 bg-[radial-gradient(circle_at_top,rgba(212,175,55,0.16),transparent_55%)] pointer-events-none" />
         <div className="relative flex flex-col items-center text-center max-w-xs space-y-5">
           <div className="relative">
@@ -366,7 +371,7 @@ export function MiniApp({ onExitToLanding }: { onExitToLanding: () => void }) {
 
   if (authState === 'auth_failed') {
     return (
-      <div className="min-h-[100dvh] bg-[#070B12] flex flex-col items-center justify-center p-4">
+      <div className="min-h-tg-stable bg-[#070B12] flex flex-col items-center justify-center p-4 pt-safe pb-safe px-safe">
         <div className="w-full max-w-md rounded-2xl jfx-glass-gold p-6 space-y-5 text-center">
           <div className="w-12 h-12 rounded-2xl bg-[#EF4444]/15 border border-[#EF4444]/40 flex items-center justify-center mx-auto text-[#EF4444]">
             <AlertTriangle className="w-6 h-6" />
@@ -414,7 +419,7 @@ export function MiniApp({ onExitToLanding }: { onExitToLanding: () => void }) {
 
   if (authState === 'outside_telegram') {
     return (
-      <div className="min-h-[100dvh] bg-[#070B12] flex flex-col items-center justify-center p-4 relative overflow-hidden">
+      <div className="min-h-tg-stable bg-[#070B12] flex flex-col items-center justify-center p-4 pt-safe pb-safe px-safe relative overflow-hidden">
         <div className="absolute inset-0 bg-[radial-gradient(circle_at_top,rgba(212,175,55,0.14),transparent_55%)] pointer-events-none" />
         <div className="relative w-full max-w-md rounded-2xl jfx-glass-gold p-6 space-y-5">
           <div className="flex items-center justify-between">
@@ -493,11 +498,13 @@ export function MiniApp({ onExitToLanding }: { onExitToLanding: () => void }) {
 
   if (!dashboard) {
     return (
-      <div className="min-h-[100dvh] bg-[#070B12] p-4 max-w-4xl mx-auto space-y-4">
-        <div className="h-12 rounded-xl jfx-skeleton" />
-        <div className="h-44 rounded-2xl jfx-skeleton" />
-        <div className="h-28 rounded-2xl jfx-skeleton" />
-        <div className="h-32 rounded-2xl jfx-skeleton" />
+      <div className="min-h-tg-stable bg-[#070B12] pt-safe pb-safe px-safe">
+        <div className="p-4 max-w-4xl mx-auto space-y-4">
+          <div className="h-12 rounded-xl jfx-skeleton" />
+          <div className="h-44 rounded-2xl jfx-skeleton" />
+          <div className="h-28 rounded-2xl jfx-skeleton" />
+          <div className="h-32 rounded-2xl jfx-skeleton" />
+        </div>
       </div>
     );
   }
@@ -567,11 +574,15 @@ export function MiniApp({ onExitToLanding }: { onExitToLanding: () => void }) {
     return children;
   };
 
+  const headerStatusLabel = ibVerified
+    ? dashboard.user.membershipTier
+    : getIbStatusBadge(dashboard.user.ibStatus || 'unverified', lang).label;
+
   return (
-    <div className="min-h-[100dvh] text-[#F8FAFC] pb-28">
-      {/* Compact Sticky Glass Top Bar */}
-      <header className="sticky top-0 z-30 h-13 bg-[#070B12]/85 backdrop-blur-xl border-b border-[#D4AF37]/20 pt-safe">
-        <div className="max-w-5xl mx-auto px-4 h-full flex items-center justify-between gap-4">
+    <div className="min-h-tg-stable flex flex-col text-[#F8FAFC]">
+      {/* Dynamic Safe-Area-Aware Sticky Glass Top Bar */}
+      <header className="sticky top-0 z-30 shrink-0 bg-[#070B12]/90 backdrop-blur-xl border-b border-[#D4AF37]/20 pt-safe px-safe">
+        <div className="max-w-5xl mx-auto px-4 h-[52px] flex items-center justify-between gap-2.5 sm:gap-4">
           <div className="flex items-center gap-2.5 min-w-0">
             {isSecondary ? (
               <button
@@ -579,41 +590,49 @@ export function MiniApp({ onExitToLanding }: { onExitToLanding: () => void }) {
                   hapticTap();
                   setView('home');
                 }}
-                className="p-2 -ml-2 text-[#94A3B8] hover:text-[#F8FAFC]"
+                className="min-w-[40px] min-h-[40px] -ml-2 flex items-center justify-center text-[#94A3B8] hover:text-[#F8FAFC] shrink-0"
                 aria-label="Back"
               >
                 <ArrowLeft className="w-5 h-5" />
               </button>
             ) : (
-              <JfxLogo size={28} />
+              <span className="shrink-0 flex items-center">
+                <JfxLogo size={28} />
+              </span>
             )}
-            <span className="text-sm font-bold text-[#F8FAFC] truncate">{viewTitleMap[view]}</span>
+            <span className="text-sm font-bold text-[#F8FAFC] truncate whitespace-nowrap">
+              {viewTitleMap[view]}
+            </span>
           </div>
 
-          <div className="flex items-center gap-2 text-xs shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 text-xs shrink-0">
             <button
               onClick={() => navigateToView(ibVerified ? 'vip' : 'onboarding')}
-              className={`px-2.5 py-1 rounded-lg border font-semibold inline-flex items-center gap-1 ${
+              className={`px-2.5 py-1 rounded-lg border font-semibold inline-flex items-center gap-1 whitespace-nowrap shrink-0 ${
                 ibVerified
                   ? 'bg-[#D4AF37]/15 border-[#D4AF37]/40 text-[#F3D97E]'
-                  : 'bg-rose-500/15 border-rose-500/40 text-rose-300'
+                  : 'bg-[#111827]/90 border-[#D4AF37]/25 text-[#CBD5E1]'
               }`}
             >
-              {ibVerified ? <Crown className="w-3 h-3" /> : <Lock className="w-3 h-3" />}
-              <span>{ibVerified ? dashboard.user.membershipTier : dashboard.user.ibStatus?.toUpperCase() || 'UNVERIFIED'}</span>
+              {ibVerified ? (
+                <Crown className="w-3 h-3 text-[#D4AF37]" />
+              ) : (
+                <Lock className="w-3 h-3 text-[#B89B5E]" />
+              )}
+              <span>{headerStatusLabel}</span>
             </button>
             <button
               onClick={() => {
                 hapticTap();
                 updatePref({ currency: currency === 'USD' ? 'IDR' : 'USD' });
               }}
-              className="px-2.5 py-1 rounded-lg jfx-glass font-mono-num text-[#D4AF37]"
+              className="px-2.5 py-1 rounded-lg jfx-glass font-mono-num text-[#D4AF37] whitespace-nowrap shrink-0"
             >
               {currency}
             </button>
             <button
               onClick={onExitToLanding}
-              className="hidden sm:inline-flex px-2.5 py-1 rounded-lg text-[#94A3B8] hover:text-[#F8FAFC]"
+              className="hidden sm:inline-flex px-2.5 py-1 rounded-lg text-[#94A3B8] hover:text-[#F8FAFC] whitespace-nowrap shrink-0"
             >
               Landing
             </button>
@@ -621,8 +640,15 @@ export function MiniApp({ onExitToLanding }: { onExitToLanding: () => void }) {
         </div>
       </header>
 
-      {/* Main Content with Smooth Tab Transition */}
-      <main key={view} className="max-w-5xl mx-auto px-4 pt-4 jfx-tab-enter">
+      {/* Main Content with Smooth Tab Transition & Dynamic Bottom Nav Clearance */}
+      <main
+        key={view}
+        className="flex-1 w-full max-w-5xl mx-auto pt-4 pb-tg-nav jfx-tab-enter"
+        style={{
+          paddingLeft: 'calc(1rem + var(--jfx-inset-left))',
+          paddingRight: 'calc(1rem + var(--jfx-inset-right))',
+        }}
+      >
         {dashboard.isDevPreview && (
           <div className="mb-4 rounded-xl bg-[#D4AF37]/10 border border-[#D4AF37]/40 px-3.5 py-2.5 flex items-center justify-between gap-3 text-[11px] text-[#F3D97E]">
             <div>
@@ -822,24 +848,27 @@ export function MiniApp({ onExitToLanding }: { onExitToLanding: () => void }) {
         }}
       />
 
-      {/* Fixed 5-Item Mobile Glass Bottom Navigation with Safe Area Inset */}
-      <nav className="fixed bottom-0 left-0 right-0 z-40 bg-[#0B111C]/90 backdrop-blur-xl border-t border-[#D4AF37]/20 pb-safe">
-        <div className="max-w-5xl mx-auto grid grid-cols-5 h-15 items-center">
+      {/* Fixed 5-Item Mobile Glass Bottom Navigation with Telegram Safe Area Inset */}
+      <nav className="fixed bottom-0 left-0 right-0 z-40 bg-[#0B111C]/92 backdrop-blur-xl border-t border-[#D4AF37]/20 pb-safe px-safe">
+        <div className="max-w-5xl mx-auto grid grid-cols-5 h-[60px] items-center">
           {navItems.map((item) => {
             const active = view === item.id;
             return (
               <button
                 key={item.id}
                 onClick={() => navigateToView(item.id)}
-                className={`relative flex flex-col items-center justify-center gap-0.5 h-full transition-colors ${
+                className={`relative flex flex-col items-center justify-center gap-0.5 h-full min-h-[44px] transition-colors ${
                   active ? 'text-[#F3D97E]' : 'text-[#94A3B8] hover:text-[#F8FAFC]'
                 }`}
               >
                 <div className="relative">
                   {item.icon}
                   {item.locked && (
-                    <span className="absolute -top-1 -right-1.5 w-3.5 h-3.5 rounded-full bg-rose-500 text-white flex items-center justify-center">
-                      <Lock className="w-2 h-2" />
+                    <span
+                      className="absolute -top-1 -right-1.5 w-3.5 h-3.5 rounded-full bg-[#111827] border border-[#D4AF37]/30 flex items-center justify-center"
+                      aria-hidden="true"
+                    >
+                      <Lock className="w-2 h-2 text-[#B89B5E]" />
                     </span>
                   )}
                   {!item.locked && item.badge && item.badge > 0 ? (
@@ -848,7 +877,7 @@ export function MiniApp({ onExitToLanding }: { onExitToLanding: () => void }) {
                     </span>
                   ) : null}
                 </div>
-                <span className="text-[10px] font-semibold tracking-tight">{item.label}</span>
+                <span className="text-[10px] font-semibold tracking-tight whitespace-nowrap">{item.label}</span>
               </button>
             );
           })}

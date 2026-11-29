@@ -4,6 +4,7 @@ import {
   Coins,
   Copy,
   Download,
+  Lock,
   QrCode,
   Search,
   Share2,
@@ -229,14 +230,17 @@ export function WalletTab({
   return (
     <div className="space-y-4">
       {loadError && (
-        <div className="rounded-2xl bg-rose-500/10 border border-rose-500/35 p-4 text-xs text-rose-200 flex items-center justify-between gap-3">
-          <span>{loadError}</span>
+        <div className="rounded-2xl jfx-glass border-[#D4AF37]/30 p-4 text-xs text-[#CBD5E1] flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2 min-w-0">
+            <Lock className="w-4 h-4 text-[#B89B5E] shrink-0" />
+            <span>{loadError}</span>
+          </div>
           {onNavigate && (
             <button
               onClick={() => onNavigate('onboarding')}
               className="px-3 py-1.5 rounded-lg bg-[#D4AF37] text-[#080D15] font-bold shrink-0"
             >
-              Aktivasi IB
+              {lang === 'id' ? 'Hubungkan Broker' : 'Connect Broker'}
             </button>
           )}
         </div>
@@ -526,8 +530,8 @@ export function WalletTab({
 
       {/* Withdrawal Modal Sheet */}
       {showWithdrawSheet && selectedMethod && (
-        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center">
-          <div className="w-full sm:max-w-md rounded-t-3xl sm:rounded-2xl bg-[#17212F] border-t sm:border border-slate-700 p-5 space-y-4 max-h-[92dvh] overflow-y-auto">
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center pt-safe">
+          <div className="w-full sm:max-w-md rounded-t-3xl sm:rounded-2xl bg-[#17212F] border-t sm:border border-slate-700 p-5 pb-safe-sheet sm:pb-5 space-y-4 max-h-[92dvh] overflow-y-auto">
             <div className="w-10 h-1 bg-slate-600 rounded-full mx-auto sm:hidden" />
             <div className="flex items-center justify-between">
               <h3 className="text-base font-bold text-[#F8FAFC]">
@@ -706,8 +710,9 @@ export function ReferralTab({ lang }: { lang: Lang }) {
 
   if (refError) {
     return (
-      <div className="rounded-2xl bg-rose-500/10 border border-rose-500/35 p-5 text-xs text-rose-200">
-        {refError}
+      <div className="rounded-2xl jfx-glass border-[#D4AF37]/30 p-5 text-xs text-[#CBD5E1] flex items-center gap-2.5">
+        <Lock className="w-4 h-4 text-[#B89B5E] shrink-0" />
+        <span>{refError}</span>
       </div>
     );
   }

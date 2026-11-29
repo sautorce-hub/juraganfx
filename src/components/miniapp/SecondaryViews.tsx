@@ -20,6 +20,7 @@ import { DisplayCurrency, Lang } from '../../lib/i18n.ts';
 import { hapticResult, hapticTap } from '../../lib/telegram.ts';
 import { TradingChart } from '../TradingChart.tsx';
 import { DashboardPayload, MiniAppView, VipTierRecord } from './types.ts';
+import { getIbStatusBadge } from './IbOnboardingView.tsx';
 import { getVipBadgeStyle } from './VipClubView.tsx';
 
 // 1. Market Overview
@@ -1079,8 +1080,8 @@ export function ProfileTab({
                     {data.user.membershipTier} VIP
                   </span>
                 ) : (
-                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold border bg-rose-500/15 border-rose-500/40 text-rose-300">
-                    IB {data.user.ibStatus?.toUpperCase() || 'UNVERIFIED'}
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold border bg-[#111827] border-[#D4AF37]/25 text-[#CBD5E1]">
+                    {getIbStatusBadge(data.featureAccess?.ibStatus || data.user.ibStatus || 'unverified', lang).label}
                   </span>
                 )}
                 {!data.isDevPreview && (
@@ -1099,19 +1100,23 @@ export function ProfileTab({
               }}
               className="px-3 py-1.5 rounded-xl bg-[#080D15]/80 border border-[#D4AF37]/40 text-[11px] font-bold text-[#F3D97E] shrink-0"
             >
-              {data.user.ibVerified === false || data.featureAccess?.ibVerified === false ? 'Aktivasi IB' : 'VIP Club'}
+              {data.user.ibVerified === false || data.featureAccess?.ibVerified === false
+                ? lang === 'id'
+                  ? 'Aktivasi'
+                  : 'Activate'
+                : 'VIP Club'}
             </button>
           )}
         </div>
 
-        {/* IB Affiliation Status Row */}
+        {/* Membership Activation Status Row */}
         <div className="rounded-xl bg-[#080D15]/60 border border-white/10 p-3 flex items-center justify-between gap-2 text-xs">
           <div>
             <div className="text-[11px] text-[#94A3B8]">
-              {lang === 'id' ? 'Status Keanggotaan IB Admin' : 'Admin IB Verification Status'}
+              {lang === 'id' ? 'Status Keanggotaan Membership' : 'Membership Status'}
             </div>
-            <div className="font-semibold text-[#F8FAFC] uppercase mt-0.5">
-              {data.featureAccess?.ibStatus || data.user.ibStatus || 'unverified'}
+            <div className="font-semibold text-[#F8FAFC] mt-0.5">
+              {getIbStatusBadge(data.featureAccess?.ibStatus || data.user.ibStatus || 'unverified', lang).label}
             </div>
           </div>
           {onNavigate && (
@@ -1122,7 +1127,7 @@ export function ProfileTab({
               }}
               className="px-3 py-1.5 rounded-lg bg-[#D4AF37]/20 border border-[#D4AF37]/40 text-[#F3D97E] text-[11px] font-bold"
             >
-              {lang === 'id' ? 'Verifikasi / Akun IB' : 'IB Onboarding'}
+              {lang === 'id' ? 'Hubungkan Broker' : 'Connect Broker'}
             </button>
           )}
         </div>

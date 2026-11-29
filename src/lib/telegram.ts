@@ -7,6 +7,13 @@ export interface TelegramWebAppUser {
   language_code?: string;
 }
 
+export interface TelegramSafeAreaInset {
+  top: number;
+  bottom: number;
+  left: number;
+  right: number;
+}
+
 export interface TelegramWebApp {
   initData: string;
   initDataUnsafe?: {
@@ -20,12 +27,16 @@ export interface TelegramWebApp {
   viewportHeight?: number;
   viewportStableHeight?: number;
   isExpanded?: boolean;
+  isFullscreen?: boolean;
+  safeAreaInset?: TelegramSafeAreaInset;
+  contentSafeAreaInset?: TelegramSafeAreaInset;
   isVersionAtLeast?: (version: string) => boolean;
   onEvent?: (eventType: string, cb: () => void) => void;
   offEvent?: (eventType: string, cb: () => void) => void;
   ready: () => void;
   expand: () => void;
   requestFullscreen?: () => void;
+  exitFullscreen?: () => void;
   setHeaderColor?: (color: string) => void;
   setBackgroundColor?: (color: string) => void;
   setBottomBarColor?: (color: string) => void;
@@ -101,14 +112,112 @@ export function isInsideTelegramApp(): boolean {
   return false;
 }
 
-let viewportListenerBound = false;
+let layoutListenersBound = false;
 
-function syncViewportCssVar(tg: TelegramWebApp) {
-  if (typeof document === 'undefined') return;
-  const h = tg.viewportStableHeight || tg.viewportHeight;
-  if (h && Number.isFinite(h)) {
-    document.documentElement.style.setProperty('--tg-viewport-stable-height', `${h}px`);
+function setOptionalInsetVar(rootStyle: CSSStyleDeclaration, cssVar: string, val: unknown) {
+  if (typeof val === 'number' && Number.isFinite(val) && val >= 0) {
+    rootStyle.setProperty(cssVar, `${Math.round(val)}px`);
+  } else {
+    rootStyle.removeProperty(cssVar);
   }
+}
+
+function setRequiredInsetVar(rootStyle: CSSStyleDeclaration, cssVar: string, val: unknown) {
+  if (typeof val === 'number' && Number.isFinite(val) && val >= 0) {
+    rootStyle.setProperty(cssVar, `${Math.round(val)}px`);
+  } else {
+    rootStyle.setProperty(cssVar, '0px');
+  }
+}
+
+export function syncTelegramLayoutMetrics(tgInstance?: TelegramWebApp | null) {
+  if (typeof document === 'undefined') return;
+  const tg = tgInstance ?? getTelegramWebApp();
+  const root = document.documentElement;
+  const rootStyle = root.style;
+
+  if (!tg) {
+    root.removeAttribute('data-tg-fullscreen');
+    return;
+  }
+
+  const stableHeight =
+    typeof tg.viewportStableHeight === 'number' &&
+    Number.isFinite(tg.viewportStableHeight) &&
+    tg.viewportStableHeight > 0
+      ? tg.viewportStableHeight
+      : typeof tg.viewportHeight === 'number' &&
+        Number.isFinite(tg.viewportHeight) &&
+        tg.viewportHeight > 0
+      ? tg.viewportHeight
+      : null;
+
+  if (stableHeight !== null) {
+    rootStyle.setProperty('--tg-viewport-stable-height', `${Math.round(stableHeight)}px`);
+  } else {
+    rootStyle.removeProperty('--tg-viewport-stable-height');
+  }
+
+  if (
+    typeof tg.viewportHeight === 'number' &&
+    Number.isFinite(tg.viewportHeight) &&
+    tg.viewportHeight > 0
+  ) {
+    rootStyle.setProperty('--tg-viewport-height', `${Math.round(tg.viewportHeight)}px`);
+  }
+
+  // System safe area (status bar, notch, Android/iOS home indicator).
+  // Omit when unavailable so CSS fallback env(safe-area-inset-*) applies without double padding.
+  if (tg.safeAreaInset && typeof tg.safeAreaInset === 'object') {
+    setOptionalInsetVar(rootStyle, '--jfx-safe-top', tg.safeAreaInset.top);
+    setOptionalInsetVar(rootStyle, '--jfx-safe-bottom', tg.safeAreaInset.bottom);
+    setOptionalInsetVar(rootStyle, '--jfx-safe-left', tg.safeAreaInset.left);
+    setOptionalInsetVar(rootStyle, '--jfx-safe-right', tg.safeAreaInset.right);
+  } else {
+    rootStyle.removeProperty('--jfx-safe-top');
+    rootStyle.removeProperty('--jfx-safe-bottom');
+    rootStyle.removeProperty('--jfx-safe-left');
+    rootStyle.removeProperty('--jfx-safe-right');
+  }
+
+  // Telegram native UI overlay inset (Close button, fullscreen header controls, bottom bar).
+  if (tg.contentSafeAreaInset && typeof tg.contentSafeAreaInset === 'object') {
+    setRequiredInsetVar(rootStyle, '--jfx-content-safe-top', tg.contentSafeAreaInset.top);
+    setRequiredInsetVar(rootStyle, '--jfx-content-safe-bottom', tg.contentSafeAreaInset.bottom);
+    setRequiredInsetVar(rootStyle, '--jfx-content-safe-left', tg.contentSafeAreaInset.left);
+    setRequiredInsetVar(rootStyle, '--jfx-content-safe-right', tg.contentSafeAreaInset.right);
+  } else {
+    rootStyle.setProperty('--jfx-content-safe-top', '0px');
+    rootStyle.setProperty('--jfx-content-safe-bottom', '0px');
+    rootStyle.setProperty('--jfx-content-safe-left', '0px');
+    rootStyle.setProperty('--jfx-content-safe-right', '0px');
+  }
+
+  root.setAttribute('data-tg-fullscreen', tg.isFullscreen ? 'true' : 'false');
+}
+
+export function bindTelegramLayoutListeners() {
+  if (typeof window === 'undefined') return () => {};
+  const tg = getTelegramWebApp();
+  const handleSync = () => syncTelegramLayoutMetrics(getTelegramWebApp());
+
+  handleSync();
+
+  if (tg && !layoutListenersBound && typeof tg.onEvent === 'function') {
+    layoutListenersBound = true;
+    tg.onEvent('viewportChanged', handleSync);
+    tg.onEvent('safeAreaChanged', handleSync);
+    tg.onEvent('contentSafeAreaChanged', handleSync);
+    tg.onEvent('fullscreenChanged', handleSync);
+  }
+
+  window.addEventListener('resize', handleSync, { passive: true });
+  window.visualViewport?.addEventListener('resize', handleSync, { passive: true });
+
+  return () => {
+    window.removeEventListener('resize', handleSync);
+    window.visualViewport?.removeEventListener('resize', handleSync);
+  };
 }
 
 export function initTelegramWebApp() {
@@ -124,14 +233,14 @@ export function initTelegramWebApp() {
     if (isTgVersionAtLeast(tg, '7.10')) {
       tg.setBottomBarColor?.('#0B111C');
     }
-    syncViewportCssVar(tg);
-    if (!viewportListenerBound && typeof tg.onEvent === 'function') {
-      viewportListenerBound = true;
-      tg.onEvent('viewportChanged', () => syncViewportCssVar(tg));
-    }
+    bindTelegramLayoutListeners();
     if (isTgVersionAtLeast(tg, '8.0') && typeof tg.requestFullscreen === 'function') {
       try {
         tg.requestFullscreen();
+        syncTelegramLayoutMetrics(tg);
+        if (typeof requestAnimationFrame === 'function') {
+          requestAnimationFrame(() => syncTelegramLayoutMetrics(tg));
+        }
       } catch {
         // Ignore on unsupported Telegram desktop/web clients
       }

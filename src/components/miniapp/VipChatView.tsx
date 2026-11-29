@@ -19,6 +19,7 @@ import { apiRequest, getUserSessionToken } from '../../lib/api.ts';
 import { Lang } from '../../lib/i18n.ts';
 import { hapticResult, hapticTap } from '../../lib/telegram.ts';
 import { MiniAppView } from './types.ts';
+import { formatMinTierLabel } from './MembershipGateUi.tsx';
 import { getVipBadgeStyle } from './VipClubView.tsx';
 
 interface VipChatRoomItem {
@@ -489,11 +490,11 @@ export function VipChatView({
                   <span className="truncate">{lang === 'id' ? room.nameId : room.nameEn}</span>
                 </span>
                 <span
-                  className={`px-1.5 py-0.5 rounded text-[9px] font-bold uppercase border shrink-0 ${getVipBadgeStyle(
+                  className={`px-1.5 py-0.5 rounded text-[9px] font-semibold border shrink-0 ${getVipBadgeStyle(
                     room.minMembershipTier
                   )}`}
                 >
-                  {room.minMembershipTier}+
+                  {formatMinTierLabel(room.minMembershipTier)}
                 </span>
               </div>
               <div className="flex items-center justify-between text-[10px] text-[#94A3B8] tabular-nums">
@@ -503,8 +504,8 @@ export function VipChatView({
                       ? `${room.onlineCount} online · ${room.totalMessages} pesan`
                       : `${room.onlineCount} online · ${room.totalMessages} msgs`
                     : lang === 'id'
-                    ? `Terkunci (${room.minMembershipTier.toUpperCase()}+)`
-                    : `Locked (${room.minMembershipTier.toUpperCase()}+)`}
+                    ? `Khusus ${formatMinTierLabel(room.minMembershipTier)}`
+                    : `Requires ${formatMinTierLabel(room.minMembershipTier)}`}
                 </span>
               </div>
             </button>
@@ -515,14 +516,14 @@ export function VipChatView({
       {/* Room Body: Gated or Active Real-Time Chat */}
       {selectedRoom && !selectedRoom.eligible ? (
         <div className="rounded-2xl jfx-glass p-6 text-center space-y-4">
-          <div className="w-12 h-12 rounded-2xl bg-[#D4AF37]/15 border border-[#D4AF37]/40 flex items-center justify-center mx-auto text-[#F3D97E]">
-            <Lock className="w-6 h-6" />
+          <div className="w-12 h-12 rounded-2xl bg-[#D4AF37]/12 border border-[#D4AF37]/30 flex items-center justify-center mx-auto text-[#B89B5E]">
+            <Lock className="w-5 h-5" />
           </div>
           <div className="space-y-1.5 max-w-md mx-auto">
             <h3 className="text-sm font-bold text-[#F8FAFC]">
               {lang === 'id'
-                ? `${selectedRoom.nameId} Khusus Member ${selectedRoom.minMembershipTier.toUpperCase()} VIP+`
-                : `${selectedRoom.nameEn} Exclusive to ${selectedRoom.minMembershipTier.toUpperCase()} VIP+`}
+                ? `${selectedRoom.nameId} Khusus Member ${formatMinTierLabel(selectedRoom.minMembershipTier)}`
+                : `${selectedRoom.nameEn} Exclusive to ${formatMinTierLabel(selectedRoom.minMembershipTier)}`}
             </h3>
             <p className="text-xs text-[#94A3B8] leading-relaxed">
               {lang === 'id' ? selectedRoom.descriptionId : selectedRoom.descriptionEn}

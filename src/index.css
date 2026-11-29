@@ -13,8 +13,15 @@
     --jfx-positive: #10B981;
     --jfx-negative: #EF4444;
     --tg-viewport-stable-height: 100dvh;
-    --safe-top: env(safe-area-inset-top, 0px);
-    --safe-bottom: env(safe-area-inset-bottom, 0px);
+    --jfx-content-safe-top: 0px;
+    --jfx-content-safe-bottom: 0px;
+    --jfx-content-safe-left: 0px;
+    --jfx-content-safe-right: 0px;
+    --jfx-inset-top: calc(max(var(--jfx-safe-top, 0px), env(safe-area-inset-top, 0px)) + var(--jfx-content-safe-top, 0px));
+    --jfx-inset-bottom: calc(max(var(--jfx-safe-bottom, 0px), env(safe-area-inset-bottom, 0px)) + var(--jfx-content-safe-bottom, 0px));
+    --jfx-inset-left: calc(max(var(--jfx-safe-left, 0px), env(safe-area-inset-left, 0px)) + var(--jfx-content-safe-left, 0px));
+    --jfx-inset-right: calc(max(var(--jfx-safe-right, 0px), env(safe-area-inset-right, 0px)) + var(--jfx-content-safe-right, 0px));
+    --jfx-nav-height: 60px;
   }
 
   html {
@@ -23,17 +30,18 @@
     color: #F8FAFC;
     -webkit-tap-highlight-color: transparent;
     scroll-behavior: smooth;
+    overflow-x: clip;
   }
 
   body {
-    min-height: 100dvh;
+    min-height: var(--tg-viewport-stable-height, 100dvh);
     background-color: #070B12;
     background-image:
       radial-gradient(ellipse 80% 45% at 50% -10%, rgba(212, 175, 55, 0.14), transparent 70%),
       radial-gradient(circle at 88% 20%, rgba(16, 185, 129, 0.06), transparent 45%);
     background-attachment: fixed;
     color: #F8FAFC;
-    overflow-x: hidden;
+    overflow-x: clip;
   }
 }
 
@@ -46,12 +54,29 @@
   font-variant-numeric: tabular-nums;
 }
 
-.pb-safe {
-  padding-bottom: max(0.5rem, env(safe-area-inset-bottom, 0px));
+.pt-safe {
+  padding-top: var(--jfx-inset-top);
 }
 
-.pt-safe {
-  padding-top: env(safe-area-inset-top, 0px);
+.pb-safe {
+  padding-bottom: var(--jfx-inset-bottom);
+}
+
+.px-safe {
+  padding-left: var(--jfx-inset-left);
+  padding-right: var(--jfx-inset-right);
+}
+
+.min-h-tg-stable {
+  min-height: var(--tg-viewport-stable-height, 100dvh);
+}
+
+.pb-tg-nav {
+  padding-bottom: calc(var(--jfx-nav-height) + var(--jfx-inset-bottom) + 1rem);
+}
+
+.pb-safe-sheet {
+  padding-bottom: calc(1.25rem + var(--jfx-inset-bottom));
 }
 
 /* Dark-Gold Glassmorphism Surfaces */

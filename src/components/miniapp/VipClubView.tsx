@@ -227,24 +227,24 @@ export function VipClubView({
 
   return (
     <div className="space-y-5">
-      {/* Unverified IB Gate Callout */}
+      {/* Membership Activation Callout */}
       {!ibVerified && (
-        <div className="jfx-glass-gold rounded-2xl p-5 border border-[#D4AF37]/45 space-y-3">
+        <div className="jfx-glass-gold rounded-2xl p-5 border border-[#D4AF37]/40 space-y-3">
           <div className="flex items-start gap-3">
-            <div className="w-10 h-10 rounded-xl bg-[#D4AF37]/15 border border-[#D4AF37]/40 flex items-center justify-center shrink-0">
-              <Lock className="w-5 h-5 text-[#F3D97E]" />
+            <div className="w-10 h-10 rounded-xl bg-[#D4AF37]/12 border border-[#D4AF37]/30 flex items-center justify-center shrink-0">
+              <Lock className="w-4 h-4 text-[#B89B5E]" />
             </div>
             <div>
-              <div className="text-[10px] font-bold uppercase tracking-widest text-[#D4AF37]">
-                IB VERIFICATION REQUIRED
+              <div className="text-[10px] font-bold uppercase tracking-widest text-[#C9A84C]">
+                {lang === 'id' ? 'AKTIVASI MEMBERSHIP' : 'MEMBERSHIP ACTIVATION'}
               </div>
               <h2 className="font-display font-bold text-base text-[#F8FAFC] mt-0.5">
                 Aktifkan Keanggotaan Juragan FX
               </h2>
               <p className="text-xs text-[#CBD5E1] mt-1 leading-relaxed">
                 {lang === 'id'
-                  ? 'Status akun Anda saat ini belum terverifikasi IB. Verifikasi akun Exness/HFM di bawah IB Admin untuk membuka keanggotaan Bronze dan naik hingga Diamond.'
-                  : 'Your account is not IB-verified yet. Verify an Exness/HFM account under Admin IB to activate Bronze and progress to Diamond.'}
+                  ? 'Hubungkan akun trading untuk mengaktifkan keanggotaan Anda, membuka tier Bronze, dan naik hingga Diamond.'
+                  : 'Link a trading account to activate your membership, start at Bronze, and progress to Diamond.'}
               </p>
             </div>
           </div>
@@ -255,7 +255,7 @@ export function VipClubView({
             }}
             className="w-full h-11 rounded-xl bg-gradient-to-r from-[#D4AF37] to-[#B6891B] text-[#070B12] font-bold text-xs"
           >
-            {lang === 'id' ? 'Buka Halaman Aktivasi IB' : 'Open IB Activation'}
+            {lang === 'id' ? 'Hubungkan Broker' : 'Connect Broker'}
           </button>
         </div>
       )}

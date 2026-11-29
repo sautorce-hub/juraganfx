@@ -38,7 +38,7 @@ import { DICTIONARY, DisplayCurrency, formatMoney, Lang } from '../../lib/i18n.t
 import { getVipTierRebateRule } from '../../lib/rebateCatalog.ts';
 import { hapticTap } from '../../lib/telegram.ts';
 import { BrokerLogo } from '../BrandAssets.tsx';
-import { getIbStatusBadge } from './IbOnboardingView.tsx';
+import { formatIbStatusReason, getIbStatusBadge } from './IbOnboardingView.tsx';
 import { FeatureLockBadge } from './MembershipGateUi.tsx';
 import { DashboardPayload, FeatureGateStatusDto, MiniAppView } from './types.ts';
 import { getVipBadgeStyle, getVipCardClass } from './VipClubView.tsx';
@@ -209,27 +209,24 @@ export function HomeTab({
         </div>
       </div>
 
-      {/* Unverified / Pending / Rejected / Revoked IB Onboarding Callout */}
+      {/* Unverified / Pending / Rejected / Revoked Membership Activation Callout */}
       {!ibVerified && (
-        <div className="rounded-2xl jfx-glass-gold border border-[#D4AF37]/50 p-4 space-y-3">
+        <div className="rounded-2xl jfx-glass-gold border border-[#D4AF37]/40 p-4 space-y-3">
           <div className="flex items-start justify-between gap-3">
             <div className="space-y-1">
               <div className="flex items-center gap-2">
-                <span className={`px-2 py-0.5 rounded-md border text-[10px] font-bold ${ibBadge.cls}`}>
+                <span className={`px-2 py-0.5 rounded-md border text-[10px] font-semibold ${ibBadge.cls}`}>
                   {ibBadge.label}
                 </span>
-                <span className="text-[10px] font-bold uppercase tracking-wider text-[#D4AF37]">
-                  {lang === 'id' ? 'VERIFIKASI IB ADMIN' : 'ADMIN IB VERIFICATION'}
+                <span className="text-[10px] font-bold uppercase tracking-wider text-[#C9A84C]">
+                  {lang === 'id' ? 'AKTIVASI MEMBERSHIP' : 'MEMBERSHIP ACTIVATION'}
                 </span>
               </div>
               <h2 className="font-display text-base font-bold text-[#F8FAFC]">
                 Aktifkan Keanggotaan Juragan FX
               </h2>
               <p className="text-xs text-[#CBD5E1] leading-relaxed">
-                {featureAccess?.ibStatusReason ||
-                  (lang === 'id'
-                    ? 'Fitur member (Cashback, Sinyal, Scanner, VIP Club, Reward, Journal, & Live Chat) terkunci hingga Anda memverifikasi minimal 1 akun Exness/HFM di bawah IB Admin.'
-                    : 'Member features remain locked until at least one Exness/HFM trading account is verified under Juragan FX IB.')}
+                {formatIbStatusReason(featureAccess?.ibStatusReason, lang)}
               </p>
             </div>
           </div>
@@ -243,7 +240,7 @@ export function HomeTab({
               className="flex-1 min-w-[160px] h-10 px-4 rounded-xl bg-gradient-to-r from-[#D4AF37] to-[#B6891B] text-[#070B12] text-xs font-extrabold flex items-center justify-center gap-1.5"
             >
               <ShieldCheck className="w-4 h-4" />
-              <span>{lang === 'id' ? 'Aktifkan Keanggotaan' : 'Activate IB Membership'}</span>
+              <span>{lang === 'id' ? 'Aktifkan Keanggotaan' : 'Activate Membership'}</span>
             </button>
             <button
               onClick={() => {
@@ -252,7 +249,7 @@ export function HomeTab({
               }}
               className="h-10 px-3.5 rounded-xl bg-[#080D15]/80 border border-slate-700 text-xs font-semibold text-[#F8FAFC]"
             >
-              {lang === 'id' ? 'Daftar / Pindah IB' : 'Register / Transfer IB'}
+              {lang === 'id' ? 'Hubungkan Broker' : 'Connect Broker'}
             </button>
           </div>
         </div>
@@ -414,9 +411,9 @@ export function HomeTab({
           }`}
         >
           <div className="flex items-center gap-3 min-w-0">
-            <div className="relative w-10 h-10 rounded-xl bg-[#D4AF37]/15 border border-[#D4AF37]/40 flex items-center justify-center shrink-0">
+            <div className="relative w-10 h-10 rounded-xl bg-[#D4AF37]/12 border border-[#D4AF37]/30 flex items-center justify-center shrink-0">
               {!ibVerified ? (
-                <Lock className="w-5 h-5 text-amber-300" />
+                <Lock className="w-4 h-4 text-[#B89B5E]" />
               ) : rewardPoints.todayCheckinClaimed ? (
                 <Coins className="w-5 h-5 text-[#D4AF37]" />
               ) : (
@@ -456,20 +453,20 @@ export function HomeTab({
                 ) : (
                   <span>
                     {lang === 'id'
-                      ? 'Terkunci · Verifikasi akun IB untuk mulai kumpulkan JFX Points'
-                      : 'Locked · Verify IB account to earn JFX Points'}
+                      ? 'Khusus Member · Hubungkan broker untuk mulai kumpulkan JFX Points'
+                      : 'Members Only · Connect broker to earn JFX Points'}
                   </span>
                 )}
               </div>
             </div>
           </div>
-          <span className="px-3 py-1.5 rounded-xl bg-[#D4AF37]/15 border border-[#D4AF37]/40 text-[#F3D97E] text-[11px] font-bold shrink-0 flex items-center gap-1">
-            {ibVerified ? <Sparkles className="w-3 h-3" /> : <Lock className="w-3 h-3" />}
+          <span className="px-3 py-1.5 rounded-xl bg-[#D4AF37]/12 border border-[#D4AF37]/30 text-[#CBD5E1] text-[11px] font-semibold shrink-0 flex items-center gap-1">
+            {ibVerified ? <Sparkles className="w-3 h-3 text-[#F3D97E]" /> : <Lock className="w-3 h-3 text-[#B89B5E]" />}
             <span>
               {!ibVerified
                 ? lang === 'id'
-                  ? 'Terkunci'
-                  : 'Locked'
+                  ? 'Khusus Member'
+                  : 'Members Only'
                 : claimableCount > 0
                 ? lang === 'id'
                   ? 'Klaim'
@@ -611,11 +608,11 @@ export function HomeTab({
           </div>
           {!ibVerified ? (
             <div className="py-3 text-xs text-[#94A3B8] flex items-center gap-2">
-              <Lock className="w-4 h-4 text-amber-300 shrink-0" />
+              <Lock className="w-3.5 h-3.5 text-[#B89B5E] shrink-0" />
               <span>
                 {lang === 'id'
-                  ? 'Terkunci sampai akun IB Anda diverifikasi.'
-                  : 'Locked until your IB account is verified.'}
+                  ? 'Khusus Member · Hubungkan broker untuk membuka akses sinyal.'
+                  : 'Members Only · Connect broker to unlock signals.'}
               </span>
             </div>
           ) : data.latestSignals.length === 0 ? (
@@ -641,9 +638,9 @@ export function HomeTab({
                     </div>
                     <div className="text-[#94A3B8] mt-0.5 font-mono-num tabular-nums">
                       {sig.locked ? (
-                        <span className="inline-flex items-center gap-1 text-[#D4AF37]">
-                          <Lock className="w-3 h-3" />
-                          <span>{lang === 'id' ? 'Eksklusif VIP Gold+' : 'VIP Gold+ Exclusive'}</span>
+                        <span className="inline-flex items-center gap-1 text-[#C9A84C]">
+                          <Lock className="w-3 h-3 text-[#B89B5E]" />
+                          <span>{lang === 'id' ? 'Eksklusif Gold+' : 'Exclusive Gold+'}</span>
                         </span>
                       ) : (
                         `Entry ${sig.entryRange} · SL ${sig.stopLoss} · TP1 ${sig.tp1}`
@@ -666,11 +663,11 @@ export function HomeTab({
           </div>
           {!ibVerified ? (
             <div className="py-3 text-xs text-[#94A3B8] flex items-center gap-2">
-              <Lock className="w-4 h-4 text-amber-300 shrink-0" />
+              <Lock className="w-3.5 h-3.5 text-[#B89B5E] shrink-0" />
               <span>
                 {lang === 'id'
-                  ? 'Terkunci sampai akun IB Anda diverifikasi (Silver+).'
-                  : 'Locked until IB verified (Silver+).'}
+                  ? 'Khusus Member · Tersedia untuk Silver+.'
+                  : 'Members Only · Available for Silver+.'}
               </span>
             </div>
           ) : data.upcomingEvents.length === 0 ? (

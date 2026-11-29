@@ -88,41 +88,62 @@ type OnboardingChoice =
   | 'pindah_ib'
   | 'verifikasi_akun';
 
+export function formatIbStatusReason(reason: string | null | undefined, lang: Lang): string {
+  if (!reason) {
+    return lang === 'id'
+      ? 'Hubungkan akun trading untuk mengaktifkan keanggotaan Anda.'
+      : 'Link a trading account to activate your membership.';
+  }
+  const normalized = reason.trim().toLowerCase();
+  if (
+    normalized.startsWith('legacy audit') ||
+    normalized.includes('akun trading ib belum terverifikasi')
+  ) {
+    return lang === 'id'
+      ? 'Hubungkan akun trading untuk mengaktifkan keanggotaan Anda.'
+      : 'Link a trading account to activate your membership.';
+  }
+  return reason;
+}
+
 export function getIbStatusBadge(status: IbVerificationStatus, lang: Lang) {
   switch (status) {
     case 'verified':
       return {
         label: 'Verified',
-        sub: lang === 'id' ? 'IB Terverifikasi' : 'IB Verified',
-        cls: 'bg-[#10B981]/15 border-[#10B981]/40 text-[#10B981]',
+        sub: lang === 'id' ? 'Membership Aktif' : 'Membership Active',
+        cls: 'bg-[#10B981]/15 border-[#10B981]/35 text-[#10B981]',
         icon: ShieldCheck,
       };
     case 'pending':
       return {
         label: 'Pending',
         sub: lang === 'id' ? 'Menunggu Verifikasi' : 'Verification Pending',
-        cls: 'bg-amber-500/15 border-amber-500/40 text-amber-300',
+        cls: 'bg-[#D4AF37]/12 border-[#D4AF37]/35 text-[#E5C76B]',
         icon: Clock,
       };
     case 'rejected':
       return {
         label: 'Rejected',
         sub: lang === 'id' ? 'Verifikasi Ditolak' : 'Verification Rejected',
-        cls: 'bg-[#EF4444]/15 border-[#EF4444]/40 text-[#EF4444]',
+        cls: 'bg-slate-800/90 border-slate-600/80 text-[#CBD5E1]',
         icon: XCircle,
       };
     case 'revoked':
       return {
         label: 'Revoked',
-        sub: lang === 'id' ? 'Status IB Dicabut' : 'IB Status Revoked',
-        cls: 'bg-rose-500/15 border-rose-500/40 text-rose-300',
+        sub: lang === 'id' ? 'Membership Nonaktif' : 'Membership Inactive',
+        cls: 'bg-[#1A1612] border-[#B89B5E]/35 text-[#D4B475]',
         icon: ShieldAlert,
       };
     default:
       return {
-        label: 'Unverified',
-        sub: lang === 'id' ? 'Belum Terverifikasi IB' : 'Unverified',
-        cls: 'bg-slate-800 border-slate-600 text-slate-300',
+        label: lang === 'id' ? 'Belum Aktif' : 'Not Active',
+        sub:
+          lang === 'id'
+            ? 'Hubungkan akun trading untuk mengaktifkan keanggotaan Anda.'
+            : 'Link a trading account to activate your membership.',
+        cls: 'bg-[#111827] border-[#D4AF37]/25 text-[#CBD5E1]',
         icon: AlertTriangle,
       };
   }
@@ -318,18 +339,26 @@ export function IbOnboardingView({
             <span className="text-xs text-[#94A3B8]">{badge.sub}</span>
           </div>
           <div className="flex items-center gap-1.5 flex-wrap">
-            {(['Unverified', 'Pending', 'Verified', 'Rejected', 'Revoked'] as const).map((s) => {
-              const active = s.toLowerCase() === ibStatus;
+            {(
+              [
+                { key: 'unverified', label: lang === 'id' ? 'Belum Aktif' : 'Not Active' },
+                { key: 'pending', label: 'Pending' },
+                { key: 'verified', label: 'Verified' },
+                { key: 'rejected', label: 'Rejected' },
+                { key: 'revoked', label: 'Revoked' },
+              ] as const
+            ).map((s) => {
+              const active = s.key === ibStatus;
               return (
                 <span
-                  key={s}
+                  key={s.key}
                   className={`text-[10px] px-2 py-0.5 rounded-md border ${
                     active
                       ? 'border-[#D4AF37] bg-[#D4AF37]/20 text-[#F3D97E] font-bold'
                       : 'border-slate-800 text-slate-500'
                   }`}
                 >
-                  {s}
+                  {s.label}
                 </span>
               );
             })}
@@ -338,7 +367,7 @@ export function IbOnboardingView({
 
         {payload?.ibStatusReason && (
           <div className="text-[11px] text-[#CBD5E1] bg-[#080D15]/60 rounded-xl px-3 py-2 border border-slate-800/80">
-            {payload.ibStatusReason}
+            {formatIbStatusReason(payload.ibStatusReason, lang)}
           </div>
         )}
 

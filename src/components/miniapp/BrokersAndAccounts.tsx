@@ -104,8 +104,8 @@ export function LinkAccountSheet({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center">
-      <div className="w-full sm:max-w-md rounded-t-3xl sm:rounded-2xl bg-[#17212F] border-t sm:border border-slate-700 p-5 space-y-4 max-h-[90dvh] overflow-y-auto">
+    <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center pt-safe">
+      <div className="w-full sm:max-w-md rounded-t-3xl sm:rounded-2xl bg-[#17212F] border-t sm:border border-slate-700 p-5 pb-safe-sheet sm:pb-5 space-y-4 max-h-[90dvh] overflow-y-auto">
         <div className="w-10 h-1 bg-slate-600 rounded-full mx-auto sm:hidden" />
         <div className="flex items-center justify-between">
           <h3 className="text-base font-bold text-[#F8FAFC]">
@@ -530,7 +530,7 @@ export function TradingAccountsView({
     }
     if (status === 'revoked') {
       return (
-        <span className="inline-flex items-center gap-1 text-xs font-medium text-rose-400">
+        <span className="inline-flex items-center gap-1 text-xs font-medium text-[#D4B475]">
           <ShieldAlert className="w-3.5 h-3.5" /> Revoked
         </span>
       );

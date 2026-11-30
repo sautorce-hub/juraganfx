@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { and, eq } from 'drizzle-orm';
 
 process.env.NODE_ENV = 'test';
@@ -44,6 +44,7 @@ import {
   getOrRefreshPairAiMarketSummary,
   resetAiRateLimitStateForTests,
   resolveGeminiFallbackModels,
+  resolveUpstageTimeoutMs,
   runPublicChatbotTurn,
   validateTradingSignalWithAi,
 } from '../server/services/aiAnalysis.ts';
@@ -2240,6 +2241,230 @@ describe('Signal Accuracy Audit, Statistics Consistency & Premium UI', () => {
         else process.env.AI_PROVIDER = prevProvider;
         if (prevFallback === undefined) delete process.env.GEMINI_FALLBACK_MODELS;
         else process.env.GEMINI_FALLBACK_MODELS = prevFallback;
+        resetAiRateLimitStateForTests();
+      }
+    });
+
+    it('uses separate 45-60s Upstage timeout covering fetch, logs HTTP status/timeout clearly, and returns UNAVAILABLE safely on timeout', async () => {
+      const prevGeminiKey = process.env.GEMINI_API_KEY;
+      const prevUpstageKey = process.env.UPSTAGE_API_KEY;
+      const prevProvider = process.env.AI_PROVIDER;
+      const prevGeminiTimeout = process.env.AI_REQUEST_TIMEOUT_MS;
+      const prevUpstageTimeout = process.env.UPSTAGE_TIMEOUT_MS;
+      const origFetch = globalThis.fetch;
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+      const buildXauSnap = (offsetSec = 0) => {
+        const nowSec = Math.floor(Date.now() / 1000) - offsetSec;
+        const bars = Array.from({ length: 80 }, (_, idx) => {
+          const base = 3980 + idx * 0.4;
+          return {
+            time: nowSec - (80 - idx) * 3600,
+            open: Number((base - 0.5).toFixed(2)),
+            high: Number((base + 1.8).toFixed(2)),
+            low: Number((base - 1.5).toFixed(2)),
+            close: Number((base + 0.9).toFixed(2)),
+            volume: 1000 + idx * 10,
+            isClosed: true,
+          };
+        });
+        const snap = computeIndicatorSnapshot(bars)!;
+        const candleDt = new Date(bars[bars.length - 1].time * 1000);
+        return { snap, candleDt };
+      };
+
+      const makeSignalInput = (candleDt: Date, snap: ReturnType<typeof computeIndicatorSnapshot> & object) => ({
+        instrument: 'XAU/USD',
+        timeframe: 'H1' as const,
+        direction: 'BUY' as const,
+        strategyCode: 'trend_following',
+        decimals: 2,
+        candleTime: candleDt,
+        entryMin: snap.lastClose - 0.5,
+        entryMax: snap.lastClose + 0.5,
+        stopLoss: snap.lastClose - 8,
+        tp1: snap.lastClose + 12,
+        tp2: snap.lastClose + 20,
+        tp3: snap.lastClose + 28,
+        riskReward: 1.5,
+        confluenceScore: 86,
+        scoreBreakdown: { trend: 25, momentum: 20, structure: 20, volatility: 12, levelRoom: 9 },
+        technicalReasons: ['Bullish pullback'],
+        invalidationConditions: 'Close below SL',
+        snap,
+        isStale: false,
+      });
+
+      const getUrl = (input: RequestInfo | URL): string =>
+        typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+
+      try {
+        process.env.AI_PROVIDER = 'gemini';
+        process.env.GEMINI_API_KEY = 'AIzaTestUpstageTimeoutKey00000000000000';
+        process.env.UPSTAGE_API_KEY = 'up_test_timeout_secret_1234567890';
+        await db.delete(appSettings).where(eq(appSettings.key, 'ai_provider'));
+        await db.delete(appSettings).where(eq(appSettings.key, 'ai_model'));
+
+        // 1. Default Upstage timeout is 55s (inside 45-60s) and independent of Gemini's 20s AI_REQUEST_TIMEOUT_MS
+        delete process.env.UPSTAGE_TIMEOUT_MS;
+        process.env.AI_REQUEST_TIMEOUT_MS = '20000';
+        expect(resolveUpstageTimeoutMs()).toBeGreaterThanOrEqual(45_000);
+        expect(resolveUpstageTimeoutMs()).toBeLessThanOrEqual(60_000);
+        expect(resolveUpstageTimeoutMs()).toBe(55_000);
+
+        // 2. Upstage fetch receives active AbortSignal and succeeds after Gemini 503
+        resetAiRateLimitStateForTests();
+        let sawUpstageSignal = false;
+        globalThis.fetch = (async (input, init) => {
+          const url = getUrl(input);
+          if (url.startsWith('https://api.upstage.ai/v1/chat/completions')) {
+            sawUpstageSignal = init?.signal instanceof AbortSignal && !init.signal.aborted;
+            await new Promise((r) => setTimeout(r, 35));
+            return new Response(
+              JSON.stringify({
+                choices: [
+                  {
+                    message: {
+                      content: JSON.stringify({
+                        aiMarketBias: 'Bullish',
+                        decision: 'APPROVE',
+                        aiConfidenceScore: 83,
+                        aiConfidenceFactors: [
+                          { factor: 'MTF Alignment', impact: 'positive', detail: 'M15–H1 bullish' },
+                        ],
+                        idealEntryZone: '4010.00 - 4012.00',
+                        aiSummary: 'Upstage Solar Pro 4 merespons sukses setelah Gemini 503.',
+                        supportingFactors: ['EMA20 > EMA50'],
+                        mainRisks: ['Volatility'],
+                        invalidationConditions: 'Close below 4000.00',
+                        rejectionReason: null,
+                      }),
+                    },
+                  },
+                ],
+              }),
+              { status: 200, headers: { 'Content-Type': 'application/json' } }
+            );
+          }
+          return new Response(
+            JSON.stringify({ error: { code: 503, status: 'UNAVAILABLE', message: 'Service Unavailable' } }),
+            { status: 503, headers: { 'Content-Type': 'application/json' } }
+          );
+        }) as typeof fetch;
+
+        const ctxOk = buildXauSnap(62_000);
+        const resOk = await validateTradingSignalWithAi(makeSignalInput(ctxOk.candleDt, ctxOk.snap));
+        expect(sawUpstageSignal).toBe(true);
+        expect(resOk.meta.provider).toBe('upstage');
+        expect(resOk.meta.model).toBe('solar-pro-4');
+        expect(resOk.meta.aiValidation).toBe('APPROVED');
+
+        // 3. Upstage timeout aborts underlying fetch cleanly, logs timeout + httpStatus: null, and returns UNAVAILABLE
+        resetAiRateLimitStateForTests();
+        warnSpy.mockClear();
+        process.env.UPSTAGE_TIMEOUT_MS = '60';
+        let fetchAbortedBySignal = false;
+        globalThis.fetch = (async (input, init) => {
+          const url = getUrl(input);
+          if (url.startsWith('https://api.upstage.ai/v1/chat/completions')) {
+            return await new Promise<Response>((_, reject) => {
+              const sig = init?.signal;
+              if (sig) {
+                sig.addEventListener(
+                  'abort',
+                  () => {
+                    fetchAbortedBySignal = true;
+                    const abortErr = new Error('The operation was aborted due to timeout');
+                    abortErr.name = 'TimeoutError';
+                    reject(abortErr);
+                  },
+                  { once: true }
+                );
+              }
+            });
+          }
+          return new Response(
+            JSON.stringify({ error: { code: 503, status: 'UNAVAILABLE', message: 'Service Unavailable' } }),
+            { status: 503, headers: { 'Content-Type': 'application/json' } }
+          );
+        }) as typeof fetch;
+
+        const ctxTimeout = buildXauSnap(65_600);
+        const resTimeout = await validateTradingSignalWithAi(makeSignalInput(ctxTimeout.candleDt, ctxTimeout.snap));
+        expect(fetchAbortedBySignal).toBe(true);
+        expect(resTimeout.meta.aiValidation).toBe('UNAVAILABLE');
+        expect(resTimeout.meta.aiStatus).toBe('timeout');
+        expect(resTimeout.meta.isAiGenerated).toBe(false);
+        expect(resTimeout.meta.rejectionReason || '').toContain('timed out');
+
+        const warnPayloads = warnSpy.mock.calls
+          .map((c) => {
+            try {
+              return JSON.parse(String(c[0])) as Record<string, unknown>;
+            } catch {
+              return null;
+            }
+          })
+          .filter((x): x is Record<string, unknown> => Boolean(x));
+
+        const upstageTimeoutLog = warnPayloads.find(
+          (p) => p.aiProvider === 'upstage' && p.status === 'timeout'
+        );
+        expect(upstageTimeoutLog).toBeTruthy();
+        expect(upstageTimeoutLog?.timeoutMs).toBe(60);
+        expect(upstageTimeoutLog?.httpStatus).toBeNull();
+        expect(upstageTimeoutLog?.aiModel).toBe('solar-pro-4');
+
+        // 4. Upstage HTTP 502 error logs exact httpStatus and timeoutMs
+        resetAiRateLimitStateForTests();
+        warnSpy.mockClear();
+        process.env.UPSTAGE_TIMEOUT_MS = '120';
+        globalThis.fetch = (async (input) => {
+          const url = getUrl(input);
+          if (url.startsWith('https://api.upstage.ai/v1/chat/completions')) {
+            return new Response('Bad Gateway', { status: 502 });
+          }
+          return new Response(
+            JSON.stringify({ error: { code: 503, status: 'UNAVAILABLE', message: 'Service Unavailable' } }),
+            { status: 503, headers: { 'Content-Type': 'application/json' } }
+          );
+        }) as typeof fetch;
+
+        const ctx502 = buildXauSnap(69_200);
+        const res502 = await validateTradingSignalWithAi(makeSignalInput(ctx502.candleDt, ctx502.snap));
+        expect(res502.meta.aiValidation).toBe('UNAVAILABLE');
+        expect(res502.meta.aiStatus).toBe('provider_error');
+        expect(res502.meta.isAiGenerated).toBe(false);
+
+        const warn502Payloads = warnSpy.mock.calls
+          .map((c) => {
+            try {
+              return JSON.parse(String(c[0])) as Record<string, unknown>;
+            } catch {
+              return null;
+            }
+          })
+          .filter((x): x is Record<string, unknown> => Boolean(x));
+
+        const upstage502Log = warn502Payloads.find(
+          (p) => p.aiProvider === 'upstage' && p.status === 'error'
+        );
+        expect(upstage502Log).toBeTruthy();
+        expect(upstage502Log?.httpStatus).toBe(502);
+        expect(upstage502Log?.timeoutMs).toBe(120);
+      } finally {
+        warnSpy.mockRestore();
+        globalThis.fetch = origFetch;
+        if (prevGeminiKey === undefined) delete process.env.GEMINI_API_KEY;
+        else process.env.GEMINI_API_KEY = prevGeminiKey;
+        if (prevUpstageKey === undefined) delete process.env.UPSTAGE_API_KEY;
+        else process.env.UPSTAGE_API_KEY = prevUpstageKey;
+        if (prevProvider === undefined) delete process.env.AI_PROVIDER;
+        else process.env.AI_PROVIDER = prevProvider;
+        if (prevGeminiTimeout === undefined) delete process.env.AI_REQUEST_TIMEOUT_MS;
+        else process.env.AI_REQUEST_TIMEOUT_MS = prevGeminiTimeout;
+        if (prevUpstageTimeout === undefined) delete process.env.UPSTAGE_TIMEOUT_MS;
+        else process.env.UPSTAGE_TIMEOUT_MS = prevUpstageTimeout;
         resetAiRateLimitStateForTests();
       }
     });

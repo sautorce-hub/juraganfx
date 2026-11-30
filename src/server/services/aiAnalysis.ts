@@ -25,8 +25,20 @@ const DEPRECATED_GEMINI_MODEL_REGEX = /^(?:models\/)?(?:gemini-(?:1\.5|2\.0)(?:-
 const DEFAULT_OPENAI_MODEL = 'gpt-4o-mini';
 const UPSTAGE_BASE_URL = 'https://api.upstage.ai/v1';
 const UPSTAGE_FALLBACK_MODEL = 'solar-pro-4';
+const DEFAULT_UPSTAGE_TIMEOUT_MS = 55_000;
 const MAX_GEMINI_COOLDOWN_MS = 300_000;
 const COOLDOWN_LOG_THROTTLE_MS = 30_000;
+
+export function resolveUpstageTimeoutMs(): number {
+  const raw = Number(process.env.UPSTAGE_TIMEOUT_MS || process.env.UPSTAGE_REQUEST_TIMEOUT_MS || '');
+  if (Number.isFinite(raw) && raw > 0) {
+    if (process.env.NODE_ENV === 'test') {
+      return Math.round(raw);
+    }
+    return Math.min(60_000, Math.max(45_000, Math.round(raw)));
+  }
+  return DEFAULT_UPSTAGE_TIMEOUT_MS;
+}
 
 export type AiExecutionStatus =
   | 'success'
@@ -77,6 +89,7 @@ export function logPipelineEvent(
     aiKeyPresent?: boolean;
     aiStatus?: string;
     httpStatus?: number | null;
+    timeoutMs?: number | null;
     fallbackReason?: string | null;
     latencyMs?: number;
     errorMessage?: string | null;
@@ -95,6 +108,7 @@ export function logPipelineEvent(
     aiKeyPresent: Boolean(payload.aiKeyPresent),
     aiStatus: payload.aiStatus ?? 'unknown',
     ...(payload.httpStatus !== undefined ? { httpStatus: payload.httpStatus } : {}),
+    ...(payload.timeoutMs !== undefined ? { timeoutMs: payload.timeoutMs } : {}),
     ...(payload.fallbackReason !== undefined
       ? { fallbackReason: payload.fallbackReason ? redactSecrets(payload.fallbackReason) : null }
       : {}),
@@ -574,6 +588,97 @@ function formatSchemaKeysHint(schema?: Schema): string {
   return `\n\nRespond ONLY with a valid JSON object including keys: ${req.join(', ')}.`;
 }
 
+async function executeUpstageFetchWithTimeout(params: {
+  apiKey: string;
+  payload: Record<string, unknown>;
+  timeoutMs: number;
+  emptyErrorMessage: string;
+}): Promise<{ httpStatus: number; content: string; upstageLatencyMs: number }> {
+  const attemptStart = Date.now();
+  const controller = new AbortController();
+  let timeoutHandle: ReturnType<typeof setTimeout> | null = null;
+  let didTimeout = false;
+
+  const timeoutPromise = new Promise<never>((_, reject) => {
+    timeoutHandle = setTimeout(() => {
+      didTimeout = true;
+      const timeoutErr = new Error(
+        `Upstage ${UPSTAGE_FALLBACK_MODEL} timed out after ${params.timeoutMs}ms`
+      ) as Error & { name: string; isUpstageTimeout?: boolean };
+      timeoutErr.name = 'TimeoutError';
+      timeoutErr.isUpstageTimeout = true;
+      controller.abort(timeoutErr);
+      reject(timeoutErr);
+    }, params.timeoutMs);
+  });
+
+  const runFetch = async () => {
+    const res = await fetch(`${UPSTAGE_BASE_URL}/chat/completions`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${params.apiKey}`,
+      },
+      body: JSON.stringify(params.payload),
+      signal: controller.signal,
+    });
+
+    const httpStatus = res.status;
+    if (!res.ok) {
+      let bodyText = '';
+      try {
+        bodyText = await res.text();
+      } catch {
+        // ignore body read error
+      }
+      const errObj = new Error(
+        `Upstage HTTP ${httpStatus}${bodyText ? `: ${bodyText.slice(0, 200)}` : ''}`
+      ) as Error & { statusCode?: number };
+      errObj.statusCode = httpStatus;
+      throw errObj;
+    }
+
+    const json = (await res.json()) as { choices?: Array<{ message?: { content?: string } }> };
+    const content = json.choices?.[0]?.message?.content || '';
+    if (!content.trim()) {
+      const emptyErr = new Error(params.emptyErrorMessage) as Error & { statusCode?: number };
+      emptyErr.statusCode = httpStatus;
+      throw emptyErr;
+    }
+
+    return {
+      httpStatus,
+      content,
+      upstageLatencyMs: Date.now() - attemptStart,
+    };
+  };
+
+  try {
+    return await Promise.race([runFetch(), timeoutPromise]);
+  } catch (err) {
+    const anyErr = err as { name?: string; isUpstageTimeout?: boolean; statusCode?: number } | null;
+    const elapsedMs = Date.now() - attemptStart;
+    if (
+      didTimeout ||
+      anyErr?.isUpstageTimeout ||
+      anyErr?.name === 'TimeoutError' ||
+      anyErr?.name === 'AbortError'
+    ) {
+      const timeoutErr = new Error(
+        `Upstage ${UPSTAGE_FALLBACK_MODEL} timed out after ${params.timeoutMs}ms (upstageElapsed=${elapsedMs}ms)`
+      ) as Error & { isUpstageTimeout?: boolean; elapsedMs?: number };
+      timeoutErr.isUpstageTimeout = true;
+      timeoutErr.elapsedMs = elapsedMs;
+      throw timeoutErr;
+    }
+    throw err;
+  } finally {
+    if (timeoutHandle) {
+      clearTimeout(timeoutHandle);
+    }
+  }
+}
+
 async function invokeUpstageStructuredFallback(params: {
   userId: number | null;
   scope: string;
@@ -581,7 +686,6 @@ async function invokeUpstageStructuredFallback(params: {
   userPrompt: string;
   responseSchema?: Schema;
   configuredModel: string;
-  timeoutMs: number;
   startMs: number;
   fallbackReason: string;
   originalAiStatus: 'rate_limited' | 'provider_error';
@@ -602,6 +706,7 @@ async function invokeUpstageStructuredFallback(params: {
     };
   }
 
+  const upstageTimeoutMs = resolveUpstageTimeoutMs();
   logPipelineEvent('warn', {
     endpoint: params.scope,
     status: 'fallback_switch',
@@ -609,20 +714,20 @@ async function invokeUpstageStructuredFallback(params: {
     aiModel: UPSTAGE_FALLBACK_MODEL,
     aiKeyPresent: true,
     aiStatus: params.originalAiStatus,
+    httpStatus: null,
+    timeoutMs: upstageTimeoutMs,
     fallbackReason: params.fallbackReason,
     latencyMs: Date.now() - params.startMs,
-    errorMessage: `Switching to Upstage ${UPSTAGE_FALLBACK_MODEL} (${params.fallbackReason})`,
+    errorMessage: `Switching to Upstage ${UPSTAGE_FALLBACK_MODEL} (${params.fallbackReason}, timeout=${upstageTimeoutMs}ms)`,
   });
 
   const upstageAttemptStart = Date.now();
   try {
-    const res = await fetch(`${UPSTAGE_BASE_URL}/chat/completions`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${upstageKey}`,
-      },
-      body: JSON.stringify({
+    const fetched = await executeUpstageFetchWithTimeout({
+      apiKey: upstageKey,
+      timeoutMs: upstageTimeoutMs,
+      emptyErrorMessage: 'Upstage mengembalikan respons kosong',
+      payload: {
         model: UPSTAGE_FALLBACK_MODEL,
         temperature: 0.2,
         response_format: { type: 'json_object' },
@@ -633,30 +738,10 @@ async function invokeUpstageStructuredFallback(params: {
           },
           { role: 'user', content: `INPUT DATA:\n${params.userPrompt}` },
         ],
-      }),
-      signal: AbortSignal.timeout(params.timeoutMs),
+      },
     });
 
-    if (!res.ok) {
-      let bodyText = '';
-      try {
-        bodyText = await res.text();
-      } catch {
-        // ignore body read error
-      }
-      const errObj = new Error(
-        `Upstage HTTP ${res.status}${bodyText ? `: ${bodyText.slice(0, 200)}` : ''}`
-      ) as Error & { statusCode?: number };
-      errObj.statusCode = res.status;
-      throw errObj;
-    }
-
-    const json = (await res.json()) as { choices?: Array<{ message?: { content?: string } }> };
-    const content = json.choices?.[0]?.message?.content || '';
-    if (!content.trim()) {
-      throw new Error('Upstage mengembalikan respons kosong');
-    }
-    const parsed = parseJsonFromLlmText(content);
+    const parsed = parseJsonFromLlmText(fetched.content);
     const totalLatencyMs = Date.now() - params.startMs;
 
     await db.insert(aiUsageLogs).values({
@@ -665,7 +750,7 @@ async function invokeUpstageStructuredFallback(params: {
       provider: 'upstage',
       model: UPSTAGE_FALLBACK_MODEL,
       status: 'success',
-      latencyMs: totalLatencyMs,
+      latencyMs: fetched.upstageLatencyMs,
     });
 
     logPipelineEvent('info', {
@@ -675,7 +760,8 @@ async function invokeUpstageStructuredFallback(params: {
       aiModel: UPSTAGE_FALLBACK_MODEL,
       aiKeyPresent: true,
       aiStatus: 'success',
-      httpStatus: 200,
+      httpStatus: fetched.httpStatus,
+      timeoutMs: upstageTimeoutMs,
       fallbackReason: params.fallbackReason,
       latencyMs: totalLatencyMs,
       errorMessage: null,
@@ -693,19 +779,20 @@ async function invokeUpstageStructuredFallback(params: {
       data: parsed,
     };
   } catch (err) {
-    const anyErr = err as { statusCode?: number; status?: number } | null;
+    const anyErr = err as { statusCode?: number; status?: number; isUpstageTimeout?: boolean } | null;
     const rawMsg = err instanceof Error ? err.message : 'Upstage fallback failed';
     const safeMsg = redactSecrets(rawMsg);
     const httpStatus = Number.isFinite(Number(anyErr?.statusCode ?? anyErr?.status))
       ? Number(anyErr?.statusCode ?? anyErr?.status)
       : null;
-    const isTimeout = /timeout|timed out|aborted/i.test(safeMsg);
+    const isTimeout = Boolean(anyErr?.isUpstageTimeout) || /timeout|timed out|aborted/i.test(safeMsg);
     const isRateLimited = httpStatus === 429 || /\b429\b|quota|rate.?limit/i.test(safeMsg);
     const failureStatus: AiExecutionStatus = isTimeout
       ? 'timeout'
       : isRateLimited
       ? 'rate_limited'
       : 'provider_error';
+    const upstageLatencyMs = Date.now() - upstageAttemptStart;
     const totalLatencyMs = Date.now() - params.startMs;
 
     await db.insert(aiUsageLogs).values({
@@ -713,22 +800,27 @@ async function invokeUpstageStructuredFallback(params: {
       scope: params.scope,
       provider: 'upstage',
       model: UPSTAGE_FALLBACK_MODEL,
-      status: isRateLimited ? 'rate_limited' : 'error',
-      latencyMs: Date.now() - upstageAttemptStart,
+      status: isTimeout ? 'timeout' : isRateLimited ? 'rate_limited' : 'error',
+      latencyMs: upstageLatencyMs,
       errorMessage: safeMsg,
     });
 
     logPipelineEvent('warn', {
       endpoint: params.scope,
-      status: isRateLimited ? 'rate_limited' : 'error',
+      status: isTimeout ? 'timeout' : isRateLimited ? 'rate_limited' : 'error',
       aiProvider: 'upstage',
       aiModel: UPSTAGE_FALLBACK_MODEL,
       aiKeyPresent: true,
       aiStatus: failureStatus,
       httpStatus,
-      fallbackReason: `${params.fallbackReason}_upstage_failed`,
+      timeoutMs: upstageTimeoutMs,
+      fallbackReason: isTimeout
+        ? `${params.fallbackReason}_upstage_timeout`
+        : `${params.fallbackReason}_upstage_failed`,
       latencyMs: totalLatencyMs,
-      errorMessage: safeMsg,
+      errorMessage: isTimeout
+        ? `Upstage ${UPSTAGE_FALLBACK_MODEL} timed out (timeout=${upstageTimeoutMs}ms, upstageElapsed=${upstageLatencyMs}ms, totalElapsed=${totalLatencyMs}ms): ${safeMsg}`
+        : `Upstage ${UPSTAGE_FALLBACK_MODEL} failed (HTTP ${httpStatus ?? 'N/A'}, timeout=${upstageTimeoutMs}ms, upstageElapsed=${upstageLatencyMs}ms): ${safeMsg}`,
     });
 
     return {
@@ -863,7 +955,6 @@ async function invokeStructuredLlm(params: {
             userPrompt: params.userPrompt,
             responseSchema: params.responseSchema,
             configuredModel: cfg.model || DEFAULT_GEMINI_MODEL,
-            timeoutMs,
             startMs,
             fallbackReason: 'all_gemini_models_in_cooldown',
             originalAiStatus: 'rate_limited',
@@ -1057,7 +1148,6 @@ async function invokeStructuredLlm(params: {
               userPrompt: params.userPrompt,
               responseSchema: params.responseSchema,
               configuredModel: cfg.model || DEFAULT_GEMINI_MODEL,
-              timeoutMs,
               startMs,
               fallbackReason: 'gemini_429_quota_exhausted',
               originalAiStatus: 'rate_limited',
@@ -1116,7 +1206,6 @@ async function invokeStructuredLlm(params: {
             userPrompt: params.userPrompt,
             responseSchema: params.responseSchema,
             configuredModel: cfg.model || DEFAULT_GEMINI_MODEL,
-            timeoutMs,
             startMs,
             fallbackReason: 'gemini_http_503',
             originalAiStatus: 'provider_error',
@@ -1948,7 +2037,7 @@ export async function runPublicChatbotTurn(params: {
     timestamp: string;
   } | null> => {
     if (!upstageKey) return null;
-    const timeoutMs = Math.max(4000, Number(process.env.AI_REQUEST_TIMEOUT_MS || 20000));
+    const upstageTimeoutMs = resolveUpstageTimeoutMs();
     logPipelineEvent('warn', {
       endpoint: 'public_chatbot',
       status: 'fallback_switch',
@@ -1956,9 +2045,11 @@ export async function runPublicChatbotTurn(params: {
       aiModel: UPSTAGE_FALLBACK_MODEL,
       aiKeyPresent: true,
       aiStatus: 'rate_limited',
+      httpStatus: null,
+      timeoutMs: upstageTimeoutMs,
       fallbackReason,
       latencyMs: Date.now() - startMs,
-      errorMessage: `Switching public chatbot to Upstage ${UPSTAGE_FALLBACK_MODEL} (${fallbackReason})`,
+      errorMessage: `Switching public chatbot to Upstage ${UPSTAGE_FALLBACK_MODEL} (${fallbackReason}, timeout=${upstageTimeoutMs}ms)`,
     });
 
     const chatMessages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }> = [
@@ -1972,78 +2063,80 @@ export async function runPublicChatbotTurn(params: {
     }
     chatMessages.push({ role: 'user', content: lastMsg.content.trim() });
 
+    const upstageAttemptStart = Date.now();
     try {
-      const res = await fetch(`${UPSTAGE_BASE_URL}/chat/completions`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${upstageKey}`,
-        },
-        body: JSON.stringify({
+      const fetched = await executeUpstageFetchWithTimeout({
+        apiKey: upstageKey,
+        timeoutMs: upstageTimeoutMs,
+        emptyErrorMessage:
+          lang === 'en' ? 'Empty response received from Upstage AI.' : 'Respons AI kosong dari Upstage API.',
+        payload: {
           model: UPSTAGE_FALLBACK_MODEL,
           temperature: 0.3,
           messages: chatMessages,
-        }),
-        signal: AbortSignal.timeout(timeoutMs),
+        },
       });
-      if (!res.ok) {
-        throw new Error(`Upstage HTTP ${res.status}`);
-      }
-      const json = (await res.json()) as { choices?: Array<{ message?: { content?: string } }> };
-      const replyText = json.choices?.[0]?.message?.content?.trim();
-      if (!replyText) {
-        throw new Error(
-          lang === 'en' ? 'Empty response received from Upstage AI.' : 'Respons AI kosong dari Upstage API.'
-        );
-      }
-      const latencyMs = Date.now() - startMs;
+      const totalLatencyMs = Date.now() - startMs;
       await db.insert(aiUsageLogs).values({
         userId: null,
         scope: 'public_chatbot',
         provider: 'upstage',
         model: UPSTAGE_FALLBACK_MODEL,
         status: 'success',
-        latencyMs,
+        latencyMs: fetched.upstageLatencyMs,
       });
       logPipelineEvent('info', {
         endpoint: 'public_chatbot',
         status: 'fallback_success',
         aiProvider: 'upstage',
         aiModel: UPSTAGE_FALLBACK_MODEL,
-        httpStatus: 200,
+        httpStatus: fetched.httpStatus,
+        timeoutMs: upstageTimeoutMs,
         fallbackReason,
         aiKeyPresent: true,
         aiStatus: 'success',
-        latencyMs,
+        latencyMs: totalLatencyMs,
       });
       return {
-        reply: replyText,
+        reply: fetched.content.trim(),
         model: UPSTAGE_FALLBACK_MODEL,
         timestamp: new Date().toISOString(),
       };
     } catch (upstageErr) {
+      const anyErr = upstageErr as { statusCode?: number; status?: number; isUpstageTimeout?: boolean } | null;
       const safeUpstageMsg = redactSecrets(
         upstageErr instanceof Error ? upstageErr.message : 'Upstage chat fallback failed'
       );
+      const httpStatus = Number.isFinite(Number(anyErr?.statusCode ?? anyErr?.status))
+        ? Number(anyErr?.statusCode ?? anyErr?.status)
+        : null;
+      const isTimeout = Boolean(anyErr?.isUpstageTimeout) || /timeout|timed out|aborted/i.test(safeUpstageMsg);
+      const isRateLimited = httpStatus === 429 || /\b429\b|quota|rate.?limit/i.test(safeUpstageMsg);
+      const upstageLatencyMs = Date.now() - upstageAttemptStart;
+      const totalLatencyMs = Date.now() - startMs;
       await db.insert(aiUsageLogs).values({
         userId: null,
         scope: 'public_chatbot',
         provider: 'upstage',
         model: UPSTAGE_FALLBACK_MODEL,
-        status: 'error',
-        latencyMs: Date.now() - startMs,
+        status: isTimeout ? 'timeout' : isRateLimited ? 'rate_limited' : 'error',
+        latencyMs: upstageLatencyMs,
         errorMessage: safeUpstageMsg,
       });
       logPipelineEvent('warn', {
         endpoint: 'public_chatbot',
-        status: 'error',
+        status: isTimeout ? 'timeout' : isRateLimited ? 'rate_limited' : 'error',
         aiProvider: 'upstage',
         aiModel: UPSTAGE_FALLBACK_MODEL,
         aiKeyPresent: true,
-        aiStatus: 'provider_error',
-        fallbackReason: `${fallbackReason}_upstage_failed`,
-        latencyMs: Date.now() - startMs,
-        errorMessage: safeUpstageMsg,
+        aiStatus: isTimeout ? 'timeout' : isRateLimited ? 'rate_limited' : 'provider_error',
+        httpStatus,
+        timeoutMs: upstageTimeoutMs,
+        fallbackReason: isTimeout ? `${fallbackReason}_upstage_timeout` : `${fallbackReason}_upstage_failed`,
+        latencyMs: totalLatencyMs,
+        errorMessage: isTimeout
+          ? `Upstage ${UPSTAGE_FALLBACK_MODEL} timed out (timeout=${upstageTimeoutMs}ms, upstageElapsed=${upstageLatencyMs}ms): ${safeUpstageMsg}`
+          : `Upstage ${UPSTAGE_FALLBACK_MODEL} failed (HTTP ${httpStatus ?? 'N/A'}, timeout=${upstageTimeoutMs}ms): ${safeUpstageMsg}`,
       });
       return null;
     }

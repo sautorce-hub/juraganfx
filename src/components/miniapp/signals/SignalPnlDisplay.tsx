@@ -1,9 +1,5 @@
 import React from 'react';
-import {
-  formatSignalPnlText,
-  formatSignedPctText,
-  normalizeSignalUnit,
-} from '../../../lib/signalMetrics.ts';
+import { formatSignalPnlText, formatSignedPctText } from '../../../lib/signalMetrics.ts';
 
 interface Props {
   value?: number | null;
@@ -29,17 +25,13 @@ export function getPnlSemanticColor(value?: number | null): string {
 export function SignalPnlDisplay({
   value,
   instrument,
-  pipUnit,
   pct,
-  pipEquivalent,
   size = 'md',
   showPct = true,
-  showPipEquivalent = false,
   unavailableLabel = 'Unavailable',
 }: Props) {
   const hasVal = value !== null && value !== undefined && Number.isFinite(value);
-  const unit = normalizeSignalUnit(pipUnit, instrument);
-  const text = hasVal ? formatSignalPnlText(value, instrument, unit) : unavailableLabel;
+  const text = hasVal ? formatSignalPnlText(value, instrument, 'pips') : unavailableLabel;
   const colorCls = getPnlSemanticColor(value);
 
   const sizeCls =
@@ -59,17 +51,6 @@ export function SignalPnlDisplay({
           </span>
         )}
       </div>
-      {showPipEquivalent &&
-        hasVal &&
-        unit === 'points' &&
-        pipEquivalent !== null &&
-        pipEquivalent !== undefined &&
-        Number.isFinite(pipEquivalent) && (
-          <span className="text-[10px] text-slate-500 mt-0.5">
-            {pipEquivalent > 0 ? '+' : ''}
-            {pipEquivalent.toFixed(1)} pips
-          </span>
-        )}
     </div>
   );
 }

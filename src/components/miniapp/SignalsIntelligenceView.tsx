@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { BellRing, RefreshCw, Wifi, WifiOff, X } from 'lucide-react';
+import { AlertTriangle, BellRing, Clock, RefreshCw, Sparkles, Wifi, WifiOff, X } from 'lucide-react';
 import { apiRequest, getUserSessionToken } from '../../lib/api.ts';
 import { Lang } from '../../lib/i18n.ts';
 import { formatSignalPnlText } from '../../lib/signalMetrics.ts';
@@ -9,6 +9,7 @@ import {
   MarketFeedHealth,
   MiniAppView,
   PairAiMarketSummaryDto,
+  ScannerTelemetryDto,
   SignalMilestoneEventDto,
   TradingSignalItem,
 } from './types.ts';
@@ -19,10 +20,13 @@ import { SignalFilterBar } from './signals/SignalFilterBar.tsx';
 import { SignalHistoryList } from './signals/SignalHistoryList.tsx';
 import { SignalSummaryCards } from './signals/SignalSummaryCards.tsx';
 import {
+  formatSignalDateTimeWib,
   isSignalOpenState,
   PerformanceStatsPayload,
+  SIGNAL_TIMEFRAME_ORDER,
   SignalDetailState,
   SignalFilterTab,
+  sortSignalTimeframes,
   WaitSetupItem,
 } from './signals/signalTypes.ts';
 
@@ -63,7 +67,7 @@ function formatMilestoneToast(ev: SignalMilestoneEventDto, lang: Lang): {
 } {
   const pnlTxt =
     ev.pips !== null && ev.pips !== undefined
-      ? `${formatSignalPnlText(ev.pips, ev.instrument, ev.pipUnit)}${
+      ? `${formatSignalPnlText(ev.pips, ev.instrument, 'pips')}${
           ev.pnlPct !== null && ev.pnlPct !== undefined
             ? ` (${ev.pnlPct >= 0 ? '+' : ''}${ev.pnlPct.toFixed(2)}%)`
             : ''
@@ -94,7 +98,7 @@ function formatMilestoneToast(ev: SignalMilestoneEventDto, lang: Lang): {
     case 'BE_CLOSED':
       return {
         title: `${ev.instrument} ${ev.direction} · BE CLOSED`,
-        body: pnlTxt || formatSignalPnlText(0, ev.instrument, ev.pipUnit),
+        body: pnlTxt || formatSignalPnlText(0, ev.instrument, 'pips'),
         cls: 'border-sky-400/50 bg-[#0E1522]/95 text-sky-300',
       };
     case 'SL_HIT':
@@ -123,8 +127,10 @@ export function SignalsIntelligenceView({ lang, onNavigate }: Props) {
   const [availableInstruments, setAvailableInstruments] = useState<string[]>([
     'XAU/USD',
     'BTC/USD',
+    'ETH/USD',
   ]);
   const [marketHealth, setMarketHealth] = useState<MarketFeedHealth | null>(null);
+  const [scannerTelemetry, setScannerTelemetry] = useState<ScannerTelemetryDto | null>(null);
   const [waitSetups, setWaitSetups] = useState<WaitSetupItem[]>([]);
   const [aiRejectedSetups, setAiRejectedSetups] = useState<AiRejectedSetupItem[]>([]);
 
@@ -143,6 +149,7 @@ export function SignalsIntelligenceView({ lang, onNavigate }: Props) {
 
   const seenEventsRef = useRef<Set<number>>(loadSeenEventIds());
   const eventBaselineInitializedRef = useRef(false);
+  const detailRequestIdRef = useRef(0);
 
   const loadSignalsAndStats = useCallback(
     async (isManualRefresh = false) => {
@@ -161,6 +168,7 @@ export function SignalsIntelligenceView({ lang, onNavigate }: Props) {
           apiRequest<{
             signals: TradingSignalItem[];
             marketHealth?: MarketFeedHealth;
+            scannerTelemetry?: ScannerTelemetryDto;
             availableInstruments?: string[];
             waitSetups?: WaitSetupItem[];
             aiRejectedSetups?: AiRejectedSetupItem[];
@@ -173,6 +181,9 @@ export function SignalsIntelligenceView({ lang, onNavigate }: Props) {
 
         setSignals(sigRes.signals || []);
         if (sigRes.marketHealth) setMarketHealth(sigRes.marketHealth);
+        else if (perfRes.marketHealth) setMarketHealth(perfRes.marketHealth);
+        if (sigRes.scannerTelemetry) setScannerTelemetry(sigRes.scannerTelemetry);
+        else if (perfRes.scannerTelemetry) setScannerTelemetry(perfRes.scannerTelemetry);
         if (sigRes.availableInstruments?.length) {
           setAvailableInstruments(sigRes.availableInstruments);
         }
@@ -253,9 +264,11 @@ export function SignalsIntelligenceView({ lang, onNavigate }: Props) {
     }
   }, [viewMode, aiPair, loadAiMarketSummary]);
 
-  const openSignalDetail = async (sig: TradingSignalItem) => {
+  const openSignalDetail = useCallback(async (sig: TradingSignalItem) => {
     if (sig.locked) return;
-    // Open modal immediately with clean loading skeleton for TradingChart
+    const reqId = ++detailRequestIdRef.current;
+
+    // Immediately open modal centered in viewport with exact clicked signal data
     setDetailSignal({
       signal: sig,
       decimals: sig.decimals ?? 2,
@@ -294,10 +307,14 @@ export function SignalsIntelligenceView({ lang, onNavigate }: Props) {
       ).catch(() => ({ history: [] })),
     ]);
 
+    // Guard against rapid-click stale async resolution showing another signal's chart/details
+    if (detailRequestIdRef.current !== reqId) return;
+
     setDetailSignal({
       signal: {
         ...sig,
         ...(chartRes.signal || {}),
+        id: sig.id,
         aiMeta: chartRes.signal?.aiMeta ?? sig.aiMeta ?? null,
       },
       decimals: chartRes.decimals ?? sig.decimals ?? 2,
@@ -308,7 +325,12 @@ export function SignalsIntelligenceView({ lang, onNavigate }: Props) {
       reason: chartRes.reason,
       history: histRes.history || [],
     });
-  };
+  }, []);
+
+  const closeSignalDetail = useCallback(() => {
+    detailRequestIdRef.current += 1;
+    setDetailSignal(null);
+  }, []);
 
   const exportCsv = async () => {
     const token = getUserSessionToken();
@@ -334,14 +356,24 @@ export function SignalsIntelligenceView({ lang, onNavigate }: Props) {
     return { activeSignals: active, historySignals: history };
   }, [signals]);
 
+  const sortedWaitSetups = useMemo(() => sortSignalTimeframes(waitSetups), [waitSetups]);
+
   const showActiveSection = filterTab === 'all' || filterTab === 'active';
   const showHistorySection = filterTab !== 'active';
 
   const feedHealthy = marketHealth?.connectionStatus === 'connected';
   const activeCountFallback = activeSignals.length;
+  const aiRateLimit = scannerTelemetry?.aiRateLimit;
+  const lastScanText = scannerTelemetry?.lastScanAt
+    ? formatSignalDateTimeWib(scannerTelemetry.lastScanAt)
+    : '—';
+  const lastPriceText =
+    scannerTelemetry?.lastPriceUpdateAt || marketHealth?.lastUpdatedAt
+      ? formatSignalDateTimeWib(scannerTelemetry?.lastPriceUpdateAt || marketHealth?.lastUpdatedAt)
+      : '—';
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-5 pb-24 sm:pb-10">
       {/* Milestone Toasts */}
       {toastEvents.length > 0 && (
         <div className="fixed top-16 right-3 left-3 sm:left-auto sm:w-96 z-[70] space-y-2 pointer-events-none">
@@ -350,7 +382,7 @@ export function SignalsIntelligenceView({ lang, onNavigate }: Props) {
             return (
               <div
                 key={ev.id}
-                className={`pointer-events-auto rounded-xl border px-3.5 py-2.5 shadow-xl backdrop-blur-md flex items-start justify-between gap-2.5 ${styled.cls}`}
+                className={`pointer-events-auto rounded-xl border px-3.5 py-2.5 shadow-xl flex items-start justify-between gap-2.5 ${styled.cls}`}
               >
                 <div className="flex items-start gap-2 min-w-0">
                   <BellRing className="w-4 h-4 shrink-0 mt-0.5" />
@@ -366,7 +398,7 @@ export function SignalsIntelligenceView({ lang, onNavigate }: Props) {
                 <button
                   type="button"
                   onClick={() => setToastEvents((prev) => prev.filter((x) => x.id !== ev.id))}
-                  className="text-slate-400 hover:text-white p-0.5 shrink-0"
+                  className="text-slate-400 hover:text-white p-1 shrink-0"
                   aria-label="Dismiss notification"
                 >
                   <X className="w-3.5 h-3.5" />
@@ -379,7 +411,7 @@ export function SignalsIntelligenceView({ lang, onNavigate }: Props) {
 
       {/* A. Header */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
+        <div className="min-w-0">
           <div className="flex items-center gap-2.5">
             <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[#F8FAFC]">Signal</h1>
             {marketHealth && (
@@ -388,19 +420,15 @@ export function SignalsIntelligenceView({ lang, onNavigate }: Props) {
                   feedHealthy ? 'text-[#10B981]' : 'text-amber-400'
                 }`}
               >
-                {feedHealthy ? (
-                  <Wifi className="w-3.5 h-3.5" />
-                ) : (
-                  <WifiOff className="w-3.5 h-3.5" />
-                )}
-                <span>{feedHealthy ? 'Live' : 'Delayed'}</span>
+                {feedHealthy ? <Wifi className="w-3.5 h-3.5" /> : <WifiOff className="w-3.5 h-3.5" />}
+                <span>{feedHealthy ? 'LIVE' : 'DELAYED'}</span>
               </span>
             )}
           </div>
           <p className="text-xs text-slate-400 mt-0.5">
             {lang === 'id'
-              ? 'Setup trading terverifikasi dengan eksekusi & statistik real-time.'
-              : 'Verified trading setups with real-time execution & statistics.'}
+              ? 'Setup trading terverifikasi · Eksekusi & statistik real-time (WIB · pips).'
+              : 'Verified trading setups · Real-time execution & statistics (WIB · pips).'}
           </p>
         </div>
 
@@ -409,18 +437,18 @@ export function SignalsIntelligenceView({ lang, onNavigate }: Props) {
             <button
               type="button"
               onClick={() => setViewMode('signals')}
-              className={`min-h-[36px] px-3 rounded-lg text-xs font-semibold transition-colors ${
+              className={`min-h-[40px] px-3.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
                 viewMode === 'signals'
                   ? 'bg-[#D4AF37] text-[#0B111C]'
                   : 'text-slate-300 hover:text-white'
               }`}
             >
-              {lang === 'id' ? 'Feed' : 'Feed'}
+              Feed
             </button>
             <button
               type="button"
               onClick={() => setViewMode('analytics')}
-              className={`min-h-[36px] px-3 rounded-lg text-xs font-semibold transition-colors ${
+              className={`min-h-[40px] px-3.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
                 viewMode === 'analytics'
                   ? 'bg-[#D4AF37] text-[#0B111C]'
                   : 'text-slate-300 hover:text-white'
@@ -435,15 +463,74 @@ export function SignalsIntelligenceView({ lang, onNavigate }: Props) {
             onClick={() => loadSignalsAndStats(true)}
             disabled={refreshing}
             aria-label={lang === 'id' ? 'Refresh signal' : 'Refresh signals'}
-            className="min-h-[40px] px-3 rounded-xl bg-[#111927] border border-slate-800 hover:border-slate-700 text-xs font-medium text-slate-200 inline-flex items-center gap-1.5"
+            className="min-h-[44px] px-3 rounded-xl bg-[#111927] border border-slate-800 hover:border-slate-700 text-xs font-medium text-slate-200 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
           >
-            <RefreshCw
-              className={`w-3.5 h-3.5 text-[#D4AF37] ${refreshing ? 'animate-spin' : ''}`}
-            />
+            <RefreshCw className={`w-3.5 h-3.5 text-[#D4AF37] ${refreshing ? 'animate-spin' : ''}`} />
             <span className="hidden sm:inline">Refresh</span>
           </button>
         </div>
       </div>
+
+      {/* Scanner Diagnostics & Live Feed Telemetry Strip */}
+      <div className="rounded-2xl bg-[#111927] border border-slate-800/80 px-4 py-3 grid grid-cols-2 lg:grid-cols-4 gap-3 text-[11px] font-mono-num tabular-nums">
+        <div className="min-w-0">
+          <span className="text-slate-400 block">
+            {lang === 'id' ? 'Scan Terakhir' : 'Last Scan'}
+          </span>
+          <span className="text-slate-100 font-semibold mt-0.5 inline-flex items-center gap-1 truncate">
+            <Clock className="w-3 h-3 text-[#D4AF37] shrink-0" />
+            <span className="truncate">{lastScanText}</span>
+          </span>
+        </div>
+        <div className="min-w-0">
+          <span className="text-slate-400 block">
+            {lang === 'id' ? 'Update Harga' : 'Price Update'}
+          </span>
+          <span className="text-slate-100 font-semibold mt-0.5 block truncate">{lastPriceText}</span>
+        </div>
+        <div className="min-w-0">
+          <span className="text-slate-400 block">Pair &amp; TF</span>
+          <span className="text-slate-100 font-semibold mt-0.5 block truncate">
+            {(scannerTelemetry?.pairsChecked?.length
+              ? scannerTelemetry.pairsChecked
+              : availableInstruments
+            ).join(', ')}{' '}
+            · {SIGNAL_TIMEFRAME_ORDER.join('–')}
+          </span>
+        </div>
+        <div className="min-w-0">
+          <span className="text-slate-400 block">
+            {lang === 'id' ? 'Evaluasi Setup' : 'Setups Evaluated'}
+          </span>
+          <span className="text-slate-100 font-semibold mt-0.5 block truncate">
+            {scannerTelemetry?.setupsEvaluated ?? sortedWaitSetups.length}{' '}
+            {lang === 'id' ? 'diperiksa' : 'checked'} · {sortedWaitSetups.length} WAIT
+          </span>
+        </div>
+      </div>
+
+      {/* Gemini 429 Cooldown Banner (never silent, scanner continues across pairs) */}
+      {aiRateLimit?.isRateLimited && (
+        <div
+          role="status"
+          className="rounded-xl bg-amber-500/10 border border-amber-400/35 px-4 py-3 text-xs text-amber-200 flex items-start gap-2.5"
+        >
+          <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+          <div className="min-w-0 space-y-0.5">
+            <div className="font-semibold">
+              {lang === 'id'
+                ? `Validasi AI Gemini sedang cooldown (${aiRateLimit.retryAfterSeconds}d)`
+                : `Gemini AI Validation in cooldown (${aiRateLimit.retryAfterSeconds}s)`}
+            </div>
+            <p className="text-[11px] text-amber-100/80">
+              {aiRateLimit.message ||
+                (lang === 'id'
+                  ? 'Scanner kuantitatif tetap berjalan normal untuk semua pair sembari menunggu kuota API Gemini pulih.'
+                  : 'Quantitative scanner continues across all pairs while waiting for Gemini API quota recovery.')}
+            </p>
+          </div>
+        </div>
+      )}
 
       {/* Error State */}
       {errorMsg && (
@@ -480,8 +567,9 @@ export function SignalsIntelligenceView({ lang, onNavigate }: Props) {
           aiLoading={aiLoading}
           aiRefreshing={aiRefreshing}
           onRefreshAiSummary={() => loadAiMarketSummary(aiPair, true)}
-          waitSetups={waitSetups}
+          waitSetups={sortedWaitSetups}
           aiRejectedSetups={aiRejectedSetups}
+          scannerTelemetry={scannerTelemetry}
           onExportCsv={exportCsv}
           lang={lang}
         />
@@ -521,17 +609,35 @@ export function SignalsIntelligenceView({ lang, onNavigate }: Props) {
                   </div>
 
                   {activeSignals.length === 0 ? (
-                    <div className="rounded-2xl bg-[#111927] border border-slate-800/80 p-6 text-center space-y-1">
+                    <div className="rounded-2xl bg-[#111927] border border-slate-800/80 p-5 text-center space-y-2">
                       <p className="text-sm font-medium text-slate-200">
                         {lang === 'id'
                           ? 'Belum ada posisi signal aktif saat ini.'
                           : 'No active signals running right now.'}
                       </p>
                       <p className="text-xs text-slate-400">
-                        {lang === 'id'
+                        {sortedWaitSetups.length > 0
+                          ? lang === 'id'
+                            ? `Scanner aktif memeriksa ${sortedWaitSetups.length} kondisi WAIT pada M5–H1.`
+                            : `Scanner actively tracking ${sortedWaitSetups.length} WAIT setups across M5–H1.`
+                          : lang === 'id'
                           ? 'Sistem memantau konfluensi setup secara otomatis dan real-time.'
                           : 'System monitors market structure setups automatically in real time.'}
                       </p>
+                      {sortedWaitSetups.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setViewMode('analytics')}
+                          className="min-h-[40px] px-3.5 rounded-xl bg-[#0B111C] border border-slate-800 text-xs font-semibold text-[#D4AF37] inline-flex items-center gap-1.5"
+                        >
+                          <Sparkles className="w-3.5 h-3.5" />
+                          <span>
+                            {lang === 'id'
+                              ? 'Lihat Alasan WAIT / Filtered'
+                              : 'Inspect WAIT / Filtered Reasons'}
+                          </span>
+                        </button>
+                      )}
                     </div>
                   ) : (
                     <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
@@ -549,7 +655,45 @@ export function SignalsIntelligenceView({ lang, onNavigate }: Props) {
                 </section>
               )}
 
-              {/* E. Signal History */}
+              {/* E. Watchlist WAIT / Filtered Compact Strip */}
+              {sortedWaitSetups.length > 0 && (
+                <section className="space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+                      {lang === 'id'
+                        ? `Setup WAIT / Filtered (${sortedWaitSetups.length})`
+                        : `WAIT / Filtered Setups (${sortedWaitSetups.length})`}
+                    </h2>
+                    <button
+                      type="button"
+                      onClick={() => setViewMode('analytics')}
+                      className="text-[11px] font-semibold text-[#D4AF37] hover:underline"
+                    >
+                      {lang === 'id' ? 'Detail Analitik →' : 'Full Analytics →'}
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    {sortedWaitSetups.slice(0, 4).map((w) => (
+                      <div
+                        key={`feed-wait-${w.symbol}-${w.timeframe}`}
+                        className="rounded-xl bg-[#111927] border border-slate-800/80 px-3.5 py-2.5 text-xs space-y-1"
+                      >
+                        <div className="flex items-center justify-between font-mono-num tabular-nums">
+                          <span className="font-bold text-[#F8FAFC]">
+                            {w.symbol} · {w.timeframe}
+                          </span>
+                          <span className="text-slate-400">Conf {w.confidenceScore}%</span>
+                        </div>
+                        <p className="text-[11px] text-slate-300 line-clamp-2">
+                          {w.waitReasons[0] || w.reasons[0] || 'Menunggu konfirmasi struktur.'}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              )}
+
+              {/* F. Signal History */}
               {showHistorySection && (
                 <section className="space-y-3">
                   <div className="flex items-center justify-between">
@@ -577,12 +721,12 @@ export function SignalsIntelligenceView({ lang, onNavigate }: Props) {
         </>
       )}
 
-      {/* F. Signal Detail Modal */}
+      {/* G. Signal Detail Modal (Portal to document.body) */}
       {detailSignal && (
         <SignalDetailModal
           detail={detailSignal}
           lang={lang}
-          onClose={() => setDetailSignal(null)}
+          onClose={closeSignalDetail}
         />
       )}
     </div>

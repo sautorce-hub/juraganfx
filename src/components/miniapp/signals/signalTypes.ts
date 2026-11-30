@@ -1,9 +1,28 @@
 import { Lang } from '../../../lib/i18n.ts';
 import {
+  formatSignalDateTimeWib,
+  formatSignalDuration,
+  formatSignalTimeWib,
+  isCanonicalSignalTimeframe,
+  SIGNAL_TIMEFRAME_ORDER,
+  sortSignalTimeframes,
+} from '../../../lib/signalMetrics.ts';
+import {
   AiSignalValidationEvaluationDto,
   IndicatorOverlaySeriesDto,
+  MarketFeedHealth,
+  ScannerTelemetryDto,
   TradingSignalItem,
 } from '../types.ts';
+
+export {
+  SIGNAL_TIMEFRAME_ORDER,
+  isCanonicalSignalTimeframe,
+  sortSignalTimeframes,
+  formatSignalDateTimeWib,
+  formatSignalTimeWib,
+  formatSignalDuration,
+};
 
 export type SignalFilterTab = 'all' | 'active' | 'history' | 'win' | 'loss' | 'be';
 
@@ -36,6 +55,22 @@ export interface PairPerformanceRow {
   profitFactor: number;
 }
 
+export interface TimeframePerformanceRow {
+  timeframe: string;
+  total: number;
+  closed: number;
+  active: number;
+  wins: number;
+  losses: number;
+  breakEvens?: number;
+  winRatePct: number;
+  netR: number;
+  avgR: number;
+  netPips?: number;
+  expectancyPips?: number;
+  profitFactor: number;
+}
+
 export interface PerformanceStatsPayload {
   weeklyWinsCount?: number;
   weeklyLossesCount?: number;
@@ -44,6 +79,10 @@ export interface PerformanceStatsPayload {
   totalByUnit?: UnitPnlSummary[];
   weekStartIso?: string;
   weekEndIso?: string;
+  expectancyPips?: number;
+  maxDrawdownPips?: number;
+  scannerTelemetry?: ScannerTelemetryDto;
+  marketHealth?: MarketFeedHealth;
   summary: {
     totalSignals: number;
     closedCount: number;
@@ -71,24 +110,14 @@ export interface PerformanceStatsPayload {
     avgRealizedR: number;
     avgRiskReward?: number;
     expectancyR: number;
+    expectancyPips?: number;
     profitFactor: number;
     netHypotheticalR?: number;
     maxDrawdownR: number;
+    maxDrawdownPips?: number;
   };
   byPair?: PairPerformanceRow[];
-  byTimeframe?: Array<{
-    timeframe: string;
-    total: number;
-    closed: number;
-    active: number;
-    wins: number;
-    losses: number;
-    breakEvens?: number;
-    winRatePct: number;
-    netR: number;
-    avgR: number;
-    profitFactor: number;
-  }>;
+  byTimeframe?: TimeframePerformanceRow[];
   signals: TradingSignalItem[];
   aiEvaluation?: AiSignalValidationEvaluationDto;
   methodologyNote?: string;
@@ -97,6 +126,7 @@ export interface PerformanceStatsPayload {
 export interface WaitSetupItem {
   symbol: string;
   timeframe: string;
+  decimals?: number;
   decision: string;
   confidenceScore: number;
   price: string | null;

@@ -4547,7 +4547,7 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
       },
       { decimals: 2, pipSize: '1.000000', contractSize: '1.000000' }
     );
-    expect(btcLive.pipUnit).toBe('points');
+    expect(btcLive.pipUnit).toBe('pips');
     expect(btcLive.runningPips).toBe(650);
     expect(btcLive.realizedPips).toBe(500);
     expect(btcLive.tp1Hit).toBe(true);
@@ -4728,7 +4728,7 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
     const btcBeActivations = beEvents.filter((e) => e.signalId === beBtc.id && e.milestoneKey === 'BE_ACTIVE');
     expect(btcBeActivations.length).toBe(1);
     expect(btcBeActivations[0].beLevel).toBe('90000.00');
-    expect(btcBeActivations[0].pipUnit).toBe('points');
+    expect(btcBeActivations[0].pipUnit).toBe('pips');
 
     // Return price back to entry -> triggers BE_CLOSED strictly with 0R / 0 pts once
     const quoteMapBeClose = new Map([
@@ -5139,24 +5139,20 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
     expect(xauRow!.pipUnit).toBe('pips');
     expect(xauRow!.weeklyRealizedPips).toBeCloseTo(expectedWkXau, 1);
     expect(xauRow!.totalRealizedPips).toBeCloseTo(expectedTotXau, 1);
-    expect(btcRow!.pipUnit).toBe('points');
+    expect(btcRow!.pipUnit).toBe('pips');
     expect(btcRow!.weeklyRealizedPips).toBeCloseTo(500, 1);
     expect(btcRow!.totalRealizedPips).toBeCloseTo(500, 1);
 
     const wkPips = metrics.weeklyByUnit.find((u) => u.unit === 'pips');
-    const wkPts = metrics.weeklyByUnit.find((u) => u.unit === 'points');
     const totPips = metrics.totalByUnit.find((u) => u.unit === 'pips');
-    const totPts = metrics.totalByUnit.find((u) => u.unit === 'points');
-    expect(wkPips?.value).toBeCloseTo(expectedWkXau, 1);
-    expect(wkPts?.value).toBeCloseTo(500, 1);
-    expect(totPips?.value).toBeCloseTo(expectedTotXau, 1);
-    expect(totPts?.value).toBeCloseTo(500, 1);
+    expect(wkPips?.value).toBeCloseTo(expectedWkXau + 500, 1);
+    expect(totPips?.value).toBeCloseTo(expectedTotXau + 500, 1);
 
     // Performance UI assertions
     expect(sigUiSrc).toContain('Weekly P/L');
     expect(sigUiSrc).toContain('Total P/L');
-    expect(sigUiSrc).toContain('Weekly Wins / Losses');
-    expect(sigUiSrc).toContain('Total Wins / Losses');
+    expect(sigUiSrc).toContain('Weekly W / L / BE');
+    expect(sigUiSrc).toContain('Total W / L / BE');
     expect(sigUiSrc).toContain('W / L / BE');
     expect(sigUiSrc).toContain('pips');
   }, 20_000);

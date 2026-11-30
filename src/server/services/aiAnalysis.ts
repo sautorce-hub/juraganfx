@@ -26,6 +26,7 @@ export type AiExecutionStatus =
   | 'success'
   | 'missing_api_key'
   | 'provider_error'
+  | 'rate_limited'
   | 'timeout'
   | 'disabled'
   | 'no_market_data';
@@ -256,6 +257,66 @@ interface StructuredLlmResult {
 }
 
 const inFlightLlmRequests = new Map<string, Promise<StructuredLlmResult>>();
+const llmResponseCache = new Map<string, { expiresAt: number; result: StructuredLlmResult }>();
+const LLM_CACHE_TTL_MS = 5 * 60 * 1000;
+
+let geminiCooldownUntilMs = 0;
+let geminiConsecutive429 = 0;
+let geminiLastRateLimitMsg: string | null = null;
+
+export function getAiRateLimitStatus(): {
+  isRateLimited: boolean;
+  cooldownUntil: string | null;
+  retryAfterSeconds: number;
+  consecutive429: number;
+  message: string | null;
+} {
+  const now = Date.now();
+  const active = now < geminiCooldownUntilMs;
+  return {
+    isRateLimited: active,
+    cooldownUntil: active ? new Date(geminiCooldownUntilMs).toISOString() : null,
+    retryAfterSeconds: active ? Math.max(1, Math.ceil((geminiCooldownUntilMs - now) / 1000)) : 0,
+    consecutive429: geminiConsecutive429,
+    message: active ? geminiLastRateLimitMsg : null,
+  };
+}
+
+export function resetAiRateLimitStateForTests() {
+  geminiCooldownUntilMs = 0;
+  geminiConsecutive429 = 0;
+  geminiLastRateLimitMsg = null;
+  llmResponseCache.clear();
+  inFlightLlmRequests.clear();
+}
+
+function parseRateLimitError(err: unknown): {
+  is429: boolean;
+  retryAfterMs: number | null;
+  message: string;
+} {
+  const anyErr = err as { status?: number; statusCode?: number; code?: number | string; message?: string; error?: { code?: number; status?: string } } | null;
+  const rawMsg = err instanceof Error ? err.message : String(err || 'AI error');
+  const statusNum = Number(anyErr?.status ?? anyErr?.statusCode ?? anyErr?.code ?? anyErr?.error?.code ?? NaN);
+  const is429 =
+    statusNum === 429 ||
+    /\b429\b|RESOURCE_EXHAUSTED|too many requests|quota exceeded|rate.?limit/i.test(rawMsg);
+  if (!is429) {
+    return { is429: false, retryAfterMs: null, message: rawMsg };
+  }
+  const secMatch = rawMsg.match(/retry\s*(?:after|in)?\s*(\d+(?:\.\d+)?)\s*(?:s|sec|seconds)/i);
+  const msMatch = rawMsg.match(/(\d+)\s*ms/i);
+  const retryAfterMs = secMatch
+    ? Math.round(Number(secMatch[1]) * 1000)
+    : msMatch
+    ? Number(msMatch[1])
+    : null;
+  return { is429: true, retryAfterMs, message: rawMsg };
+}
+
+function sleepMs(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
 
 async function invokeStructuredLlm(params: {
   userId: number | null;
@@ -265,10 +326,19 @@ async function invokeStructuredLlm(params: {
   preCheckedAccess?: boolean;
   responseSchema?: Schema;
   dedupeKey?: string;
+  bypassCache?: boolean;
 }): Promise<StructuredLlmResult> {
   const cfg = await getAiRuntimeConfig();
   if (!params.preCheckedAccess) {
     await verifyAiAccessAndQuota(params.userId, params.scope, cfg);
+  }
+
+  if (params.dedupeKey && !params.bypassCache) {
+    const cached = llmResponseCache.get(params.dedupeKey);
+    if (cached && Date.now() < cached.expiresAt) {
+      return { ...cached.result, latencyMs: 0 };
+    }
+    if (cached) llmResponseCache.delete(params.dedupeKey);
   }
 
   if (params.dedupeKey && inFlightLlmRequests.has(params.dedupeKey)) {
@@ -329,56 +399,143 @@ async function invokeStructuredLlm(params: {
         };
       }
 
-      try {
-        const ai = new GoogleGenAI({
-          apiKey: process.env.GEMINI_API_KEY!.trim(),
-          httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
-        });
-        const response = await Promise.race([
-          ai.models.generateContent({
-            model: cfg.model || DEFAULT_GEMINI_MODEL,
-            contents: `INPUT DATA:\n${params.userPrompt}`,
-            config: {
-              systemInstruction: params.systemPrompt,
-              responseMimeType: 'application/json',
-              ...(params.responseSchema ? { responseSchema: params.responseSchema } : {}),
-            },
-          }),
-          new Promise<never>((_, reject) =>
-            setTimeout(() => reject(new Error(`AI provider request timed out after ${timeoutMs}ms`)), timeoutMs)
-          ),
-        ]);
-
-      const rawText = response.text || '';
-      if (!rawText.trim()) {
-        throw new Error('Gemini mengembalikan respons kosong');
+      const nowMs = Date.now();
+      if (nowMs < geminiCooldownUntilMs) {
+        const retrySec = Math.max(1, Math.ceil((geminiCooldownUntilMs - nowMs) / 1000));
+        const cooldownMsg =
+          geminiLastRateLimitMsg ||
+          `Batas permintaan Gemini AI (HTTP 429) aktif. Cooldown otomatis tersisa ${retrySec} detik.`;
+        return {
+          ok: false,
+          provider: 'rule_based',
+          model: 'deterministic',
+          configuredProvider: 'gemini',
+          configuredModel: cfg.model,
+          keyPresent: true,
+          aiStatus: 'rate_limited',
+          latencyMs: 0,
+          error: cooldownMsg,
+        };
       }
-      const parsed = parseJsonFromLlmText(rawText);
-      const latencyMs = Date.now() - startMs;
-      await db.insert(aiUsageLogs).values({
-        userId: params.userId,
-        scope: params.scope,
-        provider: 'gemini',
-        model: cfg.model || DEFAULT_GEMINI_MODEL,
-        status: 'success',
-        latencyMs,
+
+      const ai = new GoogleGenAI({
+        apiKey: process.env.GEMINI_API_KEY!.trim(),
+        httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
       });
-      return {
-        ok: true,
-        provider: 'gemini',
-        model: cfg.model || DEFAULT_GEMINI_MODEL,
-        configuredProvider: 'gemini',
-        configuredModel: cfg.model || DEFAULT_GEMINI_MODEL,
-        keyPresent: true,
-        aiStatus: 'success',
-        latencyMs,
-        data: parsed,
-      };
-    } catch (err) {
-      const rawMsg = err instanceof Error ? err.message : 'Gemini call failed';
+
+      const maxAttempts = 2;
+      let lastErr: unknown = null;
+
+      for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+        try {
+          const response = await Promise.race([
+            ai.models.generateContent({
+              model: cfg.model || DEFAULT_GEMINI_MODEL,
+              contents: `INPUT DATA:\n${params.userPrompt}`,
+              config: {
+                systemInstruction: params.systemPrompt,
+                responseMimeType: 'application/json',
+                ...(params.responseSchema ? { responseSchema: params.responseSchema } : {}),
+              },
+            }),
+            new Promise<never>((_, reject) =>
+              setTimeout(() => reject(new Error(`AI provider request timed out after ${timeoutMs}ms`)), timeoutMs)
+            ),
+          ]);
+
+          const rawText = response.text || '';
+          if (!rawText.trim()) {
+            throw new Error('Gemini mengembalikan respons kosong');
+          }
+          const parsed = parseJsonFromLlmText(rawText);
+          const latencyMs = Date.now() - startMs;
+
+          // Reset rate limit cooldown on clean success
+          geminiConsecutive429 = 0;
+          geminiCooldownUntilMs = 0;
+          geminiLastRateLimitMsg = null;
+
+          await db.insert(aiUsageLogs).values({
+            userId: params.userId,
+            scope: params.scope,
+            provider: 'gemini',
+            model: cfg.model || DEFAULT_GEMINI_MODEL,
+            status: 'success',
+            latencyMs,
+          });
+          const successRes: StructuredLlmResult = {
+            ok: true,
+            provider: 'gemini',
+            model: cfg.model || DEFAULT_GEMINI_MODEL,
+            configuredProvider: 'gemini',
+            configuredModel: cfg.model || DEFAULT_GEMINI_MODEL,
+            keyPresent: true,
+            aiStatus: 'success',
+            latencyMs,
+            data: parsed,
+          };
+          if (params.dedupeKey) {
+            llmResponseCache.set(params.dedupeKey, {
+              expiresAt: Date.now() + LLM_CACHE_TTL_MS,
+              result: successRes,
+            });
+          }
+          return successRes;
+        } catch (err) {
+          lastErr = err;
+          const rl = parseRateLimitError(err);
+          if (rl.is429 && attempt < maxAttempts) {
+            const backoffMs =
+              process.env.NODE_ENV === 'test'
+                ? Math.min(80, rl.retryAfterMs ?? 30)
+                : Math.min(2500, rl.retryAfterMs ?? 800 * attempt + Math.floor(Math.random() * 250));
+            if ((rl.retryAfterMs ?? 0) <= 5000) {
+              await sleepMs(backoffMs);
+              continue;
+            }
+          }
+          break;
+        }
+      }
+
+      const parsedErr = parseRateLimitError(lastErr);
+      const rawMsg = parsedErr.message;
       const safeMsg = redactSecrets(rawMsg);
       const isTimeout = /timeout|timed out|aborted/i.test(safeMsg);
       const latencyMs = Date.now() - startMs;
+
+      if (parsedErr.is429) {
+        geminiConsecutive429 += 1;
+        const baseCooldownMs = Math.min(180_000, 20_000 * Math.pow(2, geminiConsecutive429 - 1));
+        const cooldownMs =
+          parsedErr.retryAfterMs && parsedErr.retryAfterMs > 0
+            ? Math.min(300_000, Math.max(baseCooldownMs, parsedErr.retryAfterMs))
+            : baseCooldownMs;
+        geminiCooldownUntilMs = Date.now() + cooldownMs;
+        const retrySec = Math.max(1, Math.ceil(cooldownMs / 1000));
+        geminiLastRateLimitMsg = `Batas permintaan Gemini AI tercapai (HTTP 429). Validasi AI dijeda otomatis ${retrySec} detik (backoff #${geminiConsecutive429}).`;
+        await db.insert(aiUsageLogs).values({
+          userId: params.userId,
+          scope: params.scope,
+          provider: 'gemini',
+          model: cfg.model,
+          status: 'rate_limited',
+          latencyMs,
+          errorMessage: safeMsg,
+        });
+        return {
+          ok: false,
+          provider: 'rule_based',
+          model: 'deterministic',
+          configuredProvider: 'gemini',
+          configuredModel: cfg.model,
+          keyPresent: true,
+          aiStatus: 'rate_limited',
+          latencyMs,
+          error: geminiLastRateLimitMsg,
+        };
+      }
+
       await db.insert(aiUsageLogs).values({
         userId: params.userId,
         scope: params.scope,
@@ -400,7 +557,6 @@ async function invokeStructuredLlm(params: {
         error: safeMsg,
       };
     }
-  }
 
   if (cfg.provider === 'openai') {
     if (!cfg.hasOpenAiKey) {
@@ -1747,10 +1903,16 @@ export async function validateTradingSignalWithAi(params: {
     const existing = existingRows[0];
     const sj = (existing.structuredJson || {}) as Record<string, unknown>;
     const cachedDecision = sj.aiValidation as AiSignalValidationDecision | undefined;
+    const cachedStatus = typeof sj.aiStatus === 'string' ? sj.aiStatus : '';
     const ageMs = Date.now() - existing.createdAt.getTime();
+    const rateLimitRecovered =
+      cachedStatus === 'rate_limited' && Date.now() >= geminiCooldownUntilMs;
+    const missingKeyNowReady =
+      cachedStatus === 'missing_api_key' && Boolean(process.env.GEMINI_API_KEY?.trim());
     if (
       cachedDecision &&
-      (cachedDecision !== 'UNAVAILABLE' || ageMs < 3 * 60 * 1000)
+      (cachedDecision !== 'UNAVAILABLE' ||
+        (ageMs < 3 * 60 * 1000 && !rateLimitRecovered && !missingKeyNowReady))
     ) {
       return {
         recordId: existing.id,
@@ -1889,6 +2051,7 @@ export async function validateTradingSignalWithAi(params: {
     scope: 'signal_validation',
     preCheckedAccess: true,
     dedupeKey: refKey,
+    bypassCache: true,
     responseSchema: SIGNAL_VALIDATION_SCHEMA,
     systemPrompt: `You are the senior quantitative trading risk officer for Juragan FX. Critically audit a proposed ${params.direction} signal on ${symbol} (${params.timeframe}) strictly using the verified OHLCV indicator telemetry across M5, M15, M30, and H1 ONLY (never expect or reference H4/D1), Support/Resistance, R:R, and economic calendar events in INPUT DATA.
 Rules:
@@ -1906,19 +2069,28 @@ Rules:
   const nowIso = new Date().toISOString();
 
   if (!llm.ok || !llm.data) {
-    // CRITICAL RULE: NEVER auto-approve when AI is unavailable/failed/timed out
+    // CRITICAL RULE: NEVER auto-approve when AI is unavailable/failed/timed out/rate-limited
     const safeError = redactSecrets(llm.error || 'Layanan validasi AI tidak tersedia.');
+    const isRateLimited = llm.aiStatus === 'rate_limited';
     const meta: SignalAiMetadata = {
       aiMarketBias: deterministicBias,
       aiValidation: 'UNAVAILABLE',
       aiConfidenceScore: null,
       aiConfidenceFactors: auditBaseline.factors,
       idealEntryZone: auditBaseline.idealEntryZone,
-      aiSummary: `AI Unavailable (${safeError}). Publikasi sinyal ditahan karena validasi Gemini AI belum tersedia.`,
+      aiSummary: isRateLimited
+        ? `Gemini AI Rate Limit (HTTP 429): ${safeError}. Publikasi sinyal ditahan otomatis sambil menunggu pemulihan kuota.`
+        : `AI Unavailable (${safeError}). Publikasi sinyal ditahan karena validasi Gemini AI belum tersedia.`,
       supportingFactors: [],
-      mainRisks: ['Validasi AI tidak aktif atau mengalami timeout; sinyal ditahan hingga konfirmasi AI tersedia.'],
+      mainRisks: [
+        isRateLimited
+          ? 'Kuota permintaan Gemini AI mencapai batas sementara (HTTP 429); sistem menerapkan backoff & cache otomatis.'
+          : 'Validasi AI tidak aktif atau mengalami timeout; sinyal ditahan hingga konfirmasi AI tersedia.',
+      ],
       invalidationConditions: params.invalidationConditions,
-      rejectionReason: `AI Unavailable: ${safeError}`,
+      rejectionReason: isRateLimited
+        ? `Gemini HTTP 429 Rate Limit: ${safeError}`
+        : `AI Unavailable: ${safeError}`,
       provider: llm.provider,
       model: llm.model,
       isAiGenerated: false,
@@ -2352,6 +2524,7 @@ export async function getOrRefreshPairAiMarketSummary(params: {
     scope: 'signal_market_summary',
     preCheckedAccess: true,
     dedupeKey: `summary:${ctx.symbol}:${lang}:${ctx.candleWatermark}`,
+    bypassCache: Boolean(params.forceRefresh),
     responseSchema: MARKET_SUMMARY_SCHEMA,
     systemPrompt: `You are Juragan FX's senior quantitative market strategist. Produce a disciplined Multi-Timeframe (M5, M15, M30, and H1 ONLY — never reference or require timeframes above H1) market summary for ${ctx.symbol} strictly from the verified OHLCV indicator metrics, Support/Resistance levels, and economic calendar events provided in INPUT DATA.
 Rules:
@@ -2373,6 +2546,7 @@ Rules:
   const nowIso = new Date().toISOString();
   if (!llm.ok || !llm.data) {
     const safeErr = redactSecrets(llm.error || 'AI service unavailable');
+    const isRateLimited = llm.aiStatus === 'rate_limited';
     return {
       instrument: ctx.symbol,
       language: lang,
@@ -2384,10 +2558,13 @@ Rules:
       aiConfidenceScore: null,
       aiConfidenceFactors: auditBaseline.factors,
       timeframeAlignmentSummary: baseAlignmentStr,
-      summary:
-        lang === 'id'
-          ? `AI Unavailable (${safeErr}). Ringkasan kuantitatif teknikal: bias dominan ${ctx.fallbackBias} pada ${ctx.symbol}.`
-          : `AI Unavailable (${safeErr}). Technical summary: ${ctx.symbol} bias ${ctx.fallbackBias}.`,
+      summary: isRateLimited
+        ? lang === 'id'
+          ? `Gemini AI Rate Limit (HTTP 429): ${safeErr} Menampilkan ringkasan teknikal M5–H1 terverifikasi untuk ${ctx.symbol} (${ctx.fallbackBias}).`
+          : `Gemini AI Rate Limit (HTTP 429): ${safeErr} Showing verified M5–H1 technical summary for ${ctx.symbol} (${ctx.fallbackBias}).`
+        : lang === 'id'
+        ? `AI Unavailable (${safeErr}). Ringkasan kuantitatif teknikal: bias dominan ${ctx.fallbackBias} pada ${ctx.symbol}.`
+        : `AI Unavailable (${safeErr}). Technical summary: ${ctx.symbol} bias ${ctx.fallbackBias}.`,
       supportLevels: ctx.supportLevels,
       resistanceLevels: ctx.resistanceLevels,
       breakoutRiskNote:
@@ -2704,13 +2881,6 @@ export async function getAiSignalValidationEvaluation(filters?: {
     ])
   ).filter((k) => k && k !== 'UNKNOWN');
 
-  const tfKeys = Array.from(
-    new Set([
-      ...tfCountMap.keys(),
-      ...filteredSignals.map((s) => s.timeframe),
-    ])
-  ).filter(Boolean);
-
   const byPair = pairKeys.map((pair) => {
     const counts = pairCountMap.get(pair) || { approved: 0, rejected: 0, waiting: 0, unavailable: 0 };
     const appStats = summarizeAiGroup(approvedSignals.filter((s) => s.instrument === pair));
@@ -2730,10 +2900,14 @@ export async function getAiSignalValidationEvaluation(filters?: {
     };
   });
 
-  const byTimeframe = tfKeys.map((timeframe) => {
+  const byTimeframe = SIGNAL_AI_TFS.map((timeframe) => {
     const counts = tfCountMap.get(timeframe) || { approved: 0, rejected: 0, waiting: 0, unavailable: 0 };
-    const appStats = summarizeAiGroup(approvedSignals.filter((s) => s.timeframe === timeframe));
-    const unvStats = summarizeAiGroup(unvalidatedSignals.filter((s) => s.timeframe === timeframe));
+    const appStats = summarizeAiGroup(
+      approvedSignals.filter((s) => s.timeframe.toUpperCase() === timeframe)
+    );
+    const unvStats = summarizeAiGroup(
+      unvalidatedSignals.filter((s) => s.timeframe.toUpperCase() === timeframe)
+    );
     return {
       timeframe,
       approvedCount: counts.approved,

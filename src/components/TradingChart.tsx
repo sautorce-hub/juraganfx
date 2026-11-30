@@ -9,6 +9,7 @@ import {
   LineStyle,
   Time,
 } from 'lightweight-charts';
+import { formatSignalTimeWib } from '../lib/signalMetrics.ts';
 
 export interface PriceLineOverlay {
   price: number;
@@ -72,12 +73,19 @@ export function TradingChart({
   const activeCandle = hoveredCandle || latestCandle;
 
   useEffect(() => {
+    setHoveredCandle(null);
+  }, [symbol, candles]);
+
+  useEffect(() => {
     if (!available || !hasData || !containerRef.current) return;
 
     const el = containerRef.current;
     let disposed = false;
-    let lastWidth = Math.max(0, Math.round(el.clientWidth));
-    const initialWidth = lastWidth > 0 ? lastWidth : Math.max(300, Math.round(el.parentElement?.clientWidth || 320));
+    let lastWidth = Math.max(0, Math.round(el.clientWidth || el.getBoundingClientRect().width));
+    const initialWidth =
+      lastWidth > 0
+        ? lastWidth
+        : Math.max(280, Math.round(el.parentElement?.clientWidth || window.innerWidth - 32));
 
     const chart = createChart(el, {
       width: initialWidth,
@@ -200,20 +208,28 @@ export function TradingChart({
 
     const syncChartLayout = (forceFit = false) => {
       if (disposed || !containerRef.current) return;
-      const w = Math.round(containerRef.current.clientWidth);
-      if (w > 0) {
-        const shouldFit = forceFit || lastWidth === 0 || Math.abs(w - lastWidth) > 2;
-        lastWidth = w;
-        chart.resize(w, height);
-        if (shouldFit) {
-          chart.timeScale().fitContent();
+      const measured = Math.round(
+        containerRef.current.clientWidth || containerRef.current.getBoundingClientRect().width
+      );
+      if (measured > 0) {
+        const shouldFit = forceFit || lastWidth === 0 || Math.abs(measured - lastWidth) > 2;
+        if (shouldFit || measured !== lastWidth) {
+          lastWidth = measured;
+          chart.resize(measured, height);
+          if (shouldFit) {
+            chart.timeScale().fitContent();
+          }
         }
       }
     };
 
+    const handleWindowResize = () => syncChartLayout(true);
+    window.addEventListener('resize', handleWindowResize);
+
     chart.timeScale().fitContent();
     const rafId = window.requestAnimationFrame(() => syncChartLayout(true));
-    const settleTimer = window.setTimeout(() => syncChartLayout(true), 80);
+    const settleTimer1 = window.setTimeout(() => syncChartLayout(true), 60);
+    const settleTimer2 = window.setTimeout(() => syncChartLayout(true), 220);
 
     const ro = new ResizeObserver(() => {
       syncChartLayout(false);
@@ -222,8 +238,10 @@ export function TradingChart({
 
     return () => {
       disposed = true;
+      window.removeEventListener('resize', handleWindowResize);
       window.cancelAnimationFrame(rafId);
-      window.clearTimeout(settleTimer);
+      window.clearTimeout(settleTimer1);
+      window.clearTimeout(settleTimer2);
       ro.disconnect();
       chart.remove();
     };
@@ -262,9 +280,7 @@ export function TradingChart({
           </div>
           <div className="text-[11px] text-[#94A3B8] font-mono-num tabular-nums">
             {source}
-            {lastUpdatedAt
-              ? ` · ${new Date(lastUpdatedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
-              : ''}
+            {lastUpdatedAt ? ` · ${formatSignalTimeWib(lastUpdatedAt)}` : ''}
           </div>
         </div>
         {activeCandle && (

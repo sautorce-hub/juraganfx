@@ -2,7 +2,7 @@ import React from 'react';
 import { ChevronRight, Lock } from 'lucide-react';
 import { Lang } from '../../../lib/i18n.ts';
 import { TradingSignalItem } from '../types.ts';
-import { formatRelativeTime } from './signalTypes.ts';
+import { formatSignalDateTimeWib, formatSignalDuration } from './signalTypes.ts';
 import { SignalPnlDisplay } from './SignalPnlDisplay.tsx';
 import { SignalStatusBadge } from './SignalStatusBadge.tsx';
 
@@ -34,6 +34,11 @@ export function SignalHistoryList({ signals, lang, onSelect, onUnlockRequest }: 
           !isLocked && sig.exitPriceUsed !== null && sig.exitPriceUsed !== undefined
             ? ` → ${Number(sig.exitPriceUsed).toFixed(dec)}`
             : '';
+        const timestampIso = sig.closedAt || sig.publishedAt;
+        const durTxt =
+          sig.durationMinutes !== null && sig.durationMinutes !== undefined
+            ? formatSignalDuration(sig.durationMinutes)
+            : null;
 
         return (
           <button
@@ -43,9 +48,9 @@ export function SignalHistoryList({ signals, lang, onSelect, onUnlockRequest }: 
               if (isLocked) onUnlockRequest?.();
               else onSelect(sig);
             }}
-            className="w-full text-left px-4 py-3.5 hover:bg-slate-800/35 transition-colors flex items-center justify-between gap-3 min-h-[60px]"
+            className="w-full text-left px-4 py-3.5 hover:bg-slate-800/35 active:bg-slate-800/50 transition-colors flex items-center justify-between gap-3 min-h-[64px]"
           >
-            <div className="min-w-0 space-y-1">
+            <div className="min-w-0 flex-1 space-y-1">
               <div className="flex items-center gap-2 flex-wrap">
                 <span className="text-sm font-bold text-[#F8FAFC]">{sig.instrument}</span>
                 <span
@@ -55,7 +60,7 @@ export function SignalHistoryList({ signals, lang, onSelect, onUnlockRequest }: 
                 >
                   {sig.direction}
                 </span>
-                <span className="text-[11px] font-mono-num text-slate-400">{sig.timeframe}</span>
+                <span className="text-[11px] font-mono-num text-slate-300">{sig.timeframe}</span>
                 <SignalStatusBadge
                   status={sig.status}
                   displayStatus={sig.displayStatus}
@@ -66,7 +71,7 @@ export function SignalHistoryList({ signals, lang, onSelect, onUnlockRequest }: 
                 />
               </div>
 
-              <div className="text-[11px] text-slate-400 font-mono-num tabular-nums truncate">
+              <div className="text-[11px] text-slate-400 font-mono-num tabular-nums space-y-0.5">
                 {isLocked ? (
                   <span className="inline-flex items-center gap-1 text-[#C9A84C]">
                     <Lock className="w-3 h-3" />
@@ -74,14 +79,14 @@ export function SignalHistoryList({ signals, lang, onSelect, onUnlockRequest }: 
                   </span>
                 ) : (
                   <>
-                    <span>
+                    <div className="truncate text-slate-300">
                       {sig.entryRange}
                       {exitTxt}
-                    </span>
-                    <span className="text-slate-600 mx-1.5">·</span>
-                    <span className="text-slate-500">
-                      {formatRelativeTime(sig.closedAt || sig.publishedAt, lang)}
-                    </span>
+                    </div>
+                    <div className="truncate text-slate-400">
+                      {formatSignalDateTimeWib(timestampIso)}
+                      {durTxt ? ` · ${durTxt}` : ''}
+                    </div>
                   </>
                 )}
               </div>
@@ -92,15 +97,11 @@ export function SignalHistoryList({ signals, lang, onSelect, onUnlockRequest }: 
                 <SignalPnlDisplay
                   value={sig.realizedPips}
                   instrument={sig.instrument}
-                  pipUnit={sig.pipUnit}
+                  pipUnit="pips"
                   pct={sig.realizedPnlPct}
                   size="sm"
                   showPct={true}
-                  unavailableLabel={
-                    sig.status === 'expired'
-                      ? '—'
-                      : 'Unavailable'
-                  }
+                  unavailableLabel={sig.status === 'expired' ? '—' : 'Unavailable'}
                 />
               )}
               <ChevronRight className="w-4 h-4 text-slate-500" />

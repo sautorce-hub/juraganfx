@@ -6,8 +6,10 @@ import {
   convertPointsToPips,
   getDefaultSymbolMarketSpec,
   getPrimarySignalUnit,
+  isCanonicalSignalTimeframe,
   normalizeSignalUnit,
   resolveSymbolMarketSpec,
+  SIGNAL_TIMEFRAME_ORDER,
   SignalDisplayUnit,
   SymbolMarketSpec,
 } from '../../lib/signalMetrics.ts';
@@ -1913,12 +1915,37 @@ export async function getSignalPerformanceMetrics(filters?: {
       grossWinR: number;
       grossLossR: number;
       netR: number;
+      netPips: number;
+      pipsCount: number;
+      hasPipsData: boolean;
     }
   >();
+  for (const tf of SIGNAL_TIMEFRAME_ORDER) {
+    tfAcc.set(tf, {
+      timeframe: tf,
+      total: 0,
+      closed: 0,
+      active: 0,
+      wins: 0,
+      losses: 0,
+      breakEvens: 0,
+      grossWinR: 0,
+      grossLossR: 0,
+      netR: 0,
+      netPips: 0,
+      pipsCount: 0,
+      hasPipsData: false,
+    });
+  }
 
   let weeklyWins = 0;
   let weeklyLosses = 0;
   let weeklyBreakEvenCount = 0;
+  let totalNetPips = 0;
+  let totalPipsCount = 0;
+  let cumPips = 0;
+  let peakPips = 0;
+  let maxDrawdownPips = 0;
 
   for (const s of filtered) {
     const won = isWinSignal(s);
@@ -2027,34 +2054,38 @@ export async function getSignalPerformanceMetrics(filters?: {
     }
     pairAcc.set(s.instrument, pairRow);
 
-    const tfKey = s.timeframe || 'H1';
-    const tfRow = tfAcc.get(tfKey) || {
-      timeframe: tfKey,
-      total: 0,
-      closed: 0,
-      active: 0,
-      wins: 0,
-      losses: 0,
-      breakEvens: 0,
-      grossWinR: 0,
-      grossLossR: 0,
-      netR: 0,
-    };
-    tfRow.total++;
-    if (open) tfRow.active++;
-    else tfRow.closed++;
-    if (won) {
-      tfRow.wins++;
-      tfRow.grossWinR += Math.max(0, r);
-      tfRow.netR += r;
-    } else if (lost) {
-      tfRow.losses++;
-      tfRow.grossLossR += Math.abs(r);
-      tfRow.netR += r;
-    } else if (be) {
-      tfRow.breakEvens++;
+    if (isSettledOutcome && sigRealizedPips !== null && Number.isFinite(sigRealizedPips) && (won || lost)) {
+      totalNetPips += sigRealizedPips;
+      totalPipsCount++;
+      cumPips += sigRealizedPips;
+      if (cumPips > peakPips) peakPips = cumPips;
+      const ddPips = peakPips - cumPips;
+      if (ddPips > maxDrawdownPips) maxDrawdownPips = ddPips;
     }
-    tfAcc.set(tfKey, tfRow);
+
+    const tfKey = (s.timeframe || 'H1').trim().toUpperCase();
+    if (isCanonicalSignalTimeframe(tfKey)) {
+      const tfRow = tfAcc.get(tfKey)!;
+      tfRow.total++;
+      if (open) tfRow.active++;
+      else tfRow.closed++;
+      if (won) {
+        tfRow.wins++;
+        tfRow.grossWinR += Math.max(0, r);
+        tfRow.netR += r;
+      } else if (lost) {
+        tfRow.losses++;
+        tfRow.grossLossR += Math.abs(r);
+        tfRow.netR += r;
+      } else if (be) {
+        tfRow.breakEvens++;
+      }
+      if (isSettledOutcome && sigRealizedPips !== null && Number.isFinite(sigRealizedPips) && (won || lost || be)) {
+        tfRow.netPips += sigRealizedPips;
+        if (won || lost) tfRow.pipsCount++;
+        tfRow.hasPipsData = true;
+      }
+    }
   }
 
   const normalizeZero = (v: number) => (Math.abs(v) < 0.05 ? 0 : Number(v.toFixed(1)));
@@ -2160,7 +2191,10 @@ export async function getSignalPerformanceMetrics(filters?: {
     pairs: g.pairs,
   }));
 
-  const byTimeframe = Array.from(tfAcc.values()).map((row) => {
+  const byTimeframe = SIGNAL_TIMEFRAME_ORDER.filter((tf) =>
+    !filters?.timeframe || filters.timeframe.trim().toUpperCase() === tf
+  ).map((tf) => {
+    const row = tfAcc.get(tf)!;
     const decided = row.wins + row.losses;
     return {
       timeframe: row.timeframe,
@@ -2173,6 +2207,8 @@ export async function getSignalPerformanceMetrics(filters?: {
       winRatePct: decided > 0 ? Number(((row.wins / decided) * 100).toFixed(2)) : 0,
       netR: Number(row.netR.toFixed(2)),
       avgR: decided > 0 ? Number((row.netR / decided).toFixed(2)) : 0,
+      netPips: row.hasPipsData ? normalizeZero(row.netPips) : 0,
+      expectancyPips: row.pipsCount > 0 ? normalizeZero(row.netPips / row.pipsCount) : 0,
       profitFactor:
         row.grossLossR > 0 ? Number((row.grossWinR / row.grossLossR).toFixed(2)) : row.grossWinR > 0 ? 99.0 : 0,
     };
@@ -2188,6 +2224,7 @@ export async function getSignalPerformanceMetrics(filters?: {
   ).length;
   const tp1Hits = wins.length;
   const avgRealizedR = decidedCount > 0 ? Number((totalR / decidedCount).toFixed(2)) : 0;
+  const expectancyPips = totalPipsCount > 0 ? normalizeZero(totalNetPips / totalPipsCount) : 0;
   const tp1HitRatePct = decidedCount > 0 ? Number(((tp1Hits / decidedCount) * 100).toFixed(2)) : 0;
   const tp2HitRatePct = decidedCount > 0 ? Number(((tp2Hits / decidedCount) * 100).toFixed(2)) : 0;
   const tp3HitRatePct = decidedCount > 0 ? Number(((tp3Hits / decidedCount) * 100).toFixed(2)) : 0;
@@ -2215,6 +2252,8 @@ export async function getSignalPerformanceMetrics(filters?: {
     avgRiskReward,
     avgDurationMinutes: durationCount > 0 ? Math.round(totalDuration / durationCount) : 0,
     maxDrawdownR: Number(maxDrawdownR.toFixed(2)),
+    maxDrawdownPips: normalizeZero(maxDrawdownPips),
+    expectancyPips,
     byStrategy,
     byInstrument,
     byPair,
@@ -2246,12 +2285,14 @@ export async function getSignalPerformanceMetrics(filters?: {
       avgRealizedR,
       avgRiskReward,
       expectancyR: avgRealizedR,
+      expectancyPips,
       profitFactor,
       netHypotheticalR: Number(totalR.toFixed(2)),
       maxDrawdownR: Number(maxDrawdownR.toFixed(2)),
+      maxDrawdownPips: normalizeZero(maxDrawdownPips),
     },
     signals: filtered,
     methodologyNote:
-      'Quantitative signal performance is computed strictly from settled WIN/LOSS outcomes using equal unit risk (1R). Active, Break Even (0R), and Expired signals are excluded from Win Rate, Profit Factor, and Expectancy.',
+      'Quantitative signal performance is computed strictly from settled WIN/LOSS outcomes using equal unit risk (1R) and unified broker-aligned pips. Active, Break Even (0R), and Expired signals are excluded from Win Rate, Profit Factor, and Expectancy.',
   };
 }

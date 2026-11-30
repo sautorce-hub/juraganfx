@@ -1,6 +1,6 @@
 import React from 'react';
 import { Lang } from '../../../lib/i18n.ts';
-import { SignalFilterTab } from './signalTypes.ts';
+import { SIGNAL_TIMEFRAME_ORDER, SignalFilterTab } from './signalTypes.ts';
 
 interface Props {
   activeTab: SignalFilterTab;
@@ -21,8 +21,6 @@ const FILTER_TABS: Array<{ id: SignalFilterTab; labelId: string; labelEn: string
   { id: 'loss', labelId: 'LOSS', labelEn: 'LOSS' },
   { id: 'be', labelId: 'BE', labelEn: 'BE' },
 ];
-
-const TIMEFRAMES = ['M5', 'M15', 'M30', 'H1'];
 
 export function SignalFilterBar({
   activeTab,
@@ -52,7 +50,7 @@ export function SignalFilterBar({
               key={tab.id}
               type="button"
               onClick={() => onTabChange(tab.id)}
-              className={`min-h-[40px] px-3.5 rounded-xl border text-xs font-semibold whitespace-nowrap transition-colors shrink-0 ${
+              className={`min-h-[44px] px-3.5 rounded-xl border text-xs font-semibold whitespace-nowrap transition-colors shrink-0 ${
                 isActive
                   ? activeCls
                   : 'bg-[#111927] text-slate-300 border-slate-800 hover:border-slate-700 hover:text-white'
@@ -69,7 +67,7 @@ export function SignalFilterBar({
           aria-label={lang === 'id' ? 'Filter Pair' : 'Filter Symbol'}
           value={instrumentFilter}
           onChange={(e) => onInstrumentChange(e.target.value)}
-          className="min-h-[40px] w-full sm:w-44 rounded-xl bg-[#111927] border border-slate-800 px-3 text-xs font-medium text-[#F8FAFC] outline-none focus:border-[#D4AF37]/60"
+          className="min-h-[44px] w-full sm:w-44 rounded-xl bg-[#111927] border border-slate-800 px-3 text-xs font-medium text-[#F8FAFC] outline-none focus:border-[#D4AF37]/60"
         >
           <option value="">{lang === 'id' ? 'Semua Pair' : 'All Symbols'}</option>
           {availableInstruments.map((sym) => (
@@ -80,13 +78,13 @@ export function SignalFilterBar({
         </select>
 
         <select
-          aria-label={lang === 'id' ? 'Filter Timeframe' : 'Filter Timeframe'}
+          aria-label="Filter Timeframe"
           value={timeframeFilter}
           onChange={(e) => onTimeframeChange(e.target.value)}
-          className="min-h-[40px] w-full sm:w-36 rounded-xl bg-[#111927] border border-slate-800 px-3 text-xs font-medium text-[#F8FAFC] outline-none focus:border-[#D4AF37]/60"
+          className="min-h-[44px] w-full sm:w-36 rounded-xl bg-[#111927] border border-slate-800 px-3 text-xs font-medium text-[#F8FAFC] outline-none focus:border-[#D4AF37]/60"
         >
-          <option value="">{lang === 'id' ? 'Semua TF' : 'All TF'}</option>
-          {TIMEFRAMES.map((tf) => (
+          <option value="">{lang === 'id' ? 'Semua TF (M5–H1)' : 'All TF (M5–H1)'}</option>
+          {SIGNAL_TIMEFRAME_ORDER.map((tf) => (
             <option key={tf} value={tf}>
               {tf}
             </option>

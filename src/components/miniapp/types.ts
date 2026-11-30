@@ -305,6 +305,32 @@ export interface MarketFeedHealth {
   activeSymbols: string[];
 }
 
+export interface AiRateLimitStatusDto {
+  isRateLimited: boolean;
+  cooldownUntil: string | null;
+  retryAfterSeconds: number;
+  consecutive429: number;
+  message: string | null;
+}
+
+export interface ScannerTelemetryDto {
+  lastScanAt: string | null;
+  lastPriceUpdateAt: string | null;
+  pairsChecked: string[];
+  timeframesChecked: string[];
+  setupsEvaluated: number;
+  signalsGenerated: number;
+  signalsUpdated: number;
+  waitFilteredReasons: Array<{
+    symbol: string;
+    timeframe: string;
+    strategy: string;
+    reasons: string[];
+  }>;
+  pairErrors: Array<{ symbol: string; message: string }>;
+  aiRateLimit: AiRateLimitStatusDto;
+}
+
 export interface IndicatorOverlaySeriesDto {
   ema20: Array<{ time: number; value: number }>;
   ema50: Array<{ time: number; value: number }>;
@@ -531,6 +557,7 @@ export interface TradingSignalItem {
   closedAt?: string | null;
   expiresAt?: string | null;
   candleTime?: string | null;
+  entryTriggeredAt?: string | null;
   analysis: string;
   vipOnly?: boolean;
   locked?: boolean;

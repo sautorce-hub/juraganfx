@@ -87,6 +87,11 @@ import {
   getSignalPipUnit,
 } from '../services/signalMonitor.ts';
 import {
+  formatSignalDateTimeWib,
+  SIGNAL_TIMEFRAME_ORDER,
+} from '../../lib/signalMetrics.ts';
+import {
+  getLastSignalScannerTelemetry,
   isSignalPairAllowed,
   isSignalTimeframeAllowed,
   SIGNAL_ALLOWED_PAIRS,
@@ -1249,7 +1254,7 @@ traderRouter.get(
         );
       }
 
-      const [list, marketHealth, scannerRows, allInstSpecs, riskSettingsRows, milestoneEvents, aiValRows] = await Promise.all([
+      const [list, marketHealth, scannerRows, allInstSpecs, riskSettingsRows, milestoneEvents, aiValRows, scannerTelemetry] = await Promise.all([
         db
           .select()
           .from(tradingSignals)
@@ -1271,6 +1276,7 @@ traderRouter.get(
             contractSize: marketInstruments.contractSize,
             isEnabled: marketInstruments.isEnabled,
             providerSupported: marketInstruments.providerSupported,
+            lastFetchedAt: marketInstruments.lastFetchedAt,
           })
           .from(marketInstruments),
         req.isDevPreview
@@ -1292,6 +1298,7 @@ traderRouter.get(
           )
           .orderBy(desc(aiAnalysisRecords.createdAt))
           .limit(40),
+        getLastSignalScannerTelemetry(),
       ]);
 
       const riskRow = riskSettingsRows[0];
@@ -1312,6 +1319,7 @@ traderRouter.get(
       const liveQuotes =
         signalSymbols.length > 0 ? await getRealTimeQuotesForSymbols(signalSymbols) : new Map();
 
+      const tfSortRank = new Map<string, number>(SIGNAL_TIMEFRAME_ORDER.map((tf, i) => [tf, i]));
       const waitSetups = scannerRows
         .filter((r) => isSignalPairAllowed(r.symbol) && isSignalTimeframeAllowed(r.timeframe))
         .map((r) => {
@@ -1332,7 +1340,24 @@ traderRouter.get(
             scannedAt: r.scannedAt,
           };
         })
-        .filter((item) => item.decision === 'WAIT');
+        .filter((item) => item.decision === 'WAIT')
+        .sort((a, b) => {
+          const ra = tfSortRank.get(a.timeframe.toUpperCase()) ?? 99;
+          const rb = tfSortRank.get(b.timeframe.toUpperCase()) ?? 99;
+          if (a.symbol !== b.symbol) return a.symbol.localeCompare(b.symbol);
+          return ra - rb;
+        });
+
+      const latestInstFetchMs = enabledInsts
+        .map((i) => (i.lastFetchedAt ? new Date(i.lastFetchedAt).getTime() : 0))
+        .reduce((max, t) => Math.max(max, t), 0);
+      const effectiveScannerTelemetry = {
+        ...scannerTelemetry,
+        lastPriceUpdateAt:
+          scannerTelemetry.lastPriceUpdateAt ||
+          (latestInstFetchMs > 0 ? new Date(latestInstFetchMs).toISOString() : null) ||
+          marketHealth.lastUpdatedAt,
+      };
 
       const recentEvents = milestoneEvents
         .filter((ev) => {
@@ -1396,6 +1421,7 @@ traderRouter.get(
         vipSignalAccess,
         effectiveTier: effTier.tier,
         marketHealth,
+        scannerTelemetry: effectiveScannerTelemetry,
         availableInstruments:
           enabledInsts.length > 0 ? enabledInsts.map((i) => i.symbol) : [...SIGNAL_ALLOWED_PAIRS],
         waitSetups,
@@ -1473,11 +1499,19 @@ traderRouter.get(
             riskContext
           );
 
+          const entryTriggeredAt =
+            typeof sigInd.entryTriggeredAt === 'string' && sigInd.entryTriggeredAt
+              ? sigInd.entryTriggeredAt
+              : sig.candleTime
+              ? sig.candleTime.toISOString()
+              : sig.publishedAt.toISOString();
+
           return {
             ...sig,
             decimals,
             locked: false,
             aiMeta,
+            entryTriggeredAt,
             indicatorsJson: exclusiveIndAllowed ? sig.indicatorsJson : null,
             marketStructureJson: exclusiveIndAllowed ? sig.marketStructureJson : null,
             ...liveMetrics,
@@ -1528,10 +1562,17 @@ traderRouter.get(
       const specMap = new Map(instSpecs.map((i) => [i.symbol.toUpperCase(), i]));
 
       if (format === 'csv') {
-        const header = 'ID,Instrument,Direction,Timeframe,Strategy,Status,Entry,SL,TP1,ExitPrice,RealizedPnl,PnlUnit,RealizedR,MFE_R,MAE_R,DurationMin,PublishedAt,ClosedAt';
+        const header = 'ID,Instrument,Direction,Timeframe,Strategy,Status,Entry,SL,TP1,TP2,TP3,ExitPrice,RealizedPnl,PnlUnit,RealizedR,MFE_R,MAE_R,DurationMin,PublishedAtWIB,EntryAtWIB,ClosedAtWIB';
         const rows = stats.signals.map((s) => {
           const m = computeSignalLiveMetrics(s, null, specMap.get(s.instrument.toUpperCase()) ?? null, null);
-          return `${s.id},${s.instrument},${s.direction},${s.timeframe},${s.strategyCode || 'manual'},${s.status},"${s.entryRange}",${s.stopLoss},${s.tp1},${m.exitPriceUsed ?? ''},${m.realizedPips ?? ''},${m.pipUnit},${s.realizedR ?? ''},${s.mfeR ?? ''},${s.maeR ?? ''},${s.durationMinutes ?? ''},${s.publishedAt.toISOString()},${s.closedAt ? s.closedAt.toISOString() : ''}`;
+          const ind = (s.indicatorsJson || {}) as Record<string, unknown>;
+          const entryAtIso =
+            typeof ind.entryTriggeredAt === 'string'
+              ? ind.entryTriggeredAt
+              : s.candleTime
+              ? s.candleTime.toISOString()
+              : s.publishedAt.toISOString();
+          return `${s.id},${s.instrument},${s.direction},${s.timeframe},${s.strategyCode || 'manual'},${s.status},"${s.entryRange}",${s.stopLoss},${s.tp1},${s.tp2 ?? ''},${s.tp3 ?? ''},${m.exitPriceUsed ?? ''},${m.realizedPips ?? ''},pips,${s.realizedR ?? ''},${s.mfeR ?? ''},${s.maeR ?? ''},${s.durationMinutes ?? ''},"${formatSignalDateTimeWib(s.publishedAt)}","${formatSignalDateTimeWib(entryAtIso)}","${s.closedAt ? formatSignalDateTimeWib(s.closedAt) : ''}"`;
         });
         res.setHeader('Content-Type', 'text/csv; charset=utf-8');
         res.setHeader('Content-Disposition', 'attachment; filename="juraganfx-signal-performance.csv"');
@@ -1546,7 +1587,11 @@ traderRouter.get(
           }
         : null;
       const syms = Array.from(new Set(stats.signals.map((s) => s.instrument)));
-      const quotes = syms.length > 0 ? await getRealTimeQuotesForSymbols(syms) : new Map();
+      const [quotes, scannerTelemetry, marketHealth] = await Promise.all([
+        syms.length > 0 ? getRealTimeQuotesForSymbols(syms) : Promise.resolve(new Map()),
+        getLastSignalScannerTelemetry(),
+        getMarketFeedHealth(),
+      ]);
 
       const enrichedSignals = stats.signals.map((sig) => {
         const upperSym = sig.instrument.toUpperCase();
@@ -1558,9 +1603,16 @@ traderRouter.get(
           specMap.get(upperSym) ?? null,
           riskContext
         );
+        const entryTriggeredAt =
+          typeof sigInd.entryTriggeredAt === 'string' && sigInd.entryTriggeredAt
+            ? sigInd.entryTriggeredAt
+            : sig.candleTime
+            ? sig.candleTime.toISOString()
+            : sig.publishedAt.toISOString();
         return {
           ...sig,
           aiMeta,
+          entryTriggeredAt,
           ...metrics,
         };
       });
@@ -1568,6 +1620,8 @@ traderRouter.get(
       res.json({
         ...stats,
         aiEvaluation,
+        scannerTelemetry,
+        marketHealth,
         signals: enrichedSignals,
       });
     } catch (err) {
@@ -1720,12 +1774,19 @@ traderRouter.get(
         instRow ?? null,
         riskCtx
       );
+      const entryTriggeredAt =
+        typeof sigInd.entryTriggeredAt === 'string' && sigInd.entryTriggeredAt
+          ? sigInd.entryTriggeredAt
+          : sig.candleTime
+          ? sig.candleTime.toISOString()
+          : sig.publishedAt.toISOString();
       res.json({
         signal: {
           ...sig,
           decimals: instRow?.decimals ?? 2,
           locked: false,
           aiMeta: (sigInd.aiMeta as SignalAiMetadata | undefined) ?? null,
+          entryTriggeredAt,
           ...liveMetrics,
         },
         decimals: instRow?.decimals ?? 2,

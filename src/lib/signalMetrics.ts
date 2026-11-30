@@ -52,7 +52,7 @@ const SYMBOL_SPECS: Record<string, Omit<SymbolMarketSpec, 'symbol'>> = {
     tickSize: 0.01,
     pipSize: 1,
     contractSize: 1,
-    primaryUnit: 'points',
+    primaryUnit: 'pips',
   },
   'ETH/USD': {
     decimals: 2,
@@ -60,7 +60,7 @@ const SYMBOL_SPECS: Record<string, Omit<SymbolMarketSpec, 'symbol'>> = {
     tickSize: 0.01,
     pipSize: 0.1,
     contractSize: 10,
-    primaryUnit: 'points',
+    primaryUnit: 'pips',
   },
   NAS100: {
     decimals: 2,
@@ -68,7 +68,7 @@ const SYMBOL_SPECS: Record<string, Omit<SymbolMarketSpec, 'symbol'>> = {
     tickSize: 0.01,
     pipSize: 1,
     contractSize: 1,
-    primaryUnit: 'points',
+    primaryUnit: 'pips',
   },
   US30: {
     decimals: 2,
@@ -76,7 +76,7 @@ const SYMBOL_SPECS: Record<string, Omit<SymbolMarketSpec, 'symbol'>> = {
     tickSize: 0.01,
     pipSize: 1,
     contractSize: 1,
-    primaryUnit: 'points',
+    primaryUnit: 'pips',
   },
   SPX500: {
     decimals: 2,
@@ -84,9 +84,28 @@ const SYMBOL_SPECS: Record<string, Omit<SymbolMarketSpec, 'symbol'>> = {
     tickSize: 0.01,
     pipSize: 0.1,
     contractSize: 1,
-    primaryUnit: 'points',
+    primaryUnit: 'pips',
   },
 };
+
+export const SIGNAL_TIMEFRAME_ORDER = ['M5', 'M15', 'M30', 'H1'] as const;
+export type CanonicalSignalTimeframe = (typeof SIGNAL_TIMEFRAME_ORDER)[number];
+
+export function isCanonicalSignalTimeframe(tf: string | null | undefined): tf is CanonicalSignalTimeframe {
+  const norm = (tf || '').trim().toUpperCase();
+  return SIGNAL_TIMEFRAME_ORDER.includes(norm as CanonicalSignalTimeframe);
+}
+
+export function sortSignalTimeframes<T extends { timeframe: string }>(rows: T[]): T[] {
+  const orderMap = new Map<string, number>(SIGNAL_TIMEFRAME_ORDER.map((tf, idx) => [tf, idx]));
+  return [...rows]
+    .filter((r) => orderMap.has((r.timeframe || '').trim().toUpperCase()))
+    .sort((a, b) => {
+      const ia = orderMap.get((a.timeframe || '').trim().toUpperCase()) ?? 99;
+      const ib = orderMap.get((b.timeframe || '').trim().toUpperCase()) ?? 99;
+      return ia - ib;
+    });
+}
 
 export function normalizeSignalUnit(
   unit?: string | null,
@@ -98,17 +117,7 @@ export function normalizeSignalUnit(
   return getPrimarySignalUnit(symbol || '');
 }
 
-export function getPrimarySignalUnit(symbol: string): SignalDisplayUnit {
-  const s = symbol.trim().toUpperCase();
-  if (
-    s.includes('BTC') ||
-    s.includes('ETH') ||
-    s.includes('NAS100') ||
-    s.includes('US30') ||
-    s.includes('SPX')
-  ) {
-    return 'points';
-  }
+export function getPrimarySignalUnit(_symbol: string): SignalDisplayUnit {
   return 'pips';
 }
 
@@ -212,7 +221,7 @@ export function resolveSymbolMarketSpec(
     tickSize: rowTick ?? resolvedPoint,
     pipSize: resolvedPip,
     contractSize: rowContract ?? def.contractSize,
-    primaryUnit: def.primaryUnit,
+    primaryUnit: 'pips',
   };
 }
 
@@ -271,9 +280,8 @@ export function calculateSignalPriceMovement(params: {
   const points = roundMetricValue(rawPoints);
   const pips = roundMetricValue(rawPips);
 
-  const primaryValue = spec.primaryUnit === 'points' ? points : pips;
-  const pipEquivalent =
-    spec.primaryUnit === 'points' && Math.abs(spec.pipSize - spec.pointSize) > 1e-9 ? pips : null;
+  const primaryValue = pips;
+  const pipEquivalent = null;
 
   const rawPct = (signedPriceDiff / entryPrice) * 100;
   const pnlPct = Math.abs(rawPct) < 0.005 ? 0 : Number(rawPct.toFixed(2));
@@ -283,7 +291,7 @@ export function calculateSignalPriceMovement(params: {
     points,
     pips,
     primaryValue,
-    primaryUnit: spec.primaryUnit,
+    primaryUnit: 'pips',
     pipEquivalent,
     pnlPct,
   };
@@ -291,29 +299,24 @@ export function calculateSignalPriceMovement(params: {
 
 export function formatSignalPnlNumber(
   value: number | null | undefined,
-  unit: SignalDisplayUnit
+  _unit: SignalDisplayUnit = 'pips'
 ): string {
   if (value === null || value === undefined || !Number.isFinite(value)) {
     return 'Unavailable';
   }
   if (Math.abs(value) < 0.05) {
-    return unit === 'points' ? '0 points' : '0.0 pips';
+    return '0.0 pips';
   }
   const sign = value > 0 ? '+' : '';
-  if (unit === 'points') {
-    const isWhole = Math.abs(value - Math.round(value)) < 0.05;
-    return `${sign}${isWhole ? Math.round(value).toString() : value.toFixed(1)} points`;
-  }
   return `${sign}${value.toFixed(1)} pips`;
 }
 
 export function formatSignalPnlText(
   value: number | null | undefined,
-  instrument?: string | null,
-  explicitUnit?: string | null
+  _instrument?: string | null,
+  _explicitUnit?: string | null
 ): string {
-  const unit = normalizeSignalUnit(explicitUnit, instrument);
-  return formatSignalPnlNumber(value, unit);
+  return formatSignalPnlNumber(value, 'pips');
 }
 
 export function formatSignedPctText(value?: number | null): string {
@@ -321,4 +324,44 @@ export function formatSignedPctText(value?: number | null): string {
   if (Math.abs(value) < 0.005) return '0.00%';
   const sign = value > 0 ? '+' : '';
   return `${sign}${value.toFixed(2)}%`;
+}
+
+export function formatSignalDateTimeWib(iso?: string | Date | null): string {
+  if (!iso) return '—';
+  const d = iso instanceof Date ? iso : new Date(iso);
+  if (!Number.isFinite(d.getTime())) return '—';
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Jakarta',
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).formatToParts(d);
+  const getPart = (type: string) => parts.find((p) => p.type === type)?.value || '';
+  return `${getPart('day')} ${getPart('month')} ${getPart('year')} · ${getPart('hour')}:${getPart('minute')} WIB`;
+}
+
+export function formatSignalTimeWib(iso?: string | Date | null): string {
+  if (!iso) return '—';
+  const d = iso instanceof Date ? iso : new Date(iso);
+  if (!Number.isFinite(d.getTime())) return '—';
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Jakarta',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).formatToParts(d);
+  const getPart = (type: string) => parts.find((p) => p.type === type)?.value || '';
+  return `${getPart('hour')}:${getPart('minute')} WIB`;
+}
+
+export function formatSignalDuration(minutes?: number | null): string {
+  if (minutes === null || minutes === undefined || !Number.isFinite(minutes) || minutes < 0) return '—';
+  const rounded = Math.round(minutes);
+  if (rounded < 60) return `${rounded}m`;
+  const hrs = Math.floor(rounded / 60);
+  const mins = rounded % 60;
+  return mins > 0 ? `${hrs}j ${mins}m` : `${hrs}j`;
 }

@@ -2,7 +2,7 @@ import React from 'react';
 import { ArrowDownRight, ArrowUpRight, ChevronRight, Lock, ShieldCheck } from 'lucide-react';
 import { Lang } from '../../../lib/i18n.ts';
 import { TradingSignalItem } from '../types.ts';
-import { formatRelativeTime, formatStrategyName } from './signalTypes.ts';
+import { formatSignalDateTimeWib, formatStrategyName } from './signalTypes.ts';
 import { SignalPnlDisplay } from './SignalPnlDisplay.tsx';
 import { SignalStatusBadge } from './SignalStatusBadge.tsx';
 
@@ -27,7 +27,8 @@ export function ActiveSignalCard({ signal, lang, onSelect, onUnlockRequest }: Pr
   };
 
   return (
-    <article
+    <button
+      type="button"
       onClick={() => {
         if (isLocked) {
           onUnlockRequest?.();
@@ -35,7 +36,7 @@ export function ActiveSignalCard({ signal, lang, onSelect, onUnlockRequest }: Pr
           onSelect(signal);
         }
       }}
-      className={`rounded-2xl bg-[#111927] border transition-colors cursor-pointer overflow-hidden ${
+      className={`w-full text-left rounded-2xl bg-[#111927] border transition-colors overflow-hidden ${
         isVip
           ? 'border-[#D4AF37]/30 hover:border-[#D4AF37]/55'
           : 'border-slate-800/90 hover:border-slate-700'
@@ -61,16 +62,16 @@ export function ActiveSignalCard({ signal, lang, onSelect, onUnlockRequest }: Pr
                 )}
                 {signal.direction}
               </span>
-              <span className="text-xs font-mono-num text-slate-400">{signal.timeframe}</span>
+              <span className="text-xs font-mono-num text-slate-300">{signal.timeframe}</span>
               {isVip && (
                 <span className="text-[10px] font-bold uppercase tracking-wider text-[#D4AF37]">
                   VIP
                 </span>
               )}
             </div>
-            <p className="text-[11px] text-slate-400 mt-0.5 truncate">
+            <p className="text-[11px] text-slate-400 mt-0.5 truncate font-mono-num tabular-nums">
               {formatStrategyName(signal.strategyCode, lang)} · R:R {signal.riskReward} ·{' '}
-              {formatRelativeTime(signal.publishedAt, lang)}
+              {formatSignalDateTimeWib(signal.publishedAt)}
             </p>
           </div>
 
@@ -102,25 +103,25 @@ export function ActiveSignalCard({ signal, lang, onSelect, onUnlockRequest }: Pr
                 </div>
               </div>
             </div>
-            <span className="text-xs font-semibold text-[#D4AF37] shrink-0">
+            <span className="text-xs font-semibold text-[#D4AF37] shrink-0 whitespace-nowrap">
               {lang === 'id' ? 'Buka →' : 'Unlock →'}
             </span>
           </div>
         ) : (
           <>
             {/* Primary Row: Entry vs Current Price & Running P/L */}
-            <div className="grid grid-cols-2 gap-3 pt-1 border-t border-slate-800/70">
+            <div className="grid grid-cols-2 gap-3 pt-2 border-t border-slate-800/70">
               <div className="min-w-0">
                 <div className="text-[11px] text-slate-400">Entry</div>
                 <div className="text-sm sm:text-base font-bold font-mono-num tabular-nums text-[#F8FAFC] mt-0.5 truncate">
                   {signal.entryRange}
                 </div>
-                <div className="text-[11px] text-slate-500 font-mono-num mt-0.5">
+                <div className="text-[11px] text-slate-400 font-mono-num tabular-nums mt-0.5 truncate">
                   {signal.beActive && signal.bePrice
                     ? `BE ${Number(signal.bePrice).toFixed(dec)}`
                     : signal.currentPrice
-                    ? `${lang === 'id' ? 'Spot' : 'Spot'} ${signal.currentPrice}`
-                    : `${lang === 'id' ? 'Spot Unavailable' : 'Spot Unavailable'}`}
+                    ? `Spot ${signal.currentPrice}`
+                    : 'Spot Unavailable'}
                 </div>
               </div>
 
@@ -132,12 +133,10 @@ export function ActiveSignalCard({ signal, lang, onSelect, onUnlockRequest }: Pr
                   <SignalPnlDisplay
                     value={signal.runningPips}
                     instrument={signal.instrument}
-                    pipUnit={signal.pipUnit}
+                    pipUnit="pips"
                     pct={signal.runningPnlPct}
-                    pipEquivalent={signal.runningPipsEquivalent}
                     size="md"
-                    showPipEquivalent={true}
-                    unavailableLabel={lang === 'id' ? 'Unavailable' : 'Unavailable'}
+                    unavailableLabel="Unavailable"
                   />
                 </div>
               </div>
@@ -191,12 +190,14 @@ export function ActiveSignalCard({ signal, lang, onSelect, onUnlockRequest }: Pr
                     <span>BE Protected</span>
                   </span>
                 ) : (
-                  <span className="truncate">
-                    {signal.recommendedLot ? `~${signal.recommendedLot.toFixed(2)} lot` : `Conf ${signal.confluenceScore ?? 0}%`}
+                  <span className="truncate font-mono-num tabular-nums">
+                    {signal.recommendedLot
+                      ? `~${signal.recommendedLot.toFixed(2)} lot`
+                      : `Conf ${signal.confluenceScore ?? 0}%`}
                   </span>
                 )}
               </div>
-              <span className="inline-flex items-center gap-0.5 text-[#D4AF37] font-medium shrink-0">
+              <span className="inline-flex items-center gap-0.5 text-[#D4AF37] font-medium shrink-0 whitespace-nowrap">
                 <span>{lang === 'id' ? 'Chart & Detail' : 'Chart & Details'}</span>
                 <ChevronRight className="w-3.5 h-3.5" />
               </span>
@@ -204,6 +205,6 @@ export function ActiveSignalCard({ signal, lang, onSelect, onUnlockRequest }: Pr
           </>
         )}
       </div>
-    </article>
+    </button>
   );
 }

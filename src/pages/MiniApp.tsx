@@ -885,11 +885,13 @@ export function MiniApp({ onExitToLanding }: { onExitToLanding: () => void }) {
         }}
       />
 
-      {/* Mini App AI Assistant Chatbot */}
-      <PublicAiChatbot
-        lang={lang}
-        containerClassName="fixed bottom-[calc(64px+var(--jfx-inset-bottom)+12px)] right-3 sm:right-5 z-40 flex flex-col items-end"
-      />
+      {/* Mini App AI Assistant Chatbot (hidden on Signals view so floating trigger never covers P/L or history rows) */}
+      {view !== 'signals' && (
+        <PublicAiChatbot
+          lang={lang}
+          containerClassName="fixed bottom-[calc(64px+var(--jfx-inset-bottom)+12px)] right-3 sm:right-5 z-40 flex flex-col items-end"
+        />
+      )}
 
       {/* Fixed 5-Item Mobile Glass Bottom Navigation with Telegram Safe Area Inset */}
       <nav className="fixed bottom-0 left-0 right-0 z-40 bg-[#0B111C]/92 backdrop-blur-xl border-t border-[#D4AF37]/20 pb-safe px-safe">

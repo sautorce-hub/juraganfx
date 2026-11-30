@@ -27,16 +27,33 @@ import { hashToken, signSessionToken } from '../server/utils/crypto.ts';
 import {
   alignPriceToTick,
   calculateSignalPriceMovement,
+  formatSignalDateTimeWib,
   formatSignalPnlText,
   isPriceAlignedToTick,
   normalizeSignalUnit,
   resolveSymbolMarketSpec,
+  SIGNAL_TIMEFRAME_ORDER,
 } from '../lib/signalMetrics.ts';
 import {
   computeSignalLiveMetrics,
   getSignalPerformanceMetrics,
 } from '../server/services/signalMonitor.ts';
+import {
+  getAiRateLimitStatus,
+  getAiSignalValidationEvaluation,
+  getOrRefreshPairAiMarketSummary,
+  resetAiRateLimitStateForTests,
+  validateTradingSignalWithAi,
+} from '../server/services/aiAnalysis.ts';
+import {
+  getLastSignalScannerTelemetry,
+  runAutomatedSignalScan,
+} from '../server/services/signalEngine.ts';
+import { marketCandles, marketInstruments } from '../db/schema.ts';
+import { computeIndicatorSnapshot } from '../server/services/indicators.ts';
+import { persistMarketCandles } from '../server/services/ohlcvProvider.ts';
 import { ActiveSignalCard } from '../components/miniapp/signals/ActiveSignalCard.tsx';
+import { SignalAnalyticsView } from '../components/miniapp/signals/SignalAnalyticsView.tsx';
 import { SignalHistoryList } from '../components/miniapp/signals/SignalHistoryList.tsx';
 import { SignalPnlDisplay } from '../components/miniapp/signals/SignalPnlDisplay.tsx';
 import { SignalSummaryCards } from '../components/miniapp/signals/SignalSummaryCards.tsx';
@@ -182,9 +199,10 @@ describe('Signal Accuracy Audit, Statistics Consistency & Premium UI', () => {
       expect(formatSignalPnlText(beMv!.primaryValue, 'XAU/USD', 'pips')).toBe('0.0 pips');
     });
 
-    it('calculates BTC/USD points using BTC broker pointSize (1.0) and tickSize (0.01) independently of XAU/USD', () => {
+    it('calculates BTC/USD and ETH/USD pips using unified broker pipSize (BTC 1.0, ETH 0.1) independently of XAU/USD', () => {
       const btcSpec = resolveSymbolMarketSpec('BTC/USD');
-      expect(btcSpec.primaryUnit).toBe('points');
+      expect(btcSpec.primaryUnit).toBe('pips');
+      expect(btcSpec.pipSize).toBe(1);
       expect(btcSpec.pointSize).toBe(1);
       expect(btcSpec.tickSize).toBe(0.01);
 
@@ -194,9 +212,10 @@ describe('Signal Accuracy Audit, Statistics Consistency & Premium UI', () => {
         exitPrice: 90500.0,
         spec: btcSpec,
       });
-      expect(btcBuy!.points).toBe(500);
+      expect(btcBuy!.pips).toBe(500);
       expect(btcBuy!.primaryValue).toBe(500);
-      expect(formatSignalPnlText(btcBuy!.primaryValue, 'BTC/USD', 'points')).toBe('+500 points');
+      expect(btcBuy!.primaryUnit).toBe('pips');
+      expect(formatSignalPnlText(btcBuy!.primaryValue, 'BTC/USD', 'pips')).toBe('+500.0 pips');
 
       const btcSellLoss = calculateSignalPriceMovement({
         direction: 'SELL',
@@ -204,8 +223,20 @@ describe('Signal Accuracy Audit, Statistics Consistency & Premium UI', () => {
         exitPrice: 90250.0,
         spec: btcSpec,
       });
-      expect(btcSellLoss!.points).toBe(-250);
-      expect(formatSignalPnlText(btcSellLoss!.primaryValue, 'BTC/USD', 'points')).toBe('-250 points');
+      expect(btcSellLoss!.pips).toBe(-250);
+      expect(formatSignalPnlText(btcSellLoss!.primaryValue, 'BTC/USD', 'pips')).toBe('-250.0 pips');
+
+      const ethSpec = resolveSymbolMarketSpec('ETH/USD');
+      expect(ethSpec.primaryUnit).toBe('pips');
+      expect(ethSpec.pipSize).toBe(0.1);
+      const ethBuy = calculateSignalPriceMovement({
+        direction: 'BUY',
+        entryPrice: 2500.0,
+        exitPrice: 2512.5,
+        spec: ethSpec,
+      });
+      expect(ethBuy!.pips).toBe(125);
+      expect(formatSignalPnlText(ethBuy!.primaryValue, 'ETH/USD', 'pips')).toBe('+125.0 pips');
     });
 
     it('calculates standard Forex (EUR/USD 0.0001) and JPY pairs (USD/JPY 0.01) pips accurately', () => {
@@ -625,10 +656,10 @@ describe('Signal Accuracy Audit, Statistics Consistency & Premium UI', () => {
       expect(xau!.weeklyRealizedPips).toBe(202);
       expect(xau!.totalRealizedPips).toBe(402);
 
-      // BTC/USD Weekly = 0 points (only prev week loss + active), Total = -500 points (separate from XAU/Forex pips)
+      // BTC/USD Weekly = 0 pips (only prev week loss + active), Total = -500 pips (separate per-pair row)
       const btc = perf.byPair.find((r) => r.pair === 'BTC/USD');
       expect(btc).toBeTruthy();
-      expect(btc!.pipUnit).toBe('points');
+      expect(btc!.pipUnit).toBe('pips');
       expect(btc!.weeklyRealizedPips).toBe(0);
       expect(btc!.totalRealizedPips).toBe(-500);
 
@@ -639,16 +670,12 @@ describe('Signal Accuracy Audit, Statistics Consistency & Premium UI', () => {
       expect(eur!.weeklyRealizedPips).toBe(25);
       expect(eur!.totalRealizedPips).toBe(10);
 
-      // Separate unit buckets: pips (XAU + EUR) NEVER summed with points (BTC)
-      const wkPoints = perf.weeklyByUnit.find((u) => u.unit === 'points');
+      // Unified pips totals across pairs
       const wkPips = perf.weeklyByUnit.find((u) => u.unit === 'pips');
-      expect(wkPoints?.value).toBe(0); // BTC weekly only
       expect(wkPips?.value).toBe(227); // XAU 202 + EUR 25
 
-      const totPoints = perf.totalByUnit.find((u) => u.unit === 'points');
       const totPips = perf.totalByUnit.find((u) => u.unit === 'pips');
-      expect(totPoints?.value).toBe(-500); // BTC -500 only
-      expect(totPips?.value).toBe(412); // XAU 402 + EUR 10
+      expect(totPips?.value).toBe(-88); // XAU 402 - BTC 500 + EUR 10
     });
   });
 
@@ -957,7 +984,7 @@ describe('Signal Accuracy Audit, Statistics Consistency & Premium UI', () => {
 
         const lossRes = await getBucket('?bucket=loss&instrument=BTC/USD');
         expect(lossRes.signals.length).toBe(1);
-        expect(lossRes.signals[0].pipUnit).toBe('points');
+        expect(lossRes.signals[0].pipUnit).toBe('pips');
         expect(lossRes.signals[0].realizedPips).toBe(-350);
 
         const beRes = await getBucket('?bucket=be');
@@ -1015,10 +1042,11 @@ describe('Signal Accuracy Audit, Statistics Consistency & Premium UI', () => {
         React.createElement(SignalPnlDisplay, {
           value: 500,
           instrument: 'BTC/USD',
-          pipUnit: 'points',
+          pipUnit: 'pips',
         })
       );
-      expect(pnlBtcHtml).toContain('+500 points');
+      expect(pnlBtcHtml).toContain('+500.0 pips');
+      expect(pnlBtcHtml).not.toContain('points');
 
       const pnlUnavailHtml = renderToStaticMarkup(
         React.createElement(SignalPnlDisplay, {
@@ -1153,9 +1181,10 @@ describe('Signal Accuracy Audit, Statistics Consistency & Premium UI', () => {
       expect(historyHtml).toContain('0.0 pips');
     });
 
-    it('implements immediate modal chart layout sync & resize handling in TradingChart.tsx and SignalDetailModal.tsx', () => {
+    it('implements immediate portal modal opening, race-condition guard, no CSS transform trap, WIB timestamps, and chart resize handling', () => {
       const chartSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/components/TradingChart.tsx'), 'utf8');
       expect(chartSrc).toContain('ResizeObserver');
+      expect(chartSrc).toContain("window.addEventListener('resize'");
       expect(chartSrc).toContain('requestAnimationFrame');
       expect(chartSrc).toContain('chart.resize(');
       expect(chartSrc).toContain('fitContent()');
@@ -1164,8 +1193,431 @@ describe('Signal Accuracy Audit, Statistics Consistency & Premium UI', () => {
         path.resolve(process.cwd(), 'src/components/miniapp/signals/SignalDetailModal.tsx'),
         'utf8'
       );
-      expect(modalSrc).toContain('TradingChart');
-      expect(modalSrc).toContain('detail.loading');
+      expect(modalSrc).toContain('createPortal');
+      expect(modalSrc).toContain('z-[80]');
+      expect(modalSrc).toContain('key={sig.id}');
+      expect(modalSrc).toContain('formatSignalDateTimeWib');
+      expect(modalSrc).not.toContain('backdrop-blur-sm');
+
+      const cssSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/index.css'), 'utf8');
+      const tabEnterBlock = cssSrc.slice(cssSrc.indexOf('.jfx-tab-enter'), cssSrc.indexOf('@keyframes jfxBadgePulse'));
+      expect(tabEnterBlock).not.toContain('translateY');
+
+      const intelSrc = fs.readFileSync(
+        path.resolve(process.cwd(), 'src/components/miniapp/SignalsIntelligenceView.tsx'),
+        'utf8'
+      );
+      expect(intelSrc).toContain('detailRequestIdRef');
+      expect(intelSrc).toContain('scannerTelemetry');
+      expect(intelSrc).toContain('aiRateLimit?.isRateLimited');
+    });
+  });
+
+  describe('6. Redesign Mandatory Validation: M5–H1 Order, CSV Pips, Scanner Isolation, Duplicates & Gemini 429', () => {
+    it('enforces strict M5 -> M15 -> M30 -> H1 timeframe order and excludes H4/D1 from performance, AI eval, and UI components', async () => {
+      await db.delete(tradingSignals);
+      const now = new Date();
+      await db.insert(tradingSignals).values([
+        {
+          instrument: 'XAU/USD',
+          direction: 'BUY',
+          entryRange: '4000.00 - 4000.00',
+          entryMin: '4000.00',
+          entryMax: '4000.00',
+          stopLoss: '3990.00',
+          stopLossNum: '3990.00',
+          tp1: '4010.00',
+          tp1Num: '4010.00',
+          riskReward: '1:1.0',
+          timeframe: 'H4',
+          strategyCode: 'trend_pullback',
+          confluenceScore: 80,
+          approvalStatus: 'approved',
+          status: 'tp1_reached',
+          realizedR: '1.00',
+          minMembershipTier: 'bronze',
+          analysis: 'Legacy H4 signal',
+          publishedAt: new Date(now.getTime() - 3600_000),
+          closedAt: now,
+        },
+        {
+          instrument: 'XAU/USD',
+          direction: 'BUY',
+          entryRange: '4000.00 - 4000.00',
+          entryMin: '4000.00',
+          entryMax: '4000.00',
+          stopLoss: '3990.00',
+          stopLossNum: '3990.00',
+          tp1: '4015.00',
+          tp1Num: '4015.00',
+          riskReward: '1:1.5',
+          timeframe: 'D1',
+          strategyCode: 'trend_pullback',
+          confluenceScore: 80,
+          approvalStatus: 'approved',
+          status: 'tp1_reached',
+          realizedR: '1.50',
+          minMembershipTier: 'bronze',
+          analysis: 'Legacy D1 signal',
+          publishedAt: new Date(now.getTime() - 7200_000),
+          closedAt: now,
+        },
+        {
+          instrument: 'ETH/USD',
+          direction: 'BUY',
+          entryRange: '2500.00 - 2500.00',
+          entryMin: '2500.00',
+          entryMax: '2500.00',
+          stopLoss: '2490.00',
+          stopLossNum: '2490.00',
+          tp1: '2512.50',
+          tp1Num: '2512.50',
+          riskReward: '1:1.25',
+          timeframe: 'M5',
+          strategyCode: 'trend_pullback',
+          confluenceScore: 85,
+          approvalStatus: 'approved',
+          status: 'tp1_reached',
+          realizedR: '1.25',
+          minMembershipTier: 'bronze',
+          analysis: 'ETH M5 WIN',
+          publishedAt: new Date(now.getTime() - 1800_000),
+          closedAt: now,
+        },
+      ]);
+
+      const perf = await getSignalPerformanceMetrics();
+      expect(perf.byTimeframe.map((r) => r.timeframe)).toEqual([...SIGNAL_TIMEFRAME_ORDER]);
+      expect(perf.byTimeframe.some((r) => r.timeframe === 'H4' || r.timeframe === 'D1')).toBe(false);
+      expect(perf.byTimeframe[0].timeframe).toBe('M5');
+      expect(perf.byTimeframe[0].netPips).toBe(125);
+
+      const aiEval = await getAiSignalValidationEvaluation();
+      expect(aiEval.byTimeframe.map((r) => r.timeframe)).toEqual(['M5', 'M15', 'M30', 'H1']);
+
+      // Render SignalAnalyticsView with unsorted + H4/D1 noisy input and verify UI drops H4/D1 & orders M5->M15->M30->H1
+      const analyticsHtml = renderToStaticMarkup(
+        React.createElement(SignalAnalyticsView, {
+          perf: {
+            ...perf,
+            signals: [],
+            byTimeframe: [
+              { timeframe: 'D1', total: 3, closed: 3, active: 0, wins: 3, losses: 0, winRatePct: 100, netR: 3, avgR: 1, netPips: 99, profitFactor: 99 },
+              { timeframe: 'H1', total: 1, closed: 1, active: 0, wins: 1, losses: 0, winRatePct: 100, netR: 1, avgR: 1, netPips: 40, profitFactor: 99 },
+              { timeframe: 'M5', total: 1, closed: 1, active: 0, wins: 1, losses: 0, winRatePct: 100, netR: 1.25, avgR: 1.25, netPips: 125, profitFactor: 99 },
+              { timeframe: 'H4', total: 2, closed: 2, active: 0, wins: 1, losses: 1, winRatePct: 50, netR: 0, avgR: 0, netPips: 0, profitFactor: 1 },
+              { timeframe: 'M30', total: 0, closed: 0, active: 0, wins: 0, losses: 0, winRatePct: 0, netR: 0, avgR: 0, netPips: 0, profitFactor: 0 },
+              { timeframe: 'M15', total: 0, closed: 0, active: 0, wins: 0, losses: 0, winRatePct: 0, netR: 0, avgR: 0, netPips: 0, profitFactor: 0 },
+            ],
+          } as unknown as PerformanceStatsPayload,
+          perfLoading: false,
+          aiPair: 'XAU/USD',
+          onAiPairChange: () => {},
+          aiSummary: null,
+          aiLoading: false,
+          aiRefreshing: false,
+          onRefreshAiSummary: () => {},
+          waitSetups: [],
+          aiRejectedSetups: [],
+          onExportCsv: () => {},
+          lang: 'id',
+        })
+      );
+      expect(analyticsHtml).not.toContain('>H4<');
+      expect(analyticsHtml).not.toContain('>D1<');
+      const m5Pos = analyticsHtml.indexOf('>M5<');
+      const m15Pos = analyticsHtml.indexOf('>M15<');
+      const m30Pos = analyticsHtml.indexOf('>M30<');
+      const h1Pos = analyticsHtml.indexOf('>H1<');
+      expect(m5Pos).toBeGreaterThan(-1);
+      expect(m5Pos).toBeLessThan(m15Pos);
+      expect(m15Pos).toBeLessThan(m30Pos);
+      expect(m30Pos).toBeLessThan(h1Pos);
+      expect(analyticsHtml).toContain('+125.0 pips');
+
+      // WIB full timestamp formatter includes date, hour, minute, and WIB
+      const formattedWib = formatSignalDateTimeWib(now);
+      expect(formattedWib).toMatch(/\d{2}\s+[A-Za-z]{3}\s+\d{4}\s+·\s+\d{2}:\d{2}\s+WIB/);
+    });
+
+    it('exports unified pips and WIB timestamps via /api/signals/performance?format=csv', async () => {
+      await db.delete(tradingSignals);
+      const now = new Date();
+      await db.insert(tradingSignals).values({
+        instrument: 'ETH/USD',
+        direction: 'BUY',
+        entryRange: '2500.00 - 2500.00',
+        entryMin: '2500.00',
+        entryMax: '2500.00',
+        stopLoss: '2490.00',
+        stopLossNum: '2490.00',
+        tp1: '2512.50',
+        tp1Num: '2512.50',
+        tp2: '2520.00',
+        tp2Num: '2520.00',
+        tp3: '2530.00',
+        tp3Num: '2530.00',
+        riskReward: '1:2.0',
+        timeframe: 'M15',
+        strategyCode: 'trend_pullback',
+        confluenceScore: 85,
+        approvalStatus: 'approved',
+        status: 'tp1_reached',
+        realizedR: '1.25',
+        minMembershipTier: 'bronze',
+        analysis: 'CSV ETH pips test',
+        publishedAt: new Date(now.getTime() - 1800_000),
+        closedAt: now,
+      });
+
+      const { user: u } = await upsertTelegramUser({
+        id: '7766554433',
+        first_name: 'CsvTester',
+        username: 'csv_tester',
+      });
+      const [plat] = await db.select().from(memberships).where(eq(memberships.tier, 'platinum')).limit(1);
+      await db
+        .update(users)
+        .set({
+          membershipId: plat?.id ?? null,
+          membershipActivatedAt: new Date(now.getTime() - 86400_000),
+          membershipExpiresAt: new Date(now.getTime() + 30 * 86400_000),
+          vipOverrideManual: true,
+          ibStatus: 'verified',
+        })
+        .where(eq(users.id, u.id));
+
+      const rawToken = signSessionToken({ kind: 'user', userId: u.id, telegramId: '7766554433' });
+      await db.insert(userSessions).values({
+        userId: u.id,
+        tokenHash: hashToken(rawToken),
+        authSource: 'telegram',
+        expiresAt: new Date(now.getTime() + 86400_000),
+      });
+
+      const app = createExpressApp();
+      const server = await new Promise<import('node:http').Server>((resolve) => {
+        const s = app.listen(0, '127.0.0.1', () => resolve(s));
+      });
+      const port = (server.address() as import('node:net').AddressInfo).port;
+      try {
+        const res = await fetch(`http://127.0.0.1:${port}/api/signals/performance?format=csv`, {
+          headers: { Authorization: `Bearer ${rawToken}` },
+        });
+        expect(res.status).toBe(200);
+        const csv = await res.text();
+        expect(csv).toContain('TP1,TP2,TP3,ExitPrice,RealizedPnl,PnlUnit');
+        expect(csv).toContain('PublishedAtWIB,EntryAtWIB,ClosedAtWIB');
+        expect(csv).toContain('125,pips');
+        expect(csv).toContain('WIB');
+      } finally {
+        await new Promise<void>((resolve) => server.close(() => resolve()));
+      }
+    });
+
+    it('handles Gemini HTTP 429 with cache, in-flight deduplication, backoff cooldown circuit breaker, and clean recovery', async () => {
+      resetAiRateLimitStateForTests();
+      const prevKey = process.env.GEMINI_API_KEY;
+      const prevProvider = process.env.AI_PROVIDER;
+      const origFetch = globalThis.fetch;
+
+      process.env.AI_PROVIDER = 'gemini';
+      process.env.GEMINI_API_KEY = 'AIzaTestRateLimitKey00000000000000000';
+      await db.delete(appSettings).where(eq(appSettings.key, 'ai_provider'));
+
+      let callCount = 0;
+      try {
+        // Compute a genuine IndicatorSnapshot from realistic XAU bars
+        const nowSec = Math.floor(Date.now() / 1000);
+        const xauBars = Array.from({ length: 80 }, (_, idx) => {
+          const base = 3980 + idx * 0.4;
+          return {
+            time: nowSec - (80 - idx) * 3600,
+            open: Number((base - 0.5).toFixed(2)),
+            high: Number((base + 1.8).toFixed(2)),
+            low: Number((base - 1.5).toFixed(2)),
+            close: Number((base + 0.9).toFixed(2)),
+            volume: 1000 + idx * 10,
+            isClosed: true,
+          };
+        });
+        const snap = computeIndicatorSnapshot(xauBars)!;
+        const candleDt = new Date(xauBars[xauBars.length - 1].time * 1000);
+
+        // 1. Trigger 429 twice (initial + 1 retry) -> enters cooldown circuit breaker
+        globalThis.fetch = (async () => {
+          callCount++;
+          return new Response(JSON.stringify({ error: { code: 429, message: 'RESOURCE_EXHAUSTED: Quota exceeded' } }), {
+            status: 429,
+            headers: { 'Content-Type': 'application/json', 'Retry-After': '1' },
+          });
+        }) as typeof fetch;
+
+        const val429 = await validateTradingSignalWithAi({
+          instrument: 'XAU/USD',
+          timeframe: 'H1',
+          direction: 'BUY',
+          strategyCode: 'trend_following',
+          decimals: 2,
+          candleTime: candleDt,
+          entryMin: snap.lastClose - 0.5,
+          entryMax: snap.lastClose + 0.5,
+          stopLoss: snap.lastClose - 8,
+          tp1: snap.lastClose + 12,
+          tp2: snap.lastClose + 20,
+          tp3: snap.lastClose + 28,
+          riskReward: 1.5,
+          confluenceScore: 86,
+          scoreBreakdown: { trend: 25, momentum: 20, structure: 20, volatility: 12, levelRoom: 9 },
+          technicalReasons: ['Bullish pullback'],
+          invalidationConditions: 'Close below SL',
+          snap,
+          isStale: false,
+        });
+
+        expect(val429.meta.aiStatus).toBe('rate_limited');
+        expect(val429.meta.aiValidation).toBe('UNAVAILABLE');
+        expect(val429.meta.rejectionReason).toContain('429');
+        expect(getAiRateLimitStatus().isRateLimited).toBe(true);
+        expect(getAiRateLimitStatus().retryAfterSeconds).toBeGreaterThan(0);
+
+        // Seed real BTC/USD OHLCV bars via persistMarketCandles across M5..H1
+        await db.delete(marketCandles).where(eq(marketCandles.symbol, 'BTC/USD'));
+        for (const [tf, sec] of [
+          ['M5', 300],
+          ['M15', 900],
+          ['M30', 1800],
+          ['H1', 3600],
+        ] as const) {
+          const bars = Array.from({ length: 80 }, (_, idx) => {
+            const p = 90000 + idx * 15;
+            return {
+              time: nowSec - (80 - idx) * sec,
+              open: p - 5,
+              high: p + 25,
+              low: p - 20,
+              close: p + 12,
+              volume: 100 + idx,
+              isClosed: true,
+            };
+          });
+          await persistMarketCandles('BTC/USD', tf, bars, 'Binance Test');
+        }
+
+        const callsDuringCooldownBefore = callCount;
+        // Subsequent call during cooldown MUST short-circuit without calling external Gemini API
+        const shortCircuited = await getOrRefreshPairAiMarketSummary({
+          userId: null,
+          instrument: 'BTC/USD',
+          language: 'id',
+          forceRefresh: true,
+        });
+        expect(shortCircuited.aiStatus).toBe('rate_limited');
+        expect(callCount).toBe(callsDuringCooldownBefore);
+
+        // 2. Reset cooldown and verify in-flight deduplication + response caching with healthy 200 JSON response
+        resetAiRateLimitStateForTests();
+
+        let okFetchCount = 0;
+        globalThis.fetch = (async () => {
+          okFetchCount++;
+          await new Promise((r) => setTimeout(r, 25));
+          return new Response(
+            JSON.stringify({
+              candidates: [
+                {
+                  content: {
+                    parts: [
+                      {
+                        text: JSON.stringify({
+                          aiMarketBias: 'Bullish',
+                          aiConfidenceScore: 82,
+                          aiConfidenceFactors: [
+                            { factor: 'Trend', impact: 'positive', detail: 'EMA stack aligned higher' },
+                          ],
+                          timeframeAlignmentSummary: 'M5–H1 bullish aligned',
+                          summary: 'Struktur bullish konsisten pada M5 hingga H1.',
+                          breakoutRiskNote: 'Pantau resistensi minor 91200.',
+                          entryZoneNote: 'Pullback area EMA20',
+                          mainRisks: ['Volatilitas sesi US'],
+                        }),
+                      },
+                    ],
+                  },
+                },
+              ],
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } }
+          );
+        }) as typeof fetch;
+
+        const [p1, p2] = await Promise.all([
+          getOrRefreshPairAiMarketSummary({ userId: null, instrument: 'BTC/USD', language: 'id', forceRefresh: true }),
+          getOrRefreshPairAiMarketSummary({ userId: null, instrument: 'BTC/USD', language: 'id', forceRefresh: true }),
+        ]);
+        expect(p1.aiStatus).toBe('success');
+        expect(p2.aiStatus).toBe('success');
+        expect(okFetchCount).toBe(1); // In-flight deduplication + cache prevented duplicate calls!
+      } finally {
+        globalThis.fetch = origFetch;
+        if (prevKey === undefined) delete process.env.GEMINI_API_KEY;
+        else process.env.GEMINI_API_KEY = prevKey;
+        if (prevProvider === undefined) delete process.env.AI_PROVIDER;
+        else process.env.AI_PROVIDER = prevProvider;
+        resetAiRateLimitStateForTests();
+      }
+    });
+
+    it('isolates scanner pair failures, persists scanner telemetry, and blocks duplicate active signals on same pair', async () => {
+      await db.delete(tradingSignals);
+      await db.update(marketInstruments).set({ isEnabled: false });
+      await db
+        .update(marketInstruments)
+        .set({ isEnabled: true, providerSupported: true })
+        .where(eq(marketInstruments.symbol, 'XAU/USD'));
+      await db
+        .update(marketInstruments)
+        .set({ isEnabled: true, providerSupported: true })
+        .where(eq(marketInstruments.symbol, 'BTC/USD'));
+
+      // Seed active signal on XAU/USD to test duplicate-active protection
+      const now = new Date();
+      await db.insert(tradingSignals).values({
+        instrument: 'XAU/USD',
+        direction: 'BUY',
+        entryRange: '4000.00 - 4000.00',
+        entryMin: '4000.00',
+        entryMax: '4000.00',
+        stopLoss: '3990.00',
+        stopLossNum: '3990.00',
+        tp1: '4015.00',
+        tp1Num: '4015.00',
+        riskReward: '1:1.5',
+        timeframe: 'M15',
+        strategyCode: 'trend_pullback',
+        confluenceScore: 86,
+        approvalStatus: 'approved',
+        status: 'active',
+        minMembershipTier: 'bronze',
+        analysis: 'Existing active XAU',
+        publishedAt: now,
+        expiresAt: new Date(now.getTime() + 6 * 3600_000),
+      });
+
+      const scanRes = await runAutomatedSignalScan();
+      expect(typeof scanRes.signalsGenerated).toBe('number');
+      expect(Array.isArray(scanRes.rejectedReasons)).toBe(true);
+      const activeXau = await db
+        .select()
+        .from(tradingSignals)
+        .where(and(eq(tradingSignals.instrument, 'XAU/USD'), eq(tradingSignals.status, 'active')));
+      expect(activeXau.length).toBe(1); // Duplicate active XAU signal never created
+
+      const telemetry = await getLastSignalScannerTelemetry();
+      expect(telemetry.lastScanAt).toBeTruthy();
+      expect(telemetry.timeframesChecked).toEqual(['M5', 'M15', 'M30', 'H1']);
+      expect(telemetry.pairsChecked).toContain('XAU/USD');
+      expect(telemetry.pairsChecked).toContain('BTC/USD');
     });
   });
 });

@@ -19,10 +19,71 @@ import {
 } from './ohlcvProvider.ts';
 import { evaluateSignalLifecycleTick } from './signalMonitor.ts';
 import {
+  getAiRateLimitStatus,
   linkAiValidationRecordToSignal,
   SignalAiMetadata,
   validateTradingSignalWithAi,
 } from './aiAnalysis.ts';
+
+export interface SignalScannerTelemetry {
+  lastScanAt: string | null;
+  lastPriceUpdateAt: string | null;
+  pairsChecked: string[];
+  timeframesChecked: string[];
+  setupsEvaluated: number;
+  signalsGenerated: number;
+  signalsUpdated: number;
+  waitFilteredReasons: Array<{
+    symbol: string;
+    timeframe: string;
+    strategy: string;
+    reasons: string[];
+  }>;
+  pairErrors: Array<{ symbol: string; message: string }>;
+  aiRateLimit: ReturnType<typeof getAiRateLimitStatus>;
+}
+
+const SCANNER_TELEMETRY_SETTING_KEY = 'signal_scanner_telemetry_v1';
+let lastScannerTelemetry: Omit<SignalScannerTelemetry, 'aiRateLimit'> | null = null;
+
+export async function getLastSignalScannerTelemetry(): Promise<SignalScannerTelemetry> {
+  const aiRateLimit = getAiRateLimitStatus();
+  if (lastScannerTelemetry) {
+    return {
+      ...lastScannerTelemetry,
+      aiRateLimit,
+    };
+  }
+  const [row] = await db
+    .select()
+    .from(appSettings)
+    .where(eq(appSettings.key, SCANNER_TELEMETRY_SETTING_KEY))
+    .limit(1);
+  if (row?.value) {
+    try {
+      const parsed = JSON.parse(row.value) as Omit<SignalScannerTelemetry, 'aiRateLimit'>;
+      lastScannerTelemetry = parsed;
+      return {
+        ...parsed,
+        aiRateLimit,
+      };
+    } catch {
+      // ignore malformed json
+    }
+  }
+  return {
+    lastScanAt: null,
+    lastPriceUpdateAt: null,
+    pairsChecked: [],
+    timeframesChecked: ['M5', 'M15', 'M30', 'H1'],
+    setupsEvaluated: 0,
+    signalsGenerated: 0,
+    signalsUpdated: 0,
+    waitFilteredReasons: [],
+    pairErrors: [],
+    aiRateLimit,
+  };
+}
 
 export interface StrategyCandidate {
   strategyCode: string;
@@ -173,21 +234,24 @@ export function evaluateMtfHierarchyAlignment(params: {
   const m15Bias = mtfMap.M15?.snap ? getSnapshotDirectionalBias(mtfMap.M15.snap) : null;
 
   if (entryTimeframe === 'M5') {
-    const higher = [
-      { tf: 'H1', bias: h1Bias },
-      { tf: 'M30', bias: m30Bias },
-      { tf: 'M15', bias: m15Bias },
-    ].filter((x) => x.bias !== null) as Array<{ tf: string; bias: 'bullish' | 'bearish' | 'ranging' }>;
-    const bull = higher.filter((x) => x.bias === 'bullish');
-    const bear = higher.filter((x) => x.bias === 'bearish');
-    if (bull.length > 0 && bear.length > 0) {
+    if (h1Bias && m30Bias && h1Bias !== 'ranging' && m30Bias !== 'ranging') {
+      if (h1Bias === m30Bias) {
+        return { htfTrend: h1Bias, hasConflict: false, conflictReason: null };
+      }
+      if (m15Bias && m15Bias !== 'ranging' && m15Bias !== h1Bias && m15Bias !== m30Bias) {
+        return {
+          htfTrend: 'ranging',
+          hasConflict: true,
+          conflictReason: `Konflik arah M15–H1 (H1 ${h1Bias} vs M30 ${m30Bias})`,
+        };
+      }
       return {
         htfTrend: 'ranging',
         hasConflict: true,
-        conflictReason: `Multi-timeframe M15–H1 conflict (${bull.map((x) => x.tf).join('/')} bullish vs ${bear.map((x) => x.tf).join('/')} bearish)`,
+        conflictReason: `Konflik higher-timeframe H1 (${h1Bias}) vs M30 (${m30Bias})`,
       };
     }
-    const primary = h1Bias ?? m30Bias ?? m15Bias ?? null;
+    const primary = h1Bias && h1Bias !== 'ranging' ? h1Bias : m30Bias && m30Bias !== 'ranging' ? m30Bias : m15Bias ?? null;
     return { htfTrend: primary, hasConflict: false, conflictReason: null };
   }
 
@@ -196,22 +260,23 @@ export function evaluateMtfHierarchyAlignment(params: {
       return {
         htfTrend: 'ranging',
         hasConflict: true,
-        conflictReason: `Higher-timeframe conflict between H1 (${h1Bias}) and M30 (${m30Bias})`,
+        conflictReason: `Konflik higher-timeframe H1 (${h1Bias}) vs M30 (${m30Bias})`,
       };
     }
-    return { htfTrend: h1Bias ?? m30Bias ?? null, hasConflict: false, conflictReason: null };
+    const primary = h1Bias && h1Bias !== 'ranging' ? h1Bias : m30Bias ?? null;
+    return { htfTrend: primary, hasConflict: false, conflictReason: null };
   }
 
   if (entryTimeframe === 'M30') {
     return { htfTrend: h1Bias ?? null, hasConflict: false, conflictReason: null };
   }
 
-  // Entry timeframe is H1 (strictly M5–H1 ceiling): macro filter is H1 EMA200 & H1 structure; warn only if M30 & M15 both oppose H1
+  // Entry timeframe is H1 (strictly M5–H1 ceiling)
   if (entryTimeframe === 'H1' && h1Bias && h1Bias !== 'ranging' && m30Bias && m15Bias && m30Bias === m15Bias && m30Bias !== 'ranging' && m30Bias !== h1Bias) {
     return {
       htfTrend: h1Bias,
       hasConflict: false,
-      conflictReason: `Lower timeframes M15/M30 pulling back against H1 (${h1Bias})`,
+      conflictReason: `Pullback sementara pada M15/M30 terhadap trend H1 (${h1Bias})`,
     };
   }
   return { htfTrend: h1Bias ?? null, hasConflict: false, conflictReason: null };
@@ -311,10 +376,10 @@ export function computeStructuredSlAndRTargets(params: {
         ? entryMid - oppSup
         : Infinity;
     const minSrRatio = params.isBreakout
-      ? 0.45
+      ? 0.42
       : normSym.includes('XAU')
-      ? 0.72
-      : 0.55;
+      ? 0.48
+      : 0.45;
     if (actualRisk > 0 && Number.isFinite(roomToSr) && roomToSr < actualRisk * minSrRatio) {
       const levelStr = direction === 'BUY' ? oppRes?.toFixed(decimals) : oppSup?.toFixed(decimals);
       return {
@@ -563,12 +628,12 @@ export function analyzeMultiIndicatorSetup(params: {
   };
 
   let decision: 'BUY' | 'SELL' | 'WAIT' = 'WAIT';
-  const minRequiredConf = timeframe === 'M5' ? 74 : 62;
+  const minRequiredConf = timeframe === 'M5' ? 68 : 60;
 
-  if (!params.isStale && !params.upcomingHighImpactEventTitle && !params.mtfConflict && atr > 0 && netDiff >= 24 && confidenceScore >= minRequiredConf) {
+  if (!params.isStale && !params.upcomingHighImpactEventTitle && !params.mtfConflict && atr > 0 && netDiff >= 20 && confidenceScore >= minRequiredConf) {
     decision = bullTotal > bearTotal ? 'BUY' : 'SELL';
   } else {
-    if (netDiff < 24) {
+    if (netDiff < 20) {
       waitReasons.push('Directional bias conflicted across trend and momentum oscillators');
     }
     if (confidenceScore < minRequiredConf) {
@@ -579,11 +644,15 @@ export function analyzeMultiIndicatorSetup(params: {
   // Regime, trend, structure, false-breakout & anti-chasing hard guards
   if (decision !== 'WAIT') {
     const candidateDir = decision;
-    const minAdx = timeframe === 'M5' ? 25 : timeframe === 'H1' ? 21 : 20;
+    const minAdx = timeframe === 'M5' ? 22 : 20;
     const isBreakoutDir =
       (candidateDir === 'BUY' && Boolean(snap.breakout?.bullishBreakout)) ||
       (candidateDir === 'SELL' && Boolean(snap.breakout?.bearishBreakout));
     const oppStructure = candidateDir === 'BUY' ? 'bearish' : 'bullish';
+    const expectedHtf = candidateDir === 'BUY' ? 'bullish' : 'bearish';
+    const counterEma200 =
+      snap.ema200 !== null &&
+      ((candidateDir === 'BUY' && price < snap.ema200) || (candidateDir === 'SELL' && price > snap.ema200));
 
     if (snap.atrPct !== null && snap.atrPct < 0.05) {
       decision = 'WAIT';
@@ -591,15 +660,18 @@ export function analyzeMultiIndicatorSetup(params: {
     } else if (adxVal < minAdx) {
       decision = 'WAIT';
       waitReasons.push(`ADX(14) ${adxVal.toFixed(1)} below ${minAdx} trend threshold (sideways chop protection).`);
-    } else if (candidateDir === 'BUY' && diSpread < 2) {
+    } else if (candidateDir === 'BUY' && diSpread < 1.8) {
       decision = 'WAIT';
       waitReasons.push(`+DI/-DI spread (${diSpread.toFixed(1)}) insufficient for BUY trend conviction.`);
-    } else if (candidateDir === 'SELL' && diSpread > -2) {
+    } else if (candidateDir === 'SELL' && diSpread > -1.8) {
       decision = 'WAIT';
       waitReasons.push(`-DI/+DI spread (${Math.abs(diSpread).toFixed(1)}) insufficient for SELL trend conviction.`);
-    } else if (snap.ema200 !== null && ((candidateDir === 'BUY' && price < snap.ema200) || (candidateDir === 'SELL' && price > snap.ema200))) {
+    } else if (
+      counterEma200 &&
+      (snap.marketStructure.trend !== expectedHtf || adxVal < 23 || htfTrend === (candidateDir === 'BUY' ? 'bearish' : 'bullish'))
+    ) {
       decision = 'WAIT';
-      waitReasons.push(`Price is on wrong side of macro EMA 200 (${snap.ema200.toFixed(decimals)}); avoiding counter-macro entry.`);
+      waitReasons.push(`Price is on wrong side of macro EMA 200 (${snap.ema200!.toFixed(decimals)}) without strong ADX reversal confirmation.`);
     } else if (snap.marketStructure.trend === oppStructure) {
       decision = 'WAIT';
       waitReasons.push(`Candidate ${candidateDir} opposes ${timeframe} market structure (${snap.marketStructure.structureLabel}).`);
@@ -607,18 +679,19 @@ export function analyzeMultiIndicatorSetup(params: {
       decision = 'WAIT';
       waitReasons.push(`Candidate ${candidateDir} conflicts with higher-timeframe ${htfTrend} trend.`);
     } else if (
-      (timeframe === 'M5' || timeframe === 'M15' || timeframe === 'M30') &&
-      htfTrend !== (candidateDir === 'BUY' ? 'bullish' : 'bearish')
+      timeframe === 'M5' &&
+      htfTrend !== expectedHtf &&
+      snap.marketStructure.trend !== expectedHtf
     ) {
       decision = 'WAIT';
-      waitReasons.push(`Lower-timeframe ${timeframe} ${candidateDir} lacks confirmed higher-timeframe ${candidateDir === 'BUY' ? 'bullish' : 'bearish'} trend.`);
+      waitReasons.push(`Scalp M5 ${candidateDir} lacks higher-timeframe ${expectedHtf} confirmation.`);
     } else if (distEma20Atr > 1.85) {
       decision = 'WAIT';
       waitReasons.push(`Price extended ${distEma20Atr.toFixed(2)} ATR from EMA 20 (> 1.85 ATR chasing limit).`);
     } else if (snap.bollinger && ((decision === 'BUY' && snap.bollinger.percentB > 0.92) || (decision === 'SELL' && snap.bollinger.percentB < 0.08))) {
       decision = 'WAIT';
       waitReasons.push(`Price stretched at Bollinger Band edge (%B ${(snap.bollinger.percentB * 100).toFixed(0)}%); waiting for pullback.`);
-    } else if (snap.rsi14 !== null && ((decision === 'BUY' && snap.rsi14 > 69) || (decision === 'SELL' && snap.rsi14 < 31))) {
+    } else if (snap.rsi14 !== null && ((decision === 'BUY' && snap.rsi14 > 71) || (decision === 'SELL' && snap.rsi14 < 29))) {
       decision = 'WAIT';
       waitReasons.push(`RSI(14) at ${snap.rsi14.toFixed(1)} shows momentum exhaustion; waiting for healthier pullback.`);
     } else if (isBreakoutDir && snap.breakout?.falseBreakoutRisk) {
@@ -1264,29 +1337,31 @@ export function validateSignalCandidate(params: {
     100,
     sb.trendScore + sb.momentumScore + sb.structureScore + sb.volatilityScore + sb.candlestickScore
   );
-  const minConf = params.timeframe === 'M5' ? Math.max(params.minConfluenceScore, 74) : params.minConfluenceScore;
+  const minConf = params.timeframe === 'M5' ? Math.max(params.minConfluenceScore, 68) : params.minConfluenceScore;
   if (confluenceScore < minConf) {
     reasons.push(`Confluence score ${confluenceScore} below minimum ${minConf}`);
   }
 
   const expectedDirTrend = params.candidate.decision === 'BUY' ? 'bullish' : 'bearish';
+  const oppositeDirTrend = params.candidate.decision === 'BUY' ? 'bearish' : 'bullish';
   if (params.timeframe === 'M5') {
     const adx = params.snap.adx14?.adx ?? 0;
-    if (adx < 25) {
-      reasons.push(`M5 requires strong trend (ADX ${adx.toFixed(1)} < 25)`);
+    if (adx < 22) {
+      reasons.push(`M5 requires strong trend (ADX ${adx.toFixed(1)} < 22)`);
     }
-    if (params.htfTrend && params.htfTrend !== expectedDirTrend) {
+    if (params.htfTrend === oppositeDirTrend) {
       reasons.push(`M5 direction conflicts with higher-timeframe trend (${params.htfTrend})`);
     }
   } else if (params.timeframe === 'M15' || params.timeframe === 'M30') {
     const adx = params.snap.adx14?.adx ?? 0;
-    const minTfAdx = params.timeframe === 'M15' ? 21 : 20;
-    if (adx < minTfAdx) {
-      reasons.push(`${params.timeframe} requires established momentum (ADX ${adx.toFixed(1)} < ${minTfAdx})`);
+    if (adx < 20) {
+      reasons.push(`${params.timeframe} requires established momentum (ADX ${adx.toFixed(1)} < 20)`);
     }
-    if (params.htfTrend && params.htfTrend !== expectedDirTrend) {
-      reasons.push(`${params.timeframe} direction lacks higher-timeframe ${expectedDirTrend} alignment (${params.htfTrend})`);
+    if (params.htfTrend === oppositeDirTrend) {
+      reasons.push(`${params.timeframe} direction conflicts with higher-timeframe trend (${params.htfTrend})`);
     }
+  } else if (params.htfTrend === oppositeDirTrend && params.snap.marketStructure.trend !== expectedDirTrend) {
+    reasons.push(`H1 direction lacks structure alignment against opposing HTF bias`);
   }
 
   return {
@@ -1633,370 +1708,445 @@ export async function runAutomatedSignalScan(options?: {
 
     let signalsGenerated = 0;
     let signalsUpdated = 0;
+    let setupsEvaluated = 0;
+    const pairErrors: Array<{ symbol: string; message: string }> = [];
 
     for (const inst of filteredInsts) {
-      const matchingEvent = highImpactEvents.find((ev) =>
-        inst.symbol.toUpperCase().includes(ev.currency.toUpperCase())
-      );
-
-      // Strict 1 active signal per pair across ALL timeframes
-      const activeForPair = await db
-        .select()
-        .from(tradingSignals)
-        .where(
-          and(
-            eq(tradingSignals.instrument, inst.symbol),
-            inArray(tradingSignals.status, [...SIGNAL_OPEN_STATUSES]),
-            sql`${tradingSignals.closedAt} IS NULL`
-          )
+      try {
+        const matchingEvent = highImpactEvents.find((ev) =>
+          inst.symbol.toUpperCase().includes(ev.currency.toUpperCase())
         );
-      const existingActive = activeForPair[0] ?? null;
 
-      // If pair already has an active signal, only refresh telemetry for its own timeframe
-      const candidateTimeframes = existingActive
-        ? allowedTimeframes.filter((tf) => tf === existingActive.timeframe)
-        : allowedTimeframes;
-
-      if (existingActive && candidateTimeframes.length === 0) {
-        rejectedReasons.push({
-          symbol: inst.symbol,
-          timeframe: allowedTimeframes[0],
-          strategy: 'single_active_pair_guard',
-          reasons: [
-            `Active ${existingActive.direction} (${existingActive.timeframe}) signal already open for ${inst.symbol}; skipping new entry.`,
-          ],
-        });
-        continue;
-      }
-
-      const approvalStatus = publicationMode === 'manual' ? 'pending_approval' : 'approved';
-      const signalStatus = approvalStatus === 'approved' ? 'active' : 'pending_entry';
-      const expiresAt = new Date(now.getTime() + getSignalMaxDurationMs(inst.symbol));
-
-      // Load strictly M5..H1 context (never H4+ for signal entry or MTF alignment)
-      const mtfSnapshotMap: Partial<
-        Record<'M5' | 'M15' | 'M30' | 'H1', { snap: IndicatorSnapshot | null; isStale: boolean; lastCandleAt: string | null; closedBars: OhlcvBar[] }>
-      > = {};
-
-      for (const ctxTf of ['M5', 'M15', 'M30', 'H1'] as const) {
-        const stored = await getStoredCandles(inst.symbol, ctxTf, 220);
-        const closed = stored.bars.filter((b) => b.isClosed !== false);
-        mtfSnapshotMap[ctxTf] = {
-          snap: closed.length >= 30 ? computeIndicatorSnapshot(closed) : null,
-          isStale: stored.validation.isStale,
-          lastCandleAt: stored.validation.lastCandleAt,
-          closedBars: closed,
-        };
-      }
-
-      const bestByPair: Array<{
-        timeframe: SupportedTimeframe;
-        candidate: StrategyCandidate;
-        confluenceScore: number;
-        rankScore: number;
-        strategyName: string;
-        snap: IndicatorSnapshot;
-        candleDate: Date;
-        isStale: boolean;
-        htfTrend: 'bullish' | 'bearish' | 'ranging' | null;
-      }> = [];
-
-      for (const tf of candidateTimeframes) {
-        const tfKey = tf as 'M5' | 'M15' | 'M30' | 'H1';
-        const cachedEntry = mtfSnapshotMap[tfKey];
-        const closedBars = cachedEntry?.closedBars ?? [];
-        if (closedBars.length < 35) continue;
-
-        const snap = cachedEntry?.snap ?? computeIndicatorSnapshot(closedBars);
-        if (!snap) continue;
-        const barHealthIsStale = cachedEntry?.isStale ?? false;
-
-        const mtfEval = evaluateMtfHierarchyAlignment({
-          entryTimeframe: tf,
-          mtfMap: mtfSnapshotMap,
-        });
-        const htfTrend = mtfEval.htfTrend;
-
-        const candleDate = new Date(closedBars[closedBars.length - 1].time * 1000);
-        const scoredCandidates: Array<{
-          candidate: StrategyCandidate;
-          confluenceScore: number;
-          strategyName: string;
-        }> = [];
-
-        for (const strat of strategies) {
-          if (mtfEval.hasConflict) {
-            rejectedReasons.push({
-              symbol: inst.symbol,
-              timeframe: tf,
-              strategy: strat.code,
-              reasons: [mtfEval.conflictReason || 'Multi-timeframe M5–H1 conflict (WAIT / NO TRADE)'],
-            });
-            continue;
-          }
-
-          const candidate = evaluateStrategyModule(
-            strat.code,
-            closedBars,
-            snap,
-            htfTrend,
-            inst.decimals,
-            { ...((strat.configJson || {}) as Record<string, unknown>), symbol: inst.symbol, timeframe: tf }
+        // Strict 1 active signal per pair across ALL timeframes
+        const activeForPair = await db
+          .select()
+          .from(tradingSignals)
+          .where(
+            and(
+              eq(tradingSignals.instrument, inst.symbol),
+              inArray(tradingSignals.status, [...SIGNAL_OPEN_STATUSES]),
+              sql`${tradingSignals.closedAt} IS NULL`
+            )
           );
-          if (candidate.decision === 'NO_TRADE') continue;
+        const existingActive = activeForPair[0] ?? null;
 
-          const isSameDirUpdate =
-            existingActive !== null &&
-            existingActive.timeframe === tf &&
-            existingActive.direction === candidate.decision;
+        // If pair already has an active signal, only refresh telemetry for its own timeframe
+        const candidateTimeframes = existingActive
+          ? allowedTimeframes.filter((tf) => tf === existingActive.timeframe)
+          : allowedTimeframes;
 
-          const resolvedSpec = resolveSymbolMarketSpec(inst.symbol, inst);
-          const spreadUnitStep = resolvedSpec.pipSize;
-          const validation = validateSignalCandidate({
-            instrument: inst.symbol,
-            candidate,
-            snap,
-            bars: closedBars,
-            timeframe: tf,
-            htfTrend,
-            sessionRule: inst.sessionRule,
-            spreadTypicalPips: Number(inst.spreadTypicalPips),
-            pipSize: spreadUnitStep,
-            minRiskReward: Number(strat.minRiskReward),
-            minConfluenceScore: strat.minConfluenceScore,
-            maxVolatilityAtrPct: Number(strat.maxVolatilityAtrPct),
-            hasActiveDuplicate: existingActive !== null && !isSameDirUpdate,
-            upcomingHighImpactEventTitle: matchingEvent?.title || null,
-            now,
+        if (existingActive && candidateTimeframes.length === 0) {
+          rejectedReasons.push({
+            symbol: inst.symbol,
+            timeframe: allowedTimeframes[0],
+            strategy: 'single_active_pair_guard',
+            reasons: [
+              `Active ${existingActive.direction} (${existingActive.timeframe}) signal already open for ${inst.symbol}; skipping new entry.`,
+            ],
           });
-
-          if (!validation.passed) {
-            rejectedReasons.push({
-              symbol: inst.symbol,
-              timeframe: tf,
-              strategy: strat.code,
-              reasons: validation.reasons,
-            });
-            continue;
-          }
-
-          scoredCandidates.push({
-            candidate,
-            confluenceScore: validation.confluenceScore,
-            strategyName: strat.name,
-          });
+          continue;
         }
 
-        // Evaluate unified multi-indicator consensus
-        if (!barHealthIsStale && isMarketSessionOpen(inst.sessionRule, now) && !matchingEvent) {
-          const multi = analyzeMultiIndicatorSetup({
-            symbol: inst.symbol,
-            timeframe: tf,
-            bars: closedBars,
-            snap,
-            htfTrend,
-            mtfConflict: mtfEval.hasConflict,
-            mtfConflictReason: mtfEval.conflictReason,
-            decimals: inst.decimals,
-            minRiskReward: 1.5,
-            isStale: barHealthIsStale,
-            upcomingHighImpactEventTitle: null,
-            now,
-          });
+        const approvalStatus = publicationMode === 'manual' ? 'pending_approval' : 'approved';
+        const signalStatus = approvalStatus === 'approved' ? 'active' : 'pending_entry';
+        const expiresAt = new Date(now.getTime() + getSignalMaxDurationMs(inst.symbol));
 
-          if (
-            multi.decision !== 'WAIT' &&
-            multi.entryMin !== null &&
-            multi.entryMax !== null &&
-            multi.stopLoss !== null &&
-            multi.tp1 !== null &&
-            multi.tp2 !== null &&
-            multi.tp3 !== null &&
-            multi.riskReward !== null
-          ) {
-            const consensusCandidate: StrategyCandidate = {
-              strategyCode: 'multi_indicator',
-              decision: multi.decision,
-              entryMin: multi.entryMin,
-              entryMax: multi.entryMax,
-              stopLoss: multi.stopLoss,
-              tp1: multi.tp1,
-              tp2: multi.tp2,
-              tp3: multi.tp3,
-              riskReward: multi.riskReward,
-              rawReasons: multi.reasons,
-              scoreBreakdown: multi.scoreBreakdown ?? {
-                trendScore: Math.round(multi.confidenceScore * 0.32),
-                momentumScore: Math.round(multi.confidenceScore * 0.24),
-                structureScore: Math.round(multi.confidenceScore * 0.22),
-                volatilityScore: Math.round(multi.confidenceScore * 0.12),
-                candlestickScore: Math.round(multi.confidenceScore * 0.1),
-              },
-              invalidationConditions: multi.invalidationConditions,
-            };
+        // Load strictly M5..H1 context (never H4+ for signal entry or MTF alignment)
+        const mtfSnapshotMap: Partial<
+          Record<'M5' | 'M15' | 'M30' | 'H1', { snap: IndicatorSnapshot | null; isStale: boolean; lastCandleAt: string | null; closedBars: OhlcvBar[] }>
+        > = {};
+
+        for (const ctxTf of ['M5', 'M15', 'M30', 'H1'] as const) {
+          const stored = await getStoredCandles(inst.symbol, ctxTf, 220);
+          const closed = stored.bars.filter((b) => b.isClosed !== false);
+          mtfSnapshotMap[ctxTf] = {
+            snap: closed.length >= 30 ? computeIndicatorSnapshot(closed) : null,
+            isStale: stored.validation.isStale,
+            lastCandleAt: stored.validation.lastCandleAt,
+            closedBars: closed,
+          };
+        }
+
+        const bestByPair: Array<{
+          timeframe: SupportedTimeframe;
+          candidate: StrategyCandidate;
+          confluenceScore: number;
+          rankScore: number;
+          strategyName: string;
+          snap: IndicatorSnapshot;
+          candleDate: Date;
+          isStale: boolean;
+          htfTrend: 'bullish' | 'bearish' | 'ranging' | null;
+        }> = [];
+
+        for (const tf of candidateTimeframes) {
+          const tfKey = tf as 'M5' | 'M15' | 'M30' | 'H1';
+          const cachedEntry = mtfSnapshotMap[tfKey];
+          const closedBars = cachedEntry?.closedBars ?? [];
+          if (closedBars.length < 35) {
+            rejectedReasons.push({
+              symbol: inst.symbol,
+              timeframe: tf,
+              strategy: 'market_data',
+              reasons: [`Data candle tertutup ${tf} kurang dari 35 bar (${closedBars.length} bar).`],
+            });
+            continue;
+          }
+
+          const snap = cachedEntry?.snap ?? computeIndicatorSnapshot(closedBars);
+          if (!snap) continue;
+          const barHealthIsStale = cachedEntry?.isStale ?? false;
+
+          const mtfEval = evaluateMtfHierarchyAlignment({
+            entryTimeframe: tf,
+            mtfMap: mtfSnapshotMap,
+          });
+          const htfTrend = mtfEval.htfTrend;
+
+          const candleDate = new Date(closedBars[closedBars.length - 1].time * 1000);
+          const scoredCandidates: Array<{
+            candidate: StrategyCandidate;
+            confluenceScore: number;
+            strategyName: string;
+          }> = [];
+
+          for (const strat of strategies) {
+            setupsEvaluated++;
+            if (mtfEval.hasConflict) {
+              rejectedReasons.push({
+                symbol: inst.symbol,
+                timeframe: tf,
+                strategy: strat.code,
+                reasons: [mtfEval.conflictReason || 'Multi-timeframe M5–H1 conflict (WAIT / NO TRADE)'],
+              });
+              continue;
+            }
+
+            const candidate = evaluateStrategyModule(
+              strat.code,
+              closedBars,
+              snap,
+              htfTrend,
+              inst.decimals,
+              { ...((strat.configJson || {}) as Record<string, unknown>), symbol: inst.symbol, timeframe: tf }
+            );
+            if (candidate.decision === 'NO_TRADE') continue;
 
             const isSameDirUpdate =
               existingActive !== null &&
               existingActive.timeframe === tf &&
-              existingActive.direction === consensusCandidate.decision;
+              existingActive.direction === candidate.decision;
 
-            const resolvedMultiSpec = resolveSymbolMarketSpec(inst.symbol, inst);
-            const multiSpreadUnitStep = resolvedMultiSpec.pipSize;
-            const multiValidation = validateSignalCandidate({
+            const resolvedSpec = resolveSymbolMarketSpec(inst.symbol, inst);
+            const spreadUnitStep = resolvedSpec.pipSize;
+            const validation = validateSignalCandidate({
               instrument: inst.symbol,
-              candidate: consensusCandidate,
+              candidate,
               snap,
               bars: closedBars,
               timeframe: tf,
               htfTrend,
               sessionRule: inst.sessionRule,
               spreadTypicalPips: Number(inst.spreadTypicalPips),
-              pipSize: multiSpreadUnitStep,
-              minRiskReward: 1.5,
-              minConfluenceScore: tf === 'M5' ? 74 : 62,
-              maxVolatilityAtrPct: 4.5,
+              pipSize: spreadUnitStep,
+              minRiskReward: Number(strat.minRiskReward),
+              minConfluenceScore: strat.minConfluenceScore,
+              maxVolatilityAtrPct: Number(strat.maxVolatilityAtrPct),
               hasActiveDuplicate: existingActive !== null && !isSameDirUpdate,
-              upcomingHighImpactEventTitle: null,
+              upcomingHighImpactEventTitle: matchingEvent?.title || null,
               now,
             });
 
-            if (multiValidation.passed) {
-              scoredCandidates.push({
-                candidate: consensusCandidate,
-                confluenceScore: multi.confidenceScore,
-                strategyName: 'Multi-Indicator Quant Confluence',
-              });
-            } else {
+            if (!validation.passed) {
               rejectedReasons.push({
                 symbol: inst.symbol,
                 timeframe: tf,
-                strategy: 'multi_indicator',
-                reasons: multiValidation.reasons,
+                strategy: strat.code,
+                reasons: validation.reasons,
               });
+              continue;
             }
-          } else if (multi.waitReasons.length > 0) {
+
+            scoredCandidates.push({
+              candidate,
+              confluenceScore: validation.confluenceScore,
+              strategyName: strat.name,
+            });
+          }
+
+          // Evaluate unified multi-indicator consensus
+          setupsEvaluated++;
+          if (barHealthIsStale) {
             rejectedReasons.push({
               symbol: inst.symbol,
               timeframe: tf,
               strategy: 'multi_indicator',
-              reasons: multi.waitReasons,
+              reasons: ['Data candle OHLCV stale atau belum ter-update untuk timeframe ini.'],
             });
-          }
-        }
-
-        if (scoredCandidates.length > 0) {
-          scoredCandidates.sort((a, b) => b.confluenceScore - a.confluenceScore);
-          const best = scoredCandidates[0];
-          bestByPair.push({
-            timeframe: tf,
-            candidate: best.candidate,
-            confluenceScore: best.confluenceScore,
-            rankScore: best.confluenceScore + (TIMEFRAME_PRIORITY_BONUS[tf] ?? 0),
-            strategyName: best.strategyName,
-            snap,
-            candleDate,
-            isStale: barHealthIsStale,
-            htfTrend,
-          });
-        }
-      }
-
-      if (bestByPair.length > 0) {
-        bestByPair.sort((a, b) => b.rankScore - a.rankScore);
-        const chosen = bestByPair[0];
-        const isSameDirUpdate =
-          existingActive !== null &&
-          existingActive.timeframe.toUpperCase() === chosen.timeframe.toUpperCase() &&
-          existingActive.direction === chosen.candidate.decision;
-
-        let aiMetaToPersist: SignalAiMetadata | null = null;
-        let aiRecordId: number | null = null;
-
-        if (!isSameDirUpdate) {
-          const upcomingEvents = highImpactEvents
-            .filter((ev) => inst.symbol.toUpperCase().includes(ev.currency.toUpperCase()) || ev.currency === 'USD')
-            .map((ev) => ({
-              title: ev.title,
-              currency: ev.currency,
-              impact: ev.impact,
-              eventTime: ev.eventTime.toISOString(),
-            }));
-
-          const mtfValidationPayload: Partial<
-            Record<'M5' | 'M15' | 'M30' | 'H1', { snap: IndicatorSnapshot | null; isStale: boolean; lastCandleAt: string | null }>
-          > = {
-            M5: mtfSnapshotMap.M5 ? { snap: mtfSnapshotMap.M5.snap, isStale: mtfSnapshotMap.M5.isStale, lastCandleAt: mtfSnapshotMap.M5.lastCandleAt } : undefined,
-            M15: mtfSnapshotMap.M15 ? { snap: mtfSnapshotMap.M15.snap, isStale: mtfSnapshotMap.M15.isStale, lastCandleAt: mtfSnapshotMap.M15.lastCandleAt } : undefined,
-            M30: mtfSnapshotMap.M30 ? { snap: mtfSnapshotMap.M30.snap, isStale: mtfSnapshotMap.M30.isStale, lastCandleAt: mtfSnapshotMap.M30.lastCandleAt } : undefined,
-            H1: mtfSnapshotMap.H1 ? { snap: mtfSnapshotMap.H1.snap, isStale: mtfSnapshotMap.H1.isStale, lastCandleAt: mtfSnapshotMap.H1.lastCandleAt } : undefined,
-          };
-
-          const aiValidationRes = await validateTradingSignalWithAi({
-            instrument: inst.symbol,
-            timeframe: chosen.timeframe,
-            direction: chosen.candidate.decision as 'BUY' | 'SELL',
-            strategyCode: chosen.candidate.strategyCode,
-            decimals: inst.decimals,
-            candleTime: chosen.candleDate,
-            entryMin: chosen.candidate.entryMin,
-            entryMax: chosen.candidate.entryMax,
-            stopLoss: chosen.candidate.stopLoss,
-            tp1: chosen.candidate.tp1,
-            tp2: chosen.candidate.tp2,
-            tp3: chosen.candidate.tp3,
-            riskReward: chosen.candidate.riskReward,
-            confluenceScore: chosen.confluenceScore,
-            scoreBreakdown: chosen.candidate.scoreBreakdown,
-            technicalReasons: chosen.candidate.rawReasons,
-            invalidationConditions: chosen.candidate.invalidationConditions,
-            snap: chosen.snap,
-            isStale: chosen.isStale,
-            multiTimeframeSnapshots: mtfValidationPayload,
-            upcomingEvents,
-          });
-
-          aiMetaToPersist = aiValidationRes.meta;
-          aiRecordId = aiValidationRes.recordId;
-
-          if (aiMetaToPersist.aiValidation !== 'APPROVED') {
+          } else if (!isMarketSessionOpen(inst.sessionRule, now)) {
             rejectedReasons.push({
               symbol: inst.symbol,
-              timeframe: chosen.timeframe,
-              strategy: chosen.candidate.strategyCode,
-              reasons: [
-                `AI ${aiMetaToPersist.aiValidation}: ${aiMetaToPersist.rejectionReason || aiMetaToPersist.aiSummary}`,
-              ],
+              timeframe: tf,
+              strategy: 'session_filter',
+              reasons: [`Sesi market ${inst.sessionRule} sedang tutup saat ini.`],
             });
-            continue;
+          } else if (matchingEvent) {
+            rejectedReasons.push({
+              symbol: inst.symbol,
+              timeframe: tf,
+              strategy: 'news_blackout',
+              reasons: [`Jeda berita high-impact aktif: ${matchingEvent.title}`],
+            });
+          } else {
+            const multi = analyzeMultiIndicatorSetup({
+              symbol: inst.symbol,
+              timeframe: tf,
+              bars: closedBars,
+              snap,
+              htfTrend,
+              mtfConflict: mtfEval.hasConflict,
+              mtfConflictReason: mtfEval.conflictReason,
+              decimals: inst.decimals,
+              minRiskReward: 1.5,
+              isStale: barHealthIsStale,
+              upcomingHighImpactEventTitle: null,
+              now,
+            });
+
+            if (
+              multi.decision !== 'WAIT' &&
+              multi.entryMin !== null &&
+              multi.entryMax !== null &&
+              multi.stopLoss !== null &&
+              multi.tp1 !== null &&
+              multi.tp2 !== null &&
+              multi.tp3 !== null &&
+              multi.riskReward !== null
+            ) {
+              const consensusCandidate: StrategyCandidate = {
+                strategyCode: 'multi_indicator',
+                decision: multi.decision,
+                entryMin: multi.entryMin,
+                entryMax: multi.entryMax,
+                stopLoss: multi.stopLoss,
+                tp1: multi.tp1,
+                tp2: multi.tp2,
+                tp3: multi.tp3,
+                riskReward: multi.riskReward,
+                rawReasons: multi.reasons,
+                scoreBreakdown: multi.scoreBreakdown ?? {
+                  trendScore: Math.round(multi.confidenceScore * 0.32),
+                  momentumScore: Math.round(multi.confidenceScore * 0.24),
+                  structureScore: Math.round(multi.confidenceScore * 0.22),
+                  volatilityScore: Math.round(multi.confidenceScore * 0.12),
+                  candlestickScore: Math.round(multi.confidenceScore * 0.1),
+                },
+                invalidationConditions: multi.invalidationConditions,
+              };
+
+              const isSameDirUpdate =
+                existingActive !== null &&
+                existingActive.timeframe === tf &&
+                existingActive.direction === consensusCandidate.decision;
+
+              const resolvedMultiSpec = resolveSymbolMarketSpec(inst.symbol, inst);
+              const multiSpreadUnitStep = resolvedMultiSpec.pipSize;
+              const multiValidation = validateSignalCandidate({
+                instrument: inst.symbol,
+                candidate: consensusCandidate,
+                snap,
+                bars: closedBars,
+                timeframe: tf,
+                htfTrend,
+                sessionRule: inst.sessionRule,
+                spreadTypicalPips: Number(inst.spreadTypicalPips),
+                pipSize: multiSpreadUnitStep,
+                minRiskReward: 1.5,
+                minConfluenceScore: tf === 'M5' ? 68 : 60,
+                maxVolatilityAtrPct: 4.5,
+                hasActiveDuplicate: existingActive !== null && !isSameDirUpdate,
+                upcomingHighImpactEventTitle: null,
+                now,
+              });
+
+              if (multiValidation.passed) {
+                scoredCandidates.push({
+                  candidate: consensusCandidate,
+                  confluenceScore: multi.confidenceScore,
+                  strategyName: 'Multi-Indicator Quant Confluence',
+                });
+              } else {
+                rejectedReasons.push({
+                  symbol: inst.symbol,
+                  timeframe: tf,
+                  strategy: 'multi_indicator',
+                  reasons: multiValidation.reasons,
+                });
+              }
+            } else if (multi.waitReasons.length > 0) {
+              rejectedReasons.push({
+                symbol: inst.symbol,
+                timeframe: tf,
+                strategy: 'multi_indicator',
+                reasons: multi.waitReasons,
+              });
+            }
+          }
+
+          if (scoredCandidates.length > 0) {
+            scoredCandidates.sort((a, b) => b.confluenceScore - a.confluenceScore);
+            const best = scoredCandidates[0];
+            bestByPair.push({
+              timeframe: tf,
+              candidate: best.candidate,
+              confluenceScore: best.confluenceScore,
+              rankScore: best.confluenceScore + (TIMEFRAME_PRIORITY_BONUS[tf] ?? 0),
+              strategyName: best.strategyName,
+              snap,
+              candleDate,
+              isStale: barHealthIsStale,
+              htfTrend,
+            });
           }
         }
 
-        const txRes = await upsertOrInsertSignalTx({
-          instrument: inst.symbol,
-          timeframe: chosen.timeframe,
-          decimals: inst.decimals,
-          candidate: chosen.candidate,
-          confluenceScore: chosen.confluenceScore,
-          snap: chosen.snap,
-          candleTime: chosen.candleDate,
-          expiresAt,
-          publicationMode,
-          approvalStatus,
-          signalStatus,
-          strategyName: chosen.strategyName,
-          now,
-          aiMeta: aiMetaToPersist,
-        });
-        if (txRes.action === 'created') {
-          signalsGenerated++;
-          if (txRes.signalId && aiRecordId) {
-            await linkAiValidationRecordToSignal(aiRecordId, txRes.signalId);
+        if (bestByPair.length > 0) {
+          bestByPair.sort((a, b) => b.rankScore - a.rankScore);
+          const chosen = bestByPair[0];
+          const isSameDirUpdate =
+            existingActive !== null &&
+            existingActive.timeframe.toUpperCase() === chosen.timeframe.toUpperCase() &&
+            existingActive.direction === chosen.candidate.decision;
+
+          let aiMetaToPersist: SignalAiMetadata | null = null;
+          let aiRecordId: number | null = null;
+
+          if (!isSameDirUpdate) {
+            const upcomingEvents = highImpactEvents
+              .filter((ev) => inst.symbol.toUpperCase().includes(ev.currency.toUpperCase()) || ev.currency === 'USD')
+              .map((ev) => ({
+                title: ev.title,
+                currency: ev.currency,
+                impact: ev.impact,
+                eventTime: ev.eventTime.toISOString(),
+              }));
+
+            const mtfValidationPayload: Partial<
+              Record<'M5' | 'M15' | 'M30' | 'H1', { snap: IndicatorSnapshot | null; isStale: boolean; lastCandleAt: string | null }>
+            > = {
+              M5: mtfSnapshotMap.M5 ? { snap: mtfSnapshotMap.M5.snap, isStale: mtfSnapshotMap.M5.isStale, lastCandleAt: mtfSnapshotMap.M5.lastCandleAt } : undefined,
+              M15: mtfSnapshotMap.M15 ? { snap: mtfSnapshotMap.M15.snap, isStale: mtfSnapshotMap.M15.isStale, lastCandleAt: mtfSnapshotMap.M15.lastCandleAt } : undefined,
+              M30: mtfSnapshotMap.M30 ? { snap: mtfSnapshotMap.M30.snap, isStale: mtfSnapshotMap.M30.isStale, lastCandleAt: mtfSnapshotMap.M30.lastCandleAt } : undefined,
+              H1: mtfSnapshotMap.H1 ? { snap: mtfSnapshotMap.H1.snap, isStale: mtfSnapshotMap.H1.isStale, lastCandleAt: mtfSnapshotMap.H1.lastCandleAt } : undefined,
+            };
+
+            const aiValidationRes = await validateTradingSignalWithAi({
+              instrument: inst.symbol,
+              timeframe: chosen.timeframe,
+              direction: chosen.candidate.decision as 'BUY' | 'SELL',
+              strategyCode: chosen.candidate.strategyCode,
+              decimals: inst.decimals,
+              candleTime: chosen.candleDate,
+              entryMin: chosen.candidate.entryMin,
+              entryMax: chosen.candidate.entryMax,
+              stopLoss: chosen.candidate.stopLoss,
+              tp1: chosen.candidate.tp1,
+              tp2: chosen.candidate.tp2,
+              tp3: chosen.candidate.tp3,
+              riskReward: chosen.candidate.riskReward,
+              confluenceScore: chosen.confluenceScore,
+              scoreBreakdown: chosen.candidate.scoreBreakdown,
+              technicalReasons: chosen.candidate.rawReasons,
+              invalidationConditions: chosen.candidate.invalidationConditions,
+              snap: chosen.snap,
+              isStale: chosen.isStale,
+              multiTimeframeSnapshots: mtfValidationPayload,
+              upcomingEvents,
+            });
+
+            aiMetaToPersist = aiValidationRes.meta;
+            aiRecordId = aiValidationRes.recordId;
+
+            if (aiMetaToPersist.aiValidation !== 'APPROVED') {
+              rejectedReasons.push({
+                symbol: inst.symbol,
+                timeframe: chosen.timeframe,
+                strategy: chosen.candidate.strategyCode,
+                reasons: [
+                  `AI ${aiMetaToPersist.aiValidation}: ${aiMetaToPersist.rejectionReason || aiMetaToPersist.aiSummary}`,
+                ],
+              });
+              continue;
+            }
           }
-        } else if (txRes.action === 'updated') {
-          signalsUpdated++;
+
+          const txRes = await upsertOrInsertSignalTx({
+            instrument: inst.symbol,
+            timeframe: chosen.timeframe,
+            decimals: inst.decimals,
+            candidate: chosen.candidate,
+            confluenceScore: chosen.confluenceScore,
+            snap: chosen.snap,
+            candleTime: chosen.candleDate,
+            expiresAt,
+            publicationMode,
+            approvalStatus,
+            signalStatus,
+            strategyName: chosen.strategyName,
+            now,
+            aiMeta: aiMetaToPersist,
+          });
+          if (txRes.action === 'created') {
+            signalsGenerated++;
+            if (txRes.signalId && aiRecordId) {
+              await linkAiValidationRecordToSignal(aiRecordId, txRes.signalId);
+            }
+          } else if (txRes.action === 'updated') {
+            signalsUpdated++;
+          }
         }
+      } catch (pairErr) {
+        const msg = pairErr instanceof Error ? pairErr.message : 'Instrument scan failed';
+        pairErrors.push({ symbol: inst.symbol, message: msg });
+        rejectedReasons.push({
+          symbol: inst.symbol,
+          timeframe: allowedTimeframes[0] || 'M5',
+          strategy: 'scanner_error',
+          reasons: [`Scan ${inst.symbol} error (pair lain tetap diproses): ${msg}`],
+        });
       }
     }
+
+    const latestPriceTs = filteredInsts
+      .map((i) => (i.lastFetchedAt ? new Date(i.lastFetchedAt).getTime() : 0))
+      .reduce((max, ts) => Math.max(max, ts), 0);
+
+    const tfOrderList = ['M5', 'M15', 'M30', 'H1'].filter((tf) =>
+      allowedTimeframes.includes(tf as SupportedTimeframe)
+    );
+    const telemetrySnapshot: Omit<SignalScannerTelemetry, 'aiRateLimit'> = {
+      lastScanAt: new Date().toISOString(),
+      lastPriceUpdateAt: latestPriceTs > 0 ? new Date(latestPriceTs).toISOString() : null,
+      pairsChecked: filteredInsts.map((i) => i.symbol),
+      timeframesChecked: tfOrderList.length > 0 ? tfOrderList : ['M5', 'M15', 'M30', 'H1'],
+      setupsEvaluated,
+      signalsGenerated,
+      signalsUpdated,
+      waitFilteredReasons: rejectedReasons.slice(0, 12),
+      pairErrors,
+    };
+    lastScannerTelemetry = telemetrySnapshot;
+    await db
+      .insert(appSettings)
+      .values({
+        key: SCANNER_TELEMETRY_SETTING_KEY,
+        value: JSON.stringify(telemetrySnapshot),
+      })
+      .onConflictDoUpdate({
+        target: appSettings.key,
+        set: { value: JSON.stringify(telemetrySnapshot), updatedAt: new Date() },
+      })
+      .catch(() => null);
 
     return {
       scannedInstruments: filteredInsts.length,

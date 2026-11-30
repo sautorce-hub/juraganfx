@@ -151,8 +151,11 @@ export async function runJobByKey(jobKey: string, force = false) {
     }
 
     if (jobKey === 'signal_engine_scan') {
+      if (process.env.TEST_USE_MEMORY_DB !== 'true' || process.env.ENABLE_LIVE_FEEDS_IN_TEST === 'true') {
+        await syncSupportedInstrumentsCandles().catch(() => null);
+      }
       const res = await runAutomatedSignalScan({
-        timeframes: ['H1', 'M30', 'M15', 'M5'],
+        timeframes: ['M5', 'M15', 'M30', 'H1'],
         symbols: ['XAU/USD', 'BTC/USD'],
       });
       await evaluateSignalLifecycleTick();
@@ -315,13 +318,26 @@ export async function runJobByKey(jobKey: string, force = false) {
   }
 }
 
+const JOB_EXECUTION_PRIORITY: Record<string, number> = {
+  market_data_sync: 1,
+  signal_monitor: 2,
+  signal_engine_scan: 3,
+  market_scanner: 4,
+  notification_dispatcher: 5,
+};
+
 export async function runDueBackgroundJobs() {
   const now = new Date();
   const jobs = await db.select().from(synchronizationJobs);
-  for (const job of jobs) {
+  const sortedJobs = [...jobs].sort(
+    (a, b) => (JOB_EXECUTION_PRIORITY[a.jobKey] ?? 50) - (JOB_EXECUTION_PRIORITY[b.jobKey] ?? 50)
+  );
+  for (const job of sortedJobs) {
     if (!job.isEnabled) continue;
     if (!job.nextRunAt || job.nextRunAt <= now) {
-      await runJobByKey(job.jobKey, false);
+      await runJobByKey(job.jobKey, false).catch((err) => {
+        console.error(`Background job ${job.jobKey} isolated error:`, err);
+      });
     }
   }
 }
@@ -333,7 +349,7 @@ export async function warmMarketIntelligenceOnStartup() {
     await runMarketScannerPass(['M5', 'M15', 'M30', 'H1']);
     await replayRecentHistoricalSignalsIfEmpty();
     await runAutomatedSignalScan({
-      timeframes: ['H1', 'M30', 'M15', 'M5'],
+      timeframes: ['M5', 'M15', 'M30', 'H1'],
       symbols: ['XAU/USD', 'BTC/USD'],
     });
     await evaluateSignalLifecycleTick();

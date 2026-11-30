@@ -1420,11 +1420,13 @@ describe('Signal Accuracy Audit, Statistics Consistency & Premium UI', () => {
     it('handles Gemini HTTP 429 with cache, in-flight deduplication, backoff cooldown circuit breaker, and clean recovery', async () => {
       resetAiRateLimitStateForTests();
       const prevKey = process.env.GEMINI_API_KEY;
+      const prevUpstageKey = process.env.UPSTAGE_API_KEY;
       const prevProvider = process.env.AI_PROVIDER;
       const origFetch = globalThis.fetch;
 
       process.env.AI_PROVIDER = 'gemini';
       process.env.GEMINI_API_KEY = 'AIzaTestRateLimitKey00000000000000000';
+      delete process.env.UPSTAGE_API_KEY;
       await db.delete(appSettings).where(eq(appSettings.key, 'ai_provider'));
 
       let callCount = 0;
@@ -1564,6 +1566,8 @@ describe('Signal Accuracy Audit, Statistics Consistency & Premium UI', () => {
         globalThis.fetch = origFetch;
         if (prevKey === undefined) delete process.env.GEMINI_API_KEY;
         else process.env.GEMINI_API_KEY = prevKey;
+        if (prevUpstageKey === undefined) delete process.env.UPSTAGE_API_KEY;
+        else process.env.UPSTAGE_API_KEY = prevUpstageKey;
         if (prevProvider === undefined) delete process.env.AI_PROVIDER;
         else process.env.AI_PROVIDER = prevProvider;
         resetAiRateLimitStateForTests();
@@ -1624,6 +1628,7 @@ describe('Signal Accuracy Audit, Statistics Consistency & Premium UI', () => {
 
     it('supports Gemini model auto-fallback, skips rate-limited primary during cooldown, isolates non-429 errors, and preserves safe UNAVAILABLE/WAIT states', async () => {
       const prevKey = process.env.GEMINI_API_KEY;
+      const prevUpstageKey = process.env.UPSTAGE_API_KEY;
       const prevProvider = process.env.AI_PROVIDER;
       const prevModel = process.env.AI_MODEL;
       const prevFallback = process.env.AI_GEMINI_FALLBACK_MODELS;
@@ -1710,6 +1715,7 @@ describe('Signal Accuracy Audit, Statistics Consistency & Premium UI', () => {
       try {
         process.env.AI_PROVIDER = 'gemini';
         process.env.GEMINI_API_KEY = 'AIzaTestFallbackKey987654321000000000';
+        delete process.env.UPSTAGE_API_KEY;
         delete process.env.AI_MODEL;
         delete process.env.AI_GEMINI_FALLBACK_MODELS;
         await db.delete(appSettings).where(eq(appSettings.key, 'ai_provider'));
@@ -1870,6 +1876,8 @@ describe('Signal Accuracy Audit, Statistics Consistency & Premium UI', () => {
         globalThis.fetch = origFetch;
         if (prevKey === undefined) delete process.env.GEMINI_API_KEY;
         else process.env.GEMINI_API_KEY = prevKey;
+        if (prevUpstageKey === undefined) delete process.env.UPSTAGE_API_KEY;
+        else process.env.UPSTAGE_API_KEY = prevUpstageKey;
         if (prevProvider === undefined) delete process.env.AI_PROVIDER;
         else process.env.AI_PROVIDER = prevProvider;
         if (prevModel === undefined) delete process.env.AI_MODEL;
@@ -1882,6 +1890,7 @@ describe('Signal Accuracy Audit, Statistics Consistency & Premium UI', () => {
 
     it('supports GEMINI_FALLBACK_MODELS env override, chatbot fallback, and blocks signal creation when all models return 429', async () => {
       const prevKey = process.env.GEMINI_API_KEY;
+      const prevUpstageKey = process.env.UPSTAGE_API_KEY;
       const prevProvider = process.env.AI_PROVIDER;
       const prevFallback = process.env.GEMINI_FALLBACK_MODELS;
       const origFetch = globalThis.fetch;
@@ -1896,6 +1905,7 @@ describe('Signal Accuracy Audit, Statistics Consistency & Premium UI', () => {
         resetAiRateLimitStateForTests();
         process.env.AI_PROVIDER = 'gemini';
         process.env.GEMINI_API_KEY = 'AIzaTestChatbotFallback000000000000000';
+        delete process.env.UPSTAGE_API_KEY;
         process.env.GEMINI_FALLBACK_MODELS = 'gemini-3.1-flash-lite';
 
         expect(resolveGeminiFallbackModels('gemini-4-hydrogen')).toEqual(['gemini-3.1-flash-lite']);
@@ -1944,6 +1954,288 @@ describe('Signal Accuracy Audit, Statistics Consistency & Premium UI', () => {
         globalThis.fetch = origFetch;
         if (prevKey === undefined) delete process.env.GEMINI_API_KEY;
         else process.env.GEMINI_API_KEY = prevKey;
+        if (prevUpstageKey === undefined) delete process.env.UPSTAGE_API_KEY;
+        else process.env.UPSTAGE_API_KEY = prevUpstageKey;
+        if (prevProvider === undefined) delete process.env.AI_PROVIDER;
+        else process.env.AI_PROVIDER = prevProvider;
+        if (prevFallback === undefined) delete process.env.GEMINI_FALLBACK_MODELS;
+        else process.env.GEMINI_FALLBACK_MODELS = prevFallback;
+        resetAiRateLimitStateForTests();
+      }
+    });
+
+    it('falls back to Upstage Solar Pro 4 after Gemini 429/cooldown/503, isolates non-eligible errors, and safely returns UNAVAILABLE when Upstage fails or key is missing', async () => {
+      const prevGeminiKey = process.env.GEMINI_API_KEY;
+      const prevUpstageKey = process.env.UPSTAGE_API_KEY;
+      const prevProvider = process.env.AI_PROVIDER;
+      const prevFallback = process.env.GEMINI_FALLBACK_MODELS;
+      const origFetch = globalThis.fetch;
+
+      const buildXauSnap = (offsetSec = 0) => {
+        const nowSec = Math.floor(Date.now() / 1000) - offsetSec;
+        const bars = Array.from({ length: 80 }, (_, idx) => {
+          const base = 3980 + idx * 0.4;
+          return {
+            time: nowSec - (80 - idx) * 3600,
+            open: Number((base - 0.5).toFixed(2)),
+            high: Number((base + 1.8).toFixed(2)),
+            low: Number((base - 1.5).toFixed(2)),
+            close: Number((base + 0.9).toFixed(2)),
+            volume: 1000 + idx * 10,
+            isClosed: true,
+          };
+        });
+        const snap = computeIndicatorSnapshot(bars)!;
+        const candleDt = new Date(bars[bars.length - 1].time * 1000);
+        return { snap, candleDt };
+      };
+
+      const makeSignalInput = (candleDt: Date, snap: ReturnType<typeof computeIndicatorSnapshot> & object) => ({
+        instrument: 'XAU/USD',
+        timeframe: 'H1' as const,
+        direction: 'BUY' as const,
+        strategyCode: 'trend_following',
+        decimals: 2,
+        candleTime: candleDt,
+        entryMin: snap.lastClose - 0.5,
+        entryMax: snap.lastClose + 0.5,
+        stopLoss: snap.lastClose - 8,
+        tp1: snap.lastClose + 12,
+        tp2: snap.lastClose + 20,
+        tp3: snap.lastClose + 28,
+        riskReward: 1.5,
+        confluenceScore: 86,
+        scoreBreakdown: { trend: 25, momentum: 20, structure: 20, volatility: 12, levelRoom: 9 },
+        technicalReasons: ['Bullish pullback'],
+        invalidationConditions: 'Close below SL',
+        snap,
+        isStale: false,
+      });
+
+      const makeUpstageJsonResponse = (decision: 'APPROVE' | 'WAIT', summary: string) =>
+        new Response(
+          JSON.stringify({
+            choices: [
+              {
+                message: {
+                  content: JSON.stringify({
+                    aiMarketBias: 'Bullish',
+                    decision,
+                    aiConfidenceScore: decision === 'APPROVE' ? 85 : 62,
+                    aiConfidenceFactors: [
+                      { factor: 'Trend Alignment', impact: 'positive', detail: 'M15–H1 bullish' },
+                    ],
+                    idealEntryZone: '4010.00 - 4012.00',
+                    aiSummary: summary,
+                    supportingFactors: ['EMA20 > EMA50'],
+                    mainRisks: ['Session volatility'],
+                    invalidationConditions: 'Close below 4000.00',
+                    rejectionReason: decision === 'WAIT' ? 'Menunggu retest ideal' : null,
+                  }),
+                },
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+
+      const getUrl = (input: RequestInfo | URL): string =>
+        typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+
+      const extractGeminiModel = (url: string): string => {
+        const m = url.match(/models\/([^/:?]+)/);
+        return m ? m[1] : 'unknown';
+      };
+
+      try {
+        process.env.AI_PROVIDER = 'gemini';
+        process.env.GEMINI_API_KEY = 'AIzaTestUpstagePrimaryKey00000000000000';
+        process.env.GEMINI_FALLBACK_MODELS = 'gemini-3.1-flash-lite';
+        process.env.UPSTAGE_API_KEY = 'up_test_solar_secret_key_9876543210';
+        await db.delete(appSettings).where(eq(appSettings.key, 'ai_provider'));
+        await db.delete(appSettings).where(eq(appSettings.key, 'ai_model'));
+        await db.delete(appSettings).where(eq(appSettings.key, 'ai_fallback_models'));
+
+        // (a) All Gemini models fail with HTTP 429 -> falls back to Upstage solar-pro-4 and succeeds
+        resetAiRateLimitStateForTests();
+        const callsA: Array<{ target: string; auth?: string; bodyModel?: string }> = [];
+        globalThis.fetch = (async (input, init) => {
+          const url = getUrl(input);
+          if (url.startsWith('https://api.upstage.ai/v1/chat/completions')) {
+            const headers = init?.headers as Record<string, string> | undefined;
+            const parsedBody = init?.body ? (JSON.parse(String(init.body)) as { model?: string }) : {};
+            callsA.push({
+              target: 'upstage',
+              auth: headers?.Authorization,
+              bodyModel: parsedBody.model,
+            });
+            return makeUpstageJsonResponse('APPROVE', 'Upstage Solar Pro 4 menyetujui setup bullish.');
+          }
+          callsA.push({ target: extractGeminiModel(url) });
+          return new Response(
+            JSON.stringify({ error: { code: 429, message: 'RESOURCE_EXHAUSTED: quota exceeded' } }),
+            { status: 429, headers: { 'Content-Type': 'application/json', 'Retry-After': '45' } }
+          );
+        }) as typeof fetch;
+
+        const ctx1 = buildXauSnap(40_000);
+        const res1 = await validateTradingSignalWithAi(makeSignalInput(ctx1.candleDt, ctx1.snap));
+        expect(callsA.map((c) => c.target)).toEqual([
+          'gemini-4-hydrogen',
+          'gemini-3.1-flash-lite',
+          'upstage',
+        ]);
+        expect(callsA[2].auth).toBe('Bearer up_test_solar_secret_key_9876543210');
+        expect(callsA[2].bodyModel).toBe('solar-pro-4');
+        expect(res1.meta.provider).toBe('upstage');
+        expect(res1.meta.model).toBe('solar-pro-4');
+        expect(res1.meta.isAiGenerated).toBe(true);
+        expect(res1.meta.aiStatus).toBe('success');
+        expect(res1.meta.aiValidation).toBe('APPROVED');
+
+        // (b) Subsequent call during Gemini 429 cooldown skips Gemini and goes directly to Upstage (preserving WAIT)
+        const callsB: string[] = [];
+        globalThis.fetch = (async (input) => {
+          const url = getUrl(input);
+          if (url.startsWith('https://api.upstage.ai/v1/chat/completions')) {
+            callsB.push('upstage:solar-pro-4');
+            return makeUpstageJsonResponse('WAIT', 'Menunggu konfirmasi retest EMA20.');
+          }
+          callsB.push(`gemini:${extractGeminiModel(url)}`);
+          throw new Error('Gemini should not be called while in cooldown');
+        }) as typeof fetch;
+
+        const ctx2 = buildXauSnap(43_600);
+        const res2 = await validateTradingSignalWithAi(makeSignalInput(ctx2.candleDt, ctx2.snap));
+        expect(callsB).toEqual(['upstage:solar-pro-4']);
+        expect(res2.meta.provider).toBe('upstage');
+        expect(res2.meta.model).toBe('solar-pro-4');
+        expect(res2.meta.aiValidation).toBe('WAITING');
+
+        // (c) Temporary Gemini HTTP 503 triggers Upstage Solar Pro 4 fallback
+        resetAiRateLimitStateForTests();
+        const callsC: string[] = [];
+        globalThis.fetch = (async (input) => {
+          const url = getUrl(input);
+          if (url.startsWith('https://api.upstage.ai/v1/chat/completions')) {
+            callsC.push('upstage:solar-pro-4');
+            return makeUpstageJsonResponse('APPROVE', 'Upstage menangani failover HTTP 503 Gemini.');
+          }
+          callsC.push(`gemini:${extractGeminiModel(url)}`);
+          return new Response(
+            JSON.stringify({ error: { code: 503, status: 'UNAVAILABLE', message: 'Service Unavailable' } }),
+            { status: 503, headers: { 'Content-Type': 'application/json' } }
+          );
+        }) as typeof fetch;
+
+        const ctx3 = buildXauSnap(47_200);
+        const res3 = await validateTradingSignalWithAi(makeSignalInput(ctx3.candleDt, ctx3.snap));
+        expect(callsC).toEqual(['gemini:gemini-4-hydrogen', 'upstage:solar-pro-4']);
+        expect(res3.meta.provider).toBe('upstage');
+        expect(res3.meta.model).toBe('solar-pro-4');
+        expect(res3.meta.aiValidation).toBe('APPROVED');
+
+        // (d) Gemini 401 auth error must NOT trigger Upstage fallback
+        resetAiRateLimitStateForTests();
+        const callsD: string[] = [];
+        globalThis.fetch = (async (input) => {
+          const url = getUrl(input);
+          callsD.push(url.startsWith('https://api.upstage.ai') ? 'upstage' : extractGeminiModel(url));
+          return new Response(
+            JSON.stringify({ error: { code: 401, status: 'UNAUTHENTICATED', message: 'API_KEY_INVALID' } }),
+            { status: 401, headers: { 'Content-Type': 'application/json' } }
+          );
+        }) as typeof fetch;
+
+        const ctx4 = buildXauSnap(50_800);
+        const res4 = await validateTradingSignalWithAi(makeSignalInput(ctx4.candleDt, ctx4.snap));
+        expect(callsD).toEqual(['gemini-4-hydrogen']);
+        expect(res4.meta.aiValidation).toBe('UNAVAILABLE');
+        expect(res4.meta.isAiGenerated).toBe(false);
+
+        // (e) Missing UPSTAGE_API_KEY after Gemini 503 safely returns UNAVAILABLE
+        resetAiRateLimitStateForTests();
+        delete process.env.UPSTAGE_API_KEY;
+        const callsE: string[] = [];
+        globalThis.fetch = (async (input) => {
+          const url = getUrl(input);
+          callsE.push(url.startsWith('https://api.upstage.ai') ? 'upstage' : extractGeminiModel(url));
+          return new Response(
+            JSON.stringify({ error: { code: 503, status: 'UNAVAILABLE', message: 'Service Unavailable' } }),
+            { status: 503, headers: { 'Content-Type': 'application/json' } }
+          );
+        }) as typeof fetch;
+
+        const ctx5 = buildXauSnap(54_400);
+        const res5 = await validateTradingSignalWithAi(makeSignalInput(ctx5.candleDt, ctx5.snap));
+        expect(callsE).toEqual(['gemini-4-hydrogen']);
+        expect(res5.meta.aiValidation).toBe('UNAVAILABLE');
+        expect(res5.meta.isAiGenerated).toBe(false);
+
+        // (f) Upstage failure after Gemini 429 safely returns UNAVAILABLE, blocks signal creation, and never leaks key
+        resetAiRateLimitStateForTests();
+        process.env.UPSTAGE_API_KEY = 'up_test_solar_secret_key_9876543210';
+        globalThis.fetch = (async (input) => {
+          const url = getUrl(input);
+          if (url.startsWith('https://api.upstage.ai/v1/chat/completions')) {
+            return new Response(
+              JSON.stringify({
+                error: { message: 'Upstream failure for up_test_solar_secret_key_9876543210' },
+              }),
+              { status: 500, headers: { 'Content-Type': 'application/json' } }
+            );
+          }
+          return new Response(
+            JSON.stringify({ error: { code: 429, message: 'RESOURCE_EXHAUSTED' } }),
+            { status: 429, headers: { 'Content-Type': 'application/json', 'Retry-After': '45' } }
+          );
+        }) as typeof fetch;
+
+        const ctx6 = buildXauSnap(58_000);
+        const res6 = await validateTradingSignalWithAi(makeSignalInput(ctx6.candleDt, ctx6.snap));
+        expect(res6.meta.aiValidation).toBe('UNAVAILABLE');
+        expect(res6.meta.isAiGenerated).toBe(false);
+        expect(res6.meta.aiSummary).not.toContain('up_test_solar_secret_key');
+        expect(res6.meta.rejectionReason || '').not.toContain('up_test_solar_secret_key');
+
+        await db.delete(tradingSignals);
+        const scanFailRes = await runAutomatedSignalScan();
+        expect(scanFailRes.signalsGenerated).toBe(0);
+
+        // (g) Public chatbot falls back to Upstage Solar Pro 4 on Gemini 503
+        resetAiRateLimitStateForTests();
+        const chatCalls: string[] = [];
+        globalThis.fetch = (async (input) => {
+          const url = getUrl(input);
+          if (url.startsWith('https://api.upstage.ai/v1/chat/completions')) {
+            chatCalls.push('upstage:solar-pro-4');
+            return new Response(
+              JSON.stringify({
+                choices: [{ message: { content: 'Halo! Ini jawaban dari Upstage Solar Pro 4.' } }],
+              }),
+              { status: 200, headers: { 'Content-Type': 'application/json' } }
+            );
+          }
+          chatCalls.push(`gemini:${extractGeminiModel(url)}`);
+          return new Response(
+            JSON.stringify({ error: { code: 503, status: 'UNAVAILABLE', message: 'Service Unavailable' } }),
+            { status: 503, headers: { 'Content-Type': 'application/json' } }
+          );
+        }) as typeof fetch;
+
+        const chatFallbackRes = await runPublicChatbotTurn({
+          messages: [{ role: 'user', content: 'Apa itu Juragan FX?' }],
+          language: 'id',
+        });
+        expect(chatCalls).toEqual(['gemini:gemini-4-hydrogen', 'upstage:solar-pro-4']);
+        expect(chatFallbackRes.model).toBe('solar-pro-4');
+        expect(chatFallbackRes.reply).toContain('Upstage Solar Pro 4');
+      } finally {
+        globalThis.fetch = origFetch;
+        if (prevGeminiKey === undefined) delete process.env.GEMINI_API_KEY;
+        else process.env.GEMINI_API_KEY = prevGeminiKey;
+        if (prevUpstageKey === undefined) delete process.env.UPSTAGE_API_KEY;
+        else process.env.UPSTAGE_API_KEY = prevUpstageKey;
         if (prevProvider === undefined) delete process.env.AI_PROVIDER;
         else process.env.AI_PROVIDER = prevProvider;
         if (prevFallback === undefined) delete process.env.GEMINI_FALLBACK_MODELS;

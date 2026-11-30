@@ -23,6 +23,8 @@ const DEFAULT_GEMINI_MODEL = 'gemini-4-hydrogen';
 const DEFAULT_GEMINI_FALLBACK_MODELS: readonly string[] = ['gemini-3.1-flash-lite'];
 const DEPRECATED_GEMINI_MODEL_REGEX = /^(?:models\/)?(?:gemini-(?:1\.5|2\.0)(?:-[a-z0-9._-]+)?|gemini-pro)$/i;
 const DEFAULT_OPENAI_MODEL = 'gpt-4o-mini';
+const UPSTAGE_BASE_URL = 'https://api.upstage.ai/v1';
+const UPSTAGE_FALLBACK_MODEL = 'solar-pro-4';
 const MAX_GEMINI_COOLDOWN_MS = 300_000;
 const COOLDOWN_LOG_THROTTLE_MS = 30_000;
 
@@ -40,6 +42,7 @@ export function redactSecrets(input: string): string {
   let sanitized = input
     .replace(/AIza[0-9A-Za-z_-]{20,}/g, '[REDACTED_API_KEY]')
     .replace(/sk-[0-9A-Za-z_-]{16,}/g, '[REDACTED_API_KEY]')
+    .replace(/up_[0-9A-Za-z_-]{16,}/g, '[REDACTED_API_KEY]')
     .replace(/postgres(?:ql)?:\/\/[^\s'"]+/gi, '[REDACTED_DATABASE_URL]')
     .replace(/Bearer\s+[A-Za-z0-9._-]+/gi, 'Bearer [REDACTED_TOKEN]')
     .replace(/(x-goog-api-key\s*[:=]\s*)[^\s'",}]+/gi, '$1[REDACTED_API_KEY]')
@@ -48,6 +51,7 @@ export function redactSecrets(input: string): string {
   const envSecrets = [
     process.env.GEMINI_API_KEY,
     process.env.OPENAI_API_KEY,
+    process.env.UPSTAGE_API_KEY,
     process.env.MARKET_DATA_API_KEY,
     process.env.DATABASE_URL,
   ];
@@ -189,6 +193,7 @@ export async function getAiRuntimeConfig() {
 
   const hasGeminiKey = Boolean(process.env.GEMINI_API_KEY?.trim());
   const hasOpenAiKey = Boolean(process.env.OPENAI_API_KEY?.trim());
+  const hasUpstageKey = Boolean(process.env.UPSTAGE_API_KEY?.trim());
   const keyPresentForProvider =
     provider === 'gemini' ? hasGeminiKey : provider === 'openai' ? hasOpenAiKey : false;
 
@@ -204,6 +209,7 @@ export async function getAiRuntimeConfig() {
     dailyLimit,
     hasGeminiKey,
     hasOpenAiKey,
+    hasUpstageKey,
     keyPresentForProvider,
   };
 }
@@ -546,6 +552,203 @@ function sleepMs(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+function isEligibleForUpstageFallback(classified: {
+  kind: GeminiErrorKind;
+  httpStatus: number | null;
+  message: string;
+}): boolean {
+  if (classified.kind === 'rate_limit') return true;
+  if (
+    classified.kind === 'provider_error' &&
+    (classified.httpStatus === 503 || /\b503\b|service.?unavailable|\bUNAVAILABLE\b/i.test(classified.message))
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function formatSchemaKeysHint(schema?: Schema): string {
+  if (!schema || !schema.properties) return '';
+  const keys = Object.keys(schema.properties);
+  const req = Array.isArray(schema.required) ? schema.required : keys;
+  return `\n\nRespond ONLY with a valid JSON object including keys: ${req.join(', ')}.`;
+}
+
+async function invokeUpstageStructuredFallback(params: {
+  userId: number | null;
+  scope: string;
+  systemPrompt: string;
+  userPrompt: string;
+  responseSchema?: Schema;
+  configuredModel: string;
+  timeoutMs: number;
+  startMs: number;
+  fallbackReason: string;
+  originalAiStatus: 'rate_limited' | 'provider_error';
+  originalError: string;
+}): Promise<StructuredLlmResult> {
+  const upstageKey = process.env.UPSTAGE_API_KEY?.trim();
+  if (!upstageKey) {
+    return {
+      ok: false,
+      provider: 'rule_based',
+      model: 'deterministic',
+      configuredProvider: 'gemini',
+      configuredModel: params.configuredModel,
+      keyPresent: true,
+      aiStatus: params.originalAiStatus,
+      latencyMs: Date.now() - params.startMs,
+      error: params.originalError,
+    };
+  }
+
+  logPipelineEvent('warn', {
+    endpoint: params.scope,
+    status: 'fallback_switch',
+    aiProvider: 'upstage',
+    aiModel: UPSTAGE_FALLBACK_MODEL,
+    aiKeyPresent: true,
+    aiStatus: params.originalAiStatus,
+    fallbackReason: params.fallbackReason,
+    latencyMs: Date.now() - params.startMs,
+    errorMessage: `Switching to Upstage ${UPSTAGE_FALLBACK_MODEL} (${params.fallbackReason})`,
+  });
+
+  const upstageAttemptStart = Date.now();
+  try {
+    const res = await fetch(`${UPSTAGE_BASE_URL}/chat/completions`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${upstageKey}`,
+      },
+      body: JSON.stringify({
+        model: UPSTAGE_FALLBACK_MODEL,
+        temperature: 0.2,
+        response_format: { type: 'json_object' },
+        messages: [
+          {
+            role: 'system',
+            content: `${params.systemPrompt}${formatSchemaKeysHint(params.responseSchema)}`,
+          },
+          { role: 'user', content: `INPUT DATA:\n${params.userPrompt}` },
+        ],
+      }),
+      signal: AbortSignal.timeout(params.timeoutMs),
+    });
+
+    if (!res.ok) {
+      let bodyText = '';
+      try {
+        bodyText = await res.text();
+      } catch {
+        // ignore body read error
+      }
+      const errObj = new Error(
+        `Upstage HTTP ${res.status}${bodyText ? `: ${bodyText.slice(0, 200)}` : ''}`
+      ) as Error & { statusCode?: number };
+      errObj.statusCode = res.status;
+      throw errObj;
+    }
+
+    const json = (await res.json()) as { choices?: Array<{ message?: { content?: string } }> };
+    const content = json.choices?.[0]?.message?.content || '';
+    if (!content.trim()) {
+      throw new Error('Upstage mengembalikan respons kosong');
+    }
+    const parsed = parseJsonFromLlmText(content);
+    const totalLatencyMs = Date.now() - params.startMs;
+
+    await db.insert(aiUsageLogs).values({
+      userId: params.userId,
+      scope: params.scope,
+      provider: 'upstage',
+      model: UPSTAGE_FALLBACK_MODEL,
+      status: 'success',
+      latencyMs: totalLatencyMs,
+    });
+
+    logPipelineEvent('info', {
+      endpoint: params.scope,
+      status: 'fallback_success',
+      aiProvider: 'upstage',
+      aiModel: UPSTAGE_FALLBACK_MODEL,
+      aiKeyPresent: true,
+      aiStatus: 'success',
+      httpStatus: 200,
+      fallbackReason: params.fallbackReason,
+      latencyMs: totalLatencyMs,
+      errorMessage: null,
+    });
+
+    return {
+      ok: true,
+      provider: 'upstage',
+      model: UPSTAGE_FALLBACK_MODEL,
+      configuredProvider: 'gemini',
+      configuredModel: params.configuredModel || DEFAULT_GEMINI_MODEL,
+      keyPresent: true,
+      aiStatus: 'success',
+      latencyMs: totalLatencyMs,
+      data: parsed,
+    };
+  } catch (err) {
+    const anyErr = err as { statusCode?: number; status?: number } | null;
+    const rawMsg = err instanceof Error ? err.message : 'Upstage fallback failed';
+    const safeMsg = redactSecrets(rawMsg);
+    const httpStatus = Number.isFinite(Number(anyErr?.statusCode ?? anyErr?.status))
+      ? Number(anyErr?.statusCode ?? anyErr?.status)
+      : null;
+    const isTimeout = /timeout|timed out|aborted/i.test(safeMsg);
+    const isRateLimited = httpStatus === 429 || /\b429\b|quota|rate.?limit/i.test(safeMsg);
+    const failureStatus: AiExecutionStatus = isTimeout
+      ? 'timeout'
+      : isRateLimited
+      ? 'rate_limited'
+      : 'provider_error';
+    const totalLatencyMs = Date.now() - params.startMs;
+
+    await db.insert(aiUsageLogs).values({
+      userId: params.userId,
+      scope: params.scope,
+      provider: 'upstage',
+      model: UPSTAGE_FALLBACK_MODEL,
+      status: isRateLimited ? 'rate_limited' : 'error',
+      latencyMs: Date.now() - upstageAttemptStart,
+      errorMessage: safeMsg,
+    });
+
+    logPipelineEvent('warn', {
+      endpoint: params.scope,
+      status: isRateLimited ? 'rate_limited' : 'error',
+      aiProvider: 'upstage',
+      aiModel: UPSTAGE_FALLBACK_MODEL,
+      aiKeyPresent: true,
+      aiStatus: failureStatus,
+      httpStatus,
+      fallbackReason: `${params.fallbackReason}_upstage_failed`,
+      latencyMs: totalLatencyMs,
+      errorMessage: safeMsg,
+    });
+
+    return {
+      ok: false,
+      provider: 'rule_based',
+      model: 'deterministic',
+      configuredProvider: 'gemini',
+      configuredModel: params.configuredModel,
+      keyPresent: true,
+      aiStatus: isTimeout
+        ? 'timeout'
+        : isRateLimited || params.originalAiStatus === 'rate_limited'
+        ? 'rate_limited'
+        : 'provider_error',
+      latencyMs: totalLatencyMs,
+      error: `${redactSecrets(params.originalError)} | Upstage fallback failed: ${safeMsg}`,
+    };
+  }
+}
+
 async function invokeStructuredLlm(params: {
   userId: number | null;
   scope: string;
@@ -649,6 +852,31 @@ async function invokeStructuredLlm(params: {
             errorMessage: rlStatus.message,
           });
         }
+        const cooldownMsg =
+          rlStatus.message ||
+          `Seluruh model Gemini mencapai batas permintaan (HTTP 429). Cooldown otomatis tersisa ${rlStatus.retryAfterSeconds} detik.`;
+        if (cfg.hasUpstageKey) {
+          const upstageRes = await invokeUpstageStructuredFallback({
+            userId: params.userId,
+            scope: params.scope,
+            systemPrompt: params.systemPrompt,
+            userPrompt: params.userPrompt,
+            responseSchema: params.responseSchema,
+            configuredModel: cfg.model || DEFAULT_GEMINI_MODEL,
+            timeoutMs,
+            startMs,
+            fallbackReason: 'all_gemini_models_in_cooldown',
+            originalAiStatus: 'rate_limited',
+            originalError: cooldownMsg,
+          });
+          if (upstageRes.ok && params.dedupeKey) {
+            llmResponseCache.set(params.dedupeKey, {
+              expiresAt: Date.now() + LLM_CACHE_TTL_MS,
+              result: upstageRes,
+            });
+          }
+          return upstageRes;
+        }
         return {
           ok: false,
           provider: 'rule_based',
@@ -658,9 +886,7 @@ async function invokeStructuredLlm(params: {
           keyPresent: true,
           aiStatus: 'rate_limited',
           latencyMs: 0,
-          error:
-            rlStatus.message ||
-            `Seluruh model Gemini mencapai batas permintaan (HTTP 429). Cooldown otomatis tersisa ${rlStatus.retryAfterSeconds} detik.`,
+          error: cooldownMsg,
         };
       }
 
@@ -822,6 +1048,29 @@ async function invokeStructuredLlm(params: {
             continue;
           }
           const combinedRl = getAiRateLimitStatus(modelChain);
+          const rateLimitError = combinedRl.message || lastRateLimitMessage;
+          if (cfg.hasUpstageKey) {
+            const upstageRes = await invokeUpstageStructuredFallback({
+              userId: params.userId,
+              scope: params.scope,
+              systemPrompt: params.systemPrompt,
+              userPrompt: params.userPrompt,
+              responseSchema: params.responseSchema,
+              configuredModel: cfg.model || DEFAULT_GEMINI_MODEL,
+              timeoutMs,
+              startMs,
+              fallbackReason: 'gemini_429_quota_exhausted',
+              originalAiStatus: 'rate_limited',
+              originalError: rateLimitError,
+            });
+            if (upstageRes.ok && params.dedupeKey) {
+              llmResponseCache.set(params.dedupeKey, {
+                expiresAt: Date.now() + LLM_CACHE_TTL_MS,
+                result: upstageRes,
+              });
+            }
+            return upstageRes;
+          }
           return {
             ok: false,
             provider: 'rule_based',
@@ -831,12 +1080,12 @@ async function invokeStructuredLlm(params: {
             keyPresent: true,
             aiStatus: 'rate_limited',
             latencyMs: totalLatencyMs,
-            error: combinedRl.message || lastRateLimitMessage,
+            error: rateLimitError,
           };
         }
 
-        // Unrelated errors (invalid API key, malformed request, invalid model ID, timeout, 5xx)
-        // MUST NOT switch to fallback models.
+        // Unrelated errors (invalid API key, malformed request, invalid model ID, timeout, 500)
+        // MUST NOT switch to fallback models. Temporary HTTP 503 qualifies for Upstage fallback.
         const isTimeout = classified.kind === 'timeout';
         await db.insert(aiUsageLogs).values({
           userId: params.userId,
@@ -859,6 +1108,28 @@ async function invokeStructuredLlm(params: {
           latencyMs: totalLatencyMs,
           errorMessage: `Non-fallback error (${classified.kind}, HTTP ${classified.httpStatus ?? 'N/A'}) on ${currentModel}: ${safeMsg}`,
         });
+        if (cfg.hasUpstageKey && isEligibleForUpstageFallback(classified)) {
+          const upstageRes = await invokeUpstageStructuredFallback({
+            userId: params.userId,
+            scope: params.scope,
+            systemPrompt: params.systemPrompt,
+            userPrompt: params.userPrompt,
+            responseSchema: params.responseSchema,
+            configuredModel: cfg.model || DEFAULT_GEMINI_MODEL,
+            timeoutMs,
+            startMs,
+            fallbackReason: 'gemini_http_503',
+            originalAiStatus: 'provider_error',
+            originalError: safeMsg,
+          });
+          if (upstageRes.ok && params.dedupeKey) {
+            llmResponseCache.set(params.dedupeKey, {
+              expiresAt: Date.now() + LLM_CACHE_TTL_MS,
+              result: upstageRes,
+            });
+          }
+          return upstageRes;
+        }
         return {
           ok: false,
           provider: 'rule_based',
@@ -1670,6 +1941,114 @@ export async function runPublicChatbotTurn(params: {
     finalMessage = `${trailingUser.parts[0].text}\n${finalMessage}`;
   }
 
+  const upstageKey = process.env.UPSTAGE_API_KEY?.trim();
+  const tryUpstageChatFallback = async (fallbackReason: string): Promise<{
+    reply: string;
+    model: string;
+    timestamp: string;
+  } | null> => {
+    if (!upstageKey) return null;
+    const timeoutMs = Math.max(4000, Number(process.env.AI_REQUEST_TIMEOUT_MS || 20000));
+    logPipelineEvent('warn', {
+      endpoint: 'public_chatbot',
+      status: 'fallback_switch',
+      aiProvider: 'upstage',
+      aiModel: UPSTAGE_FALLBACK_MODEL,
+      aiKeyPresent: true,
+      aiStatus: 'rate_limited',
+      fallbackReason,
+      latencyMs: Date.now() - startMs,
+      errorMessage: `Switching public chatbot to Upstage ${UPSTAGE_FALLBACK_MODEL} (${fallbackReason})`,
+    });
+
+    const chatMessages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }> = [
+      { role: 'system', content: systemInstruction },
+    ];
+    for (const m of rawHistory) {
+      const content = m.content.trim();
+      if (content) {
+        chatMessages.push({ role: m.role, content });
+      }
+    }
+    chatMessages.push({ role: 'user', content: lastMsg.content.trim() });
+
+    try {
+      const res = await fetch(`${UPSTAGE_BASE_URL}/chat/completions`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${upstageKey}`,
+        },
+        body: JSON.stringify({
+          model: UPSTAGE_FALLBACK_MODEL,
+          temperature: 0.3,
+          messages: chatMessages,
+        }),
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+      if (!res.ok) {
+        throw new Error(`Upstage HTTP ${res.status}`);
+      }
+      const json = (await res.json()) as { choices?: Array<{ message?: { content?: string } }> };
+      const replyText = json.choices?.[0]?.message?.content?.trim();
+      if (!replyText) {
+        throw new Error(
+          lang === 'en' ? 'Empty response received from Upstage AI.' : 'Respons AI kosong dari Upstage API.'
+        );
+      }
+      const latencyMs = Date.now() - startMs;
+      await db.insert(aiUsageLogs).values({
+        userId: null,
+        scope: 'public_chatbot',
+        provider: 'upstage',
+        model: UPSTAGE_FALLBACK_MODEL,
+        status: 'success',
+        latencyMs,
+      });
+      logPipelineEvent('info', {
+        endpoint: 'public_chatbot',
+        status: 'fallback_success',
+        aiProvider: 'upstage',
+        aiModel: UPSTAGE_FALLBACK_MODEL,
+        httpStatus: 200,
+        fallbackReason,
+        aiKeyPresent: true,
+        aiStatus: 'success',
+        latencyMs,
+      });
+      return {
+        reply: replyText,
+        model: UPSTAGE_FALLBACK_MODEL,
+        timestamp: new Date().toISOString(),
+      };
+    } catch (upstageErr) {
+      const safeUpstageMsg = redactSecrets(
+        upstageErr instanceof Error ? upstageErr.message : 'Upstage chat fallback failed'
+      );
+      await db.insert(aiUsageLogs).values({
+        userId: null,
+        scope: 'public_chatbot',
+        provider: 'upstage',
+        model: UPSTAGE_FALLBACK_MODEL,
+        status: 'error',
+        latencyMs: Date.now() - startMs,
+        errorMessage: safeUpstageMsg,
+      });
+      logPipelineEvent('warn', {
+        endpoint: 'public_chatbot',
+        status: 'error',
+        aiProvider: 'upstage',
+        aiModel: UPSTAGE_FALLBACK_MODEL,
+        aiKeyPresent: true,
+        aiStatus: 'provider_error',
+        fallbackReason: `${fallbackReason}_upstage_failed`,
+        latencyMs: Date.now() - startMs,
+        errorMessage: safeUpstageMsg,
+      });
+      return null;
+    }
+  };
+
   const nowMs = Date.now();
   const availableModels = modelChain.filter((m) => !isModelInCooldown(m, nowMs).inCooldown);
   if (availableModels.length === 0) {
@@ -1688,6 +2067,10 @@ export async function runPublicChatbotTurn(params: {
         latencyMs: 0,
         errorMessage: rlStatus.message,
       });
+    }
+    const upstageChat = await tryUpstageChatFallback('all_gemini_models_in_cooldown');
+    if (upstageChat) {
+      return upstageChat;
     }
     const outErr = new Error(
       lang === 'en'
@@ -1802,6 +2185,10 @@ export async function runPublicChatbotTurn(params: {
         if (hasNextModel) {
           continue;
         }
+        const upstageChat = await tryUpstageChatFallback('gemini_429_quota_exhausted');
+        if (upstageChat) {
+          return upstageChat;
+        }
         const outErr = new Error(
           lang === 'en'
             ? 'AI assistant temporarily rate-limited. Please try again shortly.'
@@ -1833,6 +2220,12 @@ export async function runPublicChatbotTurn(params: {
         latencyMs,
         errorMessage: `Non-fallback error (${classified.kind}, HTTP ${classified.httpStatus ?? 'N/A'}) on ${currentModel}: ${safeMsg}`,
       });
+      if (isEligibleForUpstageFallback(classified)) {
+        const upstageChat = await tryUpstageChatFallback('gemini_http_503');
+        if (upstageChat) {
+          return upstageChat;
+        }
+      }
       const outErr = new Error(
         lang === 'en'
           ? `Unable to reach AI assistant right now (${safeMsg}).`

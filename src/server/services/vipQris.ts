@@ -12,6 +12,12 @@ import {
   vipUpgradeOrders,
 } from '../../db/schema.ts';
 import {
+  BillingPeriod,
+  calculateProratedUpgradeQuote,
+  resolveMembershipPricingSpec,
+  VipOrderTierSnapshot,
+} from '../../lib/vipPricing.ts';
+import {
   evaluateUserAchievementsTx,
   getUserEffectiveTier,
   getUserVipSummary,
@@ -241,6 +247,96 @@ export async function saveVipQrisMerchantConfig(
   return next;
 }
 
+async function buildCurrentMembershipContext(
+  tx: DbOrTx,
+  userId: number,
+  effTier: Awaited<ReturnType<typeof getUserEffectiveTier>>,
+  allTiers: Array<typeof memberships.$inferSelect>,
+  now: Date
+) {
+  const [userRow] = await tx.select().from(users).where(eq(users.id, userId));
+  if (!userRow || effTier.rank <= 0 || effTier.isVipSuperAdmin) {
+    return null;
+  }
+  const currentTierRow =
+    allTiers.find((t) => t.tier === effTier.tier) || effTier.membership || null;
+  if (!currentTierRow) return null;
+
+  const isPaidTimed = Boolean(
+    userRow.vipOverrideManual &&
+      userRow.membershipExpiresAt &&
+      userRow.membershipExpiresAt > now
+  );
+  const spec = resolveMembershipPricingSpec(currentTierRow);
+
+  const [latestPaidOrder] = await tx
+    .select()
+    .from(vipUpgradeOrders)
+    .where(
+      and(
+        eq(vipUpgradeOrders.userId, userId),
+        eq(vipUpgradeOrders.targetTier, currentTierRow.tier),
+        eq(vipUpgradeOrders.status, 'paid_verified')
+      )
+    )
+    .orderBy(desc(vipUpgradeOrders.verifiedAt), desc(vipUpgradeOrders.createdAt))
+    .limit(1);
+
+  const period: BillingPeriod | null =
+    userRow.membershipBillingPeriod === 'yearly' ||
+    latestPaidOrder?.billingPeriod === 'yearly'
+      ? 'yearly'
+      : userRow.membershipBillingPeriod === 'monthly' ||
+        latestPaidOrder?.billingPeriod === 'monthly' ||
+        isPaidTimed
+      ? 'monthly'
+      : null;
+
+  const unitPriceIdr =
+    latestPaidOrder && (latestPaidOrder.unitPriceIdr || latestPaidOrder.amountIdr) > 0
+      ? Number(latestPaidOrder.unitPriceIdr || latestPaidOrder.amountIdr)
+      : period === 'yearly'
+      ? Number(spec.yearlyPriceIdr || 0)
+      : Number(spec.monthlyPriceIdr || 0);
+
+  const durationDays =
+    latestPaidOrder && latestPaidOrder.durationDays > 0
+      ? Number(latestPaidOrder.durationDays)
+      : period === 'yearly'
+      ? spec.yearlyDurationDays
+      : spec.monthlyDurationDays;
+
+  return {
+    tier: currentTierRow.tier,
+    name: currentTierRow.name,
+    rank: currentTierRow.rank,
+    billingPeriod: period,
+    unitPriceIdr,
+    durationDays,
+    isPaidTimed,
+    expiresAt: userRow.membershipExpiresAt,
+  };
+}
+
+function computeOrderProjectedExpiry(
+  ord: typeof vipUpgradeOrders.$inferSelect,
+  currentMembership: Awaited<ReturnType<typeof buildCurrentMembershipContext>>,
+  now: Date
+): string | null {
+  if (ord.activatedExpiresAt) {
+    return ord.activatedExpiresAt.toISOString();
+  }
+  if (ord.durationDays <= 0) return null;
+  const isRenewal =
+    ord.upgradeType === 'renewal' &&
+    currentMembership &&
+    currentMembership.tier === ord.targetTier &&
+    currentMembership.expiresAt &&
+    currentMembership.expiresAt > now;
+  const anchor = isRenewal ? currentMembership!.expiresAt! : now;
+  return new Date(anchor.getTime() + ord.durationDays * 86_400_000).toISOString();
+}
+
 export async function getUserVipUpgradeState(userId: number) {
   const now = new Date();
   await db
@@ -267,6 +363,14 @@ export async function getUserVipUpgradeState(userId: number) {
       .limit(15),
   ]);
 
+  const currentMembershipCtx = await buildCurrentMembershipContext(
+    db,
+    userId,
+    effTier,
+    allTiers,
+    now
+  );
+
   const currentRank = effTier.rank || 0;
   const hasMerchantQr = Boolean(merchantConfig.qrisStaticString || merchantConfig.qrisImageUrl);
   const qrisConfigured = true;
@@ -276,16 +380,46 @@ export async function getUserVipUpgradeState(userId: number) {
   );
 
   const tiers = allTiers.map((t) => {
-    const qrisPriceIdr = t.qrisPriceIdr !== null && t.qrisPriceIdr !== undefined ? Number(t.qrisPriceIdr) : null;
+    const spec = resolveMembershipPricingSpec(t, merchantConfig.durationDays || 30);
     const isHigherThanCurrent = t.rank > currentRank;
     const isRenewable = t.rank === currentRank && hasTimedCurrentMembership;
-    const eligibleForQris =
-      !effTier.isVipSuperAdmin &&
-      (isHigherThanCurrent || isRenewable) &&
-      Boolean(t.qrisEnabled) &&
-      qrisPriceIdr !== null &&
-      qrisPriceIdr > 0 &&
-      qrisConfigured;
+    const canPurchaseTier = !effTier.isVipSuperAdmin && (isHigherThanCurrent || isRenewable) && Boolean(t.qrisEnabled);
+
+    const monthlyEligible =
+      canPurchaseTier &&
+      spec.availableBillingPeriods.includes('monthly') &&
+      spec.monthlyPriceIdr !== null &&
+      spec.monthlyPriceIdr > 0;
+    const yearlyEligible =
+      canPurchaseTier &&
+      spec.availableBillingPeriods.includes('yearly') &&
+      spec.yearlyPriceIdr !== null &&
+      spec.yearlyPriceIdr > 0;
+    const eligibleForQris = (monthlyEligible || yearlyEligible) && qrisConfigured;
+
+    const monthlyQuoteRaw =
+      spec.monthlyPriceIdr && spec.monthlyPriceIdr > 0
+        ? calculateProratedUpgradeQuote({
+            now,
+            targetTierRank: t.rank,
+            targetPeriod: 'monthly',
+            targetUnitPriceIdr: spec.monthlyPriceIdr,
+            targetDurationDays: spec.monthlyDurationDays,
+            currentMembership: currentMembershipCtx,
+          })
+        : null;
+
+    const yearlyQuoteRaw =
+      spec.yearlyPriceIdr && spec.yearlyPriceIdr > 0
+        ? calculateProratedUpgradeQuote({
+            now,
+            targetTierRank: t.rank,
+            targetPeriod: 'yearly',
+            targetUnitPriceIdr: spec.yearlyPriceIdr,
+            targetDurationDays: spec.yearlyDurationDays,
+            currentMembership: currentMembershipCtx,
+          })
+        : null;
 
     return {
       id: t.id,
@@ -298,13 +432,35 @@ export async function getUserVipUpgradeState(userId: number) {
       aiDailyQuota: t.aiDailyQuota,
       vipSignalsAccess: t.vipSignalsAccess,
       withdrawalPriority: t.withdrawalPriority,
-      durationDays: t.durationDays > 0 ? t.durationDays : merchantConfig.durationDays,
-      qrisPriceIdr,
+      durationDays: spec.monthlyDurationDays,
+      monthlyDurationDays: spec.monthlyDurationDays,
+      yearlyDurationDays: spec.yearlyDurationDays,
+      qrisPriceIdr: spec.monthlyPriceIdr,
+      monthlyPriceIdr: spec.monthlyPriceIdr,
+      yearlyPriceIdr: spec.yearlyPriceIdr,
+      availableBillingPeriods: spec.availableBillingPeriods,
+      annualSavingsIdr: spec.annualSavingsIdr,
+      twelveMonthTotalIdr: spec.twelveMonthTotalIdr,
+      equivalentFreeMonths: spec.equivalentFreeMonths,
       qrisEnabled: Boolean(t.qrisEnabled),
       isCurrent: t.id === summary.currentTier?.id && effTier.hasActiveMembership,
       isHigherThanCurrent,
       isRenewable,
+      monthlyEligible,
+      yearlyEligible,
       eligibleForQris,
+      monthlyQuote: monthlyQuoteRaw
+        ? {
+            ...monthlyQuoteRaw,
+            projectedExpiresAt: monthlyQuoteRaw.projectedExpiresAt.toISOString(),
+          }
+        : null,
+      yearlyQuote: yearlyQuoteRaw
+        ? {
+            ...yearlyQuoteRaw,
+            projectedExpiresAt: yearlyQuoteRaw.projectedExpiresAt.toISOString(),
+          }
+        : null,
       benefitsJson: t.benefitsJson,
       descriptionId: t.descriptionId,
       descriptionEn: t.descriptionEn,
@@ -312,7 +468,10 @@ export async function getUserVipUpgradeState(userId: number) {
   });
 
   const nextTier = tiers.find((t) => t.isHigherThanCurrent) || null;
-  const nextQrisTier = tiers.find((t) => t.isHigherThanCurrent && t.eligibleForQris) || tiers.find((t) => t.eligibleForQris) || null;
+  const nextQrisTier =
+    tiers.find((t) => t.isHigherThanCurrent && t.eligibleForQris) ||
+    tiers.find((t) => t.eligibleForQris) ||
+    null;
 
   const ordersWithQr = await Promise.all(
     rawOrders.map(async (ord, idx) => {
@@ -320,9 +479,11 @@ export async function getUserVipUpgradeState(userId: number) {
         idx < 3 || ord.status === 'pending_payment' || ord.status === 'awaiting_verification';
       const qrDataUrl =
         shouldRenderQr && ord.qrisPayload ? await renderQrDataUrl(ord.qrisPayload) : null;
+      const snapshotName = ord.tierSnapshotJson?.name;
       return {
         ...ord,
-        targetTierName: tierNameMap.get(ord.targetTier) || ord.targetTier.toUpperCase(),
+        targetTierName: snapshotName || tierNameMap.get(ord.targetTier) || ord.targetTier.toUpperCase(),
+        projectedExpiresAt: computeOrderProjectedExpiry(ord, currentMembershipCtx, now),
         qrDataUrl,
       };
     })
@@ -343,6 +504,13 @@ export async function getUserVipUpgradeState(userId: number) {
     verifiedLots: summary.verifiedLots,
     lotsProgressPct: summary.lotsProgressPct,
     lotsRemainingToNext: summary.lotsRemainingToNext,
+    billingPeriod: summary.billingPeriod,
+    startDate: summary.startDate,
+    expirationDate: summary.expirationDate,
+    renewalStatus: summary.renewalStatus,
+    autoRenewalSupported: summary.autoRenewalSupported,
+    paymentStatus: summary.paymentStatus,
+    kejarLot: summary.kejarLot,
     nextTier,
     nextQrisTier,
     qrisConfigured,
@@ -360,8 +528,13 @@ export async function getUserVipUpgradeState(userId: number) {
   };
 }
 
-export async function createVipQrisUpgradeOrder(userId: number, targetTierSlug: string) {
+export async function createVipQrisUpgradeOrder(
+  userId: number,
+  targetTierSlug: string,
+  billingPeriod: BillingPeriod = 'monthly'
+) {
   const normalizedTarget = targetTierSlug.trim().toLowerCase();
+  const normalizedPeriod: BillingPeriod = billingPeriod === 'yearly' ? 'yearly' : 'monthly';
 
   return db.transaction(async (tx) => {
     const [lockedUser] = await tx.select().from(users).where(eq(users.id, userId)).for('update');
@@ -371,10 +544,13 @@ export async function createVipQrisUpgradeOrder(userId: number, targetTierSlug: 
     const effTier = await getUserEffectiveTier(tx, userId);
     const now = new Date();
 
-    const [targetMembership] = await tx
+    const allActiveTiers = await tx
       .select()
       .from(memberships)
-      .where(and(eq(memberships.tier, normalizedTarget), eq(memberships.isActive, true)));
+      .where(eq(memberships.isActive, true))
+      .orderBy(asc(memberships.rank));
+
+    const targetMembership = allActiveTiers.find((t) => t.tier === normalizedTarget);
     if (!targetMembership) {
       throw new LedgerError('Tier VIP tujuan tidak ditemukan atau tidak aktif', 404);
     }
@@ -399,14 +575,51 @@ export async function createVipQrisUpgradeOrder(userId: number, targetTierSlug: 
       );
     }
 
-    if (!targetMembership.qrisEnabled || !targetMembership.qrisPriceIdr || targetMembership.qrisPriceIdr <= 0) {
+    const merchantConfig = await getVipQrisMerchantConfig(tx);
+    const pricingSpec = resolveMembershipPricingSpec(
+      targetMembership,
+      merchantConfig.durationDays || 30
+    );
+
+    if (!targetMembership.qrisEnabled) {
       throw new LedgerError(
-        `Pembelian QRIS untuk tier ${targetMembership.name} belum diaktifkan atau belum memiliki harga dari Admin.`,
+        `Pembelian QRIS untuk tier ${targetMembership.name} belum diaktifkan oleh Admin.`,
         400
       );
     }
 
-    const merchantConfig = await getVipQrisMerchantConfig(tx);
+    if (!pricingSpec.availableBillingPeriods.includes(normalizedPeriod)) {
+      throw new LedgerError(
+        `Periode penagihan ${normalizedPeriod === 'yearly' ? 'Tahunan' : 'Bulanan'} tidak tersedia untuk tier ${targetMembership.name}.`,
+        400
+      );
+    }
+
+    const unitPriceIdr =
+      normalizedPeriod === 'yearly' ? pricingSpec.yearlyPriceIdr : pricingSpec.monthlyPriceIdr;
+    const rawDurationDays =
+      normalizedPeriod === 'yearly'
+        ? pricingSpec.yearlyDurationDays
+        : pricingSpec.monthlyDurationDays;
+
+    if (!unitPriceIdr || unitPriceIdr <= 0) {
+      throw new LedgerError(
+        `Harga ${normalizedPeriod === 'yearly' ? 'tahunan' : 'bulanan'} QRIS untuk tier ${targetMembership.name} belum diatur oleh Admin.`,
+        400
+      );
+    }
+
+    // Auto-expire any stale pending_payment orders first
+    await tx
+      .update(vipUpgradeOrders)
+      .set({ status: 'expired', updatedAt: now })
+      .where(
+        and(
+          eq(vipUpgradeOrders.userId, userId),
+          eq(vipUpgradeOrders.status, 'pending_payment'),
+          lte(vipUpgradeOrders.expiresAt, now)
+        )
+      );
 
     const existingOpen = await tx
       .select()
@@ -427,6 +640,36 @@ export async function createVipQrisUpgradeOrder(userId: number, targetTierSlug: 
       );
     }
 
+    const currentMembershipCtx = await buildCurrentMembershipContext(
+      tx,
+      userId,
+      effTier,
+      allActiveTiers,
+      now
+    );
+
+    // Reuse existing open pending_payment invoice for the same user, tier, and billing period (no duplicate invoices)
+    const samePending = existingOpen.find(
+      (o) =>
+        o.status === 'pending_payment' &&
+        o.expiresAt > now &&
+        o.targetTier === targetMembership.tier &&
+        o.billingPeriod === normalizedPeriod
+    );
+    if (samePending) {
+      const qrDataUrl = await renderQrDataUrl(samePending.qrisPayload);
+      return {
+        reused: true,
+        order: {
+          ...samePending,
+          targetTierName: samePending.tierSnapshotJson?.name || targetMembership.name,
+          projectedExpiresAt: computeOrderProjectedExpiry(samePending, currentMembershipCtx, now),
+          qrDataUrl,
+        },
+      };
+    }
+
+    // Cancel pending_payment orders for a different tier/period before issuing the new invoice
     const pendingIds = existingOpen.filter((o) => o.status === 'pending_payment').map((o) => o.id);
     if (pendingIds.length > 0) {
       await tx
@@ -435,9 +678,19 @@ export async function createVipQrisUpgradeOrder(userId: number, targetTierSlug: 
         .where(inArray(vipUpgradeOrders.id, pendingIds));
     }
 
-    const amountIdr = Number(targetMembership.qrisPriceIdr);
-    const durationDays =
-      targetMembership.durationDays > 0 ? targetMembership.durationDays : merchantConfig.durationDays;
+    const quote = calculateProratedUpgradeQuote({
+      now,
+      targetTierRank: targetMembership.rank,
+      targetPeriod: normalizedPeriod,
+      targetUnitPriceIdr: unitPriceIdr,
+      targetDurationDays: rawDurationDays,
+      currentMembership: currentMembershipCtx,
+    });
+
+    const amountIdr = quote.finalAmountIdr;
+    const durationDays = quote.durationDays;
+    const annualSavingsIdr = normalizedPeriod === 'yearly' ? pricingSpec.annualSavingsIdr : 0;
+
     const orderCode = `VIP-${now.toISOString().slice(0, 10).replace(/-/g, '')}-${crypto
       .randomBytes(3)
       .toString('hex')
@@ -445,9 +698,27 @@ export async function createVipQrisUpgradeOrder(userId: number, targetTierSlug: 
 
     const qrisPayload = merchantConfig.qrisStaticString
       ? buildDynamicQrisPayload(merchantConfig.qrisStaticString, amountIdr)
-      : `JFXVIP|${orderCode}|${targetMembership.tier.toUpperCase()}|IDR${amountIdr}`;
+      : `JFXVIP|${orderCode}|${targetMembership.tier.toUpperCase()}|${normalizedPeriod.toUpperCase()}|IDR${amountIdr}`;
 
     const expiresAt = new Date(now.getTime() + 24 * 60 * 60 * 1000);
+
+    const tierSnapshot: VipOrderTierSnapshot = {
+      tier: targetMembership.tier,
+      name: targetMembership.name,
+      rank: targetMembership.rank,
+      billingPeriod: normalizedPeriod,
+      monthlyPriceIdr: pricingSpec.monthlyPriceIdr,
+      yearlyPriceIdr: pricingSpec.yearlyPriceIdr,
+      monthlyDurationDays: pricingSpec.monthlyDurationDays,
+      yearlyDurationDays: pricingSpec.yearlyDurationDays,
+      durationDays,
+      minVolumeLots: String(targetMembership.minVolumeLots),
+      cashbackBonusPct: String(targetMembership.cashbackBonusPct),
+      benefitsJson: Array.isArray(targetMembership.benefitsJson)
+        ? targetMembership.benefitsJson
+        : [],
+      capturedAt: now.toISOString(),
+    };
 
     const [created] = await tx
       .insert(vipUpgradeOrders)
@@ -457,8 +728,17 @@ export async function createVipQrisUpgradeOrder(userId: number, targetTierSlug: 
         targetMembershipId: targetMembership.id,
         targetTier: targetMembership.tier,
         previousTier: effTier.rank > 0 ? effTier.tier : null,
+        billingPeriod: normalizedPeriod,
+        unitPriceIdr,
+        basePriceIdr: quote.basePriceIdr,
+        proratedCreditIdr: quote.proratedCreditIdr,
+        finalAmountIdr: quote.finalAmountIdr,
+        annualSavingsIdr,
+        upgradeType: quote.upgradeType,
         amountIdr,
         durationDays,
+        prorationDetailsJson: quote.proration,
+        tierSnapshotJson: tierSnapshot,
         qrisPayload,
         qrisImageUrl: merchantConfig.qrisImageUrl || null,
         merchantName: merchantConfig.merchantName,
@@ -478,16 +758,22 @@ export async function createVipQrisUpgradeOrder(userId: number, targetTierSlug: 
       detailsJson: {
         orderCode: created.orderCode,
         targetTier: created.targetTier,
+        billingPeriod: created.billingPeriod,
+        basePriceIdr: created.basePriceIdr,
+        proratedCreditIdr: created.proratedCreditIdr,
         amountIdr: created.amountIdr,
         durationDays: created.durationDays,
+        upgradeType: created.upgradeType,
       },
     });
 
     const qrDataUrl = await renderQrDataUrl(created.qrisPayload);
     return {
+      reused: false,
       order: {
         ...created,
         targetTierName: targetMembership.name,
+        projectedExpiresAt: quote.projectedExpiresAt.toISOString(),
         qrDataUrl,
       },
     };
@@ -499,7 +785,7 @@ export async function submitVipQrisPaymentProof(
   orderId: number,
   input: { payerName: string; paymentReference: string; proofNote?: string }
 ) {
-  return db.transaction(async (tx) => {
+  const result = await db.transaction(async (tx) => {
     const [order] = await tx
       .select()
       .from(vipUpgradeOrders)
@@ -515,7 +801,7 @@ export async function submitVipQrisPaymentProof(
         .update(vipUpgradeOrders)
         .set({ status: 'expired', updatedAt: now })
         .where(eq(vipUpgradeOrders.id, order.id));
-      throw new LedgerError('Tagihan QRIS telah kedaluwarsa. Silakan buat order baru.', 400);
+      return { expired: true as const, order: null };
     }
 
     if (order.status !== 'pending_payment') {
@@ -574,8 +860,13 @@ export async function submitVipQrisPaymentProof(
     });
 
     const qrDataUrl = await renderQrDataUrl(updated.qrisPayload);
-    return { order: { ...updated, qrDataUrl } };
+    return { expired: false as const, order: { ...updated, qrDataUrl } };
   });
+
+  if (result.expired || !result.order) {
+    throw new LedgerError('Tagihan QRIS telah kedaluwarsa. Silakan buat order baru.', 400);
+  }
+  return { order: result.order };
 }
 
 export async function cancelVipQrisOrder(userId: number, orderId: number) {
@@ -623,12 +914,16 @@ export async function listAdminVipQrisOrders(statusFilter?: string) {
         .limit(100);
 
   const userRows = await db.select().from(users);
+  const tierRows = await db.select().from(memberships);
   const userMap = new Map(userRows.map((u) => [u.id, u]));
+  const tierNameMap = new Map(tierRows.map((t) => [t.tier, t.name]));
 
   return rows.map((o) => {
     const u = userMap.get(o.userId);
     return {
       ...o,
+      targetTierName: o.tierSnapshotJson?.name || tierNameMap.get(o.targetTier) || o.targetTier.toUpperCase(),
+      userFirstName: u ? `${u.firstName}${u.lastName ? ` ${u.lastName}` : ''}`.trim() : `Trader #${o.userId}`,
       userName: u ? `${u.firstName}${u.lastName ? ` ${u.lastName}` : ''}`.trim() : `Trader #${o.userId}`,
       userUsername: u?.username || null,
       userTelegramId: u?.telegramId || null,
@@ -730,6 +1025,7 @@ async function activateVerifiedQrisOrderTx(
     (user.membershipExpiresAt !== null && user.membershipExpiresAt <= now);
 
   if (shouldApplyMembership) {
+    const billingPeriodLabel = order.billingPeriod === 'yearly' ? 'Tahunan' : 'Bulanan';
     await tx
       .update(users)
       .set({
@@ -737,6 +1033,7 @@ async function activateVerifiedQrisOrderTx(
         vipOverrideManual: true,
         membershipActivatedAt: isSameTierActiveRenewal && user.membershipActivatedAt ? user.membershipActivatedAt : now,
         membershipExpiresAt: activatedExpiresAt,
+        membershipBillingPeriod: order.billingPeriod === 'yearly' ? 'yearly' : 'monthly',
         updatedAt: now,
       })
       .where(eq(users.id, user.id));
@@ -749,8 +1046,8 @@ async function activateVerifiedQrisOrderTx(
       newTier: targetMembership.tier,
       source: 'qris_purchase',
       reason: isSameTierActiveRenewal
-        ? `Perpanjangan VIP via QRIS (${order.orderCode}) · Rp ${order.amountIdr.toLocaleString('id-ID')}`
-        : `Pembelian VIP via QRIS (${order.orderCode}) · Rp ${order.amountIdr.toLocaleString('id-ID')}`,
+        ? `Perpanjangan VIP ${billingPeriodLabel} (${order.durationDays} hari) via QRIS (${order.orderCode}) · Rp ${order.amountIdr.toLocaleString('id-ID')}`
+        : `Pembelian VIP ${billingPeriodLabel} (${order.durationDays} hari) via QRIS (${order.orderCode}) · Rp ${order.amountIdr.toLocaleString('id-ID')}`,
       changedByAdminId: params.adminId,
       expiresAt: activatedExpiresAt,
     });

@@ -1,5 +1,6 @@
 import type { RebateSystemConfig } from '../../lib/rebateCatalog.ts';
 import type { FeatureGateKey, IbVerificationStatus, MembershipStatus, MembershipTierSlug } from '../../lib/featureGates.ts';
+import type { BillingPeriod, VipOrderTierSnapshot, VipProrationBreakdown } from '../../lib/vipPricing.ts';
 
 export type MiniAppView =
   | 'home'
@@ -82,7 +83,10 @@ export interface VipTierRecord {
   descriptionId?: string;
   descriptionEn?: string;
   durationDays?: number | null;
+  monthlyDurationDays?: number;
+  yearlyDurationDays?: number;
   isSubscriptionRequired?: boolean;
+  isActive?: boolean;
   cashbackBonusPct: string;
   aiDailyQuota?: number;
   minVerifiedAccounts: number;
@@ -93,10 +97,40 @@ export interface VipTierRecord {
   birthdayBonusPoints: number;
   monthlyBonusPoints: number;
   qrisPriceIdr?: number | null;
+  monthlyPriceIdr?: number | null;
+  yearlyPriceIdr?: number | null;
+  availableBillingPeriods?: BillingPeriod[];
+  annualSavingsIdr?: number;
+  equivalentFreeMonths?: number;
   qrisEnabled?: boolean;
   featuresJson?: Record<string, boolean>;
   eligibilityRulesJson?: Record<string, unknown>;
   benefitsJson: string[];
+}
+
+export interface VipUpgradeQuoteDto {
+  upgradeType: 'new_purchase' | 'renewal' | 'prorated_upgrade' | 'direct_upgrade';
+  basePriceIdr: number;
+  proratedCreditIdr: number;
+  finalAmountIdr: number;
+  durationDays: number;
+  projectedExpiresAt: string;
+  proration: VipProrationBreakdown;
+}
+
+export interface VipKejarLotStatus {
+  verifiedLots: number;
+  verifiedLotsStr: string;
+  requiredLots: number;
+  remainingLots: number;
+  targetTier: string | null;
+  targetTierName: string | null;
+  progressPct: number;
+  eligibilityPeriodDays: number | null;
+  eligibilityLabelId: string;
+  eligibilityLabelEn: string;
+  qualifiedWithoutPurchase: boolean;
+  rebateEligibleViaPaidVip: boolean;
 }
 
 export interface VipQrisOrderDto {
@@ -107,8 +141,18 @@ export interface VipQrisOrderDto {
   targetTier: string;
   targetTierName: string;
   previousTier: string | null;
+  billingPeriod: BillingPeriod;
+  unitPriceIdr: number;
+  basePriceIdr: number;
+  proratedCreditIdr: number;
+  finalAmountIdr: number;
+  annualSavingsIdr: number;
+  upgradeType: string;
   amountIdr: number;
   durationDays: number;
+  prorationDetailsJson?: VipProrationBreakdown | null;
+  tierSnapshotJson?: VipOrderTierSnapshot | null;
+  projectedExpiresAt?: string | null;
   qrisPayload: string | null;
   qrisImageUrl: string | null;
   qrDataUrl?: string | null;
@@ -137,12 +181,24 @@ export interface VipUpgradeTierOption {
   vipSignalsAccess: boolean;
   withdrawalPriority: string;
   durationDays: number;
+  monthlyDurationDays: number;
+  yearlyDurationDays: number;
   qrisPriceIdr: number | null;
+  monthlyPriceIdr: number | null;
+  yearlyPriceIdr: number | null;
+  availableBillingPeriods: BillingPeriod[];
+  annualSavingsIdr: number;
+  twelveMonthTotalIdr: number;
+  equivalentFreeMonths: number;
   qrisEnabled: boolean;
   isCurrent: boolean;
   isHigherThanCurrent: boolean;
   isRenewable?: boolean;
+  monthlyEligible: boolean;
+  yearlyEligible: boolean;
   eligibleForQris: boolean;
+  monthlyQuote: VipUpgradeQuoteDto | null;
+  yearlyQuote: VipUpgradeQuoteDto | null;
   benefitsJson: string[];
   descriptionId: string;
   descriptionEn: string;
@@ -159,6 +215,13 @@ export interface VipUpgradeOptionsPayload {
   verifiedLots: string;
   lotsProgressPct: number;
   lotsRemainingToNext: string;
+  billingPeriod?: 'monthly' | 'yearly' | 'volume_lots' | 'admin_grant' | null;
+  startDate?: string | null;
+  expirationDate?: string | null;
+  renewalStatus?: 'manual' | 'auto_volume' | 'none';
+  autoRenewalSupported?: boolean;
+  paymentStatus?: string;
+  kejarLot?: VipKejarLotStatus;
   nextTier: VipUpgradeTierOption | null;
   nextQrisTier: VipUpgradeTierOption | null;
   qrisConfigured: boolean;
@@ -192,7 +255,13 @@ export interface VipSummaryPayload {
   vipOverrideManual: boolean;
   aiDailyQuota?: number;
   activationDate?: string | null;
+  startDate?: string | null;
   expirationDate?: string | null;
+  billingPeriod?: 'monthly' | 'yearly' | 'volume_lots' | 'admin_grant' | null;
+  renewalStatus?: 'manual' | 'auto_volume' | 'none';
+  autoRenewalSupported?: boolean;
+  paymentStatus?: string;
+  kejarLot?: VipKejarLotStatus;
   isExpired?: boolean;
   features?: Record<string, boolean>;
   verifiedAccountsCount?: number;

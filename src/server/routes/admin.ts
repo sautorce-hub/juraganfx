@@ -1,7 +1,8 @@
 import crypto from 'node:crypto';
 import { Router } from 'express';
-import { and, count, desc, eq, ilike, inArray, isNull, sql } from 'drizzle-orm';
+import { and, count, desc, eq, ilike, inArray, isNull, ne, sql } from 'drizzle-orm';
 import { z } from 'zod';
+import { sanitizeBillingPeriods } from '../../lib/vipPricing.ts';
 import { db } from '../../db/index.ts';
 import {
   adminUsers,
@@ -1449,7 +1450,7 @@ adminRouter.get('/gamification', requireAdminAuth, async (_req, res, next) => {
     const tiers = await db
       .select()
       .from(memberships)
-      .where(eq(memberships.isActive, true))
+      .where(ne(memberships.tier, 'vip'))
       .orderBy(memberships.rank);
     const missionRows = await db.select().from(missions).orderBy(missions.sortOrder);
     const storeRows = await db.select().from(rewardStoreItems).orderBy(rewardStoreItems.sortOrder);
@@ -1492,6 +1493,9 @@ adminRouter.patch(
           descriptionId: z.string().max(400).optional(),
           descriptionEn: z.string().max(400).optional(),
           durationDays: z.number().int().min(0).max(3650).optional(),
+          monthlyDurationDays: z.number().int().min(1).max(3650).optional(),
+          yearlyDurationDays: z.number().int().min(1).max(3650).optional(),
+          availableBillingPeriodsJson: z.array(z.enum(['monthly', 'yearly'])).min(1).optional(),
           isSubscriptionRequired: z.boolean().optional(),
           isActive: z.boolean().optional(),
           cashbackBonusPct: z.string().regex(/^\d+(\.\d{1,4})?$/).optional(),
@@ -1504,7 +1508,9 @@ adminRouter.patch(
           aiDailyQuota: z.number().int().min(1).max(2000).optional(),
           birthdayBonusPoints: z.number().int().min(0).optional(),
           monthlyBonusPoints: z.number().int().min(0).optional(),
-          qrisPriceIdr: z.number().int().min(0).max(500_000_000).nullable().optional(),
+          qrisPriceIdr: z.number().int().min(0, 'Harga tidak boleh negatif').max(500_000_000).nullable().optional(),
+          monthlyPriceIdr: z.number().int().min(0, 'Harga bulanan tidak boleh negatif').max(500_000_000).nullable().optional(),
+          yearlyPriceIdr: z.number().int().min(0, 'Harga tahunan tidak boleh negatif').max(5_000_000_000).nullable().optional(),
           qrisEnabled: z.boolean().optional(),
           featuresJson: z.record(z.string(), z.unknown()).optional(),
           eligibilityRulesJson: z.record(z.string(), z.unknown()).optional(),
@@ -1515,26 +1521,57 @@ adminRouter.patch(
       const [existing] = await db.select().from(memberships).where(eq(memberships.id, id));
       if (!existing) return res.status(404).json({ error: 'VIP tier not found' });
 
-      const normalizedPrice =
-        input.qrisPriceIdr === undefined
-          ? undefined
-          : input.qrisPriceIdr === 0
-          ? null
-          : input.qrisPriceIdr;
+      const normalizeNullablePrice = (val: number | null | undefined) =>
+        val === undefined ? undefined : val === 0 || val === null ? null : Math.round(val);
+
+      const normalizedQris = normalizeNullablePrice(input.qrisPriceIdr);
+      const normalizedMonthlyInput = normalizeNullablePrice(input.monthlyPriceIdr);
+      const normalizedYearlyInput = normalizeNullablePrice(input.yearlyPriceIdr);
+
+      // Keep monthlyPriceIdr and qrisPriceIdr synchronized regardless of which field caller sent
+      const nextMonthlyPrice =
+        normalizedMonthlyInput !== undefined
+          ? normalizedMonthlyInput
+          : normalizedQris !== undefined
+          ? normalizedQris
+          : undefined;
+      const nextQrisPrice =
+        normalizedQris !== undefined
+          ? normalizedQris
+          : normalizedMonthlyInput !== undefined
+          ? normalizedMonthlyInput
+          : undefined;
+
+      const nextYearlyPrice = normalizedYearlyInput;
 
       const finalQrisEnabled = input.qrisEnabled !== undefined ? input.qrisEnabled : existing.qrisEnabled;
-      const finalQrisPrice =
-        normalizedPrice !== undefined ? normalizedPrice : existing.qrisPriceIdr;
+      const finalMonthlyPrice =
+        nextMonthlyPrice !== undefined ? nextMonthlyPrice : existing.monthlyPriceIdr;
+      const finalYearlyPrice =
+        nextYearlyPrice !== undefined ? nextYearlyPrice : existing.yearlyPriceIdr;
+      const finalBillingPeriods = input.availableBillingPeriodsJson
+        ? sanitizeBillingPeriods(input.availableBillingPeriodsJson)
+        : sanitizeBillingPeriods(existing.availableBillingPeriodsJson);
 
-      if (finalQrisEnabled && (!finalQrisPrice || finalQrisPrice <= 0)) {
-        return res.status(400).json({
-          error: 'Harga QRIS harus lebih dari Rp 0 sebelum mengaktifkan upgrade QRIS untuk tier ini.',
-        });
+      if (finalQrisEnabled) {
+        if (finalBillingPeriods.includes('monthly') && (!finalMonthlyPrice || finalMonthlyPrice <= 0)) {
+          return res.status(400).json({
+            error: 'Harga QRIS bulanan harus lebih dari Rp 0 sebelum mengaktifkan upgrade QRIS untuk tier ini.',
+          });
+        }
+        if (finalBillingPeriods.includes('yearly') && (!finalYearlyPrice || finalYearlyPrice <= 0)) {
+          return res.status(400).json({
+            error: 'Harga QRIS tahunan harus lebih dari Rp 0 sebelum mengaktifkan periode tahunan untuk tier ini.',
+          });
+        }
       }
 
-      const updatePayload = {
+      const updatePayload: Partial<typeof memberships.$inferInsert> = {
         ...input,
-        ...(normalizedPrice !== undefined ? { qrisPriceIdr: normalizedPrice } : {}),
+        ...(nextQrisPrice !== undefined ? { qrisPriceIdr: nextQrisPrice } : {}),
+        ...(nextMonthlyPrice !== undefined ? { monthlyPriceIdr: nextMonthlyPrice } : {}),
+        ...(nextYearlyPrice !== undefined ? { yearlyPriceIdr: nextYearlyPrice } : {}),
+        ...(input.availableBillingPeriodsJson ? { availableBillingPeriodsJson: finalBillingPeriods } : {}),
       };
 
       const [updated] = await db

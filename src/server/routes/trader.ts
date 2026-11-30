@@ -2179,10 +2179,15 @@ traderRouter.post(
       const input = z
         .object({
           targetTier: z.enum(['bronze', 'silver', 'gold', 'platinum', 'diamond']),
+          billingPeriod: z.enum(['monthly', 'yearly']).default('monthly'),
         })
         .parse(req.body);
-      const result = await createVipQrisUpgradeOrder(req.user!.id, input.targetTier);
-      res.status(201).json(result);
+      const result = await createVipQrisUpgradeOrder(
+        req.user!.id,
+        input.targetTier,
+        input.billingPeriod
+      );
+      res.status(result.reused ? 200 : 201).json(result);
     } catch (err) {
       next(err);
     }

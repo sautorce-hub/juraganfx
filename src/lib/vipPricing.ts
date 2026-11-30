@@ -154,17 +154,30 @@ export function resolveMembershipPricingSpec(
   twelveMonthTotalIdr: number;
   equivalentFreeMonths: number;
 } {
-  // If both monthlyPriceIdr and qrisPriceIdr exist and differ because legacy test/script mutated qrisPriceIdr directly
-  // without touching monthlyPriceIdr, check carefully: Admin PATCH keeps them synchronized.
+  const hasMonthly =
+    row.monthlyPriceIdr !== null &&
+    row.monthlyPriceIdr !== undefined &&
+    Number(row.monthlyPriceIdr) > 0;
+  const hasQris =
+    row.qrisPriceIdr !== null &&
+    row.qrisPriceIdr !== undefined &&
+    Number(row.qrisPriceIdr) > 0;
+
+  // Admin PATCH keeps monthlyPriceIdr and qrisPriceIdr synchronized.
+  // If they differ, qrisPriceIdr was updated directly via legacy DB script/test, so honor it for monthly.
   const monthlyPriceIdr =
-    row.monthlyPriceIdr !== null && row.monthlyPriceIdr !== undefined && row.monthlyPriceIdr > 0
+    hasQris &&
+    hasMonthly &&
+    Math.round(Number(row.qrisPriceIdr)) !== Math.round(Number(row.monthlyPriceIdr))
+      ? Math.round(Number(row.qrisPriceIdr))
+      : hasMonthly
       ? Math.round(Number(row.monthlyPriceIdr))
-      : row.qrisPriceIdr !== null && row.qrisPriceIdr !== undefined && row.qrisPriceIdr > 0
+      : hasQris
       ? Math.round(Number(row.qrisPriceIdr))
       : null;
 
   const yearlyPriceIdr =
-    row.yearlyPriceIdr !== null && row.yearlyPriceIdr !== undefined && row.yearlyPriceIdr > 0
+    row.yearlyPriceIdr !== null && row.yearlyPriceIdr !== undefined && Number(row.yearlyPriceIdr) > 0
       ? Math.round(Number(row.yearlyPriceIdr))
       : monthlyPriceIdr !== null
       ? monthlyPriceIdr * 10

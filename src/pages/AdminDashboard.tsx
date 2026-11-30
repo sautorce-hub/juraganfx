@@ -43,6 +43,7 @@ import {
   type CommissionScheme,
   type RebateSystemConfig,
 } from '../lib/rebateCatalog.ts';
+import { computeAnnualSavings, sanitizeBillingPeriods, type BillingPeriod } from '../lib/vipPricing.ts';
 
 type AdminSection =
   | 'overview'
@@ -134,6 +135,10 @@ export function AdminDashboard({ onExitToLanding }: { onExitToLanding: () => voi
       name: string;
       rank: number;
       durationDays: number | null;
+      monthlyDurationDays?: number;
+      yearlyDurationDays?: number;
+      availableBillingPeriodsJson?: BillingPeriod[];
+      isActive?: boolean;
       cashbackBonusPct: string;
       minVolumeLots: string;
       minLifetimeCashbackUsd: string;
@@ -143,6 +148,8 @@ export function AdminDashboard({ onExitToLanding }: { onExitToLanding: () => voi
       birthdayBonusPoints: number;
       monthlyBonusPoints: number;
       qrisPriceIdr?: number | null;
+      monthlyPriceIdr?: number | null;
+      yearlyPriceIdr?: number | null;
       qrisEnabled?: boolean;
       benefitsJson?: string[];
       featuresJson?: Record<string, unknown>;
@@ -212,6 +219,13 @@ export function AdminDashboard({ onExitToLanding }: { onExitToLanding: () => voi
       userUsername?: string | null;
       targetTier: string;
       targetTierName: string;
+      billingPeriod?: BillingPeriod;
+      basePriceIdr?: number;
+      proratedCreditIdr?: number;
+      finalAmountIdr?: number;
+      annualSavingsIdr?: number;
+      upgradeType?: string;
+      durationDays?: number;
       amountIdr: number;
       status: string;
       payerName: string | null;
@@ -1270,14 +1284,38 @@ export function AdminDashboard({ onExitToLanding }: { onExitToLanding: () => voi
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                   {gamificationData.memberships.map((tier) => {
                     const features = (tier.featuresJson || {}) as Record<string, boolean>;
+                    const monthlyPrice = tier.monthlyPriceIdr ?? tier.qrisPriceIdr ?? null;
+                    const yearlyPrice = tier.yearlyPriceIdr ?? (monthlyPrice ? monthlyPrice * 10 : null);
+                    const monthlyDays = tier.monthlyDurationDays ?? (tier.durationDays && tier.durationDays > 0 ? tier.durationDays : 30);
+                    const yearlyDays = tier.yearlyDurationDays ?? 365;
+                    const allowedPeriods = sanitizeBillingPeriods(tier.availableBillingPeriodsJson);
+                    const savingsInfo = computeAnnualSavings(monthlyPrice, yearlyPrice);
+                    const tierActive = tier.isActive !== false;
+
                     return (
-                      <div key={tier.id} className="rounded-xl bg-[#080D15] border border-slate-800 p-3.5 space-y-2.5">
+                      <div
+                        key={tier.id}
+                        className={`rounded-xl bg-[#080D15] border p-3.5 space-y-2.5 ${
+                          tierActive ? 'border-slate-800' : 'border-rose-500/40 opacity-85'
+                        }`}
+                      >
                         <div className="flex items-center justify-between gap-2">
                           <input
                             id={`tier-name-${tier.id}`}
                             defaultValue={tier.name}
                             className="font-bold text-sm text-[#D4AF37] bg-[#111827] border border-slate-700 rounded px-2 py-1 flex-1"
                           />
+                          <label className="inline-flex items-center gap-1 text-[11px] cursor-pointer px-2 py-1 rounded bg-[#111827] border border-slate-700">
+                            <input
+                              id={`tier-active-${tier.id}`}
+                              type="checkbox"
+                              defaultChecked={tierActive}
+                              className="accent-[#10B981]"
+                            />
+                            <span className={tierActive ? 'text-[#6EE7B7] font-semibold' : 'text-rose-300 font-semibold'}>
+                              {tierActive ? 'Aktif' : 'Nonaktif'}
+                            </span>
+                          </label>
                           <span className="font-mono-num text-[11px] text-[#94A3B8] uppercase">
                             #{tier.rank} · {tier.tier}
                           </span>
@@ -1319,11 +1357,24 @@ export function AdminDashboard({ onExitToLanding }: { onExitToLanding: () => voi
                             />
                           </div>
                           <div>
-                            <label className="text-[10px] text-[#94A3B8]">Duration Days (0=Perm)</label>
+                            <label className="text-[10px] text-[#94A3B8]">Durasi Bulanan (Hari)</label>
                             <input
-                              id={`tier-dur-${tier.id}`}
+                              id={`tier-monthly-dur-${tier.id}`}
                               type="number"
-                              defaultValue={tier.durationDays ?? 0}
+                              min={1}
+                              max={3650}
+                              defaultValue={monthlyDays}
+                              className="w-full mt-0.5 rounded-lg bg-[#111827] border border-slate-700 px-2.5 py-1.5 font-mono-num"
+                            />
+                          </div>
+                          <div>
+                            <label className="text-[10px] text-[#94A3B8]">Durasi Tahunan (Hari)</label>
+                            <input
+                              id={`tier-yearly-dur-${tier.id}`}
+                              type="number"
+                              min={1}
+                              max={3650}
+                              defaultValue={yearlyDays}
                               className="w-full mt-0.5 rounded-lg bg-[#111827] border border-slate-700 px-2.5 py-1.5 font-mono-num"
                             />
                           </div>
@@ -1359,18 +1410,83 @@ export function AdminDashboard({ onExitToLanding }: { onExitToLanding: () => voi
                               className="w-full mt-0.5 rounded-lg bg-[#111827] border border-slate-700 px-2 py-1.5 font-mono-num"
                             />
                           </div>
-                          <div>
-                            <label className="text-[10px] text-[#D4AF37]">Harga QRIS (IDR)</label>
-                            <input
-                              id={`tier-qris-price-${tier.id}`}
-                              type="number"
-                              min={0}
-                              step={1000}
-                              placeholder="Kosong / Rp"
-                              defaultValue={tier.qrisPriceIdr ?? ''}
-                              disabled={tier.tier === 'bronze'}
-                              className="w-full mt-0.5 rounded-lg bg-[#111827] border border-[#D4AF37]/40 px-2 py-1.5 font-mono-num disabled:opacity-50"
-                            />
+                        </div>
+
+                        {/* Monthly & Yearly QRIS Pricing + Available Billing Periods */}
+                        <div className="rounded-lg bg-[#111827]/90 border border-[#D4AF37]/30 p-2.5 space-y-2">
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            <div>
+                              <label className="text-[10px] text-[#D4AF37] font-semibold">
+                                Harga Bulanan (IDR)
+                              </label>
+                              <input
+                                id={`tier-monthly-price-${tier.id}`}
+                                type="number"
+                                min={0}
+                                step={1000}
+                                placeholder="Contoh: 99000"
+                                defaultValue={monthlyPrice ?? ''}
+                                className="w-full mt-0.5 rounded-lg bg-[#080D15] border border-[#D4AF37]/40 px-2 py-1.5 font-mono-num"
+                              />
+                            </div>
+                            <div>
+                              <div className="flex items-center justify-between">
+                                <label className="text-[10px] text-[#6EE7B7] font-semibold">
+                                  Harga Tahunan (IDR)
+                                </label>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const mEl = document.getElementById(`tier-monthly-price-${tier.id}`) as HTMLInputElement | null;
+                                    const yEl = document.getElementById(`tier-yearly-price-${tier.id}`) as HTMLInputElement | null;
+                                    if (mEl && yEl) {
+                                      const mVal = Math.max(0, Math.round(Number(mEl.value) || 0));
+                                      yEl.value = String(mVal * 10);
+                                    }
+                                  }}
+                                  className="text-[9px] px-1.5 py-0.5 rounded bg-[#10B981]/20 text-[#6EE7B7] font-bold hover:bg-[#10B981]/30"
+                                >
+                                  Set 10× Bulanan
+                                </button>
+                              </div>
+                              <input
+                                id={`tier-yearly-price-${tier.id}`}
+                                type="number"
+                                min={0}
+                                step={1000}
+                                placeholder="Contoh: 990000"
+                                defaultValue={yearlyPrice ?? ''}
+                                className="w-full mt-0.5 rounded-lg bg-[#080D15] border border-[#10B981]/40 px-2 py-1.5 font-mono-num"
+                              />
+                            </div>
+                          </div>
+                          <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] text-[#CBD5E1]">
+                            <div className="flex items-center gap-3">
+                              <span className="text-[#94A3B8]">Periode Aktif:</span>
+                              <label className="inline-flex items-center gap-1 cursor-pointer">
+                                <input
+                                  id={`tier-period-monthly-${tier.id}`}
+                                  type="checkbox"
+                                  defaultChecked={allowedPeriods.includes('monthly')}
+                                  className="accent-[#D4AF37]"
+                                />
+                                <span>Bulanan</span>
+                              </label>
+                              <label className="inline-flex items-center gap-1 cursor-pointer">
+                                <input
+                                  id={`tier-period-yearly-${tier.id}`}
+                                  type="checkbox"
+                                  defaultChecked={allowedPeriods.includes('yearly')}
+                                  className="accent-[#10B981]"
+                                />
+                                <span>Tahunan</span>
+                              </label>
+                            </div>
+                            {savingsInfo.savingsIdr > 0 && (
+                              <span className="font-mono-num text-[#6EE7B7]">
+                                Hemat Tahunan: Rp{savingsInfo.savingsIdr.toLocaleString('id-ID')} ({savingsInfo.equivalentFreeMonths} bln)
+                              </span>
+                            )}
                           </div>
                         </div>
 
@@ -1390,7 +1506,6 @@ export function AdminDashboard({ onExitToLanding }: { onExitToLanding: () => voi
                               id={`tier-qris-enabled-${tier.id}`}
                               type="checkbox"
                               defaultChecked={Boolean(tier.qrisEnabled)}
-                              disabled={tier.tier === 'bronze'}
                               className="accent-[#D4AF37]"
                             />
                             <span>Upgrade QRIS</span>
@@ -1427,16 +1542,36 @@ export function AdminDashboard({ onExitToLanding }: { onExitToLanding: () => voi
                             onClick={async () => {
                               try {
                                 const name = (document.getElementById(`tier-name-${tier.id}`) as HTMLInputElement).value.trim();
+                                const isActive = (document.getElementById(`tier-active-${tier.id}`) as HTMLInputElement).checked;
                                 const cashbackBonusPct = (document.getElementById(`tier-bonus-${tier.id}`) as HTMLInputElement).value;
                                 const minVolumeLots = (document.getElementById(`tier-lots-${tier.id}`) as HTMLInputElement).value;
                                 const minLifetimeCashbackUsd = (document.getElementById(`tier-cb-${tier.id}`) as HTMLInputElement).value;
                                 const aiDailyQuota = Math.max(1, Number((document.getElementById(`tier-aiquota-${tier.id}`) as HTMLInputElement).value) || 2);
-                                const durationDaysNum = Number((document.getElementById(`tier-dur-${tier.id}`) as HTMLInputElement).value);
+                                const monthlyDurationDays = Math.max(1, Math.round(Number((document.getElementById(`tier-monthly-dur-${tier.id}`) as HTMLInputElement).value) || 30));
+                                const yearlyDurationDays = Math.max(1, Math.round(Number((document.getElementById(`tier-yearly-dur-${tier.id}`) as HTMLInputElement).value) || 365));
                                 const withdrawalPriority = (document.getElementById(`tier-wd-${tier.id}`) as HTMLSelectElement).value;
                                 const monthlyBonusPoints = Number((document.getElementById(`tier-mpts-${tier.id}`) as HTMLInputElement).value);
                                 const birthdayBonusPoints = Number((document.getElementById(`tier-bpts-${tier.id}`) as HTMLInputElement).value);
-                                const qrisPriceRaw = (document.getElementById(`tier-qris-price-${tier.id}`) as HTMLInputElement).value.trim();
-                                const qrisPriceIdr = qrisPriceRaw === '' ? null : Math.max(0, Math.round(Number(qrisPriceRaw) || 0));
+                                const monthlyPriceRaw = (document.getElementById(`tier-monthly-price-${tier.id}`) as HTMLInputElement).value.trim();
+                                const yearlyPriceRaw = (document.getElementById(`tier-yearly-price-${tier.id}`) as HTMLInputElement).value.trim();
+                                const parsedMonthly = monthlyPriceRaw === '' ? null : Number(monthlyPriceRaw);
+                                const parsedYearly = yearlyPriceRaw === '' ? null : Number(yearlyPriceRaw);
+                                if ((parsedMonthly !== null && (!Number.isFinite(parsedMonthly) || parsedMonthly < 0)) ||
+                                    (parsedYearly !== null && (!Number.isFinite(parsedYearly) || parsedYearly < 0))) {
+                                  setActionMsg('Harga bulanan dan harga tahunan tidak boleh negatif.');
+                                  return;
+                                }
+                                const monthlyPriceIdr = parsedMonthly === null ? null : Math.round(parsedMonthly);
+                                const yearlyPriceIdr = parsedYearly === null ? null : Math.round(parsedYearly);
+                                const allowMonthly = (document.getElementById(`tier-period-monthly-${tier.id}`) as HTMLInputElement).checked;
+                                const allowYearly = (document.getElementById(`tier-period-yearly-${tier.id}`) as HTMLInputElement).checked;
+                                const availableBillingPeriodsJson: BillingPeriod[] = [];
+                                if (allowMonthly) availableBillingPeriodsJson.push('monthly');
+                                if (allowYearly) availableBillingPeriodsJson.push('yearly');
+                                if (availableBillingPeriodsJson.length === 0) {
+                                  setActionMsg('Pilih minimal satu periode penagihan (Bulanan atau Tahunan).');
+                                  return;
+                                }
                                 const qrisEnabled = (document.getElementById(`tier-qris-enabled-${tier.id}`) as HTMLInputElement).checked;
                                 const vipSignalsAccess = (document.getElementById(`tier-vipsig-${tier.id}`) as HTMLInputElement).checked;
                                 const benefitsRaw = (document.getElementById(`tier-benefits-${tier.id}`) as HTMLTextAreaElement).value;
@@ -1459,15 +1594,21 @@ export function AdminDashboard({ onExitToLanding }: { onExitToLanding: () => voi
                                   authMode: 'admin',
                                   body: JSON.stringify({
                                     name,
+                                    isActive,
                                     cashbackBonusPct,
                                     minVolumeLots,
                                     minLifetimeCashbackUsd,
                                     aiDailyQuota,
-                                    durationDays: durationDaysNum > 0 ? durationDaysNum : 0,
+                                    durationDays: monthlyDurationDays,
+                                    monthlyDurationDays,
+                                    yearlyDurationDays,
+                                    availableBillingPeriodsJson,
                                     withdrawalPriority,
                                     monthlyBonusPoints,
                                     birthdayBonusPoints,
-                                    qrisPriceIdr,
+                                    qrisPriceIdr: monthlyPriceIdr,
+                                    monthlyPriceIdr,
+                                    yearlyPriceIdr,
                                     qrisEnabled,
                                     vipSignalsAccess,
                                     benefitsJson,
@@ -1612,17 +1753,26 @@ export function AdminDashboard({ onExitToLanding }: { onExitToLanding: () => voi
                               <div>
                                 <span className="font-mono-num font-bold text-[#F3D97E]">{o.orderCode}</span> ·{' '}
                                 <strong className="text-[#F8FAFC]">{o.userFirstName || `User #${o.userId}`}</strong> →{' '}
-                                <span className="text-sky-300 font-bold">{o.targetTierName}</span>
+                                <span className="text-sky-300 font-bold">{o.targetTierName}</span>{' '}
+                                <span className="text-[#94A3B8]">
+                                  ({o.billingPeriod === 'yearly' ? 'Tahunan' : 'Bulanan'} · {o.durationDays ?? 30}h)
+                                </span>
                               </div>
                               <div className="flex items-center gap-2">
                                 <span className="font-mono-num font-bold text-[#10B981]">
-                                  Rp {Number(o.amountIdr).toLocaleString('id-ID')}
+                                  Rp{Number(o.amountIdr).toLocaleString('id-ID')}
                                 </span>
                                 <span className="uppercase font-bold px-1.5 py-0.5 rounded bg-slate-800 text-[#CBD5E1]">
                                   {o.status}
                                 </span>
                               </div>
                             </div>
+                            {Number(o.proratedCreditIdr || 0) > 0 && (
+                              <div className="text-[10px] text-[#F3D97E] font-mono-num">
+                                Prorated Upgrade: Base Rp{Number(o.basePriceIdr || o.amountIdr).toLocaleString('id-ID')} − Kredit Rp
+                                {Number(o.proratedCreditIdr).toLocaleString('id-ID')} = Rp{Number(o.amountIdr).toLocaleString('id-ID')}
+                              </div>
+                            )}
                             {(o.payerName || o.paymentReference || o.proofNote) && (
                               <div className="text-[#CBD5E1] space-y-0.5 bg-[#111827]/70 rounded p-2">
                                 {o.payerName && <div>Pengirim: <strong>{o.payerName}</strong></div>}

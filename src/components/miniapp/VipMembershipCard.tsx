@@ -13,10 +13,12 @@ import {
 import type { FeatureGateKey } from '../../lib/featureGates.ts';
 import { Lang } from '../../lib/i18n.ts';
 import type { VipTierRebateRule } from '../../lib/rebateCatalog.ts';
+import type { BillingPeriod } from '../../lib/vipPricing.ts';
 import {
   MiniAppView,
   VipSummaryPayload,
   VipTierRecord,
+  VipUpgradeQuoteDto,
 } from './types.ts';
 
 interface TierVisualTheme {
@@ -286,6 +288,45 @@ function formatPriorityLabel(priority: string, lang: Lang): string {
   }
 }
 
+function formatBillingPeriodLabel(
+  period: VipSummaryPayload['billingPeriod'],
+  lang: Lang,
+  durationDays?: number | null
+): string {
+  if (period === 'yearly') {
+    const days = durationDays && durationDays > 0 ? durationDays : 365;
+    return lang === 'id' ? `Tahunan (${days} hari)` : `Yearly (${days} days)`;
+  }
+  if (period === 'monthly') {
+    const days = durationDays && durationDays > 0 ? durationDays : 30;
+    return lang === 'id' ? `Bulanan (${days} hari)` : `Monthly (${days} days)`;
+  }
+  if (period === 'volume_lots') {
+    return lang === 'id' ? 'Kejar Lot (Volume Broker)' : 'Lot Qualification';
+  }
+  if (period === 'admin_grant') {
+    return lang === 'id' ? 'Penetapan Admin' : 'Admin Assigned';
+  }
+  return lang === 'id' ? 'Belum Aktif' : 'Inactive';
+}
+
+function formatPaymentStatusLabel(status: string | undefined, lang: Lang): string {
+  switch (status) {
+    case 'paid_verified':
+      return lang === 'id' ? 'Lunas Terverifikasi' : 'Paid & Verified';
+    case 'awaiting_verification':
+      return lang === 'id' ? 'Menunggu Verifikasi Admin' : 'Awaiting Verification';
+    case 'pending_payment':
+      return lang === 'id' ? 'Menunggu Pembayaran QRIS' : 'Pending QRIS Payment';
+    case 'volume_unlocked':
+      return lang === 'id' ? 'Terbuka Gratis via Lot' : 'Unlocked via Lots';
+    case 'expired':
+      return lang === 'id' ? 'Kedaluwarsa' : 'Expired';
+    default:
+      return lang === 'id' ? 'Belum Berlangganan' : 'Unpaid';
+  }
+}
+
 export function VipMembershipCard({
   tier,
   rebateRule,
@@ -297,6 +338,12 @@ export function VipMembershipCard({
   onNavigateAction,
   onUpgradeClick,
   upgradePriceIdr,
+  selectedPeriod = 'monthly',
+  quote,
+  durationDays,
+  annualSavingsIdr = 0,
+  equivalentFreeMonths = 0,
+  periodAvailable = true,
 }: {
   tier: VipTierRecord;
   rebateRule: VipTierRebateRule;
@@ -308,6 +355,12 @@ export function VipMembershipCard({
   onNavigateAction?: (view: MiniAppView, gateKey: FeatureGateKey) => void;
   onUpgradeClick?: (tier: VipTierRecord) => void;
   upgradePriceIdr?: number | null;
+  selectedPeriod?: BillingPeriod;
+  quote?: VipUpgradeQuoteDto | null;
+  durationDays?: number | null;
+  annualSavingsIdr?: number;
+  equivalentFreeMonths?: number;
+  periodAvailable?: boolean;
 }) {
   const slug = (tier.tier || 'bronze').toLowerCase();
   const theme = getTheme(slug);
@@ -398,8 +451,24 @@ export function VipMembershipCard({
         {/* Hero-Specific Dates & Next Tier Progress */}
         {variant === 'hero' && vipSummary && (() => {
           const latestSource = vipSummary.history?.[0]?.source || vipSummary.history?.[0]?.changeType;
-          const activatedAt = vipSummary.activationDate || vipSummary.membershipActivatedAt;
+          const startAt = vipSummary.startDate || vipSummary.activationDate || vipSummary.membershipActivatedAt;
           const expiresAt = vipSummary.expirationDate || vipSummary.membershipExpiresAt;
+          const activePeriodDays =
+            vipSummary.billingPeriod === 'yearly'
+              ? tier.yearlyDurationDays ?? 365
+              : vipSummary.billingPeriod === 'monthly'
+              ? tier.monthlyDurationDays ?? 30
+              : tier.durationDays;
+          const billingLabel = formatBillingPeriodLabel(vipSummary.billingPeriod, lang, activePeriodDays);
+          const renewalLabel =
+            vipSummary.renewalStatus === 'auto_volume'
+              ? lang === 'id'
+                ? 'Evaluasi Lot Otomatis'
+                : 'Automatic Lot Evaluation'
+              : lang === 'id'
+              ? 'Manual Renewal (Auto-renewal belum tersedia)'
+              : 'Manual Renewal (No auto-renewal)';
+          const paymentLabel = formatPaymentStatusLabel(vipSummary.paymentStatus, lang);
           const modeLabel =
             latestSource === 'qris_purchase'
               ? lang === 'id'
@@ -414,29 +483,51 @@ export function VipMembershipCard({
               : 'Mode: Verified Volume';
           return (
           <div className="space-y-3">
-            {(activatedAt || expiresAt || vipSummary.vipOverrideManual !== undefined) && (
-              <div className={`flex flex-wrap gap-x-2 gap-y-1 text-[11px] ${theme.subText}`}>
-                <span>{modeLabel}</span>
-                {activatedAt && (
-                  <>
-                    <span aria-hidden="true">·</span>
-                    <span>
-                      {lang === 'id' ? 'Aktif:' : 'Activated:'}{' '}
-                      {new Date(activatedAt).toLocaleDateString()}
-                    </span>
-                  </>
-                )}
-                {expiresAt && (
-                  <>
-                    <span aria-hidden="true">·</span>
-                    <span className={theme.accentText}>
-                      {lang === 'id' ? 'Berlaku s/d:' : 'Expires:'}{' '}
-                      {new Date(expiresAt).toLocaleDateString()}
-                    </span>
-                  </>
-                )}
+            <div className={`grid grid-cols-2 sm:grid-cols-4 gap-2 pt-2 border-t ${theme.dividerClass} text-[11px]`}>
+              <div className="rounded-lg bg-black/30 px-2.5 py-1.5 border border-white/10">
+                <div className={`text-[9px] uppercase tracking-wider ${theme.subText}`}>
+                  {lang === 'id' ? 'Periode' : 'Billing Period'}
+                </div>
+                <div className="font-semibold text-[#F8FAFC] mt-0.5 truncate">{billingLabel}</div>
               </div>
-            )}
+              <div className="rounded-lg bg-black/30 px-2.5 py-1.5 border border-white/10">
+                <div className={`text-[9px] uppercase tracking-wider ${theme.subText}`}>
+                  {lang === 'id' ? 'Mulai Aktif' : 'Start Date'}
+                </div>
+                <div className="font-mono-num font-semibold text-[#F8FAFC] mt-0.5">
+                  {startAt ? new Date(startAt).toLocaleDateString('id-ID') : '—'}
+                </div>
+              </div>
+              <div className="rounded-lg bg-black/30 px-2.5 py-1.5 border border-white/10">
+                <div className={`text-[9px] uppercase tracking-wider ${theme.subText}`}>
+                  {lang === 'id' ? 'Berakhir' : 'Expiration Date'}
+                </div>
+                <div className={`font-mono-num font-semibold mt-0.5 ${theme.accentText}`}>
+                  {expiresAt
+                    ? new Date(expiresAt).toLocaleDateString('id-ID')
+                    : vipSummary.billingPeriod === 'volume_lots'
+                    ? lang === 'id'
+                      ? 'Selama IB & Lot Memenuhi'
+                      : 'While IB & Lots Qualify'
+                    : '—'}
+                </div>
+              </div>
+              <div className="rounded-lg bg-black/30 px-2.5 py-1.5 border border-white/10">
+                <div className={`text-[9px] uppercase tracking-wider ${theme.subText}`}>
+                  {lang === 'id' ? 'Pembayaran' : 'Payment Status'}
+                </div>
+                <div className="font-semibold text-[#6EE7B7] mt-0.5 truncate">{paymentLabel}</div>
+              </div>
+            </div>
+
+            <div className={`flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] ${theme.subText}`}>
+              <span>{modeLabel}</span>
+              <span aria-hidden="true">·</span>
+              <span>
+                {lang === 'id' ? 'Perpanjangan:' : 'Renewal:'}{' '}
+                <strong className="text-[#F8FAFC]">{renewalLabel}</strong>
+              </span>
+            </div>
 
             {vipSummary.nextTier ? (
               <div className={`pt-2.5 border-t ${theme.dividerClass} space-y-2`}>
@@ -531,23 +622,54 @@ export function VipMembershipCard({
         </div>
       )}
 
-      {variant === 'tier' && !isCurrent && onUpgradeClick && upgradePriceIdr && upgradePriceIdr > 0 ? (
+      {variant === 'tier' && (upgradePriceIdr || !periodAvailable) ? (
         <div className={`relative z-10 pt-3 border-t ${theme.dividerClass} flex items-center justify-between gap-2`}>
-          <div className="font-mono-num tabular-nums">
-            <span className={`block text-[10px] ${theme.subText}`}>
-              {lang === 'id' ? 'Upgrade Instan QRIS' : 'QRIS Instant Upgrade'}
-            </span>
-            <span className="text-sm font-extrabold text-[#F8FAFC]">
-              Rp {Number(upgradePriceIdr).toLocaleString('id-ID')}
-            </span>
+          <div className="font-mono-num tabular-nums min-w-0">
+            <div className={`flex flex-wrap items-center gap-1.5 text-[10px] ${theme.subText}`}>
+              <span>
+                {selectedPeriod === 'yearly'
+                  ? lang === 'id'
+                    ? `Tahunan (${durationDays || tier.yearlyDurationDays || 365} hari)`
+                    : `Yearly (${durationDays || tier.yearlyDurationDays || 365} days)`
+                  : lang === 'id'
+                  ? `Bulanan (${durationDays || tier.monthlyDurationDays || 30} hari)`
+                  : `Monthly (${durationDays || tier.monthlyDurationDays || 30} days)`}
+              </span>
+              {selectedPeriod === 'yearly' && annualSavingsIdr > 0 && (
+                <span className="px-1.5 py-0.5 rounded bg-[#10B981]/20 text-[#6EE7B7] font-bold">
+                  {lang === 'id'
+                    ? `Hemat Rp${annualSavingsIdr.toLocaleString('id-ID')}`
+                    : `Save Rp${annualSavingsIdr.toLocaleString('id-ID')}`}
+                  {equivalentFreeMonths > 0 ? ` (${equivalentFreeMonths} bln)` : ''}
+                </span>
+              )}
+            </div>
+            {periodAvailable && upgradePriceIdr ? (
+              <div className="flex items-baseline gap-1.5 mt-0.5 flex-wrap">
+                {quote && quote.proratedCreditIdr > 0 && (
+                  <span className="text-[11px] line-through opacity-60 text-[#CBD5E1]">
+                    Rp{quote.basePriceIdr.toLocaleString('id-ID')}
+                  </span>
+                )}
+                <span className="text-sm font-extrabold text-[#F8FAFC]">
+                  Rp{(quote ? quote.finalAmountIdr : Number(upgradePriceIdr)).toLocaleString('id-ID')}
+                </span>
+              </div>
+            ) : (
+              <div className="text-[11px] text-[#94A3B8] mt-0.5">
+                {lang === 'id' ? 'Periode ini nonaktif' : 'Period unavailable'}
+              </div>
+            )}
           </div>
-          <button
-            type="button"
-            onClick={() => onUpgradeClick(tier)}
-            className={`min-h-[44px] px-4 py-2 rounded-xl border font-bold text-xs transition-colors whitespace-nowrap shrink-0 ${theme.ctaButtonClass}`}
-          >
-            {lang === 'id' ? `Pilih ${tier.name}` : `Select ${tier.name}`}
-          </button>
+          {!isCurrent && onUpgradeClick && periodAvailable && upgradePriceIdr && upgradePriceIdr > 0 ? (
+            <button
+              type="button"
+              onClick={() => onUpgradeClick(tier)}
+              className={`min-h-[44px] px-4 py-2 rounded-xl border font-bold text-xs transition-colors whitespace-nowrap shrink-0 ${theme.ctaButtonClass}`}
+            >
+              {lang === 'id' ? `Pilih ${tier.name}` : `Select ${tier.name}`}
+            </button>
+          ) : null}
         </div>
       ) : null}
     </article>

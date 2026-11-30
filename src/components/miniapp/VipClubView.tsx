@@ -4,11 +4,14 @@ import {
   Award,
   BookOpen,
   Bot,
+  CalendarClock,
   CheckCircle2,
+  Clock,
   Copy,
   Crown,
   Gem,
   History,
+  Info,
   Lock,
   MessageSquare,
   QrCode,
@@ -24,6 +27,7 @@ import type { FeatureGateKey } from '../../lib/featureGates.ts';
 import { Lang } from '../../lib/i18n.ts';
 import { RebateSystemConfig, getVipTierRebateRule } from '../../lib/rebateCatalog.ts';
 import { hapticTap } from '../../lib/telegram.ts';
+import { BillingPeriod, computeAnnualSavings } from '../../lib/vipPricing.ts';
 import { ExclusiveIndicatorsView } from './ExclusiveIndicatorsView.tsx';
 import { FeatureLockBadge, LockedFeatureView } from './MembershipGateUi.tsx';
 import { VipMembershipCard } from './VipMembershipCard.tsx';
@@ -107,6 +111,7 @@ export function VipClubView({
   const [upgradeMethod, setUpgradeMethod] = useState<'lot' | 'qris'>(
     featureAccess?.ibVerified === false ? 'qris' : 'lot'
   );
+  const [selectedPeriod, setSelectedPeriod] = useState<BillingPeriod>('monthly');
   const [upgradeData, setUpgradeData] = useState<VipUpgradeOptionsPayload | null>(null);
   const [selectedTierSlug, setSelectedTierSlug] = useState<string>('');
   const [creatingOrder, setCreatingOrder] = useState(false);
@@ -117,6 +122,7 @@ export function VipClubView({
   const [proofNote, setProofNote] = useState('');
   const [upgradeFeedback, setUpgradeFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [copiedPayload, setCopiedPayload] = useState(false);
+  const [countdownText, setCountdownText] = useState<string>('');
 
   const loadVipAndUpgrade = async () => {
     const [vipRes, upgRes] = await Promise.all([
@@ -150,6 +156,31 @@ export function VipClubView({
   useEffect(() => {
     loadVipAndUpgrade().finally(() => setLoading(false));
   }, [featureAccess?.isVipSuperAdmin, featureAccess?.ibVerified, featureAccess?.hasActiveMembership]);
+
+  useEffect(() => {
+    const expIso = upgradeData?.activeOrder?.expiresAt;
+    if (!expIso) {
+      setCountdownText('');
+      return;
+    }
+    const updateClock = () => {
+      const diffMs = new Date(expIso).getTime() - Date.now();
+      if (diffMs <= 0) {
+        setCountdownText(lang === 'id' ? '00:00:00 (Kedaluwarsa)' : '00:00:00 (Expired)');
+        return;
+      }
+      const totalSec = Math.floor(diffMs / 1000);
+      const hrs = Math.floor(totalSec / 3600);
+      const mins = Math.floor((totalSec % 3600) / 60);
+      const secs = totalSec % 60;
+      setCountdownText(
+        `${String(hrs).padStart(2, '0')}:${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`
+      );
+    };
+    updateClock();
+    const tick = setInterval(updateClock, 1000);
+    return () => clearInterval(tick);
+  }, [upgradeData?.activeOrder?.expiresAt, lang]);
 
   useEffect(() => {
     const status = upgradeData?.activeOrder?.status;
@@ -510,22 +541,81 @@ export function VipClubView({
             </div>
           )}
 
-          {upgradeMethod === 'lot' && (
+          {upgradeMethod === 'lot' && (() => {
+            const kejar = upgradeData?.kejarLot || vip.kejarLot;
+            const verifiedLotsDisplay = kejar ? kejar.verifiedLotsStr : vip.verifiedLots;
+            const requiredLotsDisplay = kejar ? kejar.requiredLots.toFixed(0) : vip.nextTier?.minVolumeLots || '0';
+            const remainingLotsDisplay = kejar ? kejar.remainingLots.toFixed(2) : vip.lotsRemainingToNext;
+            const targetName = kejar?.targetTierName || vip.nextTier?.name || current?.name || 'Diamond';
+            const progressPct = kejar ? kejar.progressPct : vip.lotsProgressPct;
+            return (
             <div className="space-y-3 text-xs">
-              <div className="rounded-xl bg-[#080D15]/80 border border-slate-800 p-3.5 space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="text-[#94A3B8]">
-                    {lang === 'id' ? 'Volume Lot Terverifikasi Saat Ini' : 'Current Verified Lot Volume'}
+              <div className="rounded-xl bg-[#080D15]/80 border border-slate-800 p-3.5 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="text-[10px] uppercase tracking-wider text-[#D4AF37] font-bold">
+                      {lang === 'id' ? 'PROGRAM KEJAR LOT TRADING' : 'LOT VOLUME QUALIFICATION'}
+                    </div>
+                    <div className="font-bold text-sm text-[#F8FAFC] mt-0.5">
+                      {lang === 'id' ? `Target Berikutnya: ${targetName}` : `Target Tier: ${targetName}`}
+                    </div>
+                  </div>
+                  <span className="px-2.5 py-1 rounded-lg bg-[#D4AF37]/15 border border-[#D4AF37]/40 font-mono-num font-bold text-[#F3D97E]">
+                    {progressPct}%
                   </span>
-                  <span className="font-mono-num font-bold text-[#F3D97E]">{vip.verifiedLots} Lots</span>
                 </div>
-                {vip.nextTier && (
-                  <p className="text-[11px] text-[#CBD5E1]">
+
+                <div className="h-2 rounded-full bg-slate-900 overflow-hidden">
+                  <div
+                    className="h-full rounded-full bg-gradient-to-r from-[#B8891F] via-[#E5C158] to-[#FFF0B3] transition-all duration-500"
+                    style={{ width: `${Math.min(100, Math.max(0, progressPct))}%` }}
+                  />
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
+                  <div className="rounded-lg bg-[#111827] border border-slate-800 p-2">
+                    <div className="text-[10px] text-[#94A3B8]">
+                      {lang === 'id' ? 'Lot Terverifikasi' : 'Verified Lots'}
+                    </div>
+                    <div className="font-mono-num font-bold text-[#F3D97E] mt-0.5">{verifiedLotsDisplay} Lots</div>
+                  </div>
+                  <div className="rounded-lg bg-[#111827] border border-slate-800 p-2">
+                    <div className="text-[10px] text-[#94A3B8]">
+                      {lang === 'id' ? 'Syarat Lot Target' : 'Required Lots'}
+                    </div>
+                    <div className="font-mono-num font-bold text-[#F8FAFC] mt-0.5">{requiredLotsDisplay} Lots</div>
+                  </div>
+                  <div className="rounded-lg bg-[#111827] border border-slate-800 p-2">
+                    <div className="text-[10px] text-[#94A3B8]">
+                      {lang === 'id' ? 'Kekurangan Lot' : 'Remaining Lots'}
+                    </div>
+                    <div className="font-mono-num font-bold text-amber-300 mt-0.5">{remainingLotsDisplay} Lots</div>
+                  </div>
+                  <div className="rounded-lg bg-[#111827] border border-slate-800 p-2">
+                    <div className="text-[10px] text-[#94A3B8]">
+                      {lang === 'id' ? 'Periode Evaluasi' : 'Eligibility Period'}
+                    </div>
+                    <div className="font-semibold text-[#6EE7B7] mt-0.5 leading-tight">
+                      {lang === 'id'
+                        ? kejar?.eligibilityLabelId || 'Real-time akun IB terverifikasi'
+                        : kejar?.eligibilityLabelEn || 'Real-time verified IB account'}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="rounded-lg bg-[#10B981]/10 border border-[#10B981]/30 p-2.5 text-[11px] text-[#CBD5E1] space-y-1">
+                  <div className="font-semibold text-[#6EE7B7]">
                     {lang === 'id'
-                      ? `Tier Anda naik otomatis ke ${vip.nextTier.name} saat volume trading terverifikasi mencapai ${vip.nextTier.minVolumeLots} lots (kurang ${vip.lotsRemainingToNext} lots lagi).`
-                      : `Your tier upgrades automatically to ${vip.nextTier.name} once verified trading volume reaches ${vip.nextTier.minVolumeLots} lots (${vip.lotsRemainingToNext} lots remaining).`}
+                      ? 'Gratis Tanpa Pembelian Jika Memenuhi Syarat Lot'
+                      : 'Free Activation Without Purchase When Lots Qualify'}
+                  </div>
+                  <p>
+                    {lang === 'id'
+                      ? 'Akun trading di bawah IB Juragan FX yang memenuhi syarat volume lot akan otomatis membuka atau memperpanjang tier VIP secara gratis tanpa perlu membayar QRIS. Sebaliknya, membeli VIP via QRIS hanya membuka fitur membership dan tidak otomatis memberikan hak rebate/cashback IB tanpa akun broker IB terverifikasi.'
+                      : 'Trading accounts under Juragan FX IB that satisfy lot thresholds unlock or extend VIP free without purchasing. Paid QRIS membership grants VIP access only and does not qualify for IB rebates without a verified IB trading account.'}
                   </p>
-                )}
+                </div>
+
                 <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 pt-1">
                   {tiers.map((t) => {
                     const lotsReq = Number(t.minVolumeLots || 0);
@@ -563,34 +653,44 @@ export function VipClubView({
                 {lang === 'id' ? 'Kelola Akun Trading & Pantau Volume Lot' : 'Manage Trading Accounts & Track Lots'}
               </button>
             </div>
-          )}
+            );
+          })()}
 
           {upgradeMethod === 'qris' && (
             <div className="space-y-3 text-xs">
-              {upgradeData?.activeOrder ? (
+              {upgradeData?.activeOrder ? (() => {
+                const ord = upgradeData.activeOrder;
+                const ordPeriodLabel =
+                  ord.billingPeriod === 'yearly'
+                    ? lang === 'id'
+                      ? 'Tahunan'
+                      : 'Yearly'
+                    : lang === 'id'
+                    ? 'Bulanan'
+                    : 'Monthly';
+                const projectedIso = ord.projectedExpiresAt || ord.activatedExpiresAt;
+                const hasProration = Number(ord.proratedCreditIdr || 0) > 0;
+                return (
                 <div className="rounded-xl bg-[#080D15]/90 border border-[#D4AF37]/45 p-4 space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
                       <div className="text-[10px] uppercase tracking-wider text-[#94A3B8]">
-                        {lang === 'id' ? 'Tagihan Upgrade VIP QRIS' : 'VIP QRIS Upgrade Invoice'} ·{' '}
-                        <span className="font-mono-num text-[#F3D97E]">{upgradeData.activeOrder.orderCode}</span>
+                        {lang === 'id' ? 'Invoice QRIS Membership VIP' : 'VIP Membership QRIS Invoice'} ·{' '}
+                        <span className="font-mono-num text-[#F3D97E]">{ord.orderCode}</span>
                       </div>
                       <div className="text-sm font-bold text-[#F8FAFC] mt-0.5">
-                        Upgrade → {upgradeData.activeOrder.targetTierName} (
-                        {upgradeData.activeOrder.durationDays > 0
-                          ? `${upgradeData.activeOrder.durationDays} hari`
-                          : 'Permanen'}
-                        )
+                        {ord.targetTierName} · {ordPeriodLabel} ({ord.durationDays}{' '}
+                        {lang === 'id' ? 'hari' : 'days'})
                       </div>
                     </div>
                     <span
                       className={`px-2.5 py-1 rounded-lg text-[10px] font-bold uppercase ${
-                        upgradeData.activeOrder.status === 'awaiting_verification'
+                        ord.status === 'awaiting_verification'
                           ? 'bg-sky-500/15 border border-sky-400/40 text-sky-300'
                           : 'bg-[#D4AF37]/15 border border-[#D4AF37]/40 text-[#F3D97E]'
                       }`}
                     >
-                      {upgradeData.activeOrder.status === 'awaiting_verification'
+                      {ord.status === 'awaiting_verification'
                         ? lang === 'id'
                           ? 'Menunggu Verifikasi Admin'
                           : 'Awaiting Verification'
@@ -600,11 +700,44 @@ export function VipClubView({
                     </span>
                   </div>
 
+                  {/* Required Checkout Metadata Summary */}
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
+                    <div className="rounded-lg bg-[#111827] border border-slate-800 p-2">
+                      <div className="text-[10px] text-[#94A3B8]">{lang === 'id' ? 'Tier & Paket' : 'Tier & Plan'}</div>
+                      <div className="font-bold text-[#F8FAFC] mt-0.5">
+                        {ord.targetTierName} · {ordPeriodLabel}
+                      </div>
+                    </div>
+                    <div className="rounded-lg bg-[#111827] border border-slate-800 p-2">
+                      <div className="text-[10px] text-[#94A3B8]">{lang === 'id' ? 'Durasi Aktif' : 'Duration'}</div>
+                      <div className="font-mono-num font-bold text-[#F3D97E] mt-0.5">
+                        {ord.durationDays} {lang === 'id' ? 'hari' : 'days'}
+                      </div>
+                    </div>
+                    <div className="rounded-lg bg-[#111827] border border-slate-800 p-2">
+                      <div className="text-[10px] text-[#94A3B8]">
+                        {lang === 'id' ? 'Estimasi Berakhir' : 'Projected Expiry'}
+                      </div>
+                      <div className="font-mono-num font-bold text-[#6EE7B7] mt-0.5">
+                        {projectedIso ? new Date(projectedIso).toLocaleDateString('id-ID') : '—'}
+                      </div>
+                    </div>
+                    <div className="rounded-lg bg-[#111827] border border-slate-800 p-2">
+                      <div className="text-[10px] text-[#94A3B8] flex items-center gap-1">
+                        <Clock className="w-3 h-3 text-[#D4AF37]" />
+                        <span>{lang === 'id' ? 'Sisa Waktu Bayar' : 'Countdown'}</span>
+                      </div>
+                      <div className="font-mono-num font-bold text-amber-300 mt-0.5">
+                        {countdownText || '24:00:00'}
+                      </div>
+                    </div>
+                  </div>
+
                   <div className="grid grid-cols-1 md:grid-cols-[190px_1fr] gap-4 items-center">
                     <div className="flex flex-col items-center justify-center rounded-xl bg-white p-3">
-                      {upgradeData.activeOrder.qrDataUrl || upgradeData.activeOrder.qrisImageUrl ? (
+                      {ord.qrDataUrl || ord.qrisImageUrl ? (
                         <img
-                          src={upgradeData.activeOrder.qrDataUrl || upgradeData.activeOrder.qrisImageUrl || ''}
+                          src={ord.qrDataUrl || ord.qrisImageUrl || ''}
                           alt="QRIS Pembayaran VIP"
                           className="w-40 h-40 object-contain"
                         />
@@ -619,26 +752,58 @@ export function VipClubView({
                     </div>
 
                     <div className="space-y-2.5">
-                      <div className="rounded-lg bg-[#111827] border border-slate-800 p-2.5 flex items-center justify-between">
-                        <span className="text-[#94A3B8]">{lang === 'id' ? 'Total Nominal QRIS' : 'Exact Amount'}</span>
-                        <span className="text-base font-extrabold font-mono-num text-[#10B981]">
-                          Rp {Number(upgradeData.activeOrder.amountIdr).toLocaleString('id-ID')}
-                        </span>
+                      <div className="rounded-lg bg-[#111827] border border-slate-800 p-2.5 space-y-1.5">
+                        {hasProration && (
+                          <>
+                            <div className="flex items-center justify-between text-[11px] text-[#94A3B8]">
+                              <span>{lang === 'id' ? 'Harga Paket' : 'Plan Price'}</span>
+                              <span className="font-mono-num">
+                                Rp{Number(ord.basePriceIdr).toLocaleString('id-ID')}
+                              </span>
+                            </div>
+                            <div className="flex items-center justify-between text-[11px] text-[#6EE7B7]">
+                              <span>{lang === 'id' ? 'Kredit Prorata Sisa Aktif' : 'Prorated Remaining Credit'}</span>
+                              <span className="font-mono-num">
+                                -Rp{Number(ord.proratedCreditIdr).toLocaleString('id-ID')}
+                              </span>
+                            </div>
+                          </>
+                        )}
+                        <div className="flex items-center justify-between pt-1 border-t border-slate-800/80">
+                          <span className="text-[#CBD5E1] font-semibold">
+                            {lang === 'id' ? 'Total Harga Final QRIS' : 'Final QRIS Amount'}
+                          </span>
+                          <span className="text-base font-extrabold font-mono-num text-[#10B981]">
+                            Rp{Number(ord.amountIdr).toLocaleString('id-ID')}
+                          </span>
+                        </div>
+                        {ord.prorationDetailsJson?.ruleNoteId && (
+                          <div className="text-[10px] text-[#94A3B8] leading-snug">
+                            {lang === 'id' ? ord.prorationDetailsJson.ruleNoteId : ord.prorationDetailsJson.ruleNoteEn}
+                          </div>
+                        )}
                       </div>
                       <p className="text-[11px] text-[#CBD5E1] leading-relaxed">
                         {lang === 'id'
                           ? upgradeData.merchant.instructionsId
                           : upgradeData.merchant.instructionsEn}
                       </p>
-                      <div className="text-[10px] text-[#94A3B8] font-mono-num">
-                        {lang === 'id' ? 'Batas bayar:' : 'Expires:'}{' '}
-                        {new Date(upgradeData.activeOrder.expiresAt).toLocaleString()}
+                      <div className="text-[10px] text-[#94A3B8] space-y-0.5">
+                        <div className="font-mono-num">
+                          {lang === 'id' ? 'Batas bayar:' : 'Invoice expires:'}{' '}
+                          {new Date(ord.expiresAt).toLocaleString('id-ID')}
+                        </div>
+                        <div>
+                          {lang === 'id'
+                            ? '• Membership hanya aktif setelah verifikasi pembayaran berhasil · Manual renewal · Tanpa syarat broker IB.'
+                            : '• Membership activates only after payment verification · Manual renewal · No broker/IB required.'}
+                        </div>
                       </div>
-                      {upgradeData.activeOrder.qrisPayload && (
+                      {ord.qrisPayload && (
                         <button
                           type="button"
                           onClick={async () => {
-                            await navigator.clipboard.writeText(upgradeData.activeOrder?.qrisPayload || '').catch(() => {});
+                            await navigator.clipboard.writeText(ord.qrisPayload || '').catch(() => {});
                             setCopiedPayload(true);
                             setTimeout(() => setCopiedPayload(false), 2000);
                           }}
@@ -651,15 +816,14 @@ export function VipClubView({
                     </div>
                   </div>
 
-                  {upgradeData.activeOrder.status === 'pending_payment' ? (
+                  {ord.status === 'pending_payment' ? (
                     <form
                       onSubmit={async (e) => {
                         e.preventDefault();
-                        if (!upgradeData.activeOrder) return;
                         setSubmittingProof(true);
                         setUpgradeFeedback(null);
                         try {
-                          await apiRequest(`/api/vip/qris-orders/${upgradeData.activeOrder.id}/confirm`, {
+                          await apiRequest(`/api/vip/qris-orders/${ord.id}/confirm`, {
                             method: 'POST',
                             body: JSON.stringify({
                               payerName,
@@ -732,10 +896,9 @@ export function VipClubView({
                           type="button"
                           disabled={cancellingOrder}
                           onClick={async () => {
-                            if (!upgradeData.activeOrder) return;
                             setCancellingOrder(true);
                             try {
-                              await apiRequest(`/api/vip/qris-orders/${upgradeData.activeOrder.id}/cancel`, {
+                              await apiRequest(`/api/vip/qris-orders/${ord.id}/cancel`, {
                                 method: 'POST',
                               });
                               await loadVipAndUpgrade();
@@ -759,8 +922,8 @@ export function VipClubView({
                     <div className="rounded-lg bg-sky-500/10 border border-sky-400/30 p-3 space-y-2">
                       <div className="text-sky-200 font-semibold">
                         {lang === 'id'
-                          ? `Bukti bayar (${upgradeData.activeOrder.paymentReference}) sedang diverifikasi oleh Admin.`
-                          : `Payment reference (${upgradeData.activeOrder.paymentReference}) is awaiting Admin verification.`}
+                          ? `Bukti bayar (${ord.paymentReference}) sedang diverifikasi oleh Admin. Membership belum diperpanjang sebelum verifikasi disetujui.`
+                          : `Payment reference (${ord.paymentReference}) is awaiting Admin verification. Membership will activate only after approval.`}
                       </div>
                       <button
                         type="button"
@@ -776,7 +939,8 @@ export function VipClubView({
                     </div>
                   )}
                 </div>
-              ) : !upgradeData?.qrisConfigured || !upgradeData.tiers.some((t) => t.eligibleForQris) ? (
+                );
+              })() : !upgradeData?.qrisConfigured || !upgradeData.tiers.some((t) => t.eligibleForQris) ? (
                 <div className="rounded-xl bg-[#080D15]/80 border border-slate-800 p-4 text-center space-y-1.5">
                   <QrCode className="w-6 h-6 text-[#D4AF37] mx-auto" />
                   <div className="font-bold text-[#F8FAFC]">
@@ -790,108 +954,293 @@ export function VipClubView({
                       : 'QRIS tier pricing is managed dynamically by Admin Dashboard. Automatic lot-based progression remains active.'}
                   </p>
                 </div>
-              ) : (
-                <div className="space-y-3">
-                  {upgradeData.nextQrisTier && (
-                    <button
-                      type="button"
-                      disabled={creatingOrder}
-                      onClick={async () => {
-                        if (!upgradeData.nextQrisTier) return;
-                        setCreatingOrder(true);
-                        setUpgradeFeedback(null);
-                        try {
-                          await apiRequest('/api/vip/qris-orders', {
-                            method: 'POST',
-                            body: JSON.stringify({ targetTier: upgradeData.nextQrisTier.tier }),
-                          });
-                          await loadVipAndUpgrade();
-                        } catch (err) {
-                          setUpgradeFeedback({
-                            type: 'err',
-                            text: err instanceof ApiError ? err.message : 'Gagal membuat tagihan QRIS',
-                          });
-                        } finally {
-                          setCreatingOrder(false);
-                        }
-                      }}
-                      className="w-full min-h-[42px] px-4 py-2 rounded-xl bg-gradient-to-r from-[#D4AF37] to-[#B6891B] text-[#070B12] font-bold flex items-center justify-between gap-2 disabled:opacity-50"
-                    >
-                      <span>
-                        {lang === 'id'
-                          ? `Upgrade ke Tier Berikutnya (${upgradeData.nextQrisTier.name})`
-                          : `Upgrade to Next Tier (${upgradeData.nextQrisTier.name})`}
-                      </span>
-                      <span className="font-mono-num">
-                        Rp {Number(upgradeData.nextQrisTier.qrisPriceIdr).toLocaleString('id-ID')}
-                      </span>
-                    </button>
-                  )}
+              ) : (() => {
+                const eligibleTiers = upgradeData.tiers.filter((t) => t.eligibleForQris);
+                const previewTier =
+                  eligibleTiers.find((t) => t.tier === selectedTierSlug) ||
+                  upgradeData.nextQrisTier ||
+                  eligibleTiers[0] ||
+                  null;
+                const previewQuote = previewTier
+                  ? selectedPeriod === 'yearly'
+                    ? previewTier.yearlyQuote
+                    : previewTier.monthlyQuote
+                  : null;
+                const previewAvailable = previewTier
+                  ? selectedPeriod === 'yearly'
+                    ? previewTier.yearlyEligible
+                    : previewTier.monthlyEligible
+                  : false;
 
+                return (
+                <div className="space-y-3">
+                  {/* Mobile-Friendly Monthly / Yearly Billing Selector */}
+                  <div className="rounded-xl bg-[#080D15]/90 border border-slate-800 p-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
+                    <div>
+                      <div className="text-[11px] font-bold text-[#F8FAFC] flex items-center gap-1.5">
+                        <CalendarClock className="w-3.5 h-3.5 text-[#D4AF37]" />
+                        <span>{lang === 'id' ? 'Pilih Periode Langganan' : 'Select Billing Period'}</span>
+                      </div>
+                      <div className="text-[10px] text-[#94A3B8] mt-0.5">
+                        {selectedPeriod === 'yearly'
+                          ? lang === 'id'
+                            ? 'Paket Tahunan (365 hari) · Hemat 2 bulan dibanding 12× pembayaran bulanan · Manual renewal.'
+                            : 'Yearly plan (365 days) · Save 2 months vs 12× monthly payments · Manual renewal.'
+                          : lang === 'id'
+                          ? 'Paket Bulanan (30 hari) · Akses VIP instan via QRIS tanpa syarat broker · Manual renewal.'
+                          : 'Monthly plan (30 days) · Instant VIP access via QRIS without broker link · Manual renewal.'}
+                      </div>
+                    </div>
+                    <div
+                      role="group"
+                      aria-label={lang === 'id' ? 'Pemilih Periode Bulanan atau Tahunan' : 'Billing Period Selector'}
+                      className="grid grid-cols-2 rounded-xl bg-[#111827] border border-slate-700 p-1 w-full sm:w-auto sm:min-w-[260px]"
+                    >
+                      <button
+                        type="button"
+                        data-billing-period="monthly"
+                        onClick={() => {
+                          hapticTap();
+                          setSelectedPeriod('monthly');
+                        }}
+                        className={`min-h-[38px] px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${
+                          selectedPeriod === 'monthly'
+                            ? 'bg-[#D4AF37] text-[#080D15]'
+                            : 'text-[#CBD5E1] hover:text-white'
+                        }`}
+                      >
+                        {lang === 'id' ? 'Bulanan' : 'Monthly'}
+                      </button>
+                      <button
+                        type="button"
+                        data-billing-period="yearly"
+                        onClick={() => {
+                          hapticTap();
+                          setSelectedPeriod('yearly');
+                        }}
+                        className={`min-h-[38px] px-3 py-1.5 rounded-lg text-xs font-bold transition-colors flex items-center justify-center gap-1.5 ${
+                          selectedPeriod === 'yearly'
+                            ? 'bg-[#10B981] text-[#070B12]'
+                            : 'text-[#CBD5E1] hover:text-white'
+                        }`}
+                      >
+                        <span>{lang === 'id' ? 'Tahunan' : 'Yearly'}</span>
+                        <span
+                          className={`px-1.5 py-0.5 rounded text-[9px] font-extrabold ${
+                            selectedPeriod === 'yearly'
+                              ? 'bg-[#070B12]/20 text-[#070B12]'
+                              : 'bg-[#10B981]/20 text-[#6EE7B7]'
+                          }`}
+                        >
+                          {lang === 'id' ? 'Hemat 2 Bln' : 'Save 2 Mo'}
+                        </span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Quick Next-Tier CTA */}
+                  {upgradeData.nextQrisTier && (() => {
+                    const nxt = upgradeData.nextQrisTier;
+                    const nxtAvail = selectedPeriod === 'yearly' ? nxt.yearlyEligible : nxt.monthlyEligible;
+                    const nxtQuote = selectedPeriod === 'yearly' ? nxt.yearlyQuote : nxt.monthlyQuote;
+                    const nxtPrice =
+                      nxtQuote?.finalAmountIdr ??
+                      (selectedPeriod === 'yearly' ? nxt.yearlyPriceIdr : nxt.monthlyPriceIdr);
+                    if (!nxtAvail || !nxtPrice) return null;
+                    return (
+                      <button
+                        type="button"
+                        disabled={creatingOrder}
+                        onClick={async () => {
+                          setCreatingOrder(true);
+                          setUpgradeFeedback(null);
+                          try {
+                            await apiRequest('/api/vip/qris-orders', {
+                              method: 'POST',
+                              body: JSON.stringify({
+                                targetTier: nxt.tier,
+                                billingPeriod: selectedPeriod,
+                              }),
+                            });
+                            await loadVipAndUpgrade();
+                          } catch (err) {
+                            setUpgradeFeedback({
+                              type: 'err',
+                              text: err instanceof ApiError ? err.message : 'Gagal membuat tagihan QRIS',
+                            });
+                          } finally {
+                            setCreatingOrder(false);
+                          }
+                        }}
+                        className="w-full min-h-[44px] px-4 py-2 rounded-xl bg-gradient-to-r from-[#D4AF37] to-[#B6891B] text-[#070B12] font-bold flex items-center justify-between gap-2 disabled:opacity-50"
+                      >
+                        <span className="text-left">
+                          {lang === 'id'
+                            ? `Upgrade ke ${nxt.name} (${selectedPeriod === 'yearly' ? `Tahunan · ${nxt.yearlyDurationDays}h` : `Bulanan · ${nxt.monthlyDurationDays}h`})`
+                            : `Upgrade to ${nxt.name} (${selectedPeriod === 'yearly' ? `Yearly · ${nxt.yearlyDurationDays}d` : `Monthly · ${nxt.monthlyDurationDays}d`})`}
+                        </span>
+                        <span className="font-mono-num shrink-0">
+                          Rp{Number(nxtPrice).toLocaleString('id-ID')}
+                        </span>
+                      </button>
+                    );
+                  })()}
+
+                  {/* Tier Pricing Cards */}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    {upgradeData.tiers
-                      .filter((t) => t.eligibleForQris)
-                      .map((t) => {
-                        const selected = selectedTierSlug === t.tier;
-                        const tRule = getVipTierRebateRule(rebateConfig, t.tier);
-                        return (
-                          <div
-                            key={t.id}
-                            onClick={() => setSelectedTierSlug(t.tier)}
-                            className={`rounded-xl p-3 border cursor-pointer transition-colors space-y-2 ${
-                              selected
-                                ? 'bg-[#080D15] border-[#D4AF37]'
-                                : 'bg-[#080D15]/70 border-slate-800 hover:border-slate-700'
-                            }`}
-                          >
-                            <div className="flex items-center justify-between gap-2">
+                    {eligibleTiers.map((t) => {
+                      const selected = selectedTierSlug === t.tier;
+                      const tRule = getVipTierRebateRule(rebateConfig, t.tier);
+                      const periodQuote = selectedPeriod === 'yearly' ? t.yearlyQuote : t.monthlyQuote;
+                      const periodEligible = selectedPeriod === 'yearly' ? t.yearlyEligible : t.monthlyEligible;
+                      const basePrice = selectedPeriod === 'yearly' ? t.yearlyPriceIdr : t.monthlyPriceIdr;
+                      const finalPrice = periodQuote?.finalAmountIdr ?? basePrice;
+                      const durationDays =
+                        periodQuote?.durationDays ??
+                        (selectedPeriod === 'yearly' ? t.yearlyDurationDays : t.monthlyDurationDays);
+
+                      return (
+                        <div
+                          key={t.id}
+                          onClick={() => setSelectedTierSlug(t.tier)}
+                          className={`rounded-xl p-3 border cursor-pointer transition-colors space-y-2 ${
+                            selected
+                              ? 'bg-[#080D15] border-[#D4AF37]'
+                              : 'bg-[#080D15]/70 border-slate-800 hover:border-slate-700'
+                          }`}
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div>
                               <span className="font-bold text-[#F8FAFC]">{t.name}</span>
-                              <span className="font-mono-num font-extrabold text-[#10B981]">
-                                Rp {Number(t.qrisPriceIdr).toLocaleString('id-ID')}
+                              <div className="text-[10px] text-[#94A3B8] mt-0.5">
+                                {selectedPeriod === 'yearly'
+                                  ? lang === 'id'
+                                    ? `Tahunan · ${durationDays} hari`
+                                    : `Yearly · ${durationDays} days`
+                                  : lang === 'id'
+                                  ? `Bulanan · ${durationDays} hari`
+                                  : `Monthly · ${durationDays} days`}
+                              </div>
+                            </div>
+                            <div className="text-right font-mono-num">
+                              {periodQuote && periodQuote.proratedCreditIdr > 0 && (
+                                <div className="text-[10px] line-through text-[#94A3B8]">
+                                  Rp{periodQuote.basePriceIdr.toLocaleString('id-ID')}
+                                </div>
+                              )}
+                              <span className="font-extrabold text-sm text-[#10B981]">
+                                {periodEligible && finalPrice
+                                  ? `Rp${Number(finalPrice).toLocaleString('id-ID')}`
+                                  : lang === 'id'
+                                  ? 'Tidak Aktif'
+                                  : 'Disabled'}
                               </span>
                             </div>
-                            <div className="text-[11px] text-[#94A3B8]">
-                              Rebate {tRule.baseRebatePct}% Base · Maks {tRule.maxWithBoosterPct}% Booster · AI {t.aiDailyQuota}/hr ·{' '}
-                              {t.durationDays > 0 ? `${t.durationDays} hari` : 'Permanen'}
-                            </div>
-                            <button
-                              type="button"
-                              disabled={creatingOrder}
-                              onClick={async (e) => {
-                                e.stopPropagation();
-                                setCreatingOrder(true);
-                                setUpgradeFeedback(null);
-                                try {
-                                  await apiRequest('/api/vip/qris-orders', {
-                                    method: 'POST',
-                                    body: JSON.stringify({ targetTier: t.tier }),
-                                  });
-                                  await loadVipAndUpgrade();
-                                } catch (err) {
-                                  setUpgradeFeedback({
-                                    type: 'err',
-                                    text: err instanceof ApiError ? err.message : 'Gagal membuat tagihan QRIS',
-                                  });
-                                } finally {
-                                  setCreatingOrder(false);
-                                }
-                              }}
-                              className="w-full h-9 rounded-lg bg-[#131C2B] border border-[#D4AF37]/45 text-[#F3D97E] font-bold hover:bg-[#D4AF37] hover:text-[#080D15] transition-colors disabled:opacity-50"
-                            >
-                              {creatingOrder
-                                ? 'Memproses...'
-                                : t.isCurrent && t.isRenewable
-                                ? lang === 'id'
-                                  ? `Perpanjang QRIS ${t.name}`
-                                  : `Renew ${t.name} via QRIS`
-                                : `Bayar QRIS ${t.name}`}
-                            </button>
                           </div>
-                        );
-                      })}
+
+                          {selectedPeriod === 'yearly' && t.annualSavingsIdr > 0 && periodEligible && (
+                            <div className="rounded-lg bg-[#10B981]/10 border border-[#10B981]/30 px-2 py-1 text-[10px] text-[#6EE7B7] font-medium">
+                              {lang === 'id'
+                                ? `Hemat Rp${t.annualSavingsIdr.toLocaleString('id-ID')} dibanding 12× bulanan (${t.equivalentFreeMonths} bulan gratis)`
+                                : `Save Rp${t.annualSavingsIdr.toLocaleString('id-ID')} vs 12× monthly (${t.equivalentFreeMonths} months free)`}
+                            </div>
+                          )}
+
+                          {periodQuote && periodQuote.proratedCreditIdr > 0 && periodEligible && (
+                            <div className="rounded-lg bg-[#D4AF37]/10 border border-[#D4AF37]/30 px-2 py-1 text-[10px] text-[#F3D97E]">
+                              {lang === 'id'
+                                ? `Kredit prorata -Rp${periodQuote.proratedCreditIdr.toLocaleString('id-ID')} (${periodQuote.proration.remainingDays} hari tersisa)`
+                                : `Prorated credit -Rp${periodQuote.proratedCreditIdr.toLocaleString('id-ID')} (${periodQuote.proration.remainingDays} days left)`}
+                            </div>
+                          )}
+
+                          <div className="text-[11px] text-[#94A3B8]">
+                            Min. {Number(t.minVolumeLots).toLocaleString()} Lots · Rebate {tRule.baseRebatePct}% · AI{' '}
+                            {t.aiDailyQuota}/hr
+                          </div>
+
+                          <button
+                            type="button"
+                            disabled={creatingOrder || !periodEligible}
+                            onClick={async (e) => {
+                              e.stopPropagation();
+                              setCreatingOrder(true);
+                              setUpgradeFeedback(null);
+                              try {
+                                await apiRequest('/api/vip/qris-orders', {
+                                  method: 'POST',
+                                  body: JSON.stringify({
+                                    targetTier: t.tier,
+                                    billingPeriod: selectedPeriod,
+                                  }),
+                                });
+                                await loadVipAndUpgrade();
+                              } catch (err) {
+                                setUpgradeFeedback({
+                                  type: 'err',
+                                  text: err instanceof ApiError ? err.message : 'Gagal membuat tagihan QRIS',
+                                });
+                              } finally {
+                                setCreatingOrder(false);
+                              }
+                            }}
+                            className="w-full h-9 rounded-lg bg-[#131C2B] border border-[#D4AF37]/45 text-[#F3D97E] font-bold hover:bg-[#D4AF37] hover:text-[#080D15] transition-colors disabled:opacity-50"
+                          >
+                            {creatingOrder
+                              ? 'Memproses...'
+                              : !periodEligible
+                              ? lang === 'id'
+                                ? 'Periode Nonaktif'
+                                : 'Period Disabled'
+                              : t.isCurrent && t.isRenewable
+                              ? lang === 'id'
+                                ? `Perpanjang ${t.name} (${selectedPeriod === 'yearly' ? 'Tahunan' : 'Bulanan'})`
+                                : `Renew ${t.name} (${selectedPeriod === 'yearly' ? 'Yearly' : 'Monthly'})`
+                              : lang === 'id'
+                              ? `Bayar QRIS ${t.name} (${selectedPeriod === 'yearly' ? 'Tahunan' : 'Bulanan'})`
+                              : `Pay QRIS ${t.name} (${selectedPeriod === 'yearly' ? 'Yearly' : 'Monthly'})`}
+                          </button>
+                        </div>
+                      );
+                    })}
                   </div>
+
+                  {/* Transparent Pre-Checkout Summary & Entitlement Rules */}
+                  {previewTier && previewQuote && previewAvailable && (
+                    <div className="rounded-xl bg-[#080D15]/80 border border-slate-800 p-3 space-y-1.5 text-[11px]">
+                      <div className="font-bold text-[#F8FAFC] flex items-center gap-1.5">
+                        <Info className="w-3.5 h-3.5 text-[#D4AF37]" />
+                        <span>
+                          {lang === 'id'
+                            ? `Ringkasan Checkout: ${previewTier.name} (${selectedPeriod === 'yearly' ? 'Tahunan' : 'Bulanan'})`
+                            : `Checkout Preview: ${previewTier.name} (${selectedPeriod === 'yearly' ? 'Yearly' : 'Monthly'})`}
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-[#CBD5E1]">
+                        <span>
+                          {lang === 'id' ? 'Estimasi aktif setelah verifikasi:' : 'Projected expiry after activation:'}{' '}
+                          <strong className="font-mono-num text-[#6EE7B7]">
+                            {new Date(previewQuote.projectedExpiresAt).toLocaleDateString('id-ID')} ({previewQuote.durationDays}{' '}
+                            {lang === 'id' ? 'hari' : 'days'})
+                          </strong>
+                        </span>
+                        <span className="font-mono-num font-bold text-[#10B981]">
+                          Rp{previewQuote.finalAmountIdr.toLocaleString('id-ID')}
+                        </span>
+                      </div>
+                      <p className="text-[#94A3B8] leading-snug">
+                        {lang === 'id' ? previewQuote.proration.ruleNoteId : previewQuote.proration.ruleNoteEn}
+                      </p>
+                      <p className="text-[#94A3B8] leading-snug">
+                        {lang === 'id'
+                          ? 'Aturan: Pembayaran manual renewal (auto-renewal belum tersedia). Membership QRIS tidak wajib terhubung broker/IB, tetapi hak rebate/cashback IB tetap membutuhkan akun broker IB terverifikasi.'
+                          : 'Rules: Manual renewal (auto-renewal not supported). QRIS membership requires no broker/IB connection, while IB cashback/rebates still require a verified IB trading account.'}
+                      </p>
+                    </div>
+                  )}
                 </div>
-              )}
+                );
+              })()}
 
               {upgradeData && upgradeData.orders.length > 0 && (
                 <div className="rounded-xl bg-[#080D15]/60 border border-slate-800/80 p-3 space-y-1.5">
@@ -902,7 +1251,8 @@ export function VipClubView({
                     <div key={o.id} className="flex flex-wrap items-center justify-between gap-2 text-[11px] border-t border-slate-800/70 pt-1.5">
                       <div>
                         <span className="font-mono-num text-[#F3D97E]">{o.orderCode}</span> · {o.targetTierName} (
-                        Rp {Number(o.amountIdr).toLocaleString('id-ID')})
+                        {o.billingPeriod === 'yearly' ? 'Tahunan' : 'Bulanan'} · {o.durationDays}h · Rp
+                        {Number(o.amountIdr).toLocaleString('id-ID')})
                       </div>
                       <span className="uppercase font-bold text-[#94A3B8]">{o.status}</span>
                     </div>
@@ -1102,20 +1452,67 @@ export function VipClubView({
 
       {/* Individual Metallic Tier Cards (Bronze, Silver, Gold, Platinum, Diamond) */}
       <div className="space-y-3">
-        <div>
-          <h3 className="text-sm font-bold text-[#F8FAFC]">
-            {lang === 'id' ? 'Koleksi Kartu Level VIP' : 'VIP Membership Tier Collection'}
-          </h3>
-          <p className="text-[11px] text-[#94A3B8]">
-            {lang === 'id'
-              ? 'Setiap level VIP memiliki desain kartu logam & benefit eksklusif mulai dari Bronze hingga Black Titanium Diamond.'
-              : 'Each VIP level unlocks dedicated metallic card prestige and expanding rebate & trading privileges from Bronze to Diamond.'}
-          </p>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-sm font-bold text-[#F8FAFC]">
+              {lang === 'id' ? 'Koleksi Kartu Level VIP' : 'VIP Membership Tier Collection'}
+            </h3>
+            <p className="text-[11px] text-[#94A3B8]">
+              {lang === 'id'
+                ? 'Harga mengikuti periode yang dipilih dan konfigurasi resmi dari Admin Dashboard.'
+                : 'Prices update dynamically with your selected billing period and Admin Dashboard settings.'}
+            </p>
+          </div>
+          <div className="inline-flex rounded-xl bg-[#080D15] border border-slate-800 p-1 text-[11px]">
+            <button
+              type="button"
+              onClick={() => {
+                hapticTap();
+                setSelectedPeriod('monthly');
+              }}
+              className={`px-3 py-1 rounded-lg font-bold transition-colors ${
+                selectedPeriod === 'monthly' ? 'bg-[#D4AF37] text-[#080D15]' : 'text-[#94A3B8]'
+              }`}
+            >
+              {lang === 'id' ? 'Bulanan' : 'Monthly'}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                hapticTap();
+                setSelectedPeriod('yearly');
+              }}
+              className={`px-3 py-1 rounded-lg font-bold transition-colors ${
+                selectedPeriod === 'yearly' ? 'bg-[#10B981] text-[#070B12]' : 'text-[#94A3B8]'
+              }`}
+            >
+              {lang === 'id' ? 'Tahunan' : 'Yearly'}
+            </button>
+          </div>
         </div>
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 items-stretch">
           {tiers.map((tier) => {
             const isCurrent = tier.id === current?.id;
-            const qrisOpt = upgradeData?.tiers.find((u) => u.tier === tier.tier && u.eligibleForQris);
+            const qrisOpt = upgradeData?.tiers.find((u) => u.tier === tier.tier);
+            const periodPrice =
+              selectedPeriod === 'yearly'
+                ? qrisOpt?.yearlyPriceIdr ?? tier.yearlyPriceIdr ?? null
+                : qrisOpt?.monthlyPriceIdr ?? tier.monthlyPriceIdr ?? tier.qrisPriceIdr ?? null;
+            const periodDays =
+              selectedPeriod === 'yearly'
+                ? qrisOpt?.yearlyDurationDays ?? tier.yearlyDurationDays ?? 365
+                : qrisOpt?.monthlyDurationDays ?? tier.monthlyDurationDays ?? 30;
+            const periodQuote =
+              selectedPeriod === 'yearly' ? qrisOpt?.yearlyQuote : qrisOpt?.monthlyQuote;
+            const periodAvailable =
+              selectedPeriod === 'yearly'
+                ? qrisOpt?.yearlyEligible ?? Boolean(tier.availableBillingPeriods?.includes('yearly') ?? true)
+                : qrisOpt?.monthlyEligible ?? Boolean(tier.availableBillingPeriods?.includes('monthly') ?? true);
+            const savingsMeta = computeAnnualSavings(
+              qrisOpt?.monthlyPriceIdr ?? tier.monthlyPriceIdr ?? tier.qrisPriceIdr,
+              qrisOpt?.yearlyPriceIdr ?? tier.yearlyPriceIdr
+            );
+
             return (
               <VipMembershipCard
                 key={tier.id}
@@ -1124,9 +1521,15 @@ export function VipClubView({
                 lang={lang}
                 variant="tier"
                 isCurrent={isCurrent}
-                upgradePriceIdr={qrisOpt?.qrisPriceIdr ?? null}
+                selectedPeriod={selectedPeriod}
+                quote={periodQuote}
+                durationDays={periodDays}
+                annualSavingsIdr={qrisOpt?.annualSavingsIdr ?? savingsMeta.savingsIdr}
+                equivalentFreeMonths={qrisOpt?.equivalentFreeMonths ?? savingsMeta.equivalentFreeMonths}
+                periodAvailable={periodAvailable}
+                upgradePriceIdr={periodPrice}
                 onUpgradeClick={
-                  qrisOpt
+                  qrisOpt?.eligibleForQris && periodAvailable
                     ? (selected) => {
                         hapticTap();
                         setSelectedTierSlug(selected.tier);

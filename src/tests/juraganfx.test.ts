@@ -42,6 +42,11 @@ import {
 } from '../db/schema.ts';
 import { and, eq, isNull } from 'drizzle-orm';
 import { DEFAULT_FEATURE_GATES_CONFIG } from '../lib/featureGates.ts';
+import {
+  PROPOSED_VIP_TIER_DEFAULTS,
+  calculateProratedUpgradeQuote,
+  computeAnnualSavings,
+} from '../lib/vipPricing.ts';
 import { createExpressApp } from '../server/app.ts';
 import {
   generateMarketOutlook,
@@ -6055,6 +6060,446 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
       else process.env.GEMINI_API_KEY = prevGemKey;
     }
   }, 30_000);
+
+  it('supports proposed Bronze-Diamond monthly & yearly pricing, annual savings, 30/365d durations, duplicate-invoice prevention, QRIS expiry, renewal, prorated upgrade, Kejar Lot, Admin validation, invoice price snapshots, and mobile UI selector', async () => {
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+
+    // Reset all tiers to proposed defaults cleanly (earlier tests mutated Gold QRIS price)
+    for (const [slug, def] of Object.entries(PROPOSED_VIP_TIER_DEFAULTS)) {
+      await db
+        .update(memberships)
+        .set({
+          minVolumeLots: def.minVolumeLots.toFixed(2),
+          monthlyPriceIdr: def.monthlyPriceIdr,
+          yearlyPriceIdr: def.yearlyPriceIdr,
+          qrisPriceIdr: def.monthlyPriceIdr,
+          monthlyDurationDays: def.monthlyDurationDays,
+          yearlyDurationDays: def.yearlyDurationDays,
+          durationDays: def.monthlyDurationDays,
+          availableBillingPeriodsJson: ['monthly', 'yearly'],
+          qrisEnabled: true,
+          isActive: true,
+        })
+        .where(eq(memberships.tier, slug));
+    }
+
+    // 1. Annual savings calculation audit (Diamond monthly Rp1.999.000, yearly Rp19.990.000 -> saves Rp3.998.000)
+    const diamondSavings = computeAnnualSavings(1_999_000, 19_990_000);
+    expect(diamondSavings.twelveMonthTotalIdr).toBe(23_988_000);
+    expect(diamondSavings.savingsIdr).toBe(3_998_000);
+    expect(diamondSavings.equivalentFreeMonths).toBe(2);
+
+    const directQuote = calculateProratedUpgradeQuote({
+      now: new Date(),
+      targetTierRank: 3,
+      targetPeriod: 'monthly',
+      targetUnitPriceIdr: 499_000,
+      targetDurationDays: 30,
+      currentMembership: null,
+    });
+    expect(directQuote.finalAmountIdr).toBe(499_000);
+    expect(directQuote.durationDays).toBe(30);
+
+    const app = createExpressApp();
+    const server = await new Promise<import('node:http').Server>((resolve) => {
+      const s = app.listen(0, '127.0.0.1', () => resolve(s));
+    });
+
+    try {
+      const addr = server.address() as { port: number };
+      const baseUrl = `http://127.0.0.1:${addr.port}`;
+      const { token: adminToken } = await createTestSuperAdminToken();
+
+      const registerTrader = async (tgId: number, firstName: string, username: string) => {
+        const res = await fetch(`${baseUrl}/api/auth/telegram`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            initData: buildSignedInitData(
+              { id: tgId, first_name: firstName, username },
+              process.env.TELEGRAM_BOT_TOKEN!
+            ),
+          }),
+        });
+        expect(res.status).toBe(200);
+        return (await res.json()) as { token: string; user: { id: number } };
+      };
+
+      const buyerMonthly = await registerTrader(710001, 'MonthlyBuyer', 'monthly_buyer');
+      const buyerYearly = await registerTrader(710002, 'YearlyBuyer', 'yearly_buyer');
+      const kejarTrader = await registerTrader(710003, 'KejarLotTrader', 'kejar_lot_trader');
+
+      // 2. Verify proposed prices & min lots returned from server (Silver 10, Gold 50, Platinum 200, Diamond 500)
+      const upgOptsRes = await fetch(`${baseUrl}/api/vip/upgrade-options`, {
+        headers: { Authorization: `Bearer ${buyerMonthly.token}` },
+      });
+      expect(upgOptsRes.status).toBe(200);
+      const upgOpts = (await upgOptsRes.json()) as {
+        autoRenewalSupported: boolean;
+        tiers: Array<{
+          id: number;
+          tier: string;
+          minVolumeLots: string;
+          monthlyPriceIdr: number;
+          yearlyPriceIdr: number;
+          monthlyDurationDays: number;
+          yearlyDurationDays: number;
+          annualSavingsIdr: number;
+        }>;
+      };
+      expect(upgOpts.autoRenewalSupported).toBe(false);
+      const byTier = Object.fromEntries(upgOpts.tiers.map((t) => [t.tier, t]));
+      expect(byTier.bronze.monthlyPriceIdr).toBe(99_000);
+      expect(byTier.bronze.yearlyPriceIdr).toBe(990_000);
+      expect(Number(byTier.silver.minVolumeLots)).toBe(10);
+      expect(byTier.silver.monthlyPriceIdr).toBe(199_000);
+      expect(byTier.silver.yearlyPriceIdr).toBe(1_990_000);
+      expect(Number(byTier.gold.minVolumeLots)).toBe(50);
+      expect(byTier.gold.monthlyPriceIdr).toBe(499_000);
+      expect(byTier.gold.yearlyPriceIdr).toBe(4_990_000);
+      expect(Number(byTier.platinum.minVolumeLots)).toBe(200);
+      expect(byTier.platinum.monthlyPriceIdr).toBe(999_000);
+      expect(byTier.platinum.yearlyPriceIdr).toBe(9_990_000);
+      expect(Number(byTier.diamond.minVolumeLots)).toBe(500);
+      expect(byTier.diamond.monthlyPriceIdr).toBe(1_999_000);
+      expect(byTier.diamond.yearlyPriceIdr).toBe(19_990_000);
+      expect(byTier.diamond.annualSavingsIdr).toBe(3_998_000);
+      expect(byTier.diamond.monthlyDurationDays).toBe(30);
+      expect(byTier.diamond.yearlyDurationDays).toBe(365);
+
+      // 3. Monthly purchase + duplicate invoice prevention + client price spoofing ignored
+      const createSilver1 = await fetch(`${baseUrl}/api/vip/qris-orders`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${buyerMonthly.token}`,
+          'Content-Type': 'application/json',
+        },
+        // Attempt to spoof amountIdr=1000 & durationDays=999 -> server MUST ignore & use Rp199.000 / 30 days
+        body: JSON.stringify({ targetTier: 'silver', billingPeriod: 'monthly', amountIdr: 1000, durationDays: 999 }),
+      });
+      expect(createSilver1.status).toBe(201);
+      const ordSilver1 = (await createSilver1.json()) as {
+        reused: boolean;
+        order: { id: number; orderCode: string; amountIdr: number; durationDays: number; billingPeriod: string; status: string };
+      };
+      expect(ordSilver1.reused).toBe(false);
+      expect(ordSilver1.order.amountIdr).toBe(199_000);
+      expect(ordSilver1.order.durationDays).toBe(30);
+      expect(ordSilver1.order.billingPeriod).toBe('monthly');
+      expect(ordSilver1.order.status).toBe('pending_payment');
+
+      // Repeating same (user, tier, period) reuses existing open pending_payment invoice (no duplicate)
+      const createSilverDup = await fetch(`${baseUrl}/api/vip/qris-orders`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${buyerMonthly.token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ targetTier: 'silver', billingPeriod: 'monthly' }),
+      });
+      expect(createSilverDup.status).toBe(200);
+      const ordSilverDup = (await createSilverDup.json()) as { reused: boolean; order: { id: number } };
+      expect(ordSilverDup.reused).toBe(true);
+      expect(ordSilverDup.order.id).toBe(ordSilver1.order.id);
+
+      // Membership MUST NOT activate while pending_payment or awaiting_verification
+      const preVerifyVip = await fetch(`${baseUrl}/api/vip`, {
+        headers: { Authorization: `Bearer ${buyerMonthly.token}` },
+      }).then((r) => r.json() as Promise<{ hasActiveMembership: boolean; paymentStatus: string }>);
+      expect(preVerifyVip.hasActiveMembership).toBe(false);
+      expect(preVerifyVip.paymentStatus).toBe('pending_payment');
+
+      // Verify Silver Monthly payment -> activates for 30 days with manual renewal
+      const confirmSilver = await fetch(`${baseUrl}/api/vip/qris-orders/${ordSilver1.order.id}/confirm`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${buyerMonthly.token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ payerName: 'MonthlyBuyer', paymentReference: 'RRN-SILVER-M1' }),
+      });
+      expect(confirmSilver.status).toBe(200);
+
+      const approveSilver = await fetch(`${baseUrl}/api/admin/vip/qris-orders/${ordSilver1.order.id}/verify`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'approve', verifiedAmountIdr: 199_000 }),
+      });
+      expect(approveSilver.status).toBe(200);
+
+      const silverSummary = await fetch(`${baseUrl}/api/vip`, {
+        headers: { Authorization: `Bearer ${buyerMonthly.token}` },
+      }).then(
+        (r) =>
+          r.json() as Promise<{
+            hasActiveMembership: boolean;
+            billingPeriod: string;
+            startDate: string;
+            expirationDate: string;
+            renewalStatus: string;
+            autoRenewalSupported: boolean;
+            paymentStatus: string;
+            currentTier: { tier: string };
+          }>
+      );
+      expect(silverSummary.hasActiveMembership).toBe(true);
+      expect(silverSummary.currentTier.tier).toBe('silver');
+      expect(silverSummary.billingPeriod).toBe('monthly');
+      expect(silverSummary.renewalStatus).toBe('manual');
+      expect(silverSummary.autoRenewalSupported).toBe(false);
+      expect(silverSummary.paymentStatus).toBe('paid_verified');
+      const silverDurDays = Math.round(
+        (new Date(silverSummary.expirationDate).getTime() - new Date(silverSummary.startDate).getTime()) / 86_400_000
+      );
+      expect(silverDurDays).toBe(30);
+
+      // Paid QRIS membership does NOT automatically grant IB broker/rebate access
+      const blockedWallet = await fetch(`${baseUrl}/api/wallet`, {
+        headers: { Authorization: `Bearer ${buyerMonthly.token}` },
+      });
+      expect(blockedWallet.status).toBe(403);
+
+      // 4. Same-tier renewal extends cumulatively from current active expiration date (+30d = ~60d from start)
+      const renewRes = await fetch(`${baseUrl}/api/vip/qris-orders`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${buyerMonthly.token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ targetTier: 'silver', billingPeriod: 'monthly' }),
+      });
+      expect(renewRes.status).toBe(201);
+      const renewOrd = (await renewRes.json()) as {
+        order: { id: number; upgradeType: string; amountIdr: number; proratedCreditIdr: number };
+      };
+      expect(renewOrd.order.upgradeType).toBe('renewal');
+      expect(renewOrd.order.amountIdr).toBe(199_000);
+      expect(renewOrd.order.proratedCreditIdr).toBe(0);
+
+      await fetch(`${baseUrl}/api/vip/qris-orders/${renewOrd.order.id}/verify`, { method: 'GET' }).catch(() => {});
+      const approveRenew = await fetch(`${baseUrl}/api/admin/vip/qris-orders/${renewOrd.order.id}/verify`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'approve', verifiedAmountIdr: 199_000 }),
+      });
+      expect(approveRenew.status).toBe(200);
+
+      const afterRenew = await fetch(`${baseUrl}/api/vip`, {
+        headers: { Authorization: `Bearer ${buyerMonthly.token}` },
+      }).then((r) => r.json() as Promise<{ expirationDate: string }>);
+      const extendedDays = Math.round(
+        (new Date(afterRenew.expirationDate).getTime() - new Date(silverSummary.expirationDate).getTime()) / 86_400_000
+      );
+      expect(extendedDays).toBe(30);
+
+      // 5. Prorated tier upgrade mid-period (simulate 15 remaining days on 30d Silver -> upgrade to Gold Monthly Rp499.000)
+      const midExpiry = new Date(Date.now() + 15 * 86_400_000);
+      await db
+        .update(users)
+        .set({ membershipExpiresAt: midExpiry })
+        .where(eq(users.id, buyerMonthly.user.id));
+
+      const upgradeGoldRes = await fetch(`${baseUrl}/api/vip/qris-orders`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${buyerMonthly.token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ targetTier: 'gold', billingPeriod: 'monthly' }),
+      });
+      expect(upgradeGoldRes.status).toBe(201);
+      const upgradeGoldOrd = (await upgradeGoldRes.json()) as {
+        order: {
+          id: number;
+          upgradeType: string;
+          basePriceIdr: number;
+          proratedCreditIdr: number;
+          amountIdr: number;
+          durationDays: number;
+          tierSnapshotJson: { name: string; monthlyPriceIdr: number };
+        };
+      };
+      expect(upgradeGoldOrd.order.upgradeType).toBe('prorated_upgrade');
+      expect(upgradeGoldOrd.order.basePriceIdr).toBe(499_000);
+      expect(upgradeGoldOrd.order.proratedCreditIdr).toBeGreaterThanOrEqual(90_000);
+      expect(upgradeGoldOrd.order.proratedCreditIdr).toBeLessThanOrEqual(105_000);
+      expect(upgradeGoldOrd.order.amountIdr).toBe(
+        upgradeGoldOrd.order.basePriceIdr - upgradeGoldOrd.order.proratedCreditIdr
+      );
+      expect(upgradeGoldOrd.order.durationDays).toBe(30);
+
+      // 6. Admin price update validation & invoice price snapshot immutability
+      const negRes = await fetch(`${baseUrl}/api/admin/memberships/${byTier.gold.id ?? (await db.select().from(memberships).where(eq(memberships.tier, 'gold')))[0].id}`, {
+        method: 'PATCH',
+        headers: { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ monthlyPriceIdr: -50_000 }),
+      });
+      expect(negRes.status).toBe(400);
+
+      const [goldRow] = await db.select().from(memberships).where(eq(memberships.tier, 'gold'));
+      const pricePatchRes = await fetch(`${baseUrl}/api/admin/memberships/${goldRow.id}`, {
+        method: 'PATCH',
+        headers: { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          monthlyPriceIdr: 650_000,
+          yearlyPriceIdr: 6_500_000,
+        }),
+      });
+      expect(pricePatchRes.status).toBe(200);
+
+      // Old pending invoice created BEFORE Admin price change retains its original snapshot & amount!
+      const [oldInvoice] = await db
+        .select()
+        .from(vipUpgradeOrders)
+        .where(eq(vipUpgradeOrders.id, upgradeGoldOrd.order.id));
+      expect(oldInvoice.basePriceIdr).toBe(499_000);
+      expect(oldInvoice.amountIdr).toBe(upgradeGoldOrd.order.amountIdr);
+      expect(oldInvoice.tierSnapshotJson?.monthlyPriceIdr).toBe(499_000);
+
+      // Approve old invoice at its snapshot amount -> upgrades user to Gold
+      const approveGoldOld = await fetch(`${baseUrl}/api/admin/vip/qris-orders/${oldInvoice.id}/verify`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'approve', verifiedAmountIdr: oldInvoice.amountIdr }),
+      });
+      expect(approveGoldOld.status).toBe(200);
+
+      // 7. Yearly purchase (365 days) + QRIS expired status test
+      const createDiamondYearly = await fetch(`${baseUrl}/api/vip/qris-orders`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${buyerYearly.token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ targetTier: 'diamond', billingPeriod: 'yearly' }),
+      });
+      expect(createDiamondYearly.status).toBe(201);
+      const diamondOrd = (await createDiamondYearly.json()) as {
+        order: { id: number; amountIdr: number; durationDays: number; annualSavingsIdr: number; billingPeriod: string };
+      };
+      expect(diamondOrd.order.amountIdr).toBe(19_990_000);
+      expect(diamondOrd.order.durationDays).toBe(365);
+      expect(diamondOrd.order.annualSavingsIdr).toBe(3_998_000);
+      expect(diamondOrd.order.billingPeriod).toBe('yearly');
+
+      const approveDiamondYearly = await fetch(`${baseUrl}/api/admin/vip/qris-orders/${diamondOrd.order.id}/verify`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'approve', verifiedAmountIdr: 19_990_000 }),
+      });
+      expect(approveDiamondYearly.status).toBe(200);
+
+      const yearlySummary = await fetch(`${baseUrl}/api/vip`, {
+        headers: { Authorization: `Bearer ${buyerYearly.token}` },
+      }).then(
+        (r) =>
+          r.json() as Promise<{
+            hasActiveMembership: boolean;
+            billingPeriod: string;
+            startDate: string;
+            expirationDate: string;
+          }>
+      );
+      expect(yearlySummary.hasActiveMembership).toBe(true);
+      expect(yearlySummary.billingPeriod).toBe('yearly');
+      const yearlyDays = Math.round(
+        (new Date(yearlySummary.expirationDate).getTime() - new Date(yearlySummary.startDate).getTime()) / 86_400_000
+      );
+      expect(yearlyDays).toBe(365);
+
+      // Simulate Membership expiry for buyerYearly -> reverts to expired & inactive access
+      await db
+        .update(users)
+        .set({ membershipExpiresAt: new Date(Date.now() - 3_600_000) })
+        .where(eq(users.id, buyerYearly.user.id));
+      const expiredSummary = await fetch(`${baseUrl}/api/vip`, {
+        headers: { Authorization: `Bearer ${buyerYearly.token}` },
+      }).then((r) => r.json() as Promise<{ hasActiveMembership: boolean; membershipStatus: string }>);
+      expect(expiredSummary.hasActiveMembership).toBe(false);
+      expect(expiredSummary.membershipStatus).toBe('expired');
+
+      // Test QRIS invoice expiration
+      const expOrderRes = await fetch(`${baseUrl}/api/vip/qris-orders`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${buyerYearly.token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ targetTier: 'bronze', billingPeriod: 'monthly' }),
+      });
+      expect(expOrderRes.status).toBe(201);
+      const expOrd = (await expOrderRes.json()) as { order: { id: number } };
+      await db
+        .update(vipUpgradeOrders)
+        .set({ expiresAt: new Date(Date.now() - 60_000) })
+        .where(eq(vipUpgradeOrders.id, expOrd.order.id));
+      const confirmExpiredRes = await fetch(`${baseUrl}/api/vip/qris-orders/${expOrd.order.id}/confirm`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${buyerYearly.token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ payerName: 'Late', paymentReference: 'RRN-EXPIRED-1' }),
+      });
+      expect(confirmExpiredRes.status).toBe(400);
+      const [ordAfterExp] = await db
+        .select()
+        .from(vipUpgradeOrders)
+        .where(eq(vipUpgradeOrders.id, expOrd.order.id));
+      expect(ordAfterExp.status).toBe('expired');
+
+      // 8. Kejar Lot activation (IB-verified trader reaching 50 lots unlocks Gold free without QRIS purchase)
+      const { account: kejarAcct } = await verifyUserTradingAccountForTest(
+        kejarTrader.user.id,
+        'exness',
+        '77889950'
+      );
+      const [commGold] = await db
+        .insert(brokerCommissions)
+        .values({
+          brokerId: kejarAcct.brokerId,
+          tradingAccountId: kejarAcct.id,
+          accountNumber: kejarAcct.accountNumber,
+          externalTxId: 'KEJAR-LOT-52',
+          volumeLots: '52.000000',
+          commissionUsd: '400.000000',
+          status: 'confirmed',
+          periodDate: '2026-11-30',
+          sourceType: 'api',
+        })
+        .returning();
+      await processVerifiedBrokerCommission(commGold.id);
+      await syncUserVipTier(db, kejarTrader.user.id);
+      const kejarVip = await fetch(`${baseUrl}/api/vip`, {
+        headers: { Authorization: `Bearer ${kejarTrader.token}` },
+      }).then(
+        (r) =>
+          r.json() as Promise<{
+            currentTier: { tier: string };
+            billingPeriod: string;
+            renewalStatus: string;
+            kejarLot: {
+              verifiedLots: number;
+              requiredLots: number;
+              remainingLots: number;
+              targetTier: string;
+              rebateEligibleViaPaidVip: boolean;
+            };
+          }>
+      );
+      expect(kejarVip.currentTier.tier).toBe('gold');
+      expect(kejarVip.billingPeriod).toBe('volume_lots');
+      expect(kejarVip.renewalStatus).toBe('auto_volume');
+      expect(kejarVip.kejarLot.verifiedLots).toBe(52);
+      expect(kejarVip.kejarLot.targetTier).toBe('platinum');
+      expect(kejarVip.kejarLot.requiredLots).toBe(200);
+      expect(kejarVip.kejarLot.remainingLots).toBe(148);
+      expect(kejarVip.kejarLot.rebateEligibleViaPaidVip).toBe(false);
+
+      // 9. UI & Mobile Selector checks (never call annual lifetime/unlimited, includes Bulanan/Tahunan, Countdown, Manual Renewal)
+      const vipClubSrc = fs.readFileSync(path.join(process.cwd(), 'src/components/miniapp/VipClubView.tsx'), 'utf8');
+      const vipCardSrc = fs.readFileSync(path.join(process.cwd(), 'src/components/miniapp/VipMembershipCard.tsx'), 'utf8');
+      expect(vipClubSrc).toContain('Bulanan');
+      expect(vipClubSrc).toContain('Tahunan');
+      expect(vipClubSrc).toContain('data-billing-period="monthly"');
+      expect(vipClubSrc).toContain('data-billing-period="yearly"');
+      expect(vipClubSrc).toContain('countdownText');
+      expect(vipClubSrc.toLowerCase()).not.toContain('lifetime vip');
+      expect(vipClubSrc.toLowerCase()).not.toContain('lifetime membership');
+      expect(vipClubSrc.toLowerCase()).not.toContain('seumur hidup');
+      expect(vipClubSrc.toLowerCase()).not.toContain('unlimited');
+      expect(vipCardSrc).toContain('Manual Renewal');
+      expect(vipCardSrc.toLowerCase()).not.toContain('lifetime vip');
+      expect(vipCardSrc.toLowerCase()).not.toContain('lifetime membership');
+      expect(vipCardSrc.toLowerCase()).not.toContain('seumur hidup');
+      expect(vipCardSrc.toLowerCase()).not.toContain('unlimited');
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  }, 35_000);
 
   afterAll(async () => {
     await closeDatabase();

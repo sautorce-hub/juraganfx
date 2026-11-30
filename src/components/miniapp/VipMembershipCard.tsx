@@ -396,34 +396,42 @@ export function VipMembershipCard({
         </div>
 
         {/* Hero-Specific Dates & Next Tier Progress */}
-        {variant === 'hero' && vipSummary && (
+        {variant === 'hero' && vipSummary && (() => {
+          const latestSource = vipSummary.history?.[0]?.source || vipSummary.history?.[0]?.changeType;
+          const activatedAt = vipSummary.activationDate || vipSummary.membershipActivatedAt;
+          const expiresAt = vipSummary.expirationDate || vipSummary.membershipExpiresAt;
+          const modeLabel =
+            latestSource === 'qris_purchase'
+              ? lang === 'id'
+                ? 'Pembelian VIP QRIS'
+                : 'Purchased via QRIS'
+              : vipSummary.vipOverrideManual
+              ? lang === 'id'
+                ? 'Penetapan: Admin'
+                : 'Mode: Admin Assigned'
+              : lang === 'id'
+              ? 'Evaluasi: Volume Terverifikasi'
+              : 'Mode: Verified Volume';
+          return (
           <div className="space-y-3">
-            {(vipSummary.activationDate || vipSummary.expirationDate || vipSummary.vipOverrideManual !== undefined) && (
+            {(activatedAt || expiresAt || vipSummary.vipOverrideManual !== undefined) && (
               <div className={`flex flex-wrap gap-x-2 gap-y-1 text-[11px] ${theme.subText}`}>
-                <span>
-                  {vipSummary.vipOverrideManual
-                    ? lang === 'id'
-                      ? 'Penetapan: Admin'
-                      : 'Mode: Admin Assigned'
-                    : lang === 'id'
-                    ? 'Evaluasi: Volume Terverifikasi'
-                    : 'Mode: Verified Volume'}
-                </span>
-                {vipSummary.activationDate && (
+                <span>{modeLabel}</span>
+                {activatedAt && (
                   <>
                     <span aria-hidden="true">·</span>
                     <span>
                       {lang === 'id' ? 'Aktif:' : 'Activated:'}{' '}
-                      {new Date(vipSummary.activationDate).toLocaleDateString()}
+                      {new Date(activatedAt).toLocaleDateString()}
                     </span>
                   </>
                 )}
-                {vipSummary.expirationDate && (
+                {expiresAt && (
                   <>
                     <span aria-hidden="true">·</span>
                     <span className={theme.accentText}>
                       {lang === 'id' ? 'Berlaku s/d:' : 'Expires:'}{' '}
-                      {new Date(vipSummary.expirationDate).toLocaleDateString()}
+                      {new Date(expiresAt).toLocaleDateString()}
                     </span>
                   </>
                 )}
@@ -470,7 +478,8 @@ export function VipMembershipCard({
               </div>
             )}
           </div>
-        )}
+          );
+        })()}
 
         {/* Tier Card Showcase Description & Benefits */}
         {variant === 'tier' && (

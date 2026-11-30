@@ -63,6 +63,7 @@ const PRIMARY_TABS: MiniAppView[] = ['home', 'brokers', 'rewards', 'wallet', 'pr
 const UNVERIFIED_ALLOWED_VIEWS = new Set<MiniAppView>([
   'home',
   'vip',
+  'rewards',
   'onboarding',
   'brokers',
   'accounts',
@@ -462,7 +463,7 @@ export function MiniApp({ onExitToLanding }: { onExitToLanding: () => void }) {
               Masuk Otomatis melalui Telegram Mini App
             </h2>
             <p className="text-xs text-[#94A3B8] leading-relaxed">
-              Juragan FX menggunakan autentikasi kriptografis native Telegram tanpa form pendaftaran atau kata sandi manual. Verifikasikan akun trading IB Exness atau HFM Anda untuk mengaktifkan keanggotaan dan akses fitur member.
+              Juragan FX menggunakan autentikasi kriptografis native Telegram tanpa form pendaftaran atau kata sandi manual. Beli Membership VIP via QRIS untuk akses penuh fitur VIP, atau hubungkan akun broker Exness/HFM untuk menikmati rebate dan cashback komisi.
             </p>
           </div>
 
@@ -541,7 +542,7 @@ export function MiniApp({ onExitToLanding }: { onExitToLanding: () => void }) {
   const navItems: Array<{ id: MiniAppView; label: string; icon: React.ReactNode; badge?: number; locked?: boolean }> = [
     { id: 'home', label: t.navHome, icon: <Home className="w-5 h-5" /> },
     { id: 'brokers', label: t.navBrokers, icon: <Briefcase className="w-5 h-5" /> },
-    { id: 'rewards', label: t.navRewards, icon: <Gift className="w-5 h-5" />, badge: claimableCount, locked: !hasMembershipAccess },
+    { id: 'rewards', label: t.navRewards, icon: <Gift className="w-5 h-5" />, badge: claimableCount },
     {
       id: 'wallet',
       label: t.navWallet,

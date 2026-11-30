@@ -6,6 +6,7 @@ import QRCode from 'qrcode';
 import { z } from 'zod';
 import { db } from '../../db/index.ts';
 import {
+  aiAnalysisRecords,
   appSettings,
   articleCategories,
   articles,
@@ -61,7 +62,12 @@ import {
   getMarketChartHistory,
   getMarketOverviewQuotes,
 } from '../services/marketData.ts';
-import { runPublicChatbotTurn } from '../services/aiAnalysis.ts';
+import {
+  getAiSignalValidationEvaluation,
+  getOrRefreshPairAiMarketSummary,
+  runPublicChatbotTurn,
+  SignalAiMetadata,
+} from '../services/aiAnalysis.ts';
 import { computeIndicatorSeries } from '../services/indicators.ts';
 import { getLatestScannerOverview } from '../services/marketScanner.ts';
 import {
@@ -1200,7 +1206,7 @@ traderRouter.get(
         );
       }
 
-      const [list, marketHealth, scannerRows, allInstSpecs, riskSettingsRows, milestoneEvents] = await Promise.all([
+      const [list, marketHealth, scannerRows, allInstSpecs, riskSettingsRows, milestoneEvents, aiValRows] = await Promise.all([
         db
           .select()
           .from(tradingSignals)
@@ -1230,6 +1236,17 @@ traderRouter.get(
               .where(eq(userRiskSettings.userId, req.user!.id))
               .limit(1),
         getRecentSignalMilestoneEvents({ limit: 25, sinceHours: 48 }),
+        db
+          .select()
+          .from(aiAnalysisRecords)
+          .where(
+            and(
+              eq(aiAnalysisRecords.scope, 'signal_validation'),
+              gte(aiAnalysisRecords.createdAt, new Date(Date.now() - 12 * 3600 * 1000))
+            )
+          )
+          .orderBy(desc(aiAnalysisRecords.createdAt))
+          .limit(40),
       ]);
 
       const riskRow = riskSettingsRows[0];
@@ -1284,6 +1301,44 @@ traderRouter.get(
         })
         .map(({ minMembershipTier: _m, vipOnly: _v, ...rest }) => rest);
 
+      const seenAiRejected = new Set<string>();
+      const aiRejectedSetups = aiValRows
+        .map((rec) => {
+          const sj = (rec.structuredJson || {}) as Record<string, unknown>;
+          const aiVal = String(sj.aiValidation || '').toUpperCase();
+          const sym = typeof sj.instrument === 'string' ? sj.instrument : '';
+          const tf = typeof sj.timeframe === 'string' ? sj.timeframe : '';
+          const dir = typeof sj.direction === 'string' ? sj.direction : '';
+          return {
+            recordId: rec.id,
+            symbol: sym,
+            timeframe: tf,
+            direction: dir,
+            strategyCode: typeof sj.strategyCode === 'string' ? sj.strategyCode : 'multi_indicator',
+            aiValidation: aiVal,
+            aiMarketBias: typeof sj.aiMarketBias === 'string' ? sj.aiMarketBias : 'Neutral',
+            aiConfidenceScore:
+              typeof sj.aiConfidenceScore === 'number' ? sj.aiConfidenceScore : null,
+            rejectionReason:
+              typeof sj.rejectionReason === 'string' && sj.rejectionReason
+                ? sj.rejectionReason
+                : rec.summary,
+            aiSummary: typeof sj.aiSummary === 'string' ? sj.aiSummary : rec.summary,
+            mainRisks: Array.isArray(sj.mainRisks) ? (sj.mainRisks as string[]) : [],
+            analyzedAt: rec.createdAt.toISOString(),
+          };
+        })
+        .filter((item) => {
+          if (!['REJECTED', 'WAITING'].includes(item.aiValidation)) return false;
+          if (instrument && item.symbol.toUpperCase() !== instrument.toUpperCase()) return false;
+          if (timeframe && item.timeframe.toUpperCase() !== timeframe.toUpperCase()) return false;
+          const dedupKey = `${item.symbol}:${item.timeframe}:${item.direction}:${item.aiValidation}`;
+          if (seenAiRejected.has(dedupKey)) return false;
+          seenAiRejected.add(dedupKey);
+          return Boolean(item.symbol);
+        })
+        .slice(0, 8);
+
       res.json({
         vipSignalAccess,
         effectiveTier: effTier.tier,
@@ -1291,6 +1346,7 @@ traderRouter.get(
         availableInstruments:
           enabledInsts.length > 0 ? enabledInsts.map((i) => i.symbol) : [...SIGNAL_ALLOWED_PAIRS],
         waitSetups,
+        aiRejectedSetups,
         recentEvents,
         signals: list.map((sig) => {
           const reqTier = sig.minMembershipTier || (sig.vipOnly ? 'gold' : 'bronze');
@@ -1304,6 +1360,8 @@ traderRouter.get(
             (vipSignalAccess && effectiveMinRank <= getTierRank('gold'));
           const upperSym = sig.instrument.toUpperCase();
           const decimals = instDecimalsMap.get(upperSym) ?? 2;
+          const sigInd = (sig.indicatorsJson || {}) as Record<string, unknown>;
+          const aiMeta = (sigInd.aiMeta as SignalAiMetadata | undefined) ?? null;
 
           if (!unlocked) {
             return {
@@ -1326,6 +1384,7 @@ traderRouter.get(
               supportingLevelsJson: null,
               confidenceReasonsJson: null,
               trendStrengthJson: null,
+              aiMeta: null,
               entryPriceUsed: null,
               currentPrice: null,
               currentPriceSource: null,
@@ -1365,6 +1424,7 @@ traderRouter.get(
             ...sig,
             decimals,
             locked: false,
+            aiMeta,
             indicatorsJson: exclusiveIndAllowed ? sig.indicatorsJson : null,
             marketStructureJson: exclusiveIndAllowed ? sig.marketStructureJson : null,
             ...liveMetrics,
@@ -1390,20 +1450,9 @@ traderRouter.get(
       const strategyCode = typeof req.query.strategyCode === 'string' ? req.query.strategyCode : undefined;
       const format = typeof req.query.format === 'string' ? req.query.format : 'json';
 
-      const stats = await getSignalPerformanceMetrics({ instrument, timeframe, strategyCode });
-
-      if (format === 'csv') {
-        const header = 'ID,Instrument,Direction,Timeframe,Strategy,Status,Entry,SL,TP1,RealizedR,MFE_R,MAE_R,DurationMin,PublishedAt,ClosedAt';
-        const rows = stats.signals.map(
-          (s) =>
-            `${s.id},${s.instrument},${s.direction},${s.timeframe},${s.strategyCode || 'manual'},${s.status},"${s.entryRange}",${s.stopLoss},${s.tp1},${s.realizedR ?? ''},${s.mfeR ?? ''},${s.maeR ?? ''},${s.durationMinutes ?? ''},${s.publishedAt.toISOString()},${s.closedAt ? s.closedAt.toISOString() : ''}`
-        );
-        res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-        res.setHeader('Content-Disposition', 'attachment; filename="juraganfx-signal-performance.csv"');
-        return res.send([header, ...rows].join('\n'));
-      }
-
-      const [instSpecs, riskRows] = await Promise.all([
+      const [stats, aiEvaluation, instSpecs, riskRows] = await Promise.all([
+        getSignalPerformanceMetrics({ instrument, timeframe, strategyCode }),
+        getAiSignalValidationEvaluation({ instrument, timeframe }),
         db
           .select({
             symbol: marketInstruments.symbol,
@@ -1420,6 +1469,18 @@ traderRouter.get(
               .where(eq(userRiskSettings.userId, req.user!.id))
               .limit(1),
       ]);
+
+      if (format === 'csv') {
+        const header = 'ID,Instrument,Direction,Timeframe,Strategy,Status,Entry,SL,TP1,RealizedR,MFE_R,MAE_R,DurationMin,PublishedAt,ClosedAt';
+        const rows = stats.signals.map(
+          (s) =>
+            `${s.id},${s.instrument},${s.direction},${s.timeframe},${s.strategyCode || 'manual'},${s.status},"${s.entryRange}",${s.stopLoss},${s.tp1},${s.realizedR ?? ''},${s.mfeR ?? ''},${s.maeR ?? ''},${s.durationMinutes ?? ''},${s.publishedAt.toISOString()},${s.closedAt ? s.closedAt.toISOString() : ''}`
+        );
+        res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+        res.setHeader('Content-Disposition', 'attachment; filename="juraganfx-signal-performance.csv"');
+        return res.send([header, ...rows].join('\n'));
+      }
+
       const riskRow = riskRows[0];
       const riskContext = riskRow
         ? {
@@ -1433,6 +1494,8 @@ traderRouter.get(
 
       const enrichedSignals = stats.signals.map((sig) => {
         const upperSym = sig.instrument.toUpperCase();
+        const sigInd = (sig.indicatorsJson || {}) as Record<string, unknown>;
+        const aiMeta = (sigInd.aiMeta as SignalAiMetadata | undefined) ?? null;
         const metrics = computeSignalLiveMetrics(
           sig,
           quotes.get(upperSym) ?? null,
@@ -1441,14 +1504,88 @@ traderRouter.get(
         );
         return {
           ...sig,
+          aiMeta,
           ...metrics,
         };
       });
 
       res.json({
         ...stats,
+        aiEvaluation,
         signals: enrichedSignals,
       });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+traderRouter.get(
+  '/signals/ai-summary',
+  requireUserAuth,
+  requireFeatureGate('signals_basic'),
+  async (req: AuthenticatedRequest, res, next) => {
+    try {
+      const rawInst = typeof req.query.instrument === 'string' ? req.query.instrument.trim().toUpperCase() : 'XAU/USD';
+      const instrument = rawInst === 'BTC/USD' ? 'BTC/USD' : 'XAU/USD';
+      const language = req.query.lang === 'en' ? 'en' : 'id';
+      const summary = await getOrRefreshPairAiMarketSummary({
+        userId: req.user!.id,
+        instrument,
+        language,
+        forceRefresh: false,
+      });
+      res.json(summary);
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+traderRouter.post(
+  '/signals/ai-summary/refresh',
+  requireUserAuth,
+  requireFeatureGate('signals_basic'),
+  async (req: AuthenticatedRequest, res, next) => {
+    try {
+      if (req.isDevPreview) {
+        return res.status(403).json({ error: 'Mode preview tidak dapat memicu analisis AI manual.' });
+      }
+      const input = z
+        .object({
+          instrument: z.enum(['XAU/USD', 'BTC/USD']).default('XAU/USD'),
+          language: z.enum(['id', 'en']).default('id'),
+        })
+        .parse(req.body || {});
+      const summary = await getOrRefreshPairAiMarketSummary({
+        userId: req.user!.id,
+        instrument: input.instrument,
+        language: input.language,
+        forceRefresh: true,
+      });
+      res.json(summary);
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+traderRouter.get(
+  '/signals/ai-evaluation',
+  requireUserAuth,
+  requireFeatureGate('signals_basic'),
+  async (req: AuthenticatedRequest, res, next) => {
+    try {
+      const instrument =
+        typeof req.query.instrument === 'string' && req.query.instrument.trim()
+          ? req.query.instrument.trim()
+          : undefined;
+      const timeframe =
+        typeof req.query.timeframe === 'string' && req.query.timeframe.trim()
+          ? req.query.timeframe.trim().toUpperCase()
+          : undefined;
+      const evaluation = await getAiSignalValidationEvaluation({ instrument, timeframe });
+      res.json(evaluation);
     } catch (err) {
       next(err);
     }
@@ -1496,8 +1633,13 @@ traderRouter.get(
         .limit(1);
       const candleRes = await getStoredCandles(sig.instrument, (sig.timeframe || 'H1') as SupportedTimeframe, 200);
       const overlays = candleRes.bars.length >= 20 ? computeIndicatorSeries(candleRes.bars) : null;
+      const sigInd = (sig.indicatorsJson || {}) as Record<string, unknown>;
       res.json({
-        signal: { ...sig, decimals: instRow?.decimals ?? 2 },
+        signal: {
+          ...sig,
+          decimals: instRow?.decimals ?? 2,
+          aiMeta: (sigInd.aiMeta as SignalAiMetadata | undefined) ?? null,
+        },
         decimals: instRow?.decimals ?? 2,
         source: candleRes.source,
         isStale: candleRes.validation.isStale,

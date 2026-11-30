@@ -17,6 +17,11 @@ import {
   validateOhlcvBars,
 } from './ohlcvProvider.ts';
 import { evaluateSignalLifecycleTick } from './signalMonitor.ts';
+import {
+  linkAiValidationRecordToSignal,
+  SignalAiMetadata,
+  validateTradingSignalWithAi,
+} from './aiAnalysis.ts';
 
 export interface StrategyCandidate {
   strategyCode: string;
@@ -65,6 +70,13 @@ export interface MultiIndicatorSetupAnalysis {
   waitReasons: string[];
   candleTime: number;
   invalidationConditions: string;
+  scoreBreakdown?: {
+    trendScore: number;
+    momentumScore: number;
+    structureScore: number;
+    volatilityScore: number;
+    candlestickScore: number;
+  };
 }
 
 export const SIGNAL_ALLOWED_PAIRS = ['XAU/USD', 'BTC/USD'] as const;
@@ -159,14 +171,14 @@ export function computeStructuredSlAndRTargets(params: {
   const rawStructDist =
     direction === 'BUY' ? price - (structureRef - atr * 0.25) : structureRef + atr * 0.25 - price;
 
-  const minFloorDist = Math.max(atr * 1.15, spreadPrice * 3, price * 0.0008);
+  const minFloorDist = Math.max(atr * 1.25, spreadPrice * 3, price * 0.0008);
   const maxAtrSlDist = atr * 2.5;
   const normSym = (params.symbol || '').toUpperCase();
   const maxPctCap = normSym.includes('BTC') ? 0.032 : normSym.includes('XAU') ? 0.018 : 0.025;
 
-  let slDist = rawStructDist > 0 ? rawStructDist : atr * 1.4;
+  let slDist = rawStructDist > 0 ? rawStructDist : atr * 1.45;
   if (slDist < minFloorDist) {
-    slDist = Math.max(atr * 1.3, minFloorDist);
+    slDist = Math.max(atr * 1.35, minFloorDist);
   }
 
   if (slDist > maxAtrSlDist || (price > 0 && slDist / price > maxPctCap)) {
@@ -245,27 +257,44 @@ export function analyzeMultiIndicatorSetup(params: {
   const { symbol, timeframe, bars, snap, htfTrend, decimals } = params;
   const minRr = params.minRiskReward ?? 1.5;
   const price = snap.lastClose;
-  const atr = snap.atr14 ?? Math.abs(bars[bars.length - 1].high - bars[bars.length - 1].low);
+  const lastBar = bars[bars.length - 1];
+  const atr =
+    snap.atr14 && snap.atr14 > 0
+      ? snap.atr14
+      : Math.abs(lastBar.high - lastBar.low);
   const reasons: string[] = [];
   const waitReasons: string[] = [];
 
   if (params.isStale) {
     waitReasons.push('Market candle feed is stale; signal paused to prevent unreliable entries.');
   }
+  if (!lastBar || lastBar.isClosed === false) {
+    waitReasons.push('Latest candle is not closed yet; waiting for candle close confirmation.');
+  }
   if (params.upcomingHighImpactEventTitle) {
     waitReasons.push(`High-impact economic blackout active (${params.upcomingHighImpactEventTitle}).`);
   }
+  if (!atr || atr <= 0 || !Number.isFinite(price) || price <= 0) {
+    waitReasons.push('Incomplete price or ATR volatility data; setup cannot be verified.');
+  }
 
-  let bullPoints = 0;
-  let bearPoints = 0;
+  let bullTrend = 0;
+  let bearTrend = 0;
+  let bullMomentum = 0;
+  let bearMomentum = 0;
+  let bullStructure = 0;
+  let bearStructure = 0;
+  let volatilityPts = 0;
+  let bullCandle = 0;
+  let bearCandle = 0;
 
-  // 1. EMA 20/50/200 alignment
+  // 1. EMA 20/50/200 alignment (max 32 trend points)
   if (snap.ema20 !== null && snap.ema50 !== null) {
     if (price > snap.ema20 && snap.ema20 > snap.ema50) {
-      bullPoints += 22;
+      bullTrend += 14;
       reasons.push(`Price (${price.toFixed(decimals)}) above bullish EMA 20 > EMA 50 stack`);
     } else if (price < snap.ema20 && snap.ema20 < snap.ema50) {
-      bearPoints += 22;
+      bearTrend += 14;
       reasons.push(`Price (${price.toFixed(decimals)}) below bearish EMA 20 < EMA 50 stack`);
     } else {
       waitReasons.push('EMA 20 & EMA 50 are overlapping or transitioning without clean separation');
@@ -273,42 +302,45 @@ export function analyzeMultiIndicatorSetup(params: {
   }
   if (snap.ema200 !== null) {
     if (price > snap.ema200) {
-      bullPoints += 12;
+      bullTrend += 10;
       reasons.push(`Macro trend filter positive above EMA 200 (${snap.ema200.toFixed(decimals)})`);
-    } else {
-      bearPoints += 12;
+    } else if (price < snap.ema200) {
+      bearTrend += 10;
       reasons.push(`Macro trend filter negative below EMA 200 (${snap.ema200.toFixed(decimals)})`);
     }
   }
+  if (htfTrend === 'bullish') bullTrend += 8;
+  else if (htfTrend === 'bearish') bearTrend += 8;
 
-  // 2. RSI(14) momentum & exhaustion check
+  // 2. RSI(14) & MACD(12,26,9) momentum (max 24 momentum points)
   if (snap.rsi14 !== null) {
-    if (snap.rsi14 >= 53 && snap.rsi14 <= 70) {
-      bullPoints += 16;
+    if (snap.rsi14 >= 51 && snap.rsi14 <= 70) {
+      bullMomentum += 12;
       reasons.push(`RSI(14) bullish momentum zone at ${snap.rsi14.toFixed(2)}`);
-    } else if (snap.rsi14 <= 47 && snap.rsi14 >= 30) {
-      bearPoints += 16;
+    } else if (snap.rsi14 <= 49 && snap.rsi14 >= 30) {
+      bearMomentum += 12;
       reasons.push(`RSI(14) bearish momentum zone at ${snap.rsi14.toFixed(2)}`);
     } else if (snap.rsi14 > 75) {
-      waitReasons.push(`RSI(14) overbought at ${snap.rsi14.toFixed(2)} (high chasing risk)`);
+      bullMomentum += 4;
+      waitReasons.push(`RSI(14) overbought at ${snap.rsi14.toFixed(2)} (extended buying risk)`);
     } else if (snap.rsi14 < 25) {
-      waitReasons.push(`RSI(14) oversold at ${snap.rsi14.toFixed(2)} (bounce/reversal risk)`);
+      bearMomentum += 4;
+      waitReasons.push(`RSI(14) oversold at ${snap.rsi14.toFixed(2)} (extended selling risk)`);
     } else {
       waitReasons.push(`RSI(14) neutral at ${snap.rsi14.toFixed(2)}`);
     }
   }
 
-  // 3. MACD(12,26,9)
   if (snap.macd) {
     if (snap.macd.line > snap.macd.signal && snap.macd.histogram > 0) {
-      bullPoints += snap.macd.crossover === 'bullish' ? 18 : 14;
+      bullMomentum += snap.macd.crossover === 'bullish' ? 12 : 10;
       reasons.push(
         snap.macd.crossover === 'bullish'
           ? 'Fresh bullish MACD histogram cross above signal line'
           : 'MACD bullish histogram expansion above zero'
       );
     } else if (snap.macd.line < snap.macd.signal && snap.macd.histogram < 0) {
-      bearPoints += snap.macd.crossover === 'bearish' ? 18 : 14;
+      bearMomentum += snap.macd.crossover === 'bearish' ? 12 : 10;
       reasons.push(
         snap.macd.crossover === 'bearish'
           ? 'Fresh bearish MACD histogram cross below signal line'
@@ -317,88 +349,134 @@ export function analyzeMultiIndicatorSetup(params: {
     }
   }
 
-  // 4. ADX(14) + DI+/DI-
-  if (snap.adx14) {
-    if (snap.adx14.adx >= 20) {
-      if (snap.adx14.plusDi > snap.adx14.minusDi) {
-        bullPoints += snap.adx14.adx >= 25 ? 16 : 11;
-        reasons.push(
-          `ADX(14) ${snap.adx14.adx.toFixed(2)} confirms trend with +DI (${snap.adx14.plusDi.toFixed(1)}) > -DI (${snap.adx14.minusDi.toFixed(1)})`
-        );
-      } else {
-        bearPoints += snap.adx14.adx >= 25 ? 16 : 11;
-        reasons.push(
-          `ADX(14) ${snap.adx14.adx.toFixed(2)} confirms downtrend with -DI (${snap.adx14.minusDi.toFixed(1)}) > +DI (${snap.adx14.plusDi.toFixed(1)})`
-        );
-      }
-    } else {
-      waitReasons.push(`ADX(14) weak at ${snap.adx14.adx.toFixed(2)} (< 20 ranging regime)`);
-    }
-  }
-
-  // 5. Market Structure & Higher Timeframe alignment
+  // 3. Market Structure & ADX(14) + DI+/DI- (max 22 structure points)
   if (snap.marketStructure.trend === 'bullish') {
-    bullPoints += 12;
+    bullStructure += 10;
     reasons.push(`Market structure: ${snap.marketStructure.structureLabel}`);
   } else if (snap.marketStructure.trend === 'bearish') {
-    bearPoints += 12;
+    bearStructure += 10;
     reasons.push(`Market structure: ${snap.marketStructure.structureLabel}`);
   } else {
     waitReasons.push(`Market structure in ${snap.marketStructure.structureLabel}`);
   }
 
-  if (htfTrend === 'bullish') bullPoints += 8;
-  else if (htfTrend === 'bearish') bearPoints += 8;
+  const adxVal = snap.adx14?.adx ?? 0;
+  const diSpread = snap.adx14 ? snap.adx14.plusDi - snap.adx14.minusDi : 0;
+  if (snap.adx14) {
+    if (adxVal >= 20) {
+      if (diSpread >= 2) {
+        bullStructure += adxVal >= 25 ? 12 : 9;
+        reasons.push(
+          `ADX(14) ${adxVal.toFixed(2)} confirms trend with +DI (${snap.adx14.plusDi.toFixed(1)}) > -DI (${snap.adx14.minusDi.toFixed(1)})`
+        );
+      } else if (diSpread <= -2) {
+        bearStructure += adxVal >= 25 ? 12 : 9;
+        reasons.push(
+          `ADX(14) ${adxVal.toFixed(2)} confirms downtrend with -DI (${snap.adx14.minusDi.toFixed(1)}) > +DI (${snap.adx14.plusDi.toFixed(1)})`
+        );
+      } else {
+        waitReasons.push(`DI+/DI- spread too narrow (${Math.abs(diSpread).toFixed(1)} < 2.0 directional conviction)`);
+      }
+    } else {
+      waitReasons.push(`ADX(14) weak at ${adxVal.toFixed(2)} (< 20 sideways/ranging regime)`);
+    }
+  }
 
-  // 6. Stochastic & Bollinger confirmation
+  // 4. Volatility & entry proximity (max 12 volatility points)
+  const distEma20Atr = snap.ema20 && atr > 0 ? Math.abs(price - snap.ema20) / atr : 0;
+  if (snap.atrPct !== null && snap.atrPct >= 0.04 && snap.atrPct <= 3.8) {
+    volatilityPts += 6;
+  }
+  if (distEma20Atr <= 1.55) {
+    volatilityPts += 6;
+  } else if (distEma20Atr <= 1.9) {
+    volatilityPts += 3;
+  } else {
+    waitReasons.push(`Price extended ${distEma20Atr.toFixed(2)} ATR from EMA 20 (late entry chasing risk)`);
+  }
+
+  // 5. Candlestick, Stochastic & Volume confirmation (max 10 candlestick points)
+  const patJoin = snap.candlestickPatterns.join(' ');
+  const barRange = Math.max(lastBar.high - lastBar.low, 1e-9);
+  const bullishCandleClose = lastBar.close >= lastBar.open || (Math.min(lastBar.open, lastBar.close) - lastBar.low) / barRange >= 0.45;
+  const bearishCandleClose = lastBar.close <= lastBar.open || (lastBar.high - Math.max(lastBar.open, lastBar.close)) / barRange >= 0.45;
+
+  if (bullishCandleClose) bullCandle += 4;
+  if (bearishCandleClose) bearCandle += 4;
+  if (patJoin.includes('Bullish') || patJoin.includes('Hammer')) bullCandle += 3;
+  if (patJoin.includes('Bearish') || patJoin.includes('Shooting')) bearCandle += 3;
   if (snap.stochastic) {
-    if (snap.stochastic.k > snap.stochastic.d && snap.stochastic.k < 80) {
-      bullPoints += 6;
-    } else if (snap.stochastic.k < snap.stochastic.d && snap.stochastic.k > 20) {
-      bearPoints += 6;
-    }
+    if (snap.stochastic.k > snap.stochastic.d && snap.stochastic.k < 82) bullCandle += 2;
+    else if (snap.stochastic.k < snap.stochastic.d && snap.stochastic.k > 18) bearCandle += 2;
   }
-  if (snap.bollinger) {
-    if (price > snap.bollinger.middle && price < snap.bollinger.upper) {
-      bullPoints += 4;
-    } else if (price < snap.bollinger.middle && price > snap.bollinger.lower) {
-      bearPoints += 4;
-    }
-  }
-  if (snap.volumeAnalysis.available && snap.volumeAnalysis.volumeRatio !== null && snap.volumeAnalysis.volumeRatio >= 1.15) {
-    if (bullPoints > bearPoints) {
-      bullPoints += 4;
+  if (snap.volumeAnalysis.available && snap.volumeAnalysis.volumeRatio !== null && snap.volumeAnalysis.volumeRatio >= 1.1) {
+    if (bullTrend + bullMomentum > bearTrend + bearMomentum) {
+      bullCandle += 2;
       reasons.push(`Volume confirmation (${snap.volumeAnalysis.volumeRatio.toFixed(2)}x 20-bar average)`);
-    } else if (bearPoints > bullPoints) {
-      bearPoints += 4;
+    } else if (bearTrend + bearMomentum > bullTrend + bullMomentum) {
+      bearCandle += 2;
       reasons.push(`Volume confirmation (${snap.volumeAnalysis.volumeRatio.toFixed(2)}x 20-bar average)`);
     }
   }
+  bullCandle = Math.min(10, bullCandle);
+  bearCandle = Math.min(10, bearCandle);
 
-  const netDiff = Math.abs(bullPoints - bearPoints);
-  const maxSide = Math.max(bullPoints, bearPoints);
-  const confidenceScore = Math.min(100, Math.round(maxSide));
+  const bullTotal = bullTrend + bullMomentum + bullStructure + volatilityPts + bullCandle;
+  const bearTotal = bearTrend + bearMomentum + bearStructure + volatilityPts + bearCandle;
+  const netDiff = Math.abs(bullTotal - bearTotal);
+  const isBullLead = bullTotal >= bearTotal;
+  const confidenceScore = Math.min(100, Math.round(isBullLead ? bullTotal : bearTotal));
+
+  const scoreBreakdown = {
+    trendScore: isBullLead ? bullTrend : bearTrend,
+    momentumScore: isBullLead ? bullMomentum : bearMomentum,
+    structureScore: isBullLead ? bullStructure : bearStructure,
+    volatilityScore: volatilityPts,
+    candlestickScore: isBullLead ? bullCandle : bearCandle,
+  };
 
   let decision: 'BUY' | 'SELL' | 'WAIT' = 'WAIT';
-  if (!params.isStale && !params.upcomingHighImpactEventTitle && netDiff >= 24 && confidenceScore >= 58) {
-    decision = bullPoints > bearPoints ? 'BUY' : 'SELL';
+  const minRequiredConf = timeframe === 'M5' ? 74 : 62;
+
+  if (!params.isStale && !params.upcomingHighImpactEventTitle && atr > 0 && netDiff >= 24 && confidenceScore >= minRequiredConf) {
+    decision = bullTotal > bearTotal ? 'BUY' : 'SELL';
   } else {
     if (netDiff < 24) {
       waitReasons.push('Directional bias conflicted across trend and momentum oscillators');
     }
-    if (confidenceScore < 58) {
-      waitReasons.push(`Confluence confidence ${confidenceScore}/100 below institutional 58/100 floor`);
+    if (confidenceScore < minRequiredConf) {
+      waitReasons.push(`Confluence confidence ${confidenceScore}/100 below ${minRequiredConf}/100 quality threshold`);
     }
   }
 
-  const expectedHtf = decision === 'BUY' ? 'bullish' : decision === 'SELL' ? 'bearish' : null;
-  if (decision !== 'WAIT' && timeframe === 'M5') {
-    const adxVal = snap.adx14?.adx ?? 0;
-    if (confidenceScore < 74 || adxVal < 25 || (htfTrend && expectedHtf && htfTrend !== expectedHtf)) {
+  // Regime, trend & anti-chasing hard guards
+  if (decision !== 'WAIT') {
+    const isStrongMonotonicTrend = adxVal >= 60 && Math.abs(diSpread) >= 15;
+    const minAdx = timeframe === 'M5' ? 25 : timeframe === 'H1' ? 21 : 20;
+    if (adxVal < minAdx) {
       decision = 'WAIT';
-      waitReasons.push(
-        `M5 entry requires high confidence (>= 74%), ADX >= 25, and higher-timeframe trend alignment (conf=${confidenceScore}%, ADX=${adxVal.toFixed(1)}).`
-      );
+      waitReasons.push(`ADX(14) ${adxVal.toFixed(1)} below ${minAdx} trend threshold (sideways chop protection).`);
+    } else if (decision === 'BUY' && diSpread < 2) {
+      decision = 'WAIT';
+      waitReasons.push(`+DI/-DI spread (${diSpread.toFixed(1)}) insufficient for BUY trend conviction.`);
+    } else if (decision === 'SELL' && diSpread > -2) {
+      decision = 'WAIT';
+      waitReasons.push(`-DI/+DI spread (${Math.abs(diSpread).toFixed(1)}) insufficient for SELL trend conviction.`);
+    } else if (snap.ema200 !== null && ((decision === 'BUY' && price < snap.ema200) || (decision === 'SELL' && price > snap.ema200))) {
+      decision = 'WAIT';
+      waitReasons.push(`Price is on wrong side of macro EMA 200 (${snap.ema200.toFixed(decimals)}); avoiding counter-macro entry.`);
+    } else if (htfTrend === (decision === 'BUY' ? 'bearish' : 'bullish')) {
+      decision = 'WAIT';
+      waitReasons.push(`Candidate ${decision} conflicts with higher-timeframe ${htfTrend} trend.`);
+    } else if (htfTrend === 'ranging' && adxVal < 23 && !isStrongMonotonicTrend) {
+      decision = 'WAIT';
+      waitReasons.push(`Higher-timeframe is ranging while ADX (${adxVal.toFixed(1)}) < 23; waiting for clearer expansion.`);
+    } else if (!isStrongMonotonicTrend && distEma20Atr > 1.9) {
+      decision = 'WAIT';
+      waitReasons.push(`Price extended ${distEma20Atr.toFixed(2)} ATR from EMA 20 (> 1.90 ATR chasing limit).`);
+    } else if (!isStrongMonotonicTrend && snap.bollinger && ((decision === 'BUY' && snap.bollinger.percentB > 0.96) || (decision === 'SELL' && snap.bollinger.percentB < 0.04))) {
+      decision = 'WAIT';
+      waitReasons.push(`Price at extreme Bollinger Band edge (%B ${(snap.bollinger.percentB * 100).toFixed(0)}%); waiting for pullback.`);
     }
   }
 
@@ -422,7 +500,8 @@ export function analyzeMultiIndicatorSetup(params: {
       reasons: [...waitReasons, ...reasons.slice(0, 3)],
       waitReasons,
       candleTime: snap.lastCandleTime,
-      invalidationConditions: 'WAIT / NO TRADE — wait for clean ADX >= 20 trend alignment or clear S/R breakout.',
+      invalidationConditions: 'WAIT / NO TRADE — wait for clean ADX >= 20 trend alignment, HTF confirmation, or non-extended entry zone.',
+      scoreBreakdown,
     };
   }
 
@@ -459,6 +538,7 @@ export function analyzeMultiIndicatorSetup(params: {
       waitReasons: rejReasons,
       candleTime: snap.lastCandleTime,
       invalidationConditions: levels.reason || 'WAIT / NO TRADE — Stop Loss distance too wide or R:R insufficient.',
+      scoreBreakdown,
     };
   }
 
@@ -487,6 +567,7 @@ export function analyzeMultiIndicatorSetup(params: {
       decision === 'BUY'
         ? `Invalidated on candle close below SL ${stopLoss.toFixed(decimals)} or bearish EMA 20/50 crossover.`
         : `Invalidated on candle close above SL ${stopLoss.toFixed(decimals)} or bullish EMA 20/50 crossover.`,
+    scoreBreakdown,
   };
 }
 
@@ -520,66 +601,128 @@ export function evaluateStrategyModule(
   const price = snap.lastClose;
   const atr = snap.atr14;
   const ema200 = snap.ema200 ?? snap.ema100 ?? snap.ema50;
-  const atrSlMult = Number(params.atrSlMult ?? 1.4);
-  const atrTp1Mult = Number(params.atrTp1Mult ?? 2.2);
+  const adxVal = snap.adx14?.adx ?? 0;
+  const diSpread = snap.adx14 ? snap.adx14.plusDi - snap.adx14.minusDi : 0;
+  const distEma20Atr = Math.abs(price - snap.ema20) / atr;
+  const lastBar = bars[bars.length - 1];
+  const barRange = Math.max((lastBar?.high ?? price) - (lastBar?.low ?? price), 1e-9);
+  const bullConfirm = lastBar
+    ? lastBar.close >= lastBar.open || (Math.min(lastBar.open, lastBar.close) - lastBar.low) / barRange >= 0.45
+    : true;
+  const bearConfirm = lastBar
+    ? lastBar.close <= lastBar.open || (lastBar.high - Math.max(lastBar.open, lastBar.close)) / barRange >= 0.45
+    : true;
 
   let dir: 'BUY' | 'SELL' | null = null;
   const reasons: string[] = [];
 
   if (strategyCode === 'trend_following') {
-    const adxMin = Number(params.adxThreshold ?? 20);
+    const adxMin = Math.max(21, Number(params.adxThreshold ?? 21));
+    const htfBullOk = htfTrend === 'bullish' || ((htfTrend === 'ranging' || htfTrend === null) && adxVal >= 24);
+    const htfBearOk = htfTrend === 'bearish' || ((htfTrend === 'ranging' || htfTrend === null) && adxVal >= 24);
     if (
       snap.adx14 &&
-      snap.adx14.adx >= adxMin &&
+      adxVal >= adxMin &&
+      diSpread >= 2.5 &&
       price > snap.ema20 &&
       snap.ema20 > snap.ema50 &&
-      snap.ema50 >= ema200 * 0.998 &&
-      snap.adx14.plusDi > snap.adx14.minusDi &&
-      snap.rsi14 > 50 &&
-      snap.rsi14 < 72
+      price > ema200 &&
+      snap.rsi14 > 51 &&
+      snap.rsi14 < 69 &&
+      (!snap.macd || (snap.macd.histogram > 0 && snap.macd.line > snap.macd.signal)) &&
+      htfBullOk &&
+      bullConfirm &&
+      distEma20Atr <= 1.85
     ) {
       dir = 'BUY';
-      reasons.push(`EMA 20 > EMA 50 alignment with ADX ${snap.adx14.adx.toFixed(1)} (+DI > -DI)`);
+      reasons.push(`EMA 20 > EMA 50 > EMA 200 alignment with ADX ${adxVal.toFixed(1)} (+DI > -DI)`);
     } else if (
       snap.adx14 &&
-      snap.adx14.adx >= adxMin &&
+      adxVal >= adxMin &&
+      diSpread <= -2.5 &&
       price < snap.ema20 &&
       snap.ema20 < snap.ema50 &&
-      snap.ema50 <= ema200 * 1.002 &&
-      snap.adx14.minusDi > snap.adx14.plusDi &&
-      snap.rsi14 < 50 &&
-      snap.rsi14 > 28
+      price < ema200 &&
+      snap.rsi14 < 49 &&
+      snap.rsi14 > 31 &&
+      (!snap.macd || (snap.macd.histogram < 0 && snap.macd.line < snap.macd.signal)) &&
+      htfBearOk &&
+      bearConfirm &&
+      distEma20Atr <= 1.85
     ) {
       dir = 'SELL';
-      reasons.push(`Bearish EMA 20 < EMA 50 alignment with ADX ${snap.adx14.adx.toFixed(1)} (-DI > +DI)`);
+      reasons.push(`Bearish EMA 20 < EMA 50 < EMA 200 alignment with ADX ${adxVal.toFixed(1)} (-DI > +DI)`);
     }
   } else if (strategyCode === 'breakout') {
-    if (snap.breakout?.bullishBreakout && snap.rsi14 > 52 && snap.rsi14 < 78) {
+    const volOk = !snap.volumeAnalysis.available || (snap.volumeAnalysis.volumeRatio ?? 0) >= 1.12;
+    if (
+      snap.breakout?.bullishBreakout &&
+      adxVal >= 22 &&
+      diSpread >= 2 &&
+      snap.ema20 > snap.ema50 &&
+      price >= ema200 &&
+      snap.rsi14 > 54 &&
+      snap.rsi14 < 70 &&
+      (!snap.macd || snap.macd.histogram > 0) &&
+      htfTrend !== 'bearish' &&
+      distEma20Atr <= 1.95 &&
+      volOk &&
+      lastBar.close > lastBar.open &&
+      (lastBar.close - lastBar.low) / barRange >= 0.65
+    ) {
       dir = 'BUY';
-      reasons.push(`Closed candle breakout above 20-bar high (${snap.breakout.rangeHigh.toFixed(decimals)})`);
-    } else if (snap.breakout?.bearishBreakout && snap.rsi14 < 48 && snap.rsi14 > 22) {
+      reasons.push(`Confirmed candle breakout above 20-bar high (${snap.breakout.rangeHigh.toFixed(decimals)})`);
+    } else if (
+      snap.breakout?.bearishBreakout &&
+      adxVal >= 22 &&
+      diSpread <= -2 &&
+      snap.ema20 < snap.ema50 &&
+      price <= ema200 &&
+      snap.rsi14 < 46 &&
+      snap.rsi14 > 30 &&
+      (!snap.macd || snap.macd.histogram < 0) &&
+      htfTrend !== 'bullish' &&
+      distEma20Atr <= 1.95 &&
+      volOk &&
+      lastBar.close < lastBar.open &&
+      (lastBar.high - lastBar.close) / barRange >= 0.65
+    ) {
       dir = 'SELL';
-      reasons.push(`Closed candle breakdown below 20-bar low (${snap.breakout.rangeLow.toFixed(decimals)})`);
+      reasons.push(`Confirmed candle breakdown below 20-bar low (${snap.breakout.rangeLow.toFixed(decimals)})`);
     }
   } else if (strategyCode === 'pullback') {
-    const nearEma20 = Math.abs(price - snap.ema20) <= atr * 0.85;
+    const nearEma20 = Math.abs(price - snap.ema20) <= atr * 0.8;
+    const macdTurnBull = !snap.macd || (snap.macd.histogram > snap.macd.prevHistogram && snap.macd.line >= snap.macd.signal);
+    const macdTurnBear = !snap.macd || (snap.macd.histogram < snap.macd.prevHistogram && snap.macd.line <= snap.macd.signal);
     if (
+      adxVal >= 22 &&
+      diSpread >= 3 &&
       snap.ema20 > snap.ema50 &&
       price > snap.ema50 &&
+      price >= ema200 &&
       nearEma20 &&
-      snap.rsi14 >= Number(params.rsiLow ?? 40) &&
+      snap.rsi14 >= Number(params.rsiLow ?? 48) &&
       snap.rsi14 <= 64 &&
-      price > snap.prevClose
+      price > snap.prevClose &&
+      macdTurnBull &&
+      (htfTrend === 'bullish' || htfTrend === null) &&
+      bullConfirm
     ) {
       dir = 'BUY';
       reasons.push('Bullish pullback bounce from EMA 20 zone inside higher EMA 50 uptrend');
     } else if (
+      adxVal >= 22 &&
+      diSpread <= -3 &&
       snap.ema20 < snap.ema50 &&
       price < snap.ema50 &&
+      price <= ema200 &&
       nearEma20 &&
       snap.rsi14 >= 36 &&
-      snap.rsi14 <= Number(params.rsiHigh ?? 60) &&
-      price < snap.prevClose
+      snap.rsi14 <= Number(params.rsiHigh ?? 52) &&
+      price < snap.prevClose &&
+      macdTurnBear &&
+      (htfTrend === 'bearish' || htfTrend === null) &&
+      bearConfirm
     ) {
       dir = 'SELL';
       reasons.push('Bearish pullback rejection at EMA 20 zone inside EMA 50 downtrend');
@@ -588,73 +731,105 @@ export function evaluateStrategyModule(
     const nearestSup = snap.supportLevels[snap.supportLevels.length - 1];
     const nearestRes = snap.resistanceLevels[snap.resistanceLevels.length - 1];
     if (
+      adxVal < 28 &&
       nearestSup &&
-      Math.abs(price - nearestSup) <= atr * 1.15 &&
+      Math.abs(price - nearestSup) <= atr * 1.1 &&
       snap.rsi14 <= Number(params.rsiOversold ?? 36) &&
-      price > snap.prevClose
+      (!snap.stochastic || (snap.stochastic.k < 38 && snap.stochastic.k > snap.stochastic.d)) &&
+      price > snap.prevClose &&
+      bullConfirm &&
+      htfTrend !== 'bearish'
     ) {
       dir = 'BUY';
       reasons.push(`Support bounce near ${nearestSup.toFixed(decimals)} with oversold RSI (${snap.rsi14.toFixed(1)})`);
     } else if (
+      adxVal < 28 &&
       nearestRes &&
-      Math.abs(price - nearestRes) <= atr * 1.15 &&
+      Math.abs(price - nearestRes) <= atr * 1.1 &&
       snap.rsi14 >= Number(params.rsiOverbought ?? 64) &&
-      price < snap.prevClose
+      (!snap.stochastic || (snap.stochastic.k > 62 && snap.stochastic.k < snap.stochastic.d)) &&
+      price < snap.prevClose &&
+      bearConfirm &&
+      htfTrend !== 'bullish'
     ) {
       dir = 'SELL';
       reasons.push(`Resistance rejection near ${nearestRes.toFixed(decimals)} with overbought RSI (${snap.rsi14.toFixed(1)})`);
     }
   } else if (strategyCode === 'momentum') {
     if (
+      adxVal >= 20 &&
       snap.macd &&
       snap.macd.histogram > 0 &&
       snap.macd.prevHistogram <= 0 &&
       snap.ema9 !== null &&
       snap.ema9 > snap.ema20 &&
-      snap.rsi14 > 50 &&
-      snap.rsi14 < 74
+      snap.ema20 > snap.ema50 &&
+      price >= ema200 &&
+      snap.rsi14 > 51 &&
+      snap.rsi14 < 70 &&
+      htfTrend !== 'bearish' &&
+      distEma20Atr <= 1.85
     ) {
       dir = 'BUY';
-      reasons.push('Bullish MACD histogram cross above zero with EMA 9 > EMA 20 momentum');
+      reasons.push('Bullish MACD histogram cross above zero with EMA 9 > EMA 20 > EMA 50 momentum');
     } else if (
+      adxVal >= 20 &&
       snap.macd &&
       snap.macd.histogram < 0 &&
       snap.macd.prevHistogram >= 0 &&
       snap.ema9 !== null &&
       snap.ema9 < snap.ema20 &&
-      snap.rsi14 < 50 &&
-      snap.rsi14 > 26
+      snap.ema20 < snap.ema50 &&
+      price <= ema200 &&
+      snap.rsi14 < 49 &&
+      snap.rsi14 > 30 &&
+      htfTrend !== 'bullish' &&
+      distEma20Atr <= 1.85
     ) {
       dir = 'SELL';
-      reasons.push('Bearish MACD histogram cross below zero with EMA 9 < EMA 20 momentum');
+      reasons.push('Bearish MACD histogram cross below zero with EMA 9 < EMA 20 < EMA 50 momentum');
     }
   } else if (strategyCode === 'mtf_confirmation') {
     if (
       htfTrend === 'bullish' &&
       snap.marketStructure.trend === 'bullish' &&
+      adxVal >= 21 &&
+      diSpread >= 2 &&
       price > snap.ema20 &&
-      snap.rsi14 > 48 &&
-      snap.rsi14 < 72
+      snap.ema20 > snap.ema50 &&
+      (!snap.macd || snap.macd.histogram > 0) &&
+      snap.rsi14 > 50 &&
+      snap.rsi14 < 70 &&
+      distEma20Atr <= 1.8
     ) {
       dir = 'BUY';
-      reasons.push('Multi-timeframe bullish structure alignment confirmed');
+      reasons.push('Multi-timeframe bullish structure alignment confirmed with ADX & MACD');
     } else if (
       htfTrend === 'bearish' &&
       snap.marketStructure.trend === 'bearish' &&
+      adxVal >= 21 &&
+      diSpread <= -2 &&
       price < snap.ema20 &&
-      snap.rsi14 < 52 &&
-      snap.rsi14 > 28
+      snap.ema20 < snap.ema50 &&
+      (!snap.macd || snap.macd.histogram < 0) &&
+      snap.rsi14 < 50 &&
+      snap.rsi14 > 30 &&
+      distEma20Atr <= 1.8
     ) {
       dir = 'SELL';
-      reasons.push('Multi-timeframe bearish structure alignment confirmed');
+      reasons.push('Multi-timeframe bearish structure alignment confirmed with ADX & MACD');
     }
   } else if (strategyCode === 'volatility_expansion') {
     if (
       snap.bollinger &&
       snap.bollinger.bandwidthPct > snap.bollinger.prevBandwidthPct * 1.05 &&
       price > snap.bollinger.upper &&
+      snap.ema20 > snap.ema50 &&
+      adxVal >= 18 &&
       snap.rsi14 > 55 &&
-      snap.rsi14 < 80
+      snap.rsi14 < 78 &&
+      htfTrend !== 'bearish' &&
+      distEma20Atr <= 2.35
     ) {
       dir = 'BUY';
       reasons.push('Bollinger Band upward volatility expansion above upper band');
@@ -662,31 +837,41 @@ export function evaluateStrategyModule(
       snap.bollinger &&
       snap.bollinger.bandwidthPct > snap.bollinger.prevBandwidthPct * 1.05 &&
       price < snap.bollinger.lower &&
+      snap.ema20 < snap.ema50 &&
+      adxVal >= 18 &&
       snap.rsi14 < 45 &&
-      snap.rsi14 > 20
+      snap.rsi14 > 22 &&
+      htfTrend !== 'bullish' &&
+      distEma20Atr <= 2.35
     ) {
       dir = 'SELL';
       reasons.push('Bollinger Band downward volatility expansion below lower band');
     }
   } else if (strategyCode === 'range_trading') {
-    const adxMax = Number(params.adxMax ?? 23);
+    const adxMax = Math.min(18.5, Number(params.adxMax ?? 18.5));
     if (
       snap.adx14 &&
-      snap.adx14.adx <= adxMax &&
+      adxVal <= adxMax &&
+      (htfTrend === 'ranging' || htfTrend === null) &&
       snap.bollinger &&
       price <= snap.bollinger.lower * 1.001 &&
       snap.stochastic &&
-      snap.stochastic.k < 30
+      snap.stochastic.k < 28 &&
+      snap.stochastic.k > snap.stochastic.d &&
+      bullConfirm
     ) {
       dir = 'BUY';
       reasons.push(`Range mean-reversion long near lower Bollinger (${snap.bollinger.lower.toFixed(decimals)})`);
     } else if (
       snap.adx14 &&
-      snap.adx14.adx <= adxMax &&
+      adxVal <= adxMax &&
+      (htfTrend === 'ranging' || htfTrend === null) &&
       snap.bollinger &&
       price >= snap.bollinger.upper * 0.999 &&
       snap.stochastic &&
-      snap.stochastic.k > 70
+      snap.stochastic.k > 72 &&
+      snap.stochastic.k < snap.stochastic.d &&
+      bearConfirm
     ) {
       dir = 'SELL';
       reasons.push(`Range mean-reversion short near upper Bollinger (${snap.bollinger.upper.toFixed(decimals)})`);
@@ -713,40 +898,43 @@ export function evaluateStrategyModule(
   const { entryMin, entryMax, stopLoss, tp1, tp2, tp3, riskReward } = levels;
 
   let trendScore = 0;
-  if ((dir === 'BUY' && price > snap.ema50) || (dir === 'SELL' && price < snap.ema50)) trendScore += 15;
+  if ((dir === 'BUY' && price > snap.ema50) || (dir === 'SELL' && price < snap.ema50)) trendScore += 12;
   if ((dir === 'BUY' && snap.ema20 > snap.ema50) || (dir === 'SELL' && snap.ema20 < snap.ema50)) trendScore += 10;
-  if (htfTrend === (dir === 'BUY' ? 'bullish' : 'bearish')) trendScore += 10;
+  if ((dir === 'BUY' && price > ema200) || (dir === 'SELL' && price < ema200)) trendScore += 6;
+  if (htfTrend === (dir === 'BUY' ? 'bullish' : 'bearish')) trendScore += 8;
 
   let momentumScore = 0;
   if (
     snap.macd &&
     ((dir === 'BUY' && snap.macd.histogram > 0) || (dir === 'SELL' && snap.macd.histogram < 0))
   ) {
-    momentumScore += 15;
+    momentumScore += 14;
   }
-  if ((dir === 'BUY' && snap.rsi14 >= 45 && snap.rsi14 <= 72) || (dir === 'SELL' && snap.rsi14 >= 28 && snap.rsi14 <= 55)) {
+  if ((dir === 'BUY' && snap.rsi14 >= 50 && snap.rsi14 <= 70) || (dir === 'SELL' && snap.rsi14 >= 30 && snap.rsi14 <= 50)) {
     momentumScore += 10;
   }
 
-  let structureScore = 10;
+  let structureScore = 6;
   if (
     (dir === 'BUY' && snap.marketStructure.trend === 'bullish') ||
     (dir === 'SELL' && snap.marketStructure.trend === 'bearish')
   ) {
-    structureScore += 10;
+    structureScore += 8;
   }
-  if (snap.adx14 && snap.adx14.adx >= 18) structureScore += 5;
+  if (adxVal >= 20) structureScore += adxVal >= 25 ? 8 : 5;
 
-  let volatilityScore = 10;
-  if (snap.atrPct !== null && snap.atrPct >= 0.05 && snap.atrPct <= 3.5) volatilityScore += 5;
+  let volatilityScore = 4;
+  if (snap.atrPct !== null && snap.atrPct >= 0.04 && snap.atrPct <= 3.8) volatilityScore += 4;
+  if (distEma20Atr <= 1.75) volatilityScore += 4;
 
   let candlestickScore = 0;
+  if ((dir === 'BUY' && bullConfirm) || (dir === 'SELL' && bearConfirm)) candlestickScore += 5;
   const patJoin = snap.candlestickPatterns.join(' ');
   if (
     (dir === 'BUY' && (patJoin.includes('Bullish') || patJoin.includes('Hammer'))) ||
     (dir === 'SELL' && (patJoin.includes('Bearish') || patJoin.includes('Shooting')))
   ) {
-    candlestickScore += 10;
+    candlestickScore += 5;
     reasons.push(`Candlestick pattern: ${snap.candlestickPatterns.join(', ')}`);
   }
 
@@ -869,6 +1057,15 @@ export function validateSignalCandidate(params: {
     if (params.htfTrend && params.htfTrend !== expHtf) {
       reasons.push(`M5 direction conflicts with higher-timeframe trend (${params.htfTrend})`);
     }
+  } else if (params.timeframe === 'M15') {
+    const adx = params.snap.adx14?.adx ?? 0;
+    const expHtf = params.candidate.decision === 'BUY' ? 'bullish' : 'bearish';
+    if (adx < 21) {
+      reasons.push(`M15 requires established momentum (ADX ${adx.toFixed(1)} < 21)`);
+    }
+    if (params.htfTrend === (expHtf === 'bullish' ? 'bearish' : 'bullish')) {
+      reasons.push(`M15 direction opposes higher-timeframe trend (${params.htfTrend})`);
+    }
   }
 
   return {
@@ -882,7 +1079,8 @@ function buildDetailedSignalIndicatorsJson(
   snap: IndicatorSnapshot,
   candidate: StrategyCandidate,
   decimals: number,
-  existingIndicators?: Record<string, unknown> | null
+  existingIndicators?: Record<string, unknown> | null,
+  aiMeta?: SignalAiMetadata | null
 ) {
   const entryMid = (candidate.entryMin + candidate.entryMax) / 2;
   const preservedBe = existingIndicators
@@ -900,6 +1098,8 @@ function buildDetailedSignalIndicatorsJson(
         initialStopLoss: candidate.stopLoss,
         effectiveStopLoss: candidate.stopLoss,
       };
+
+  const resolvedAiMeta = aiMeta !== undefined ? aiMeta : (existingIndicators?.aiMeta ?? null);
 
   return {
     decimals,
@@ -926,6 +1126,7 @@ function buildDetailedSignalIndicatorsJson(
     volumeAnalysis: snap.volumeAnalysis,
     strengthAnalysis: snap.strengthAnalysis,
     scoreBreakdown: candidate.scoreBreakdown,
+    aiMeta: resolvedAiMeta,
   };
 }
 
@@ -945,9 +1146,10 @@ async function upsertOrInsertSignalTx(params: {
   signalStatus: string;
   strategyName: string;
   now: Date;
-}): Promise<'created' | 'updated' | 'skipped'> {
+  aiMeta?: SignalAiMetadata | null;
+}): Promise<{ action: 'created' | 'updated' | 'skipped'; signalId?: number }> {
   if (!isSignalPairAllowed(params.instrument) || !isSignalTimeframeAllowed(params.timeframe)) {
-    return 'skipped';
+    return { action: 'skipped' };
   }
 
   const { candidate, snap, decimals: dec, now } = params;
@@ -1001,10 +1203,10 @@ async function upsertOrInsertSignalTx(params: {
               updatedAt: now,
             })
             .where(eq(tradingSignals.id, existingActive.id));
-          return 'updated';
+          return { action: 'updated', signalId: existingActive.id };
         }
         // Opposite direction OR different timeframe while pair already has an active trade -> block strictly
-        return 'skipped';
+        return { action: 'skipped' };
       }
 
       // Check if an exact signal was already created on this exact candle bar
@@ -1021,7 +1223,7 @@ async function upsertOrInsertSignalTx(params: {
         )
         .limit(1);
       if (sameCandle.length > 0) {
-        return 'skipped';
+        return { action: 'skipped' };
       }
 
       const [created] = await tx
@@ -1046,7 +1248,7 @@ async function upsertOrInsertSignalTx(params: {
           strategyCode: candidate.strategyCode,
           confluenceScore: params.confluenceScore,
           marketTrend: snap.marketStructure.trend,
-          indicatorsJson: buildDetailedSignalIndicatorsJson(snap, candidate, dec),
+          indicatorsJson: buildDetailedSignalIndicatorsJson(snap, candidate, dec, null, params.aiMeta ?? null),
           marketStructureJson: snap.marketStructure,
           supportingLevelsJson: {
             supports: snap.supportLevels,
@@ -1075,16 +1277,20 @@ async function upsertOrInsertSignalTx(params: {
         previousStatus: null,
         newStatus: params.signalStatus,
         changeNote: `Generated by ${candidate.strategyCode} (${params.publicationMode})`,
-        snapshotJson: { confluenceScore: params.confluenceScore, riskReward: candidate.riskReward },
+        snapshotJson: {
+          confluenceScore: params.confluenceScore,
+          riskReward: candidate.riskReward,
+          aiValidation: params.aiMeta?.aiValidation ?? 'UNAVAILABLE',
+        },
       });
 
-      return 'created';
+      return { action: 'created', signalId: created.id };
     });
   } catch (err) {
     const pgCode = (err as { code?: string; cause?: { code?: string } } | null)?.code
       ?? (err as { cause?: { code?: string } } | null)?.cause?.code;
     if (pgCode === '23505' || String(err).includes('trading_signals_active_instrument_uniq')) {
-      return 'skipped';
+      return { action: 'skipped' };
     }
     throw err;
   }
@@ -1251,6 +1457,16 @@ export async function runAutomatedSignalScan(options?: {
       const htfSnap = htfData.bars.length >= 30 ? computeIndicatorSnapshot(htfData.bars) : null;
       const h4Trend = htfSnap?.marketStructure.trend ?? null;
 
+      const mtfSnapshotMap: Partial<
+        Record<'M5' | 'M15' | 'M30' | 'H1' | 'H4', { snap: IndicatorSnapshot | null; isStale: boolean; lastCandleAt: string | null }>
+      > = {
+        H4: {
+          snap: htfSnap,
+          isStale: htfData.validation.isStale,
+          lastCandleAt: htfData.validation.lastCandleAt,
+        },
+      };
+
       const bestByPair: Array<{
         timeframe: SupportedTimeframe;
         candidate: StrategyCandidate;
@@ -1259,6 +1475,8 @@ export async function runAutomatedSignalScan(options?: {
         strategyName: string;
         snap: IndicatorSnapshot;
         candleDate: Date;
+        isStale: boolean;
+        htfTrend: 'bullish' | 'bearish' | 'ranging' | null;
       }> = [];
 
       for (const tf of candidateTimeframes) {
@@ -1268,6 +1486,14 @@ export async function runAutomatedSignalScan(options?: {
 
         const snap = computeIndicatorSnapshot(closedBars);
         if (!snap) continue;
+
+        if (tf === 'M5' || tf === 'M15' || tf === 'M30' || tf === 'H1') {
+          mtfSnapshotMap[tf] = {
+            snap,
+            isStale: barHealth.isStale,
+            lastCandleAt: barHealth.lastCandleAt,
+          };
+        }
 
         const htfTrend =
           tf === 'M5' || tf === 'M15'
@@ -1372,11 +1598,11 @@ export async function runAutomatedSignalScan(options?: {
               tp3: multi.tp3,
               riskReward: multi.riskReward,
               rawReasons: multi.reasons,
-              scoreBreakdown: {
-                trendScore: Math.round(multi.confidenceScore * 0.35),
-                momentumScore: Math.round(multi.confidenceScore * 0.25),
-                structureScore: Math.round(multi.confidenceScore * 0.2),
-                volatilityScore: Math.round(multi.confidenceScore * 0.1),
+              scoreBreakdown: multi.scoreBreakdown ?? {
+                trendScore: Math.round(multi.confidenceScore * 0.32),
+                momentumScore: Math.round(multi.confidenceScore * 0.24),
+                structureScore: Math.round(multi.confidenceScore * 0.22),
+                volatilityScore: Math.round(multi.confidenceScore * 0.12),
                 candlestickScore: Math.round(multi.confidenceScore * 0.1),
               },
               invalidationConditions: multi.invalidationConditions,
@@ -1398,7 +1624,7 @@ export async function runAutomatedSignalScan(options?: {
               spreadTypicalPips: Number(inst.spreadTypicalPips),
               pipSize: Number(inst.pipSize),
               minRiskReward: 1.5,
-              minConfluenceScore: tf === 'M5' ? 74 : 58,
+              minConfluenceScore: tf === 'M5' ? 74 : 62,
               maxVolatilityAtrPct: 4.5,
               hasActiveDuplicate: existingActive !== null && !isSameDirUpdate,
               upcomingHighImpactEventTitle: null,
@@ -1433,6 +1659,8 @@ export async function runAutomatedSignalScan(options?: {
             strategyName: best.strategyName,
             snap,
             candleDate,
+            isStale: barHealth.isStale,
+            htfTrend,
           });
         }
       }
@@ -1440,7 +1668,99 @@ export async function runAutomatedSignalScan(options?: {
       if (bestByPair.length > 0) {
         bestByPair.sort((a, b) => b.rankScore - a.rankScore);
         const chosen = bestByPair[0];
-        const action = await upsertOrInsertSignalTx({
+        const isSameDirUpdate =
+          existingActive !== null &&
+          existingActive.timeframe.toUpperCase() === chosen.timeframe.toUpperCase() &&
+          existingActive.direction === chosen.candidate.decision;
+
+        let aiMetaToPersist: SignalAiMetadata | null = null;
+        let aiRecordId: number | null = null;
+
+        if (!isSameDirUpdate) {
+          // Ensure full M5..H1 context is available for AI validation even on single-TF scans
+          for (const ctxTf of ['M5', 'M15', 'M30', 'H1'] as const) {
+            if (!mtfSnapshotMap[ctxTf]) {
+              const extra = await getStoredCandles(inst.symbol, ctxTf, 220);
+              const extraClosed = extra.bars.filter((b) => b.isClosed !== false);
+              mtfSnapshotMap[ctxTf] = {
+                snap: extraClosed.length >= 30 ? computeIndicatorSnapshot(extraClosed) : null,
+                isStale: extra.validation.isStale,
+                lastCandleAt: extra.validation.lastCandleAt,
+              };
+            }
+          }
+
+          const upcomingEvents = highImpactEvents
+            .filter((ev) => inst.symbol.toUpperCase().includes(ev.currency.toUpperCase()) || ev.currency === 'USD')
+            .map((ev) => ({
+              title: ev.title,
+              currency: ev.currency,
+              impact: ev.impact,
+              eventTime: ev.eventTime.toISOString(),
+            }));
+
+          const aiValidationRes = await validateTradingSignalWithAi({
+            instrument: inst.symbol,
+            timeframe: chosen.timeframe,
+            direction: chosen.candidate.decision as 'BUY' | 'SELL',
+            strategyCode: chosen.candidate.strategyCode,
+            decimals: inst.decimals,
+            candleTime: chosen.candleDate,
+            entryMin: chosen.candidate.entryMin,
+            entryMax: chosen.candidate.entryMax,
+            stopLoss: chosen.candidate.stopLoss,
+            tp1: chosen.candidate.tp1,
+            tp2: chosen.candidate.tp2,
+            tp3: chosen.candidate.tp3,
+            riskReward: chosen.candidate.riskReward,
+            confluenceScore: chosen.confluenceScore,
+            scoreBreakdown: chosen.candidate.scoreBreakdown,
+            technicalReasons: chosen.candidate.rawReasons,
+            invalidationConditions: chosen.candidate.invalidationConditions,
+            snap: chosen.snap,
+            isStale: chosen.isStale,
+            multiTimeframeSnapshots: mtfSnapshotMap,
+            upcomingEvents,
+          });
+
+          aiMetaToPersist = aiValidationRes.meta;
+          aiRecordId = aiValidationRes.recordId;
+
+          if (aiMetaToPersist.aiValidation === 'REJECTED' || aiMetaToPersist.aiValidation === 'WAITING') {
+            rejectedReasons.push({
+              symbol: inst.symbol,
+              timeframe: chosen.timeframe,
+              strategy: chosen.candidate.strategyCode,
+              reasons: [
+                `AI ${aiMetaToPersist.aiValidation}: ${aiMetaToPersist.rejectionReason || aiMetaToPersist.aiSummary}`,
+              ],
+            });
+            continue;
+          }
+
+          if (aiMetaToPersist.aiValidation === 'UNAVAILABLE') {
+            // Strict heightened deterministic fallback guard when AI is unavailable (NEVER sets APPROVED)
+            const adxFallback = chosen.snap.adx14?.adx ?? 0;
+            const oppHtf = chosen.candidate.decision === 'BUY' ? 'bearish' : 'bullish';
+            if (
+              chosen.confluenceScore < 66 ||
+              adxFallback < 22 ||
+              chosen.htfTrend === oppHtf
+            ) {
+              rejectedReasons.push({
+                symbol: inst.symbol,
+                timeframe: chosen.timeframe,
+                strategy: chosen.candidate.strategyCode,
+                reasons: [
+                  `AI Unavailable fallback guard blocked signal (Score ${chosen.confluenceScore}/66, ADX ${adxFallback.toFixed(1)}/22).`,
+                ],
+              });
+              continue;
+            }
+          }
+        }
+
+        const txRes = await upsertOrInsertSignalTx({
           instrument: inst.symbol,
           timeframe: chosen.timeframe,
           decimals: inst.decimals,
@@ -1454,9 +1774,16 @@ export async function runAutomatedSignalScan(options?: {
           signalStatus,
           strategyName: chosen.strategyName,
           now,
+          aiMeta: aiMetaToPersist,
         });
-        if (action === 'created') signalsGenerated++;
-        else if (action === 'updated') signalsUpdated++;
+        if (txRes.action === 'created') {
+          signalsGenerated++;
+          if (txRes.signalId && aiRecordId) {
+            await linkAiValidationRecordToSignal(aiRecordId, txRes.signalId);
+          }
+        } else if (txRes.action === 'updated') {
+          signalsUpdated++;
+        }
       }
     }
 

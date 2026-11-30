@@ -447,7 +447,7 @@ export function VipClubView({
       )}
 
       {/* Dual-Method VIP Purchase / Upgrade Panel (QRIS Direct Purchase or Verified Volume Lot) */}
-      {!isDiamond && (
+      {(!isDiamond || Boolean(upgradeData?.tiers.some((t) => t.eligibleForQris)) || Boolean(upgradeData?.activeOrder)) && (
         <div className="rounded-2xl jfx-glass p-4 space-y-4 border border-[#D4AF37]/25">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
@@ -878,7 +878,13 @@ export function VipClubView({
                               }}
                               className="w-full h-9 rounded-lg bg-[#131C2B] border border-[#D4AF37]/45 text-[#F3D97E] font-bold hover:bg-[#D4AF37] hover:text-[#080D15] transition-colors disabled:opacity-50"
                             >
-                              {creatingOrder ? 'Memproses...' : `Bayar QRIS ${t.name}`}
+                              {creatingOrder
+                                ? 'Memproses...'
+                                : t.isCurrent && t.isRenewable
+                                ? lang === 'id'
+                                  ? `Perpanjang QRIS ${t.name}`
+                                  : `Renew ${t.name} via QRIS`
+                                : `Bayar QRIS ${t.name}`}
                             </button>
                           </div>
                         );

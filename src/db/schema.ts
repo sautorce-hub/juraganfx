@@ -676,6 +676,7 @@ export const tradingSignals = pgTable(
     mfeR: numeric('mfe_r', { precision: 10, scale: 4 }),
     maeR: numeric('mae_r', { precision: 10, scale: 4 }),
     realizedR: numeric('realized_r', { precision: 10, scale: 4 }),
+    realizedPips: numeric('realized_pips', { precision: 14, scale: 2 }),
     durationMinutes: integer('duration_minutes'),
     closedAt: timestamp('closed_at', { withTimezone: true }),
     evaluationNotes: text('evaluation_notes'),

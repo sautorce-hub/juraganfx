@@ -89,11 +89,6 @@ adminVipRouter.post(
 
       const [user] = await db.select().from(users).where(eq(users.id, userId));
       if (!user) return res.status(404).json({ error: 'User not found' });
-      if (user.ibStatus !== 'verified') {
-        return res.status(400).json({
-          error: 'Pengguna belum terverifikasi IB Juragan FX. Verifikasi akun trading IB terlebih dahulu.',
-        });
-      }
 
       const [targetTier] = await db.select().from(memberships).where(eq(memberships.tier, input.tier));
       if (!targetTier) return res.status(404).json({ error: 'Membership tier not found' });

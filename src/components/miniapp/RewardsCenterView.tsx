@@ -22,7 +22,7 @@ import {
 import { apiRequest } from '../../lib/api.ts';
 import { Lang } from '../../lib/i18n.ts';
 import { hapticResult, hapticTap, shareOnTelegram } from '../../lib/telegram.ts';
-import { MiniAppView, RewardRedemptionRecord } from './types.ts';
+import { MiniAppView, RewardRedemptionRecord, VipUpgradeOptionsPayload } from './types.ts';
 
 interface RewardsOverviewPayload {
   pointsBalance: number;
@@ -152,6 +152,8 @@ export function RewardsCenterView({
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [toast, setToast] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [gateError, setGateError] = useState<string | null>(null);
+  const [upgradeOptions, setUpgradeOptions] = useState<VipUpgradeOptionsPayload | null>(null);
+  const [creatingTierOrder, setCreatingTierOrder] = useState<string | null>(null);
 
   const load = async () => {
     const res = await apiRequest<RewardsOverviewPayload>('/api/rewards');
@@ -160,12 +162,18 @@ export function RewardsCenterView({
   };
 
   useEffect(() => {
-    load().catch((err) => {
+    load().catch(async (err) => {
       setGateError(
         err instanceof Error
           ? err.message
-          : 'Beli membership VIP untuk mulai mengumpulkan JFX Points, klaim misi harian, dan menukar reward.'
+          : 'Pilih & beli paket Membership VIP melalui QRIS untuk membuka Misi, Daily Check-In, dan Reward Store.'
       );
+      try {
+        const upg = await apiRequest<VipUpgradeOptionsPayload>('/api/vip/upgrade-options');
+        setUpgradeOptions(upg);
+      } catch {
+        // Ignore if preview or unavailable
+      }
     });
   }, []);
 
@@ -331,38 +339,147 @@ export function RewardsCenterView({
   };
 
   if (gateError) {
-    const isExpired = membershipStatus === 'expired';
+    const isExpired = membershipStatus === 'expired' || upgradeOptions?.membershipStatus === 'expired';
+    const brokerOk = Boolean(brokerConnected ?? upgradeOptions?.brokerConnected);
+    const ibOk = Boolean(upgradeOptions?.ibVerified);
+    const qrisTiers = (upgradeOptions?.tiers || []).filter((t) => t.qrisEnabled && (t.qrisPriceIdr ?? 0) > 0);
+
+    const handleQuickBuyQris = async (tierSlug: string) => {
+      if (creatingTierOrder) return;
+      setCreatingTierOrder(tierSlug);
+      hapticTap('medium');
+      try {
+        await apiRequest('/api/vip/qris-orders', {
+          method: 'POST',
+          body: JSON.stringify({ targetTier: tierSlug }),
+        });
+        hapticResult('success');
+        onNavigate('vip');
+      } catch (err) {
+        hapticResult('error');
+        showToast('err', err instanceof Error ? err.message : 'Gagal membuat tagihan QRIS');
+      } finally {
+        setCreatingTierOrder(null);
+      }
+    };
+
     return (
-      <div className="rounded-2xl jfx-glass-gold border border-[#D4AF37]/40 p-5 space-y-3 text-xs">
-        <div className="font-bold text-[#F3D97E]">
-          {isExpired
-            ? lang === 'id'
-              ? 'Membership Kedaluwarsa'
-              : 'Membership Expired'
-            : lang === 'id'
-            ? 'Membership Belum Aktif'
-            : 'Membership Not Active'}
-        </div>
-        <p className="text-[#CBD5E1]">{gateError}</p>
-        <div className="flex flex-wrap gap-2">
-          <button
-            onClick={() => onNavigate('vip')}
-            className="px-4 py-2 rounded-xl bg-gradient-to-r from-[#D4AF37] to-[#B6891B] text-[#070B12] font-bold"
-          >
+      <div className="space-y-4">
+        {toast && (
+          <div className="rounded-xl px-4 py-3 text-xs font-semibold border bg-[#EF4444]/15 border-[#EF4444]/40 text-[#EF4444]">
+            {toast.text}
+          </div>
+        )}
+
+        <div className="rounded-2xl jfx-glass-gold border border-[#D4AF37]/40 p-5 space-y-3 text-xs">
+          <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-bold">
+            <span className="px-2 py-0.5 rounded-md border border-[#D4AF37]/40 bg-[#D4AF37]/10 text-[#F3D97E]">
+              Membership: {isExpired ? (lang === 'id' ? 'Kedaluwarsa' : 'Expired') : lang === 'id' ? 'Belum Aktif' : 'Inactive'}
+            </span>
+            <span className="px-2 py-0.5 rounded-md border border-slate-700 bg-[#080D15] text-[#94A3B8]">
+              Broker: {brokerOk ? (lang === 'id' ? 'Terhubung' : 'Connected') : lang === 'id' ? 'Belum Terhubung' : 'Not Connected'}
+            </span>
+            <span className="px-2 py-0.5 rounded-md border border-slate-700 bg-[#080D15] text-[#94A3B8]">
+              IB: {ibOk ? (lang === 'id' ? 'Terverifikasi' : 'Verified') : lang === 'id' ? 'Belum Terverifikasi' : 'Unverified'}
+            </span>
+          </div>
+
+          <h3 className="text-base font-bold text-[#F8FAFC]">
             {isExpired
               ? lang === 'id'
-                ? 'Perpanjang Membership VIP'
-                : 'Renew VIP Membership'
+                ? 'Perpanjang Membership VIP untuk Membuka Misi, Check-In & Reward Store'
+                : 'Renew VIP Membership to Unlock Missions, Check-In & Reward Store'
               : lang === 'id'
-              ? 'Beli Membership VIP'
-              : 'Buy VIP Membership'}
-          </button>
-          <button
-            onClick={() => onNavigate('onboarding')}
-            className="px-3.5 py-2 rounded-xl bg-[#080D15] border border-[#D4AF37]/35 text-[#F3D97E] font-semibold"
-          >
-            {lang === 'id' ? 'Hubungkan Broker (Opsional)' : 'Connect Broker (Optional)'}
-          </button>
+              ? 'Beli Membership VIP Tanpa Wajib Hubungkan Broker'
+              : 'Buy VIP Membership Without Broker Connection'}
+          </h3>
+          <p className="text-[#CBD5E1] leading-relaxed">
+            {lang === 'id'
+              ? 'Setelah pembayaran QRIS Anda terverifikasi, Daily Check-In 30 hari, Misi Harian & Mingguan, Kuis Akademi, dan penukaran booster/voucher di Reward Store langsung aktif tanpa memerlukan akun broker.'
+              : 'Once your QRIS payment is verified, 30-day Daily Check-In, Daily/Weekly Missions, Academy Quizzes, and Reward Store boosters/vouchers unlock immediately with no broker required.'}
+          </p>
+
+          <div className="grid grid-cols-3 gap-2 pt-1 text-[11px]">
+            <div className="rounded-xl bg-[#080D15]/80 border border-slate-800 p-2.5">
+              <Calendar className="w-4 h-4 text-[#D4AF37] mb-1" />
+              <div className="font-bold text-[#F8FAFC]">Daily Check-In</div>
+              <div className="text-[10px] text-[#94A3B8]">+10 s/d +100 Pts/hari</div>
+            </div>
+            <div className="rounded-xl bg-[#080D15]/80 border border-slate-800 p-2.5">
+              <Target className="w-4 h-4 text-[#10B981] mb-1" />
+              <div className="font-bold text-[#F8FAFC]">{lang === 'id' ? 'Misi & Kuis' : 'Missions & Quiz'}</div>
+              <div className="text-[10px] text-[#94A3B8]">+100 s/d +250 Pts</div>
+            </div>
+            <div className="rounded-xl bg-[#080D15]/80 border border-slate-800 p-2.5">
+              <Store className="w-4 h-4 text-sky-400 mb-1" />
+              <div className="font-bold text-[#F8FAFC]">Reward Store</div>
+              <div className="text-[10px] text-[#94A3B8]">{lang === 'id' ? 'Booster & Voucher' : 'Boosters & Vouchers'}</div>
+            </div>
+          </div>
+
+          {qrisTiers.length > 0 && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2">
+              {qrisTiers.map((t) => (
+                <div
+                  key={t.id}
+                  className="rounded-xl bg-[#080D15]/90 border border-slate-800 hover:border-[#D4AF37]/50 p-3 flex flex-col justify-between gap-2.5"
+                >
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-bold text-sm text-[#F8FAFC]">{t.name}</span>
+                      <span className="font-mono-num font-extrabold text-[#10B981]">
+                        Rp {Number(t.qrisPriceIdr).toLocaleString('id-ID')}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-[#94A3B8]">
+                      {lang === 'id' ? t.descriptionId : t.descriptionEn}
+                    </p>
+                    <ul className="space-y-0.5 text-[10px] text-[#CBD5E1]">
+                      {(t.benefitsJson || []).slice(0, 2).map((b, i) => (
+                        <li key={i} className="flex items-start gap-1">
+                          <CheckCircle2 className="w-3 h-3 text-[#10B981] shrink-0 mt-0.5" />
+                          <span>{b}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={creatingTierOrder !== null}
+                    onClick={() => handleQuickBuyQris(t.tier)}
+                    className="w-full h-9 rounded-lg bg-gradient-to-r from-[#D4AF37] to-[#B6891B] text-[#070B12] font-bold text-xs disabled:opacity-50"
+                  >
+                    {creatingTierOrder === t.tier
+                      ? '...'
+                      : isExpired
+                      ? `Perpanjang ${t.name} (QRIS)`
+                      : `Beli ${t.name} via QRIS`}
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+
+          <div className="flex flex-wrap gap-2 pt-1">
+            <button
+              onClick={() => onNavigate('vip')}
+              className="px-4 py-2 rounded-xl bg-gradient-to-r from-[#D4AF37] to-[#B6891B] text-[#070B12] font-bold"
+            >
+              {isExpired
+                ? lang === 'id'
+                  ? 'Buka Halaman Pembayaran VIP'
+                  : 'Open VIP Payment Page'
+                : lang === 'id'
+                ? 'Lihat Semua Tier & Bayar QRIS'
+                : 'View All Tiers & Pay QRIS'}
+            </button>
+            <button
+              onClick={() => onNavigate('onboarding')}
+              className="px-3.5 py-2 rounded-xl bg-[#080D15] border border-slate-700 text-[#CBD5E1] font-semibold"
+            >
+              {lang === 'id' ? 'Atau Hubungkan Broker (Opsional)' : 'Or Connect Broker (Optional)'}
+            </button>
+          </div>
         </div>
       </div>
     );
@@ -815,6 +932,9 @@ export function RewardsCenterView({
             const affordable = data.pointsBalance >= item.pointsCost;
             const outOfStock = item.stockRemaining !== null && item.stockRemaining !== undefined && item.stockRemaining <= 0;
             const title = lang === 'id' ? item.titleId : item.titleEn;
+            const needsBrokerForCashItem =
+              (item.rewardType === 'wallet_usd' || item.rewardType === 'cashback_booster') &&
+              brokerConnected === false;
             return (
               <div key={item.id} className="rounded-2xl jfx-glass p-4 flex items-center justify-between gap-4">
                 <div className="space-y-1 min-w-0">
@@ -835,6 +955,13 @@ export function RewardsCenterView({
                     {item.minMembershipTier && item.minMembershipTier !== 'bronze' && ` · Min ${item.minMembershipTier.toUpperCase()}`}
                     {item.stockRemaining !== null && item.stockRemaining !== undefined && ` · Stok ${item.stockRemaining}`}
                   </div>
+                  {needsBrokerForCashItem && (
+                    <div className="text-[10px] text-amber-300/90">
+                      {lang === 'id'
+                        ? 'Penarikan dana/rebate broker memerlukan akun broker terhubung.'
+                        : 'Broker rebate & cash withdrawal requires a connected broker account.'}
+                    </div>
+                  )}
                 </div>
 
                 <button

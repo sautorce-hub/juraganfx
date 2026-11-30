@@ -12,6 +12,7 @@ import { bootstrapDatabase } from '../db/bootstrap.ts';
 import { closeDatabase, db } from '../db/index.ts';
 import {
   adminUsers,
+  aiAnalysisRecords,
   aiUsageLogs,
   appSettings,
   articles,
@@ -46,7 +47,10 @@ import {
   generateMarketOutlook,
   generateNewsBriefingAnalysis,
   getAiRuntimeConfig,
+  getAiSignalValidationEvaluation,
+  getOrRefreshPairAiMarketSummary,
   redactSecrets,
+  validateTradingSignalWithAi,
 } from '../server/services/aiAnalysis.ts';
 import {
   extractMacroTags,
@@ -4440,6 +4444,7 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
       createdAt: now,
       updatedAt: now,
       evaluationNotes: null,
+      realizedPips: null,
     } as typeof tradingSignals.$inferSelect;
 
     const btcLive = computeSignalLiveMetrics(
@@ -5061,6 +5066,835 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
     expect(sigUiSrc).toContain('W / L / BE');
     expect(sigUiSrc).toContain('points');
   }, 20_000);
+
+  it('allows buying and activating VIP Membership via QRIS without broker/IB connection, supports timed renewals, rejects duplicate references & expired orders, and unlocks Rewards without broker', async () => {
+    const http = await import('node:http');
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+
+    const { token: adminToken } = await createTestSuperAdminToken();
+
+    const { user: noBrokerUser } = await upsertTelegramUser({
+      id: '99110022',
+      first_name: 'NoBrokerVip',
+      username: 'nobroker_vip',
+    });
+    const userToken = signSessionToken({
+      kind: 'user',
+      userId: noBrokerUser.id,
+      telegramId: '99110022',
+    });
+    await db.insert(userSessions).values({
+      userId: noBrokerUser.id,
+      tokenHash: hashToken(userToken),
+      authSource: 'telegram',
+      expiresAt: new Date(Date.now() + 3600_000),
+    });
+
+    const app = createExpressApp();
+    const server = http.createServer(app);
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+    const addr = server.address();
+    const baseUrl = `http://127.0.0.1:${typeof addr === 'object' && addr ? addr.port : 0}`;
+
+    try {
+      // 1. Before purchase: Rewards requires membership (403), but VIP QRIS upgrade options work with ZERO broker/IB
+      const preRewardsRes = await fetch(`${baseUrl}/api/rewards`, {
+        headers: { Authorization: `Bearer ${userToken}` },
+      });
+      expect(preRewardsRes.status).toBe(403);
+
+      const optsRes = await fetch(`${baseUrl}/api/vip/upgrade-options`, {
+        headers: { Authorization: `Bearer ${userToken}` },
+      });
+      expect(optsRes.status).toBe(200);
+      const optsBody = (await optsRes.json()) as {
+        ibVerified: boolean;
+        brokerConnected: boolean;
+        qrisConfigured: boolean;
+        tiers: Array<{
+          tier: string;
+          qrisPriceIdr: number | null;
+          qrisEnabled: boolean;
+          eligibleForQris: boolean;
+        }>;
+      };
+      expect(optsBody.ibVerified).toBe(false);
+      expect(optsBody.brokerConnected).toBe(false);
+      expect(optsBody.qrisConfigured).toBe(true);
+      const silverOpt = optsBody.tiers.find((t) => t.tier === 'silver');
+      expect(silverOpt).toBeTruthy();
+      expect(silverOpt!.qrisEnabled).toBe(true);
+      expect((silverOpt!.qrisPriceIdr || 0) > 0).toBe(true);
+      expect(silverOpt!.eligibleForQris).toBe(true);
+
+      // 2. User without broker creates QRIS order for Silver -> stays pending_payment, membership NOT active yet
+      const orderRes = await fetch(`${baseUrl}/api/vip/qris-orders`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${userToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ targetTier: 'silver' }),
+      });
+      expect(orderRes.status).toBe(201);
+      const createdOrder = ((await orderRes.json()) as { order: typeof vipUpgradeOrders.$inferSelect & { qrDataUrl: string | null } }).order;
+      expect(createdOrder.status).toBe('pending_payment');
+      expect(createdOrder.qrDataUrl).toContain('data:image/');
+
+      // Opening QR / submitting proof still does NOT activate membership
+      const stillLockedBeforeProof = await fetch(`${baseUrl}/api/rewards`, {
+        headers: { Authorization: `Bearer ${userToken}` },
+      });
+      expect(stillLockedBeforeProof.status).toBe(403);
+
+      const uniqueRef = `NOBROKER-REF-${Date.now()}`;
+      const proofRes = await fetch(`${baseUrl}/api/vip/qris-orders/${createdOrder.id}/confirm`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${userToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          payerName: 'NoBroker Buyer',
+          paymentReference: uniqueRef,
+        }),
+      });
+      expect(proofRes.status).toBe(200);
+
+      const stillLockedAfterProof = await fetch(`${baseUrl}/api/rewards`, {
+        headers: { Authorization: `Bearer ${userToken}` },
+      });
+      expect(stillLockedAfterProof.status).toBe(403);
+
+      // 3. Another user cannot reuse the same paymentReference (rejected 409)
+      const { user: secondUser } = await upsertTelegramUser({
+        id: '99110033',
+        first_name: 'DupRefTester',
+        username: 'dupref_tester',
+      });
+      const secondToken = signSessionToken({
+        kind: 'user',
+        userId: secondUser.id,
+        telegramId: '99110033',
+      });
+      await db.insert(userSessions).values({
+        userId: secondUser.id,
+        tokenHash: hashToken(secondToken),
+        authSource: 'telegram',
+        expiresAt: new Date(Date.now() + 3600_000),
+      });
+      const secondOrdRes = await fetch(`${baseUrl}/api/vip/qris-orders`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${secondToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ targetTier: 'silver' }),
+      });
+      expect(secondOrdRes.status).toBe(201);
+      const secondOrd = ((await secondOrdRes.json()) as { order: typeof vipUpgradeOrders.$inferSelect }).order;
+
+      const dupProofRes = await fetch(`${baseUrl}/api/vip/qris-orders/${secondOrd.id}/confirm`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${secondToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          payerName: 'Dup Buyer',
+          paymentReference: uniqueRef,
+        }),
+      });
+      expect(dupProofRes.status).toBe(409);
+
+      // 4. Admin verifies first order -> activates Silver VIP without broker & unlocks Rewards & Check-In
+      const verifyRes = await fetch(`${baseUrl}/api/admin/vip/qris-orders/${createdOrder.id}/verify`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${adminToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          action: 'approve',
+          verifiedAmountIdr: createdOrder.amountIdr,
+        }),
+      });
+      expect(verifyRes.status).toBe(200);
+
+      const vipSummary = await getUserVipSummary(db, noBrokerUser.id);
+      expect(vipSummary.hasActiveMembership).toBe(true);
+      expect(vipSummary.membershipStatus).toBe('active');
+      expect(vipSummary.effectiveTier?.tier).toBe('silver');
+      expect(vipSummary.brokerConnected).toBe(false);
+      expect(vipSummary.ibVerified).toBe(false);
+      expect(vipSummary.membershipExpiresAt).toBeTruthy();
+
+      const unlockedRewardsRes = await fetch(`${baseUrl}/api/rewards`, {
+        headers: { Authorization: `Bearer ${userToken}` },
+      });
+      expect(unlockedRewardsRes.status).toBe(200);
+
+      const checkinRes = await fetch(`${baseUrl}/api/rewards/checkin`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${userToken}` },
+      });
+      expect(checkinRes.status).toBe(201);
+
+      // Broker-only endpoints remain 403 for brokerless VIP member
+      for (const brokerEp of ['/api/withdrawals', '/api/referrals']) {
+        const resBrokerGate = await fetch(`${baseUrl}${brokerEp}`, {
+          headers: { Authorization: `Bearer ${userToken}` },
+        });
+        expect(resBrokerGate.status).toBe(403);
+      }
+
+      // 5. Downgrade is rejected 400; same-tier timed renewal extends membershipExpiresAt cumulatively
+      const downgradeRes = await fetch(`${baseUrl}/api/vip/qris-orders`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${userToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ targetTier: 'bronze' }),
+      });
+      expect(downgradeRes.status).toBe(400);
+
+      const prevExpiryMs = new Date(vipSummary.membershipExpiresAt!).getTime();
+      const renewOrdRes = await fetch(`${baseUrl}/api/vip/qris-orders`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${userToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ targetTier: 'silver' }),
+      });
+      expect(renewOrdRes.status).toBe(201);
+      const renewOrd = ((await renewOrdRes.json()) as { order: typeof vipUpgradeOrders.$inferSelect }).order;
+
+      const renewVerifyRes = await fetch(`${baseUrl}/api/admin/vip/qris-orders/${renewOrd.id}/verify`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${adminToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          action: 'approve',
+          verifiedAmountIdr: renewOrd.amountIdr,
+        }),
+      });
+      expect(renewVerifyRes.status).toBe(200);
+      const renewedSummary = await getUserVipSummary(db, noBrokerUser.id);
+      const renewedExpiryMs = new Date(renewedSummary.membershipExpiresAt!).getTime();
+      const expectedExtensionMs = renewOrd.durationDays * 86_400_000;
+      expect(Math.abs((renewedExpiryMs - prevExpiryMs) - expectedExtensionMs)).toBeLessThan(5000);
+
+      // 6. Expired pending_payment QRIS order cannot be approved (409)
+      const expOrdRes = await fetch(`${baseUrl}/api/vip/qris-orders`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${userToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ targetTier: 'gold' }),
+      });
+      expect(expOrdRes.status).toBe(201);
+      const expOrd = ((await expOrdRes.json()) as { order: typeof vipUpgradeOrders.$inferSelect }).order;
+      await db
+        .update(vipUpgradeOrders)
+        .set({ expiresAt: new Date(Date.now() - 60_000) })
+        .where(eq(vipUpgradeOrders.id, expOrd.id));
+
+      const expApproveRes = await fetch(`${baseUrl}/api/admin/vip/qris-orders/${expOrd.id}/verify`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${adminToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          action: 'approve',
+          verifiedAmountIdr: expOrd.amountIdr,
+        }),
+      });
+      expect(expApproveRes.status).toBe(409);
+
+      // 7. Admin direct membership assignment succeeds for unverified IB user (no broker gate)
+      const adminAssignRes = await fetch(`${baseUrl}/api/admin/users/${secondUser.id}/membership`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${adminToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          tier: 'gold',
+          durationDays: 30,
+          reason: 'Direct VIP grant without IB',
+        }),
+      });
+      expect(adminAssignRes.status).toBe(200);
+      const secondSummary = await getUserVipSummary(db, secondUser.id);
+      expect(secondSummary.effectiveTier?.tier).toBe('gold');
+
+      // 8. UI guards: old blocking copy removed from Rewards/Onboarding views
+      const rewardsUiSrc = fs.readFileSync(
+        path.resolve(process.cwd(), 'src/components/miniapp/RewardsCenterView.tsx'),
+        'utf8'
+      );
+      const ibUiSrc = fs.readFileSync(
+        path.resolve(process.cwd(), 'src/components/miniapp/IbOnboardingView.tsx'),
+        'utf8'
+      );
+      expect(rewardsUiSrc).not.toContain('Hubungkan akun trading untuk mengaktifkan keanggotaan');
+      expect(ibUiSrc).not.toContain('Hubungkan akun trading untuk mengaktifkan keanggotaan');
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  }, 25_000);
+
+  it('persists signed realizedPips without double-negating stored losses, returns null for unavailable outcomes, and aggregates >500 closed historical signals', async () => {
+    await db.delete(tradingSignals);
+
+    const now = new Date();
+    const wibMs = now.getTime() + 7 * 3600_000;
+    const wibNow = new Date(wibMs);
+    const dayIdx = (wibNow.getUTCDay() + 6) % 7;
+    const wibMondayMs =
+      Date.UTC(wibNow.getUTCFullYear(), wibNow.getUTCMonth(), wibNow.getUTCDate() - dayIdx, 2, 0, 0) -
+      7 * 3600_000;
+    const thisWeekClosedAt = new Date(wibMondayMs + 3600_000);
+    const oldClosedAt = new Date(wibMondayMs - 14 * 24 * 3600_000);
+
+    // 1. Stored signed negative loss (-32.5) must NOT be double-negated, plus Break Even custom stored outcome (+2.5)
+    await db.insert(tradingSignals).values([
+      {
+        instrument: 'EUR/USD',
+        direction: 'BUY',
+        entryRange: '1.1000 - 1.1000',
+        entryMin: '1.1000',
+        entryMax: '1.1000',
+        stopLoss: '1.0950',
+        stopLossNum: '1.0950',
+        tp1: '1.1100',
+        tp1Num: '1.1100',
+        riskReward: '1:2.0',
+        timeframe: 'H1',
+        strategyCode: 'trend_pullback',
+        confluenceScore: 84,
+        approvalStatus: 'approved',
+        status: 'sl_reached',
+        realizedR: '-1.0000',
+        realizedPips: '-32.50',
+        minMembershipTier: 'bronze',
+        analysis: 'Signed negative realizedPips loss',
+        publishedAt: new Date(thisWeekClosedAt.getTime() - 1800_000),
+        closedAt: thisWeekClosedAt,
+      },
+      {
+        instrument: 'EUR/USD',
+        direction: 'BUY',
+        entryRange: '1.1020 - 1.1020',
+        entryMin: '1.1020',
+        entryMax: '1.1020',
+        stopLoss: '1.0980',
+        stopLossNum: '1.0980',
+        tp1: '1.1100',
+        tp1Num: '1.1100',
+        riskReward: '1:2.0',
+        timeframe: 'H1',
+        strategyCode: 'trend_pullback',
+        confluenceScore: 82,
+        approvalStatus: 'approved',
+        status: 'break_even',
+        realizedR: '0.0000',
+        realizedPips: '2.50',
+        minMembershipTier: 'bronze',
+        analysis: 'Break Even with custom positive slippage stored pips',
+        publishedAt: new Date(thisWeekClosedAt.getTime() - 900_000),
+        closedAt: thisWeekClosedAt,
+      },
+      // 2. Settled WIN missing valid price data AND missing stored realizedPips -> Unavailable (null)
+      {
+        instrument: 'GBP/USD',
+        direction: 'BUY',
+        entryRange: 'INVALID',
+        entryMin: null,
+        entryMax: null,
+        stopLoss: 'INVALID',
+        stopLossNum: null,
+        tp1: 'INVALID',
+        tp1Num: null,
+        riskReward: '1:2.0',
+        timeframe: 'H1',
+        strategyCode: 'trend_pullback',
+        confluenceScore: 80,
+        approvalStatus: 'approved',
+        status: 'tp1_reached',
+        realizedR: '1.0000',
+        realizedPips: null,
+        minMembershipTier: 'bronze',
+        analysis: 'Missing entry/exit prices and realizedPips',
+        publishedAt: new Date(thisWeekClosedAt.getTime() - 600_000),
+        closedAt: thisWeekClosedAt,
+      },
+    ]);
+
+    // 3. Insert >500 historical settled XAU/USD signals (+10.0 pips each) to ensure no 500-row truncation
+    const bulkHistory = Array.from({ length: 520 }, (_, idx) => ({
+      instrument: 'XAU/USD',
+      direction: 'BUY' as const,
+      entryRange: '2600.00 - 2600.00',
+      entryMin: '2600.00',
+      entryMax: '2600.00',
+      stopLoss: '2595.00',
+      stopLossNum: '2595.00',
+      tp1: '2601.00',
+      tp1Num: '2601.00',
+      riskReward: '1:1.0',
+      timeframe: 'M15',
+      strategyCode: 'trend_pullback',
+      confluenceScore: 85,
+      approvalStatus: 'approved',
+      status: 'tp1_reached',
+      realizedR: '1.0000',
+      realizedPips: '10.00',
+      minMembershipTier: 'bronze',
+      analysis: `Historical signal #${idx + 1}`,
+      publishedAt: new Date(oldClosedAt.getTime() - (idx + 1) * 60_000),
+      closedAt: new Date(oldClosedAt.getTime() - idx * 60_000),
+    }));
+    await db.insert(tradingSignals).values(bulkHistory);
+
+    const metrics = await getSignalPerformanceMetrics();
+
+    const eurRow = metrics.byPair.find((r) => r.pair === 'EUR/USD');
+    expect(eurRow).toBeTruthy();
+    expect(eurRow!.weeklyRealizedPips).toBeCloseTo(-30.0, 1); // -32.5 + 2.5
+    expect(eurRow!.totalRealizedPips).toBeCloseTo(-30.0, 1);
+
+    const gbpRow = metrics.byPair.find((r) => r.pair === 'GBP/USD');
+    expect(gbpRow).toBeTruthy();
+    expect(gbpRow!.weeklyRealizedPips).toBeNull();
+    expect(gbpRow!.totalRealizedPips).toBeNull();
+
+    const xauRow = metrics.byPair.find((r) => r.pair === 'XAU/USD');
+    expect(xauRow).toBeTruthy();
+    expect(xauRow!.wins).toBe(520);
+    expect(xauRow!.totalRealizedPips).toBeCloseTo(5200.0, 1);
+    expect(metrics.summary.wins).toBe(521); // 520 XAU + 1 GBP
+    expect(metrics.summary.losses).toBe(1); // 1 EUR
+
+    // Since GBP/USD (pips unit) has null outcome, pips summary unit flags available: false & value: null
+    const wkPipsUnit = metrics.weeklyByUnit.find((u) => u.unit === 'pips');
+    expect(wkPipsUnit?.available).toBe(false);
+    expect(wkPipsUnit?.value).toBeNull();
+  }, 25_000);
+
+  it('validates signals with Gemini AI (APPROVED/REJECTED/WAITING/UNAVAILABLE), caches M5-H1 AI Market Summary with 429 quota, and computes AI evaluation stats without WR manipulation', async () => {
+    const http = await import('node:http');
+    const prevGemKey = process.env.GEMINI_API_KEY;
+    const origFetch = globalThis.fetch;
+
+    await db.delete(aiAnalysisRecords);
+    await db.delete(aiUsageLogs);
+    await db.delete(tradingSignals);
+    await db.delete(marketCandles);
+    await db.delete(signalHistory);
+    await db.update(appSettings).set({ value: 'true' }).where(eq(appSettings.key, 'enable_ai_analysis'));
+    await db.update(appSettings).set({ value: 'gemini' }).where(eq(appSettings.key, 'ai_provider'));
+
+    // Build realistic multi-timeframe uptrend OHLCV candles for XAU/USD (H4, H1, M30, M15, M5)
+    const nowSec = Math.floor(Date.now() / 1000);
+    const makeBullTrendBars = (tfSec: number, count: number, base: number, step: number): OhlcvBar[] =>
+      Array.from({ length: count }, (_, idx) => {
+        const prev = base + idx * step;
+        const wiggle = idx % 7 === 0 ? -step * 0.6 : step * 0.35;
+        const close = prev + wiggle;
+        const open = prev - step * 0.2;
+        return {
+          time: nowSec - (count - idx) * tfSec,
+          open: Number(open.toFixed(2)),
+          high: Number((Math.max(open, close) + 1.8).toFixed(2)),
+          low: Number((Math.min(open, close) - 1.4).toFixed(2)),
+          close: Number(close.toFixed(2)),
+          volume: 900 + idx * 5,
+          isClosed: true,
+        };
+      });
+
+    for (const [tf, sec, cnt] of [
+      ['H4', 14400, 140],
+      ['H1', 3600, 140],
+      ['M30', 1800, 140],
+      ['M15', 900, 140],
+      ['M5', 300, 140],
+    ] as const) {
+      await persistMarketCandles('XAU/USD', tf, makeBullTrendBars(sec, cnt, 2600, 0.7), 'test_ohlcv');
+    }
+
+    const h1Stored = await db
+      .select()
+      .from(marketCandles)
+      .where(and(eq(marketCandles.symbol, 'XAU/USD'), eq(marketCandles.timeframe, 'H1')));
+    expect(h1Stored.length).toBeGreaterThanOrEqual(100);
+
+    const h1Bars = makeBullTrendBars(3600, 140, 2600, 0.7);
+    const snap = computeIndicatorSnapshot(h1Bars)!;
+    const candleDt = new Date(h1Bars[h1Bars.length - 1].time * 1000);
+
+    // 1. Missing GEMINI_API_KEY MUST return UNAVAILABLE (never auto-approve!)
+    delete process.env.GEMINI_API_KEY;
+    const unavailRes = await validateTradingSignalWithAi({
+      instrument: 'XAU/USD',
+      timeframe: 'H1',
+      direction: 'BUY',
+      strategyCode: 'trend_following',
+      decimals: 2,
+      candleTime: candleDt,
+      entryMin: snap.lastClose - 0.5,
+      entryMax: snap.lastClose + 0.5,
+      stopLoss: snap.lastClose - 6,
+      tp1: snap.lastClose + 6,
+      tp2: snap.lastClose + 9,
+      tp3: snap.lastClose + 12,
+      riskReward: 2,
+      confluenceScore: 78,
+      scoreBreakdown: { trend: 25, momentum: 18, structure: 18, volatility: 10, levelRoom: 7 },
+      technicalReasons: ['EMA20 > EMA50 > EMA200 aligned bullish', 'ADX above 25 confirms trend'],
+      invalidationConditions: 'Close H1 below EMA50',
+      snap,
+      isStale: false,
+    });
+    expect(unavailRes.meta.aiValidation).toBe('UNAVAILABLE');
+    expect(unavailRes.meta.aiConfidenceScore).toBeNull();
+    expect(unavailRes.meta.isAiGenerated).toBe(false);
+    expect(unavailRes.meta.aiSummary).toContain('AI Unavailable');
+
+    // Non-refresh Market Summary read when key is missing returns honest aiAvailable=false without calling Gemini
+    const noKeySummary = await getOrRefreshPairAiMarketSummary({
+      userId: null,
+      instrument: 'XAU/USD',
+      language: 'id',
+      forceRefresh: false,
+    });
+    expect(noKeySummary.aiAvailable).toBe(false);
+    expect(noKeySummary.timeframes.map((t) => t.timeframe)).toEqual(['M5', 'M15', 'M30', 'H1']);
+    expect(noKeySummary.supportLevels.length).toBeGreaterThan(0);
+
+    // 2. Test secret redaction utility on simulated leaked key errors
+    expect(redactSecrets('Failed with AIzaSyDUMMYKEY1234567890abcdef')).not.toContain('AIzaSyDUMMYKEY');
+
+    // 3. Test AI Gate REJECT, WAIT, and APPROVE decisions + Market Summary caching via mocked Gemini HTTP endpoint
+    await db.delete(aiAnalysisRecords);
+    process.env.GEMINI_API_KEY = 'AIzaSyTestFakeKeyDoNotLeak123456789';
+
+    let geminiCallCount = 0;
+    let nextAiDecision: 'APPROVE' | 'REJECT' | 'WAIT' = 'REJECT';
+    let nextSummaryMode = false;
+
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes('generativelanguage.googleapis.com')) {
+        geminiCallCount++;
+        const payload = nextSummaryMode
+          ? {
+              aiMarketBias: 'Bullish',
+              timeframeAlignmentSummary: '4/4 timeframe (M5–H1) selaras bullish dengan EMA20 > EMA50.',
+              summary: 'Struktur bullish konsisten pada M5 hingga H1 tanpa tekanan bearish mayor.',
+              breakoutRiskNote: 'ADX > 25 mendukung kelanjutan breakout bersih di atas resistance.',
+              entryZoneNote: 'Ideal entry pada pullback menuju area EMA 20; hindari mengejar candle extended.',
+              mainRisks: ['Waspadai pelebaran spread menjelang rilis data USD high-impact.'],
+            }
+          : {
+              aiMarketBias: 'Bullish',
+              decision: nextAiDecision,
+              aiConfidenceScore: nextAiDecision === 'APPROVE' ? 84 : nextAiDecision === 'WAIT' ? 52 : 34,
+              aiSummary:
+                nextAiDecision === 'APPROVE'
+                  ? 'Konfirmasi M5-H1 searah bullish dengan ruang TP1 yang bersih.'
+                  : nextAiDecision === 'WAIT'
+                  ? 'Momentum mengarah naik namun harga masih agak jauh dari area entry ideal.'
+                  : 'Risiko false breakout tinggi mendekati area resistance major.',
+              supportingFactors: ['Trend H1/H4 searah bullish', 'Momentum MACD positif'],
+              mainRisks: ['Pantau reaksi di level resistance terdekat'],
+              invalidationConditions: 'Close M15/H1 di bawah EMA 50 membatalkan bias.',
+              rejectionReason:
+                nextAiDecision === 'APPROVE'
+                  ? null
+                  : nextAiDecision === 'WAIT'
+                  ? 'Tunggu pullback ke EMA20 untuk R:R optimal.'
+                  : 'Ditolak AI: false breakout risk tinggi.',
+            };
+        return new Response(
+          JSON.stringify({
+            candidates: [
+              {
+                content: {
+                  role: 'model',
+                  parts: [{ text: JSON.stringify(payload) }],
+                },
+                finishReason: 'STOP',
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      return origFetch(input, init);
+    }) as typeof fetch;
+
+    try {
+      // (a) Run automated scan with AI decision = REJECT -> MUST block signal publication & record rejection
+      nextSummaryMode = false;
+      nextAiDecision = 'REJECT';
+      const rejectedScan = await runAutomatedSignalScan({ instruments: ['XAU/USD'] });
+      const signalsAfterReject = await db.select().from(tradingSignals);
+      expect(signalsAfterReject.length).toBe(0);
+      expect(rejectedScan.signalsGenerated).toBe(0);
+      const valRecsAfterRej = await db
+        .select()
+        .from(aiAnalysisRecords)
+        .where(eq(aiAnalysisRecords.scope, 'signal_validation'));
+      expect(valRecsAfterRej.length).toBeGreaterThan(0);
+
+      // (b) Clear deduplicated signal_validation records, test WAIT -> MUST block publication
+      await db.delete(aiAnalysisRecords).where(eq(aiAnalysisRecords.scope, 'signal_validation'));
+      nextAiDecision = 'WAIT';
+      const waitScan = await runAutomatedSignalScan({ instruments: ['XAU/USD'] });
+      const signalsAfterWait = await db.select().from(tradingSignals);
+      expect(signalsAfterWait.length).toBe(0);
+      expect(waitScan.signalsGenerated).toBe(0);
+
+      // (c) Clear deduplicated signal_validation records, test APPROVE -> MUST publish 1 active signal with aiMeta
+      await db.delete(aiAnalysisRecords).where(eq(aiAnalysisRecords.scope, 'signal_validation'));
+      nextAiDecision = 'APPROVE';
+      const approveScan = await runAutomatedSignalScan({ instruments: ['XAU/USD'] });
+      const signalsAfterApprove = await db.select().from(tradingSignals);
+      expect(approveScan.signalsGenerated).toBe(1);
+      expect(signalsAfterApprove.length).toBe(1);
+      const approvedInd = (signalsAfterApprove[0].indicatorsJson || {}) as {
+        aiMeta?: { aiValidation?: string; aiMarketBias?: string; aiConfidenceScore?: number | null };
+      };
+      expect(approvedInd.aiMeta?.aiValidation).toBe('APPROVED');
+      expect(approvedInd.aiMeta?.aiMarketBias).toBe('Bullish');
+      expect(approvedInd.aiMeta?.aiConfidenceScore).toBe(84);
+
+      // (d) Create VIP Platinum user session via real Telegram initData auth (membership active, NO broker needed)
+      const [platRow] = await db.select().from(memberships).where(eq(memberships.tier, 'platinum')).limit(1);
+      expect(platRow).toBeTruthy();
+      const app = createExpressApp();
+      const server = http.createServer(app);
+      await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+      const port = (server.address() as { port: number }).port;
+      const baseUrl = `http://127.0.0.1:${port}`;
+
+      const initDataRaw = buildSignedInitData(
+        { id: 999900011, first_name: 'AiTester', username: 'ai_tester_99' },
+        process.env.TELEGRAM_BOT_TOKEN!
+      );
+      const loginHttp = await origFetch(`${baseUrl}/api/auth/telegram`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ initData: initDataRaw }),
+      });
+      expect(loginHttp.status).toBe(200);
+      const loginJson = (await loginHttp.json()) as { token: string; user: { id: number } };
+      const sessionTok = loginJson.token;
+      const [aiTestUser] = await db
+        .update(users)
+        .set({
+          ibStatus: 'unverified',
+          membershipId: platRow.id,
+          vipOverrideManual: true,
+          membershipActivatedAt: new Date(),
+          membershipExpiresAt: new Date(Date.now() + 30 * 86400 * 1000),
+        })
+        .where(eq(users.id, loginJson.user.id))
+        .returning();
+
+      try {
+        // Non-refresh GET /api/signals/ai-summary BEFORE refresh must NOT call Gemini
+        nextSummaryMode = true;
+        const callsBeforeGet = geminiCallCount;
+        const sumGetBefore = await origFetch(`${baseUrl}/api/signals/ai-summary?instrument=XAU/USD&lang=id`, {
+          headers: { Authorization: `Bearer ${sessionTok}` },
+        });
+        expect(sumGetBefore.status).toBe(200);
+        const sumBeforeJson = (await sumGetBefore.json()) as { aiAvailable: boolean; aiStatus: string };
+        expect(sumBeforeJson.aiAvailable).toBe(false);
+        expect(geminiCallCount).toBe(callsBeforeGet);
+
+        // Manual refresh #1 -> calls Gemini once & caches
+        const refreshRes1 = await origFetch(`${baseUrl}/api/signals/ai-summary/refresh`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${sessionTok}`,
+          },
+          body: JSON.stringify({ instrument: 'XAU/USD', language: 'id' }),
+        });
+        expect(refreshRes1.status).toBe(200);
+        const refreshJson1 = (await refreshRes1.json()) as {
+          aiAvailable: boolean;
+          aiMarketBias: string;
+          cached: boolean;
+        };
+        expect(refreshJson1.aiAvailable).toBe(true);
+        expect(refreshJson1.aiMarketBias).toBe('Bullish');
+        expect(geminiCallCount).toBe(callsBeforeGet + 1);
+
+        // Subsequent GET /api/signals/ai-summary returns cached entry WITHOUT calling Gemini
+        const sumGetAfter = await origFetch(`${baseUrl}/api/signals/ai-summary?instrument=XAU/USD&lang=id`, {
+          headers: { Authorization: `Bearer ${sessionTok}` },
+        });
+        const sumAfterJson = (await sumGetAfter.json()) as { cached: boolean; aiAvailable: boolean };
+        expect(sumAfterJson.cached).toBe(true);
+        expect(sumAfterJson.aiAvailable).toBe(true);
+        expect(geminiCallCount).toBe(callsBeforeGet + 1);
+
+        // Exhaust tier daily quota and confirm manual refresh returns 429
+        const tierQuota = Math.max(1, platRow.aiDailyQuota || 5);
+        await db.insert(aiUsageLogs).values(
+          Array.from({ length: tierQuota }, () => ({
+            userId: aiTestUser.id,
+            scope: 'signal_market_summary',
+            provider: 'gemini',
+            model: 'gemini-4-hydrogen',
+            status: 'success',
+          }))
+        );
+        const quotaExceededRes = await origFetch(`${baseUrl}/api/signals/ai-summary/refresh`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${sessionTok}`,
+          },
+          body: JSON.stringify({ instrument: 'BTC/USD', language: 'id' }),
+        });
+        expect(quotaExceededRes.status).toBe(429);
+
+        // Seed settled signals (1 AI Approved WIN, 1 Unvalidated LOSS, 1 BE) and verify Evaluation endpoint
+        const closedNow = new Date();
+        await db.insert(tradingSignals).values([
+          {
+            instrument: 'XAU/USD',
+            direction: 'BUY',
+            timeframe: 'H1',
+            entryRange: '2640.00 - 2640.00',
+            entryMin: '2640.00',
+            entryMax: '2640.00',
+            stopLoss: '2630.00',
+            stopLossNum: '2630.00',
+            tp1: '2650.00',
+            tp1Num: '2650.00',
+            riskReward: '1:1.5',
+            strategyCode: 'trend_following',
+            confluenceScore: 82,
+            approvalStatus: 'approved',
+            status: 'tp1_reached',
+            realizedR: '1.0000',
+            indicatorsJson: {
+              aiMeta: {
+                aiValidation: 'APPROVED',
+                aiMarketBias: 'Bullish',
+                aiConfidenceScore: 86,
+              },
+            },
+            analysis: 'AI Approved WIN',
+            publishedAt: new Date(closedNow.getTime() - 7200_000),
+            closedAt: closedNow,
+          },
+          {
+            instrument: 'XAU/USD',
+            direction: 'SELL',
+            timeframe: 'M15',
+            entryRange: '2650.00 - 2650.00',
+            entryMin: '2650.00',
+            entryMax: '2650.00',
+            stopLoss: '2660.00',
+            stopLossNum: '2660.00',
+            tp1: '2640.00',
+            tp1Num: '2640.00',
+            riskReward: '1:1.5',
+            strategyCode: 'breakout',
+            confluenceScore: 68,
+            approvalStatus: 'approved',
+            status: 'sl_reached',
+            realizedR: '-1.0000',
+            analysis: 'Legacy/Unvalidated LOSS',
+            publishedAt: new Date(closedNow.getTime() - 7200_000),
+            closedAt: closedNow,
+          },
+          {
+            instrument: 'XAU/USD',
+            direction: 'BUY',
+            timeframe: 'M30',
+            entryRange: '2645.00 - 2645.00',
+            entryMin: '2645.00',
+            entryMax: '2645.00',
+            stopLoss: '2635.00',
+            stopLossNum: '2635.00',
+            tp1: '2655.00',
+            tp1Num: '2655.00',
+            riskReward: '1:1.5',
+            strategyCode: 'pullback',
+            confluenceScore: 76,
+            approvalStatus: 'approved',
+            status: 'break_even',
+            realizedR: '0.0000',
+            indicatorsJson: { aiMeta: { aiValidation: 'APPROVED', aiMarketBias: 'Bullish', aiConfidenceScore: 75 } },
+            analysis: 'AI Approved BE (excluded from WR denominator)',
+            publishedAt: new Date(closedNow.getTime() - 7200_000),
+            closedAt: closedNow,
+          },
+        ]);
+
+        const evalData = await getAiSignalValidationEvaluation();
+        expect(evalData.withAiValidation.wins).toBe(1);
+        expect(evalData.withAiValidation.losses).toBe(0);
+        expect(evalData.withAiValidation.breakEvens).toBe(1);
+        expect(evalData.withAiValidation.winRatePct).toBe(100);
+        expect(evalData.withoutAiValidation.wins).toBe(0);
+        expect(evalData.withoutAiValidation.losses).toBe(1);
+        expect(evalData.withoutAiValidation.winRatePct).toBe(0);
+        expect(evalData.approvedCount).toBeGreaterThanOrEqual(1);
+
+        const perfHttp = await origFetch(`${baseUrl}/api/signals/performance`, {
+          headers: { Authorization: `Bearer ${sessionTok}` },
+        });
+        expect(perfHttp.status).toBe(200);
+        const perfJson = (await perfHttp.json()) as {
+          aiEvaluation?: { withAiValidation: { winRatePct: number }; withoutAiValidation: { winRatePct: number } };
+          summary: { wins: number; losses: number; breakEvenCount: number; winRatePct: number };
+        };
+        expect(perfJson.summary.wins).toBe(1);
+        expect(perfJson.summary.losses).toBe(1);
+        expect(perfJson.summary.breakEvenCount).toBe(1);
+        expect(perfJson.summary.winRatePct).toBe(50);
+        expect(perfJson.aiEvaluation?.withAiValidation.winRatePct).toBe(100);
+        expect(perfJson.aiEvaluation?.withoutAiValidation.winRatePct).toBe(0);
+
+        const evalHttp = await origFetch(`${baseUrl}/api/signals/ai-evaluation`, {
+          headers: { Authorization: `Bearer ${sessionTok}` },
+        });
+        expect(evalHttp.status).toBe(200);
+
+        const sigHttp = await origFetch(`${baseUrl}/api/signals`, {
+          headers: { Authorization: `Bearer ${sessionTok}` },
+        });
+        expect(sigHttp.status).toBe(200);
+        const sigHttpJson = (await sigHttp.json()) as {
+          signals: Array<{ aiMeta?: { aiValidation?: string } | null }>;
+        };
+        expect(sigHttpJson.signals.some((s) => s.aiMeta?.aiValidation === 'APPROVED')).toBe(true);
+      } finally {
+        await new Promise<void>((resolve) => server.close(() => resolve()));
+      }
+    } finally {
+      globalThis.fetch = origFetch;
+      if (prevGemKey === undefined) delete process.env.GEMINI_API_KEY;
+      else process.env.GEMINI_API_KEY = prevGemKey;
+    }
+  }, 30_000);
 
   afterAll(async () => {
     await closeDatabase();

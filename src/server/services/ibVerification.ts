@@ -569,13 +569,22 @@ export async function syncUserIbAndMembershipStatus(
       (!user.membershipExpiresAt || user.membershipExpiresAt > now)
   );
   if (hasActivePaidMembership && nextStatus === 'revoked') {
-    const paidQrisRows = await tx
-      .select({ id: vipUpgradeOrders.id })
-      .from(vipUpgradeOrders)
-      .where(and(eq(vipUpgradeOrders.userId, userId), eq(vipUpgradeOrders.status, 'paid_verified')))
-      .limit(1);
-    const hasTimedPaidExpiry = Boolean(user.membershipExpiresAt && user.membershipExpiresAt > now);
-    if (paidQrisRows.length === 0 && !hasTimedPaidExpiry) {
+    const [paidQrisRows, latestHist] = await Promise.all([
+      tx
+        .select({ id: vipUpgradeOrders.id })
+        .from(vipUpgradeOrders)
+        .where(and(eq(vipUpgradeOrders.userId, userId), eq(vipUpgradeOrders.status, 'paid_verified')))
+        .limit(1),
+      tx
+        .select({ id: membershipHistory.id, source: membershipHistory.source })
+        .from(membershipHistory)
+        .where(eq(membershipHistory.userId, userId))
+        .orderBy(desc(membershipHistory.createdAt))
+        .limit(1),
+    ]);
+    const latestIsStandaloneGrant =
+      latestHist[0]?.source === 'qris_purchase' || latestHist[0]?.source === 'admin_manual';
+    if (paidQrisRows.length === 0 && !latestIsStandaloneGrant) {
       hasActivePaidMembership = false;
     }
   }

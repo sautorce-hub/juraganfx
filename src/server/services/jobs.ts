@@ -2,7 +2,11 @@ import crypto from 'node:crypto';
 import { desc, and, eq, gte, lt, lte, or, isNull } from 'drizzle-orm';
 import { db } from '../../db/index.ts';
 import { economicEvents, marketInstruments, promotions, synchronizationJobs, synchronizationLogs } from '../../db/schema.ts';
-import { generateMarketOutlook } from './aiAnalysis.ts';
+import {
+  generateMarketOutlook,
+  getAiRuntimeConfig,
+  getOrRefreshPairAiMarketSummary,
+} from './aiAnalysis.ts';
 import { ExnessPartnerAdapter } from './brokers/exnessAdapter.ts';
 import { HfmPartnerAdapter } from './brokers/hfmAdapter.ts';
 import { syncAllCommunityAccess } from './community.ts';
@@ -333,6 +337,15 @@ export async function warmMarketIntelligenceOnStartup() {
       symbols: ['XAU/USD', 'BTC/USD'],
     });
     await evaluateSignalLifecycleTick();
+    const cfg = await getAiRuntimeConfig();
+    if (cfg.enabled && cfg.keyPresentForProvider) {
+      for (const sym of ['XAU/USD', 'BTC/USD']) {
+        const cached = await getOrRefreshPairAiMarketSummary({ userId: null, instrument: sym, language: 'id', forceRefresh: false });
+        if (!cached.cached || !cached.isAiGenerated) {
+          await getOrRefreshPairAiMarketSummary({ userId: null, instrument: sym, language: 'id', forceRefresh: true }).catch(() => null);
+        }
+      }
+    }
   } catch (err) {
     console.error('Startup market intelligence warmup error:', err);
   }

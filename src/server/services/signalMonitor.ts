@@ -556,6 +556,15 @@ export function computeSignalLiveMetrics(
   const slNum = Number(sig.stopLossNum ?? sig.stopLoss);
 
   const ind = (sig.indicatorsJson || {}) as Record<string, unknown>;
+  const rawDbRealizedPips =
+    sig.realizedPips !== null && sig.realizedPips !== undefined ? Number(sig.realizedPips) : NaN;
+  const rawIndRealizedPips = typeof ind.realizedPips === 'number' ? ind.realizedPips : NaN;
+  const storedSignedPips = Number.isFinite(rawDbRealizedPips)
+    ? Number(rawDbRealizedPips.toFixed(1))
+    : Number.isFinite(rawIndRealizedPips)
+    ? Number(rawIndRealizedPips.toFixed(1))
+    : null;
+
   const mfeVal = sig.mfeR !== null ? Number(sig.mfeR) : 0;
   const beActive =
     Boolean(ind.beActive) ||
@@ -608,23 +617,20 @@ export function computeSignalLiveMetrics(
   } else if (sig.status === 'sl_reached' && Number.isFinite(slNum)) {
     realizedTargetLabel = 'SL';
     hitPrice = slNum;
-  } else if (sig.status === 'break_even' && entryPriceUsed !== null) {
+  } else if (sig.status === 'break_even') {
     realizedTargetLabel = 'BE';
-    hitPrice = entryPriceUsed;
-  } else if (sig.status === 'expired' && entryPriceUsed !== null) {
-    realizedTargetLabel = 'EXPIRED';
-    if (sig.realizedR !== null && Number.isFinite(slNum)) {
-      const risk = Math.abs(entryPriceUsed - slNum);
-      const rVal = Number(sig.realizedR);
-      hitPrice = sig.direction === 'BUY' ? entryPriceUsed + rVal * risk : entryPriceUsed - rVal * risk;
-    } else {
+    if (entryPriceUsed !== null) {
       hitPrice = entryPriceUsed;
     }
+  } else if (sig.status === 'expired') {
+    realizedTargetLabel = 'EXPIRED';
   } else if (sig.status === 'closed') {
     const rVal = sig.realizedR !== null ? Number(sig.realizedR) : null;
-    if (rVal === 0 && entryPriceUsed !== null) {
+    if (rVal === 0) {
       realizedTargetLabel = 'BE';
-      hitPrice = entryPriceUsed;
+      if (entryPriceUsed !== null) {
+        hitPrice = entryPriceUsed;
+      }
     } else {
       realizedTargetLabel = 'CLOSED';
       if (sig.evaluationNotes?.includes('TP2') && tp2Num !== null && Number.isFinite(tp2Num)) {
@@ -639,12 +645,24 @@ export function computeSignalLiveMetrics(
     }
   }
 
-  if (hitPrice !== null) {
+  if (storedSignedPips !== null && sig.status !== 'expired') {
+    realizedPips = storedSignedPips;
+    if (hitPrice !== null) {
+      const realized = calcPipsAndPct(hitPrice);
+      if (realized) {
+        realizedPnlPct = realized.pnlPct;
+      }
+    } else if (storedSignedPips === 0) {
+      realizedPnlPct = 0;
+    }
+  } else if (hitPrice !== null) {
     const realized = calcPipsAndPct(hitPrice);
     if (realized) {
       realizedPips = realized.pips;
       realizedPnlPct = realized.pnlPct;
     }
+  } else if (sig.status === 'expired' && storedSignedPips !== null) {
+    realizedPips = storedSignedPips;
   }
 
   const lotCalc = computeConservativePositionLot({
@@ -1489,6 +1507,25 @@ export async function evaluateSignalLifecycleTick(options?: {
           : sl,
       };
 
+      let settledRealizedPips: number | null = null;
+      if (nextStatus === 'tp3_reached' && tp3 !== null) {
+        settledRealizedPips = calcOutcomePipsPct(tp3)?.pips ?? null;
+      } else if (nextStatus === 'sl_reached') {
+        settledRealizedPips = calcOutcomePipsPct(sl)?.pips ?? null;
+      } else if (nextStatus === 'break_even') {
+        settledRealizedPips = 0;
+      } else if (nextStatus === 'closed') {
+        if (evalNote?.includes('TP2') && tp2 !== null) {
+          settledRealizedPips = calcOutcomePipsPct(tp2)?.pips ?? null;
+        } else if (evalNote?.includes('TP1')) {
+          settledRealizedPips = calcOutcomePipsPct(tp1)?.pips ?? null;
+        } else if (realizedR !== null) {
+          const exitPx =
+            sig.direction === 'BUY' ? entryMid + realizedR * risk : entryMid - realizedR * risk;
+          settledRealizedPips = calcOutcomePipsPct(exitPx)?.pips ?? null;
+        }
+      }
+
       await db
         .update(tradingSignals)
         .set({
@@ -1497,6 +1534,8 @@ export async function evaluateSignalLifecycleTick(options?: {
           mfeR: maxFavorable.toFixed(4),
           maeR: maxAdverse.toFixed(4),
           realizedR: realizedR !== null ? realizedR.toFixed(4) : sig.realizedR,
+          realizedPips:
+            settledRealizedPips !== null ? settledRealizedPips.toFixed(2) : sig.realizedPips,
           durationMinutes,
           closedAt: isTerminal ? sig.closedAt || now : sig.closedAt,
           evaluationNotes: evalNote || sig.evaluationNotes,
@@ -1661,7 +1700,7 @@ export async function getSignalPerformanceMetrics(filters?: {
   timeframe?: string;
 }) {
   const [all, instSpecs] = await Promise.all([
-    db.select().from(tradingSignals).orderBy(desc(tradingSignals.publishedAt)).limit(500),
+    db.select().from(tradingSignals).orderBy(desc(tradingSignals.publishedAt)),
     db
       .select({
         symbol: marketInstruments.symbol,
@@ -1764,6 +1803,8 @@ export async function getSignalPerformanceMetrics(filters?: {
       netR: number;
       weeklyRealizedPips: number;
       netRealizedPips: number;
+      hasUnavailableWeekly: boolean;
+      hasUnavailableTotal: boolean;
       pipUnit: 'pips' | 'pts';
     }
   >();
@@ -1806,13 +1847,14 @@ export async function getSignalPerformanceMetrics(filters?: {
         : 0;
 
     const spec = specMap.get(s.instrument.toUpperCase()) ?? null;
-    const metrics = !open && (won || lost) ? computeSignalLiveMetrics(s, null, spec, null) : null;
-    const rawPips = metrics?.realizedPips ?? 0;
-    const sigRealizedPips = won
-      ? Math.abs(rawPips)
-      : lost
-      ? -Math.abs(rawPips)
-      : 0;
+    const isSettledOutcome = !open && (won || lost || be);
+    const metrics = isSettledOutcome ? computeSignalLiveMetrics(s, null, spec, null) : null;
+    const sigRealizedPips: number | null =
+      metrics && metrics.realizedPips !== null && Number.isFinite(metrics.realizedPips)
+        ? metrics.realizedPips
+        : be
+        ? 0
+        : null;
 
     if (isInCurrentWeek) {
       if (won) weeklyWins++;
@@ -1849,6 +1891,8 @@ export async function getSignalPerformanceMetrics(filters?: {
       netR: 0,
       weeklyRealizedPips: 0,
       netRealizedPips: 0,
+      hasUnavailableWeekly: false,
+      hasUnavailableTotal: false,
       pipUnit: getSignalPipUnit(s.instrument),
     };
     pairRow.total++;
@@ -1858,24 +1902,46 @@ export async function getSignalPerformanceMetrics(filters?: {
       pairRow.wins++;
       pairRow.grossWinR += Math.max(0, r);
       pairRow.netR += r;
-      pairRow.netRealizedPips += sigRealizedPips;
+      if (sigRealizedPips === null) {
+        pairRow.hasUnavailableTotal = true;
+      } else {
+        pairRow.netRealizedPips += sigRealizedPips;
+      }
       if (isInCurrentWeek) {
         pairRow.weeklyWins++;
-        pairRow.weeklyRealizedPips += sigRealizedPips;
+        if (sigRealizedPips === null) {
+          pairRow.hasUnavailableWeekly = true;
+        } else {
+          pairRow.weeklyRealizedPips += sigRealizedPips;
+        }
       }
     } else if (lost) {
       pairRow.losses++;
       pairRow.grossLossR += Math.abs(r);
       pairRow.netR += r;
-      pairRow.netRealizedPips += sigRealizedPips;
+      if (sigRealizedPips === null) {
+        pairRow.hasUnavailableTotal = true;
+      } else {
+        pairRow.netRealizedPips += sigRealizedPips;
+      }
       if (isInCurrentWeek) {
         pairRow.weeklyLosses++;
-        pairRow.weeklyRealizedPips += sigRealizedPips;
+        if (sigRealizedPips === null) {
+          pairRow.hasUnavailableWeekly = true;
+        } else {
+          pairRow.weeklyRealizedPips += sigRealizedPips;
+        }
       }
     } else if (be) {
       pairRow.breakEvens++;
+      if (sigRealizedPips !== null) {
+        pairRow.netRealizedPips += sigRealizedPips;
+      }
       if (isInCurrentWeek) {
         pairRow.weeklyBreakEvens++;
+        if (sigRealizedPips !== null) {
+          pairRow.weeklyRealizedPips += sigRealizedPips;
+        }
       }
     }
     pairAcc.set(s.instrument, pairRow);
@@ -1910,10 +1976,12 @@ export async function getSignalPerformanceMetrics(filters?: {
     tfAcc.set(tfKey, tfRow);
   }
 
+  const normalizeZero = (v: number) => (Math.abs(v) < 0.05 ? 0 : Number(v.toFixed(1)));
+
   const byPair = Array.from(pairAcc.values()).map((row) => {
     const decided = row.wins + row.losses;
-    const weeklyRealizedPips = Number(row.weeklyRealizedPips.toFixed(1));
-    const totalRealizedPips = Number(row.netRealizedPips.toFixed(1));
+    const weeklyRealizedPips = row.hasUnavailableWeekly ? null : normalizeZero(row.weeklyRealizedPips);
+    const totalRealizedPips = row.hasUnavailableTotal ? null : normalizeZero(row.netRealizedPips);
     return {
       pair: row.pair,
       total: row.total,
@@ -1939,7 +2007,15 @@ export async function getSignalPerformanceMetrics(filters?: {
 
   const unitGroupMap = new Map<
     'pips' | 'pts',
-    { unit: 'pips' | 'pts'; label: 'pips' | 'points'; weeklyValue: number; totalValue: number; pairs: string[] }
+    {
+      unit: 'pips' | 'pts';
+      label: 'pips' | 'points';
+      weeklyValue: number;
+      totalValue: number;
+      weeklyUnavailable: boolean;
+      totalUnavailable: boolean;
+      pairs: string[];
+    }
   >();
   for (const row of byPair) {
     const existing = unitGroupMap.get(row.pipUnit) || {
@@ -1947,10 +2023,20 @@ export async function getSignalPerformanceMetrics(filters?: {
       label: row.pipUnit === 'pts' ? 'points' : 'pips',
       weeklyValue: 0,
       totalValue: 0,
+      weeklyUnavailable: false,
+      totalUnavailable: false,
       pairs: [],
     };
-    existing.weeklyValue += row.weeklyRealizedPips;
-    existing.totalValue += row.totalRealizedPips;
+    if (row.weeklyRealizedPips === null) {
+      existing.weeklyUnavailable = true;
+    } else {
+      existing.weeklyValue += row.weeklyRealizedPips;
+    }
+    if (row.totalRealizedPips === null) {
+      existing.totalUnavailable = true;
+    } else {
+      existing.totalValue += row.totalRealizedPips;
+    }
     if (!existing.pairs.includes(row.pair)) {
       existing.pairs.push(row.pair);
     }
@@ -1959,13 +2045,15 @@ export async function getSignalPerformanceMetrics(filters?: {
   const weeklyByUnit = Array.from(unitGroupMap.values()).map((g) => ({
     unit: g.unit,
     label: g.label,
-    value: Number(g.weeklyValue.toFixed(1)),
+    value: g.weeklyUnavailable ? null : normalizeZero(g.weeklyValue),
+    available: !g.weeklyUnavailable,
     pairs: g.pairs,
   }));
   const totalByUnit = Array.from(unitGroupMap.values()).map((g) => ({
     unit: g.unit,
     label: g.label,
-    value: Number(g.totalValue.toFixed(1)),
+    value: g.totalUnavailable ? null : normalizeZero(g.totalValue),
+    available: !g.totalUnavailable,
     pairs: g.pairs,
   }));
 

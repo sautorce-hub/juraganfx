@@ -5,6 +5,8 @@ import {
   ArrowUpRight,
   BarChart3,
   BellRing,
+  Bot,
+  CalendarClock,
   CheckCircle2,
   Clock,
   Download,
@@ -13,6 +15,7 @@ import {
   RefreshCw,
   ShieldAlert,
   ShieldCheck,
+  Sparkles,
   Target,
   TrendingUp,
   Wifi,
@@ -23,9 +26,13 @@ import { apiRequest, getUserSessionToken } from '../../lib/api.ts';
 import { Lang } from '../../lib/i18n.ts';
 import { LineSeriesOverlay, PriceLineOverlay, TradingChart } from '../TradingChart.tsx';
 import {
+  AiRejectedSetupItem,
+  AiSignalValidationEvaluationDto,
   IndicatorOverlaySeriesDto,
   MarketFeedHealth,
   MiniAppView,
+  PairAiMarketSummaryDto,
+  SignalAiMetadata,
   SignalMilestoneEventDto,
   TradingSignalItem,
 } from './types.ts';
@@ -33,7 +40,8 @@ import {
 interface UnitPnlSummary {
   unit: 'pips' | 'pts';
   label: string;
-  value: number;
+  value: number | null;
+  available?: boolean;
   pairs: string[];
 }
 
@@ -87,12 +95,12 @@ interface PerformanceStatsPayload {
     weeklyWins?: number;
     weeklyLosses?: number;
     weeklyBreakEvens?: number;
-    weeklyRealizedPips?: number;
-    totalRealizedPips?: number;
+    weeklyRealizedPips?: number | null;
+    totalRealizedPips?: number | null;
     winRatePct: number;
     netR: number;
     avgR: number;
-    netRealizedPips?: number;
+    netRealizedPips?: number | null;
     pipUnit?: 'pips' | 'pts';
     profitFactor: number;
   }>;
@@ -110,6 +118,7 @@ interface PerformanceStatsPayload {
     profitFactor: number;
   }>;
   signals: TradingSignalItem[];
+  aiEvaluation?: AiSignalValidationEvaluationDto;
   methodologyNote?: string;
 }
 
@@ -217,7 +226,7 @@ function fmtPerfUnitPips(
   instrument?: string | null,
   explicitUnit?: 'pips' | 'pts' | null
 ): string {
-  if (val === null || val === undefined || !Number.isFinite(val)) return '—';
+  if (val === null || val === undefined || !Number.isFinite(val)) return 'Unavailable';
   const isPoints =
     explicitUnit === 'pts' || (!explicitUnit && instrument && instrument.toUpperCase().includes('BTC'));
   const unitLabel = isPoints ? 'points' : 'pips';
@@ -226,7 +235,8 @@ function fmtPerfUnitPips(
   return `${sign}${val.toFixed(1)} ${unitLabel}`;
 }
 
-function perfValColorClass(val: number): string {
+function perfValColorClass(val?: number | null): string {
+  if (val === null || val === undefined || !Number.isFinite(val)) return 'text-[#94A3B8]';
   if (val > 0.04) return 'text-[#10B981]';
   if (val < -0.04) return 'text-[#EF4444]';
   return 'text-[#94A3B8]';
@@ -246,6 +256,42 @@ function fmtDurationWindow(durationMinutes?: number | null, maxDurationMinutes?:
   if (!maxDurationMinutes) return elapsedStr;
   const maxHrs = Math.round(maxDurationMinutes / 60);
   return `${elapsedStr} / ${maxHrs}${lang === 'id' ? 'j' : 'h'}`;
+}
+
+function getAiValidationBadgeStyle(decision?: string | null): {
+  label: string;
+  cls: string;
+} {
+  const d = String(decision || 'UNAVAILABLE').toUpperCase();
+  if (d === 'APPROVED') {
+    return {
+      label: 'AI Approved',
+      cls: 'bg-[#10B981]/15 border-[#10B981]/45 text-[#6EE7B7]',
+    };
+  }
+  if (d === 'REJECTED') {
+    return {
+      label: 'AI Rejected',
+      cls: 'bg-[#EF4444]/15 border-[#EF4444]/45 text-red-300',
+    };
+  }
+  if (d === 'WAITING') {
+    return {
+      label: 'AI Waiting',
+      cls: 'bg-amber-500/15 border-amber-400/45 text-amber-300',
+    };
+  }
+  return {
+    label: 'AI Unavailable',
+    cls: 'bg-slate-800 border-slate-700 text-[#94A3B8]',
+  };
+}
+
+function getAiBiasColor(bias?: string | null): string {
+  const b = String(bias || '').toLowerCase();
+  if (b === 'bullish') return 'text-[#10B981]';
+  if (b === 'bearish') return 'text-[#EF4444]';
+  return 'text-[#F3D97E]';
 }
 
 function getMilestonePresentation(ev: SignalMilestoneEventDto, lang: Lang): {
@@ -359,6 +405,11 @@ export function SignalsIntelligenceView({
   const [showAlertsPanel, setShowAlertsPanel] = useState(true);
   const seenEventIdsRef = useRef<Set<number>>(loadSeenEventIds());
   const [waitSetups, setWaitSetups] = useState<WaitSetupItem[]>([]);
+  const [aiRejectedSetups, setAiRejectedSetups] = useState<AiRejectedSetupItem[]>([]);
+  const [aiSummaryPair, setAiSummaryPair] = useState<'XAU/USD' | 'BTC/USD'>('XAU/USD');
+  const [aiMarketSummary, setAiMarketSummary] = useState<PairAiMarketSummaryDto | null>(null);
+  const [loadingAiSummary, setLoadingAiSummary] = useState(false);
+  const [aiSummaryError, setAiSummaryError] = useState<string | null>(null);
   const [marketHealth, setMarketHealth] = useState<MarketFeedHealth | null>(null);
   const [availableInstruments, setAvailableInstruments] = useState<string[]>([]);
   const [vipSignalAccess, setVipSignalAccess] = useState(false);
@@ -405,6 +456,7 @@ export function SignalsIntelligenceView({
         apiRequest<{
           signals: TradingSignalItem[];
           waitSetups?: WaitSetupItem[];
+          aiRejectedSetups?: AiRejectedSetupItem[];
           recentEvents?: SignalMilestoneEventDto[];
           marketHealth?: MarketFeedHealth;
           availableInstruments?: string[];
@@ -416,6 +468,7 @@ export function SignalsIntelligenceView({
 
       setSignals(res.signals || []);
       setWaitSetups(res.waitSetups || []);
+      setAiRejectedSetups(res.aiRejectedSetups || []);
       setMarketHealth(res.marketHealth || null);
       if (res.availableInstruments?.length) setAvailableInstruments(res.availableInstruments);
       setVipSignalAccess(Boolean(res.vipSignalAccess));
@@ -464,6 +517,55 @@ export function SignalsIntelligenceView({
     setPerf(res);
   };
 
+  const loadAiMarketSummary = async (pair: 'XAU/USD' | 'BTC/USD' = aiSummaryPair) => {
+    setAiSummaryError(null);
+    try {
+      const res = await apiRequest<PairAiMarketSummaryDto>(
+        `/api/signals/ai-summary?instrument=${encodeURIComponent(pair)}&lang=${lang}`
+      );
+      setAiMarketSummary(res);
+    } catch {
+      // Cached summary failure stays non-blocking on signals feed
+    }
+  };
+
+  const handleManualAiRefresh = async () => {
+    setLoadingAiSummary(true);
+    setAiSummaryError(null);
+    try {
+      const res = await apiRequest<PairAiMarketSummaryDto>('/api/signals/ai-summary/refresh', {
+        method: 'POST',
+        body: JSON.stringify({
+          instrument: aiSummaryPair,
+          language: lang,
+        }),
+      });
+      setAiMarketSummary(res);
+    } catch (err) {
+      setAiSummaryError(
+        err instanceof Error
+          ? err.message
+          : lang === 'id'
+          ? 'Gagal memperbarui analisis AI.'
+          : 'Failed to refresh AI analysis.'
+      );
+    } finally {
+      setLoadingAiSummary(false);
+    }
+  };
+
+  useEffect(() => {
+    if (instrumentFilter === 'XAU/USD' || instrumentFilter === 'BTC/USD') {
+      setAiSummaryPair(instrumentFilter);
+    }
+  }, [instrumentFilter]);
+
+  useEffect(() => {
+    if (subTab === 'feed') {
+      loadAiMarketSummary(aiSummaryPair);
+    }
+  }, [subTab, aiSummaryPair, lang]);
+
   useEffect(() => {
     loadSignals();
   }, [instrumentFilter, timeframeFilter, statusFilter, feedBucket]);
@@ -508,8 +610,12 @@ export function SignalsIntelligenceView({
       typeof (chartRes.signal?.indicatorsJson as { decimals?: unknown } | null)?.decimals === 'number'
         ? Number((chartRes.signal?.indicatorsJson as { decimals: number }).decimals)
         : undefined;
+    const resolvedSignal: TradingSignalItem = {
+      ...(chartRes.signal || sig),
+      aiMeta: chartRes.signal?.aiMeta ?? sig.aiMeta ?? null,
+    };
     setDetailSignal({
-      signal: chartRes.signal || sig,
+      signal: resolvedSignal,
       decimals: chartRes.decimals ?? sig.decimals ?? indDec ?? 2,
       candles: chartRes.candles || [],
       overlays: chartRes.overlays || null,
@@ -826,12 +932,12 @@ export function SignalsIntelligenceView({
                 <div className="text-[11px] font-bold text-[#F8FAFC] space-y-0.5 mt-0.5">
                   {perf.byPair && perf.byPair.length > 0 ? (
                     perf.byPair.slice(0, 2).map((p) => {
-                      const pipsVal = p.netRealizedPips ?? 0;
+                      const pipsVal = p.netRealizedPips ?? null;
                       return (
                         <div key={p.pair} className="flex items-center justify-between gap-2">
                           <span className="text-[#94A3B8]">{p.pair}:</span>
-                          <span className={pipsVal >= 0 ? 'text-[#10B981]' : 'text-[#EF4444]'}>
-                            {fmtSignedPips(pipsVal, p.pair, p.pipUnit)}
+                          <span className={perfValColorClass(pipsVal)}>
+                            {fmtPerfUnitPips(pipsVal, p.pair, p.pipUnit)}
                           </span>
                         </div>
                       );
@@ -846,6 +952,184 @@ export function SignalsIntelligenceView({
               </div>
             </div>
           )}
+
+          {/* AI Market Analysis (Multi-Timeframe M5–H1 Summary) */}
+          <div className="rounded-2xl bg-[#0B111C] border border-slate-800 p-4 space-y-3 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <div className="w-7 h-7 rounded-lg bg-[#D4AF37]/15 border border-[#D4AF37]/40 flex items-center justify-center shrink-0">
+                  <Sparkles className="w-4 h-4 text-[#D4AF37]" />
+                </div>
+                <div>
+                  <div className="font-bold text-[#F8FAFC] flex items-center gap-2">
+                    <span>{lang === 'id' ? 'Ringkasan Market AI (M5–H1)' : 'AI Market Summary (M5–H1)'}</span>
+                    {aiMarketSummary && (
+                      <span
+                        className={`px-2 py-0.5 rounded-md border text-[10px] font-bold ${
+                          aiMarketSummary.aiAvailable
+                            ? 'bg-[#10B981]/15 border-[#10B981]/40 text-[#6EE7B7]'
+                            : aiMarketSummary.aiStatus === 'pending_refresh'
+                            ? 'bg-sky-500/15 border-sky-400/40 text-sky-300'
+                            : 'bg-slate-800 border-slate-700 text-[#94A3B8]'
+                        }`}
+                      >
+                        {aiMarketSummary.aiAvailable
+                          ? 'Gemini AI'
+                          : aiMarketSummary.aiStatus === 'pending_refresh'
+                          ? lang === 'id'
+                            ? 'Siap Dianalisis'
+                            : 'Ready'
+                          : 'AI Unavailable'}
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-[11px] text-[#94A3B8]">
+                    {aiMarketSummary?.timeframeAlignmentSummary ||
+                      (lang === 'id'
+                        ? 'Konsistensi trend & struktur multi-timeframe XAU/USD & BTC/USD'
+                        : 'Multi-timeframe trend alignment & S/R synthesis')}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-1.5">
+                {(['XAU/USD', 'BTC/USD'] as const).map((pair) => (
+                  <button
+                    key={pair}
+                    type="button"
+                    onClick={() => setAiSummaryPair(pair)}
+                    className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold font-mono-num transition-colors ${
+                      aiSummaryPair === pair
+                        ? 'bg-[#D4AF37] text-[#080D15]'
+                        : 'bg-[#080D15] border border-slate-800 text-[#94A3B8] hover:text-[#F8FAFC]'
+                    }`}
+                  >
+                    {pair}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  onClick={handleManualAiRefresh}
+                  disabled={loadingAiSummary}
+                  className="px-3 py-1.5 rounded-lg bg-[#131C2B] border border-[#D4AF37]/40 text-[#F3D97E] hover:bg-[#1A2538] text-[11px] font-bold inline-flex items-center gap-1.5 disabled:opacity-60"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${loadingAiSummary ? 'animate-spin' : ''}`} />
+                  <span>{lang === 'id' ? 'Perbarui Analisis AI' : 'Refresh AI'}</span>
+                </button>
+              </div>
+            </div>
+
+            {aiSummaryError && (
+              <div className="rounded-lg bg-[#EF4444]/10 border border-[#EF4444]/40 px-3 py-2 text-[11px] text-red-200">
+                {aiSummaryError}
+              </div>
+            )}
+
+            {aiMarketSummary && (
+              <div className="space-y-3">
+                <div className="rounded-xl bg-[#080D15] border border-slate-800/90 p-3 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 font-mono-num">
+                      <span className="text-[11px] text-[#64748B] font-sans">AI Market Bias:</span>
+                      <span className={`font-extrabold text-xs ${getAiBiasColor(aiMarketSummary.aiMarketBias)}`}>
+                        {aiMarketSummary.aiMarketBias.toUpperCase()}
+                      </span>
+                    </div>
+                    <div className="text-[10px] font-mono-num text-[#64748B]">
+                      {aiMarketSummary.model} · {new Date(aiMarketSummary.analyzedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                      {aiMarketSummary.cached ? ' (cached)' : ''}
+                    </div>
+                  </div>
+                  <p className="text-[11.5px] text-[#E2E8F0] leading-relaxed">{aiMarketSummary.summary}</p>
+                </div>
+
+                {/* Multi-Timeframe Grid M5 / M15 / M30 / H1 */}
+                <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 font-mono-num tabular-nums">
+                  {aiMarketSummary.timeframes.map((tf) => {
+                    const emaAligned =
+                      tf.ema20 !== null && tf.ema50 !== null
+                        ? tf.ema20 > tf.ema50
+                          ? 'EMA20>50'
+                          : 'EMA20<50'
+                        : '—';
+                    return (
+                      <div
+                        key={tf.timeframe}
+                        className="rounded-xl bg-[#080D15] border border-slate-800/90 p-2.5 space-y-1"
+                      >
+                        <div className="flex items-center justify-between">
+                          <span className="font-bold text-sky-300">{tf.timeframe}</span>
+                          <span className={`text-[10px] font-extrabold ${getAiBiasColor(tf.bias)}`}>
+                            {tf.bias.toUpperCase()}
+                          </span>
+                        </div>
+                        <div className="text-[10px] text-[#CBD5E1] flex justify-between">
+                          <span>RSI: {tf.rsi14 !== null ? tf.rsi14.toFixed(1) : '—'}</span>
+                          <span>ADX: {tf.adx14 !== null ? tf.adx14.toFixed(1) : '—'}</span>
+                        </div>
+                        <div className="text-[10px] text-[#94A3B8] flex justify-between">
+                          <span>{emaAligned}</span>
+                          <span className={tf.isStale ? 'text-amber-400' : 'text-[#10B981]'}>
+                            {tf.isStale ? 'Stale' : 'Fresh'}
+                          </span>
+                        </div>
+                        {(tf.support !== null || tf.resistance !== null) && (
+                          <div className="text-[10px] text-[#64748B] truncate">
+                            S:{tf.support ?? '—'} · R:{tf.resistance ?? '—'}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* S/R, Breakout Risk & Ideal Entry vs Chasing */}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 text-[11px]">
+                  <div className="rounded-xl bg-[#080D15] border border-slate-800/90 p-2.5 space-y-1">
+                    <div className="font-semibold text-[#F8FAFC]">
+                      {lang === 'id' ? 'Zona Entry & Risiko Mengejar Harga' : 'Entry Zone & Chasing Risk'}
+                    </div>
+                    <p className="text-[#94A3B8] leading-relaxed">
+                      {aiMarketSummary.entryZoneNote || '—'}
+                    </p>
+                    <div className="font-mono-num text-[10px] text-[#CBD5E1] pt-0.5">
+                      S: {aiMarketSummary.supportLevels.length ? aiMarketSummary.supportLevels.join(', ') : '—'} · R:{' '}
+                      {aiMarketSummary.resistanceLevels.length ? aiMarketSummary.resistanceLevels.join(', ') : '—'}
+                    </div>
+                  </div>
+
+                  <div className="rounded-xl bg-[#080D15] border border-slate-800/90 p-2.5 space-y-1">
+                    <div className="font-semibold text-[#F8FAFC]">
+                      {lang === 'id' ? 'Risiko Breakout / False Breakout & Agenda' : 'Breakout Risk & Key Events'}
+                    </div>
+                    <p className="text-[#94A3B8] leading-relaxed">
+                      {aiMarketSummary.breakoutRiskNote || '—'}
+                    </p>
+                    {aiMarketSummary.upcomingHighImpactEvents.length > 0 && (
+                      <div className="flex items-center gap-1.5 text-[10px] text-amber-300 pt-0.5">
+                        <CalendarClock className="w-3.5 h-3.5 shrink-0" />
+                        <span className="truncate">
+                          {aiMarketSummary.upcomingHighImpactEvents[0].currency}:{' '}
+                          {aiMarketSummary.upcomingHighImpactEvents[0].title}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {aiMarketSummary.mainRisks.length > 0 && (
+                  <div className="text-[10px] text-[#94A3B8] flex flex-wrap items-center gap-x-3 gap-y-1">
+                    <span className="font-semibold text-amber-300">
+                      {lang === 'id' ? 'Risiko Utama:' : 'Key Risks:'}
+                    </span>
+                    {aiMarketSummary.mainRisks.slice(0, 3).map((r, i) => (
+                      <span key={i}>• {r}</span>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
 
           {/* Prominent Recent Target & Break Even Notification Center */}
           {recentEvents.length > 0 && showAlertsPanel && (
@@ -921,6 +1205,9 @@ export function SignalsIntelligenceView({
                 });
                 const strength = s.trendStrengthJson;
                 const reasons = Array.isArray(s.confidenceReasonsJson) ? s.confidenceReasonsJson : [];
+                const indRecord = (s.indicatorsJson || {}) as Record<string, unknown>;
+                const aiMeta = (s.aiMeta || (indRecord.aiMeta as SignalAiMetadata | undefined) || null) as SignalAiMetadata | null;
+                const aiBadge = aiMeta ? getAiValidationBadgeStyle(aiMeta.aiValidation) : null;
                 const dec = s.decimals ?? 2;
                 const isRunningOpen =
                   !s.closedAt &&
@@ -958,6 +1245,11 @@ export function SignalsIntelligenceView({
                       </div>
 
                       <div className="flex items-center gap-2 flex-wrap font-mono-num tabular-nums">
+                        {aiBadge && !s.locked && (
+                          <span className={`px-2 py-0.5 rounded-md border text-[10px] font-bold ${aiBadge.cls}`}>
+                            {aiBadge.label}
+                          </span>
+                        )}
                         {s.tp3Hit && (
                           <span className="px-2 py-0.5 rounded-md bg-[#10B981]/20 border border-[#10B981]/50 text-[#10B981] text-[10px] font-extrabold">
                             🎯 TP3 HIT
@@ -1301,6 +1593,32 @@ export function SignalsIntelligenceView({
                           </div>
                         )}
 
+                        {aiMeta && (
+                          <div className="rounded-xl bg-[#080D15] border border-slate-800/90 p-2.5 space-y-1.5 text-[11px]">
+                            <div className="flex flex-wrap items-center justify-between gap-2 font-mono-num">
+                              <div className="flex items-center gap-2">
+                                <Bot className="w-3.5 h-3.5 text-[#D4AF37]" />
+                                <span className="font-sans text-[#94A3B8]">AI Bias:</span>
+                                <span className={`font-bold ${getAiBiasColor(aiMeta.aiMarketBias)}`}>
+                                  {aiMeta.aiMarketBias.toUpperCase()}
+                                </span>
+                              </div>
+                              <div className="flex items-center gap-2">
+                                <span className="text-[#94A3B8] font-sans">AI Conf:</span>
+                                <span className="font-bold text-[#F3D97E]">
+                                  {aiMeta.aiConfidenceScore !== null ? `${aiMeta.aiConfidenceScore}%` : '—'}
+                                </span>
+                              </div>
+                            </div>
+                            <p className="text-[#CBD5E1] leading-relaxed">{aiMeta.aiSummary}</p>
+                            {aiMeta.mainRisks.length > 0 && (
+                              <div className="text-[10px] text-amber-300/90">
+                                Risk: {aiMeta.mainRisks[0]}
+                              </div>
+                            )}
+                          </div>
+                        )}
+
                         {reasons.length > 0 ? (
                           <ul className="space-y-1 text-[11px] text-[#CBD5E1] pt-1">
                             {reasons.slice(0, 3).map((r, i) => (
@@ -1330,40 +1648,81 @@ export function SignalsIntelligenceView({
             </div>
           )}
 
-          {/* Transparent WAIT / NO_TRADE Scanner Watch */}
-          {waitSetups.length > 0 && (
+          {/* Transparent WAIT / NO_TRADE & AI Rejected Scanner Watch */}
+          {(waitSetups.length > 0 || aiRejectedSetups.length > 0) && (
             <div className="rounded-2xl bg-[#0B111C] border border-slate-800 p-4 space-y-3 text-xs">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2 font-bold text-[#F8FAFC]">
                   <Minus className="w-4 h-4 text-[#F3D97E]" />
                   <span>
                     {lang === 'id'
-                      ? 'Pemantauan Pasar: WAIT / NO TRADE (Tidak Memaksakan Sinyal)'
-                      : 'Market Regime Watch: WAIT / NO TRADE'}
+                      ? 'Pemantauan Pasar: WAIT / NO TRADE & Filter AI'
+                      : 'Market Regime Watch: WAIT / NO TRADE & AI Filter'}
                   </span>
                 </div>
-                <span className="text-[11px] font-mono-num text-[#94A3B8]">{waitSetups.length} setups</span>
+                <span className="text-[11px] font-mono-num text-[#94A3B8]">
+                  {waitSetups.length + aiRejectedSetups.length} setups
+                </span>
               </div>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-                {waitSetups.slice(0, 6).map((w) => (
-                  <div
-                    key={`${w.symbol}:${w.timeframe}`}
-                    className="rounded-xl bg-[#080D15] border border-slate-800/90 p-3 space-y-1"
-                  >
-                    <div className="flex items-center justify-between font-mono-num">
-                      <span className="font-bold text-[#F8FAFC]">
-                        {w.symbol} · <span className="text-sky-300">{w.timeframe}</span>
-                      </span>
-                      <span className="text-[11px] text-[#F3D97E] font-bold">
-                        WAIT · Conf {w.confidenceScore}%
-                      </span>
-                    </div>
-                    <p className="text-[11px] text-[#94A3B8]">
-                      {w.waitReasons[0] || w.reasons[0] || 'Menunggu konfluensi indikator lebih kuat.'}
-                    </p>
+
+              {aiRejectedSetups.length > 0 && (
+                <div className="space-y-2">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-amber-300">
+                    {lang === 'id' ? 'Setup Ditahan / Ditolak oleh Validasi AI' : 'Blocked by AI Signal Gate'}
                   </div>
-                ))}
-              </div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                    {aiRejectedSetups.slice(0, 6).map((rej) => {
+                      const badge = getAiValidationBadgeStyle(rej.aiValidation);
+                      return (
+                        <div
+                          key={rej.recordId}
+                          className="rounded-xl bg-[#080D15] border border-amber-500/25 p-3 space-y-1.5"
+                        >
+                          <div className="flex items-center justify-between gap-2 font-mono-num">
+                            <span className="font-bold text-[#F8FAFC]">
+                              {rej.symbol} {rej.direction} · <span className="text-sky-300">{rej.timeframe}</span>
+                            </span>
+                            <span className={`px-2 py-0.5 rounded-md border text-[10px] font-bold ${badge.cls}`}>
+                              {badge.label}
+                              {rej.aiConfidenceScore !== null ? ` · ${rej.aiConfidenceScore}%` : ''}
+                            </span>
+                          </div>
+                          <div className="text-[10px] text-[#64748B] flex items-center justify-between">
+                            <span>
+                              AI Bias: <strong className={getAiBiasColor(rej.aiMarketBias)}>{rej.aiMarketBias}</strong> · {rej.strategyCode}
+                            </span>
+                            <span>{new Date(rej.analyzedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+                          </div>
+                          <p className="text-[11px] text-[#CBD5E1]">{rej.rejectionReason}</p>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {waitSetups.length > 0 && (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                  {waitSetups.slice(0, 6).map((w) => (
+                    <div
+                      key={`${w.symbol}:${w.timeframe}`}
+                      className="rounded-xl bg-[#080D15] border border-slate-800/90 p-3 space-y-1"
+                    >
+                      <div className="flex items-center justify-between font-mono-num">
+                        <span className="font-bold text-[#F8FAFC]">
+                          {w.symbol} · <span className="text-sky-300">{w.timeframe}</span>
+                        </span>
+                        <span className="text-[11px] text-[#F3D97E] font-bold">
+                          WAIT · Conf {w.confidenceScore}%
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-[#94A3B8]">
+                        {w.waitReasons[0] || w.reasons[0] || 'Menunggu konfluensi indikator lebih kuat.'}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           )}
         </>
@@ -1595,8 +1954,8 @@ export function SignalsIntelligenceView({
                   </thead>
                   <tbody className="divide-y divide-slate-800/70">
                     {perf.byPair.map((row) => {
-                      const weeklyVal = row.weeklyRealizedPips ?? 0;
-                      const totalVal = row.totalRealizedPips ?? row.netRealizedPips ?? 0;
+                      const weeklyVal = row.weeklyRealizedPips ?? null;
+                      const totalVal = row.totalRealizedPips ?? row.netRealizedPips ?? null;
                       return (
                         <tr key={row.pair}>
                           <td className="py-2 pr-2 font-sans font-semibold text-[#F8FAFC]">{row.pair}</td>
@@ -1663,6 +2022,154 @@ export function SignalsIntelligenceView({
               )}
             </div>
           </div>
+
+          {/* Evaluasi Validasi AI: Performa Sinyal Dengan AI vs Tanpa AI / Fallback */}
+          {perf.aiEvaluation && (
+            <div className="rounded-2xl bg-[#0B111C] border border-slate-800 p-4 space-y-3.5 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 font-bold text-[#F8FAFC]">
+                  <Bot className="w-4 h-4 text-[#D4AF37]" />
+                  <span>{lang === 'id' ? 'Evaluasi Validasi AI' : 'AI Signal Validation Evaluation'}</span>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 font-mono-num text-[11px]">
+                  <span className="text-[#94A3B8]">Dievaluasi: <strong className="text-[#F8FAFC]">{perf.aiEvaluation.totalEvaluated}</strong></span>
+                  <span className="text-[#10B981]">Approved: <strong>{perf.aiEvaluation.approvedCount}</strong></span>
+                  <span className="text-[#EF4444]">Rejected: <strong>{perf.aiEvaluation.rejectedCount}</strong></span>
+                  <span className="text-amber-300">Waiting: <strong>{perf.aiEvaluation.waitingCount}</strong></span>
+                  <span className="text-[#94A3B8]">Unavailable: <strong>{perf.aiEvaluation.unavailableCount}</strong></span>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 font-mono-num tabular-nums">
+                <div className="rounded-xl bg-[#080D15] border border-[#10B981]/30 p-3 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="font-sans font-bold text-[#6EE7B7]">
+                      {lang === 'id' ? 'Dengan Validasi AI (APPROVED)' : 'AI Approved Cohort'}
+                    </span>
+                    <span className="text-[#10B981] font-extrabold text-sm">
+                      {perf.aiEvaluation.withAiValidation.winRatePct.toFixed(2)}% WR
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-3 gap-2 text-[11px]">
+                    <div>
+                      <span className="text-[#64748B] block font-sans text-[10px]">W / L (BE/Exp)</span>
+                      <span className="text-[#F8FAFC] font-bold">
+                        {perf.aiEvaluation.withAiValidation.wins}W / {perf.aiEvaluation.withAiValidation.losses}L
+                      </span>
+                      <span className="block text-[10px] text-[#94A3B8]">
+                        {perf.aiEvaluation.withAiValidation.breakEvens} BE · {perf.aiEvaluation.withAiValidation.expiredCount} Exp
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-[#64748B] block font-sans text-[10px]">Profit Factor</span>
+                      <span className="text-[#D4AF37] font-bold">
+                        {perf.aiEvaluation.withAiValidation.profitFactor.toFixed(2)}
+                      </span>
+                      <span className="block text-[10px] text-[#94A3B8]">
+                        Aktif: {perf.aiEvaluation.withAiValidation.activeCount}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-[#64748B] block font-sans text-[10px]">Expectancy / Net</span>
+                      <span className={perf.aiEvaluation.withAiValidation.expectancyR >= 0 ? 'text-[#10B981] font-bold' : 'text-[#EF4444] font-bold'}>
+                        {perf.aiEvaluation.withAiValidation.expectancyR >= 0 ? '+' : ''}
+                        {perf.aiEvaluation.withAiValidation.expectancyR.toFixed(2)}R
+                      </span>
+                      <span className="block text-[10px] text-[#94A3B8]">
+                        Net {perf.aiEvaluation.withAiValidation.netR >= 0 ? '+' : ''}{perf.aiEvaluation.withAiValidation.netR.toFixed(2)}R
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="rounded-xl bg-[#080D15] border border-slate-800 p-3 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="font-sans font-bold text-[#CBD5E1]">
+                      {lang === 'id' ? 'Tanpa AI / Fallback / Legacy' : 'Unvalidated / Fallback Cohort'}
+                    </span>
+                    <span className="text-sky-300 font-extrabold text-sm">
+                      {perf.aiEvaluation.withoutAiValidation.winRatePct.toFixed(2)}% WR
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-3 gap-2 text-[11px]">
+                    <div>
+                      <span className="text-[#64748B] block font-sans text-[10px]">W / L (BE/Exp)</span>
+                      <span className="text-[#F8FAFC] font-bold">
+                        {perf.aiEvaluation.withoutAiValidation.wins}W / {perf.aiEvaluation.withoutAiValidation.losses}L
+                      </span>
+                      <span className="block text-[10px] text-[#94A3B8]">
+                        {perf.aiEvaluation.withoutAiValidation.breakEvens} BE · {perf.aiEvaluation.withoutAiValidation.expiredCount} Exp
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-[#64748B] block font-sans text-[10px]">Profit Factor</span>
+                      <span className="text-[#D4AF37] font-bold">
+                        {perf.aiEvaluation.withoutAiValidation.profitFactor.toFixed(2)}
+                      </span>
+                      <span className="block text-[10px] text-[#94A3B8]">
+                        Aktif: {perf.aiEvaluation.withoutAiValidation.activeCount}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-[#64748B] block font-sans text-[10px]">Expectancy / Net</span>
+                      <span className={perf.aiEvaluation.withoutAiValidation.expectancyR >= 0 ? 'text-[#10B981] font-bold' : 'text-[#EF4444] font-bold'}>
+                        {perf.aiEvaluation.withoutAiValidation.expectancyR >= 0 ? '+' : ''}
+                        {perf.aiEvaluation.withoutAiValidation.expectancyR.toFixed(2)}R
+                      </span>
+                      <span className="block text-[10px] text-[#94A3B8]">
+                        Net {perf.aiEvaluation.withoutAiValidation.netR >= 0 ? '+' : ''}{perf.aiEvaluation.withoutAiValidation.netR.toFixed(2)}R
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {(perf.aiEvaluation.byPair.length > 0 || perf.aiEvaluation.byTimeframe.length > 0) && (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left border-collapse tabular-nums font-mono-num text-[11px]">
+                    <thead>
+                      <tr className="border-b border-slate-800 text-[10px] uppercase text-[#64748B]">
+                        <th className="py-1.5 pr-2">Segment</th>
+                        <th className="py-1.5 px-2 text-right">App / Rej / Wait / Unavail</th>
+                        <th className="py-1.5 px-2 text-right">AI Approved WR</th>
+                        <th className="py-1.5 pl-2 text-right">Non-AI WR</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-800/60">
+                      {perf.aiEvaluation.byPair.map((row) => (
+                        <tr key={`ai-pair-${row.pair}`}>
+                          <td className="py-1.5 pr-2 font-sans font-semibold text-[#F8FAFC]">{row.pair}</td>
+                          <td className="py-1.5 px-2 text-right text-[#CBD5E1]">
+                            {row.approvedCount} / {row.rejectedCount} / {row.waitingCount} / {row.unavailableCount}
+                          </td>
+                          <td className="py-1.5 px-2 text-right text-[#10B981] font-bold">
+                            {row.approvedWinRatePct.toFixed(1)}% ({row.approvedWins}W/{row.approvedLosses}L)
+                          </td>
+                          <td className="py-1.5 pl-2 text-right text-sky-300">
+                            {row.unvalidatedWinRatePct.toFixed(1)}% ({row.unvalidatedWins}W/{row.unvalidatedLosses}L)
+                          </td>
+                        </tr>
+                      ))}
+                      {perf.aiEvaluation.byTimeframe.map((row) => (
+                        <tr key={`ai-tf-${row.timeframe}`}>
+                          <td className="py-1.5 pr-2 font-bold text-sky-300">{row.timeframe}</td>
+                          <td className="py-1.5 px-2 text-right text-[#CBD5E1]">
+                            {row.approvedCount} / {row.rejectedCount} / {row.waitingCount} / {row.unavailableCount}
+                          </td>
+                          <td className="py-1.5 px-2 text-right text-[#10B981] font-bold">
+                            {row.approvedWinRatePct.toFixed(1)}% ({row.approvedWins}W/{row.approvedLosses}L)
+                          </td>
+                          <td className="py-1.5 pl-2 text-right text-sky-300">
+                            {row.unvalidatedWinRatePct.toFixed(1)}% ({row.unvalidatedWins}W/{row.unvalidatedLosses}L)
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          )}
 
           {/* Historical Execution Ledger */}
           <div className="rounded-2xl bg-[#0B111C] border border-slate-800 divide-y divide-slate-800/80 text-xs">
@@ -1906,6 +2413,67 @@ export function SignalsIntelligenceView({
                       {stochObj?.k !== undefined ? Number(stochObj.k).toFixed(2) : '—'} /{' '}
                       {stochObj?.d !== undefined ? Number(stochObj.d).toFixed(2) : '—'}
                     </span>
+                  </div>
+                </div>
+              );
+            })()}
+
+            {(() => {
+              const detInd = (detailSignal.signal.indicatorsJson || {}) as Record<string, unknown>;
+              const detAi = (detailSignal.signal.aiMeta ||
+                (detInd.aiMeta as SignalAiMetadata | undefined) ||
+                null) as SignalAiMetadata | null;
+              if (!detAi) return null;
+              const badge = getAiValidationBadgeStyle(detAi.aiValidation);
+              return (
+                <div className="rounded-xl bg-[#080D15] border border-slate-800 p-3.5 space-y-2 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 font-bold text-[#F8FAFC]">
+                      <Bot className="w-4 h-4 text-[#D4AF37]" />
+                      <span>{lang === 'id' ? 'Audit Validasi Sinyal AI' : 'AI Signal Validation Audit'}</span>
+                      <span className={`px-2 py-0.5 rounded-md border text-[10px] font-bold ${badge.cls}`}>
+                        {badge.label}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-3 font-mono-num text-[11px]">
+                      <span>
+                        Bias: <strong className={getAiBiasColor(detAi.aiMarketBias)}>{detAi.aiMarketBias}</strong>
+                      </span>
+                      <span>
+                        AI Confidence:{' '}
+                        <strong className="text-[#F3D97E]">
+                          {detAi.aiConfidenceScore !== null ? `${detAi.aiConfidenceScore}/100` : '—'}
+                        </strong>
+                      </span>
+                    </div>
+                  </div>
+                  <p className="text-[#CBD5E1] leading-relaxed">{detAi.aiSummary}</p>
+                  {detAi.supportingFactors.length > 0 && (
+                    <div className="space-y-1">
+                      <div className="text-[10px] font-bold uppercase text-[#10B981]">
+                        {lang === 'id' ? 'Faktor Pendukung AI' : 'AI Supporting Factors'}
+                      </div>
+                      <ul className="space-y-0.5 text-[11px] text-[#CBD5E1]">
+                        {detAi.supportingFactors.map((f, idx) => (
+                          <li key={idx}>• {f}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                  {detAi.mainRisks.length > 0 && (
+                    <div className="space-y-1">
+                      <div className="text-[10px] font-bold uppercase text-amber-300">
+                        {lang === 'id' ? 'Risiko Utama' : 'Main Risks'}
+                      </div>
+                      <ul className="space-y-0.5 text-[11px] text-amber-200/90">
+                        {detAi.mainRisks.map((r, idx) => (
+                          <li key={idx}>• {r}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                  <div className="text-[10px] font-mono-num text-[#64748B]">
+                    Model: {detAi.model} · {new Date(detAi.analyzedAt).toLocaleString()}
                   </div>
                 </div>
               );

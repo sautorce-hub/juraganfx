@@ -141,6 +141,7 @@ export interface VipUpgradeTierOption {
   qrisEnabled: boolean;
   isCurrent: boolean;
   isHigherThanCurrent: boolean;
+  isRenewable?: boolean;
   eligibleForQris: boolean;
   benefitsJson: string[];
   descriptionId: string;
@@ -164,6 +165,7 @@ export interface VipUpgradeOptionsPayload {
   merchant: {
     merchantName: string;
     hasStaticString: boolean;
+    hasMerchantQr?: boolean;
     qrisImageUrl: string | null;
     instructionsId: string;
     instructionsEn: string;
@@ -207,7 +209,8 @@ export interface VipSummaryPayload {
     id: number;
     previousTier: string | null;
     newTier: string;
-    changeType: string;
+    source?: string;
+    changeType?: string;
     reason: string | null;
     createdAt: string;
   }>;
@@ -267,6 +270,140 @@ export interface SignalMilestoneEventDto {
   createdAt: string;
 }
 
+export type AiSignalValidationDecision = 'APPROVED' | 'REJECTED' | 'WAITING' | 'UNAVAILABLE';
+
+export type AiMarketBias = 'Bullish' | 'Bearish' | 'Neutral';
+
+export interface SignalAiMetadata {
+  aiMarketBias: AiMarketBias;
+  aiValidation: AiSignalValidationDecision;
+  aiConfidenceScore: number | null;
+  aiSummary: string;
+  supportingFactors: string[];
+  mainRisks: string[];
+  invalidationConditions: string;
+  rejectionReason: string | null;
+  provider: string;
+  model: string;
+  isAiGenerated: boolean;
+  aiStatus: string;
+  analyzedAt: string;
+  recordId?: number | null;
+}
+
+export interface PairAiMarketSummaryTimeframeRow {
+  timeframe: 'M5' | 'M15' | 'M30' | 'H1';
+  bias: AiMarketBias;
+  price: number | null;
+  rsi14: number | null;
+  adx14: number | null;
+  atr14: number | null;
+  macdHistogram: number | null;
+  ema20: number | null;
+  ema50: number | null;
+  ema200: number | null;
+  bollingerPercentB: number | null;
+  structureLabel: string;
+  support: number | null;
+  resistance: number | null;
+  isStale: boolean;
+  lastCandleAt: string | null;
+}
+
+export interface PairAiMarketSummaryDto {
+  instrument: string;
+  language: 'id' | 'en';
+  aiMarketBias: AiMarketBias;
+  aiAvailable: boolean;
+  isAiGenerated: boolean;
+  aiStatus: string;
+  cached: boolean;
+  timeframeAlignmentSummary: string;
+  summary: string;
+  supportLevels: number[];
+  resistanceLevels: number[];
+  breakoutRiskNote: string;
+  entryZoneNote: string;
+  mainRisks: string[];
+  upcomingHighImpactEvents: Array<{
+    title: string;
+    currency: string;
+    impact: string;
+    eventTime: string;
+  }>;
+  timeframes: PairAiMarketSummaryTimeframeRow[];
+  candleWatermark: string;
+  analyzedAt: string;
+  provider: string;
+  model: string;
+  errorMessage?: string | null;
+  riskDisclosure: string;
+}
+
+export interface AiRejectedSetupItem {
+  recordId: number;
+  symbol: string;
+  timeframe: string;
+  direction: string;
+  strategyCode: string;
+  aiValidation: AiSignalValidationDecision;
+  aiMarketBias: AiMarketBias;
+  aiConfidenceScore: number | null;
+  rejectionReason: string;
+  aiSummary: string;
+  mainRisks: string[];
+  analyzedAt: string;
+}
+
+export interface AiValidationGroupStats {
+  totalSignals: number;
+  activeCount: number;
+  wins: number;
+  losses: number;
+  breakEvens: number;
+  expiredCount: number;
+  winRatePct: number;
+  profitFactor: number;
+  expectancyR: number;
+  netR: number;
+}
+
+export interface AiSignalValidationEvaluationDto {
+  totalEvaluated: number;
+  approvedCount: number;
+  rejectedCount: number;
+  waitingCount: number;
+  unavailableCount: number;
+  withAiValidation: AiValidationGroupStats;
+  withoutAiValidation: AiValidationGroupStats;
+  byPair: Array<{
+    pair: string;
+    approvedCount: number;
+    rejectedCount: number;
+    waitingCount: number;
+    unavailableCount: number;
+    approvedWins: number;
+    approvedLosses: number;
+    approvedWinRatePct: number;
+    unvalidatedWins: number;
+    unvalidatedLosses: number;
+    unvalidatedWinRatePct: number;
+  }>;
+  byTimeframe: Array<{
+    timeframe: string;
+    approvedCount: number;
+    rejectedCount: number;
+    waitingCount: number;
+    unavailableCount: number;
+    approvedWins: number;
+    approvedLosses: number;
+    approvedWinRatePct: number;
+    unvalidatedWins: number;
+    unvalidatedLosses: number;
+    unvalidatedWinRatePct: number;
+  }>;
+}
+
 export interface TradingSignalItem {
   id: number;
   signalKey?: string | null;
@@ -301,6 +438,7 @@ export interface TradingSignalItem {
     emaAlignment: string;
     summary: string;
   } | null;
+  aiMeta?: SignalAiMetadata | null;
   invalidationConditions?: string | null;
   minMembershipTier?: string;
   mfeR?: string | null;

@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { and, asc, desc, eq, inArray, lte } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, lte, ne } from 'drizzle-orm';
 import QRCode from 'qrcode';
 import { db } from '../../db/index.ts';
 import {
@@ -268,14 +268,20 @@ export async function getUserVipUpgradeState(userId: number) {
   ]);
 
   const currentRank = effTier.rank || 0;
-  const qrisConfigured = Boolean(merchantConfig.qrisStaticString || merchantConfig.qrisImageUrl);
+  const hasMerchantQr = Boolean(merchantConfig.qrisStaticString || merchantConfig.qrisImageUrl);
+  const qrisConfigured = true;
+  const tierNameMap = new Map(allTiers.map((t) => [t.tier, t.name]));
+  const hasTimedCurrentMembership = Boolean(
+    summary.membershipExpiresAt && currentRank > 0 && !effTier.isVipSuperAdmin
+  );
 
   const tiers = allTiers.map((t) => {
     const qrisPriceIdr = t.qrisPriceIdr !== null && t.qrisPriceIdr !== undefined ? Number(t.qrisPriceIdr) : null;
     const isHigherThanCurrent = t.rank > currentRank;
+    const isRenewable = t.rank === currentRank && hasTimedCurrentMembership;
     const eligibleForQris =
       !effTier.isVipSuperAdmin &&
-      isHigherThanCurrent &&
+      (isHigherThanCurrent || isRenewable) &&
       Boolean(t.qrisEnabled) &&
       qrisPriceIdr !== null &&
       qrisPriceIdr > 0 &&
@@ -295,8 +301,9 @@ export async function getUserVipUpgradeState(userId: number) {
       durationDays: t.durationDays > 0 ? t.durationDays : merchantConfig.durationDays,
       qrisPriceIdr,
       qrisEnabled: Boolean(t.qrisEnabled),
-      isCurrent: t.id === summary.currentTier?.id,
+      isCurrent: t.id === summary.currentTier?.id && effTier.hasActiveMembership,
       isHigherThanCurrent,
+      isRenewable,
       eligibleForQris,
       benefitsJson: t.benefitsJson,
       descriptionId: t.descriptionId,
@@ -305,7 +312,7 @@ export async function getUserVipUpgradeState(userId: number) {
   });
 
   const nextTier = tiers.find((t) => t.isHigherThanCurrent) || null;
-  const nextQrisTier = tiers.find((t) => t.eligibleForQris) || null;
+  const nextQrisTier = tiers.find((t) => t.isHigherThanCurrent && t.eligibleForQris) || tiers.find((t) => t.eligibleForQris) || null;
 
   const ordersWithQr = await Promise.all(
     rawOrders.map(async (ord, idx) => {
@@ -315,6 +322,7 @@ export async function getUserVipUpgradeState(userId: number) {
         shouldRenderQr && ord.qrisPayload ? await renderQrDataUrl(ord.qrisPayload) : null;
       return {
         ...ord,
+        targetTierName: tierNameMap.get(ord.targetTier) || ord.targetTier.toUpperCase(),
         qrDataUrl,
       };
     })
@@ -341,6 +349,7 @@ export async function getUserVipUpgradeState(userId: number) {
     merchant: {
       merchantName: merchantConfig.merchantName,
       hasStaticString: Boolean(merchantConfig.qrisStaticString),
+      hasMerchantQr,
       qrisImageUrl: merchantConfig.qrisImageUrl || null,
       instructionsId: merchantConfig.instructionsId,
       instructionsEn: merchantConfig.instructionsEn,
@@ -360,6 +369,7 @@ export async function createVipQrisUpgradeOrder(userId: number, targetTierSlug: 
 
     await syncUserVipTier(tx, userId);
     const effTier = await getUserEffectiveTier(tx, userId);
+    const now = new Date();
 
     const [targetMembership] = await tx
       .select()
@@ -369,24 +379,34 @@ export async function createVipQrisUpgradeOrder(userId: number, targetTierSlug: 
       throw new LedgerError('Tier VIP tujuan tidak ditemukan atau tidak aktif', 404);
     }
 
-    if (targetMembership.rank <= effTier.rank) {
+    if (effTier.isVipSuperAdmin) {
+      throw new LedgerError('Akun Super Admin sudah memiliki akses penuh permanen.', 400);
+    }
+
+    if (targetMembership.rank < effTier.rank) {
       throw new LedgerError(
-        `Tier ${targetMembership.name} tidak lebih tinggi dari tier Anda saat ini (${effTier.tier.toUpperCase()}).`,
+        `Tier ${targetMembership.name} lebih rendah dari tier aktif Anda saat ini (${effTier.tier.toUpperCase()}).`,
+        400
+      );
+    }
+
+    const hasTimedExpiry =
+      lockedUser.membershipExpiresAt !== null && lockedUser.membershipExpiresAt > now;
+    if (targetMembership.rank === effTier.rank && effTier.rank > 0 && !hasTimedExpiry) {
+      throw new LedgerError(
+        `Anda sudah memiliki akses permanen untuk tier ${targetMembership.name}.`,
         400
       );
     }
 
     if (!targetMembership.qrisEnabled || !targetMembership.qrisPriceIdr || targetMembership.qrisPriceIdr <= 0) {
       throw new LedgerError(
-        `Upgrade QRIS untuk tier ${targetMembership.name} belum diaktifkan atau belum memiliki harga dari Admin.`,
+        `Pembelian QRIS untuk tier ${targetMembership.name} belum diaktifkan atau belum memiliki harga dari Admin.`,
         400
       );
     }
 
     const merchantConfig = await getVipQrisMerchantConfig(tx);
-    if (!merchantConfig.qrisStaticString && !merchantConfig.qrisImageUrl) {
-      throw new LedgerError('QRIS pembayaran belum dikonfigurasi oleh Admin', 400);
-    }
 
     const existingOpen = await tx
       .select()
@@ -407,7 +427,6 @@ export async function createVipQrisUpgradeOrder(userId: number, targetTierSlug: 
       );
     }
 
-    const now = new Date();
     const pendingIds = existingOpen.filter((o) => o.status === 'pending_payment').map((o) => o.id);
     if (pendingIds.length > 0) {
       await tx
@@ -468,6 +487,7 @@ export async function createVipQrisUpgradeOrder(userId: number, targetTierSlug: 
     return {
       order: {
         ...created,
+        targetTierName: targetMembership.name,
         qrDataUrl,
       },
     };
@@ -505,12 +525,31 @@ export async function submitVipQrisPaymentProof(
       );
     }
 
+    const cleanReference = input.paymentReference.trim();
+    const duplicateRefs = await tx
+      .select({ id: vipUpgradeOrders.id })
+      .from(vipUpgradeOrders)
+      .where(
+        and(
+          ne(vipUpgradeOrders.id, order.id),
+          eq(vipUpgradeOrders.paymentReference, cleanReference),
+          inArray(vipUpgradeOrders.status, ['awaiting_verification', 'paid_verified'])
+        )
+      )
+      .limit(1);
+    if (duplicateRefs.length > 0) {
+      throw new LedgerError(
+        'Nomor referensi pembayaran QRIS ini sudah digunakan pada transaksi lain.',
+        409
+      );
+    }
+
     const [updated] = await tx
       .update(vipUpgradeOrders)
       .set({
         status: 'awaiting_verification',
         payerName: input.payerName.trim(),
-        paymentReference: input.paymentReference.trim(),
+        paymentReference: cleanReference,
         proofNote: input.proofNote?.trim() || null,
         updatedAt: now,
       })
@@ -626,8 +665,38 @@ async function activateVerifiedQrisOrderTx(
     ? await tx.select().from(memberships).where(eq(memberships.id, user.membershipId))
     : [];
 
+  if (order.status === 'pending_payment' && order.expiresAt <= now) {
+    throw new LedgerError('Tagihan QRIS telah kedaluwarsa dan tidak dapat diaktifkan.', 409);
+  }
+
+  const finalPaymentRef = params.paymentReferenceOverride?.trim() || order.paymentReference?.trim() || null;
+  if (finalPaymentRef) {
+    const dupPaid = await tx
+      .select({ id: vipUpgradeOrders.id })
+      .from(vipUpgradeOrders)
+      .where(
+        and(
+          ne(vipUpgradeOrders.id, order.id),
+          eq(vipUpgradeOrders.paymentReference, finalPaymentRef),
+          inArray(vipUpgradeOrders.status, ['awaiting_verification', 'paid_verified'])
+        )
+      )
+      .limit(1);
+    if (dupPaid.length > 0) {
+      throw new LedgerError(
+        'Nomor referensi pembayaran QRIS ini sudah tercatat pada order lain.',
+        409
+      );
+    }
+  }
+
+  const isSameTierActiveRenewal =
+    prevMembership?.id === targetMembership.id &&
+    user.membershipExpiresAt !== null &&
+    user.membershipExpiresAt > now;
+  const expiryAnchor = isSameTierActiveRenewal ? user.membershipExpiresAt! : now;
   const activatedExpiresAt =
-    order.durationDays > 0 ? new Date(now.getTime() + order.durationDays * 86_400_000) : null;
+    order.durationDays > 0 ? new Date(expiryAnchor.getTime() + order.durationDays * 86_400_000) : null;
 
   const [updatedOrder] = await tx
     .update(vipUpgradeOrders)
@@ -635,7 +704,7 @@ async function activateVerifiedQrisOrderTx(
       status: 'paid_verified',
       verifiedByAdminId: params.adminId,
       verificationNote: params.note || 'Pembayaran QRIS terverifikasi',
-      paymentReference: params.paymentReferenceOverride || order.paymentReference,
+      paymentReference: finalPaymentRef,
       verifiedAt: now,
       activatedExpiresAt,
       updatedAt: now,
@@ -652,10 +721,12 @@ async function activateVerifiedQrisOrderTx(
     throw new LedgerError('Order sudah diproses atau statusnya tidak valid', 409);
   }
 
-  // Only upgrade user tier if target tier is higher OR existing membership expired
+  // Apply when upgrading rank, renewing active timed tier, or reactivating expired/empty membership
   const prevRank = prevMembership?.rank ?? 0;
   const shouldApplyMembership =
-    targetMembership.rank >= prevRank ||
+    !user.membershipId ||
+    targetMembership.rank > prevRank ||
+    (targetMembership.rank === prevRank && user.membershipExpiresAt !== null) ||
     (user.membershipExpiresAt !== null && user.membershipExpiresAt <= now);
 
   if (shouldApplyMembership) {
@@ -664,7 +735,7 @@ async function activateVerifiedQrisOrderTx(
       .set({
         membershipId: targetMembership.id,
         vipOverrideManual: true,
-        membershipActivatedAt: now,
+        membershipActivatedAt: isSameTierActiveRenewal && user.membershipActivatedAt ? user.membershipActivatedAt : now,
         membershipExpiresAt: activatedExpiresAt,
         updatedAt: now,
       })
@@ -677,7 +748,9 @@ async function activateVerifiedQrisOrderTx(
       previousTier: prevMembership?.tier ?? order.previousTier ?? null,
       newTier: targetMembership.tier,
       source: 'qris_purchase',
-      reason: `Upgrade VIP via QRIS (${order.orderCode}) · Rp ${order.amountIdr.toLocaleString('id-ID')}`,
+      reason: isSameTierActiveRenewal
+        ? `Perpanjangan VIP via QRIS (${order.orderCode}) · Rp ${order.amountIdr.toLocaleString('id-ID')}`
+        : `Pembelian VIP via QRIS (${order.orderCode}) · Rp ${order.amountIdr.toLocaleString('id-ID')}`,
       changedByAdminId: params.adminId,
       expiresAt: activatedExpiresAt,
     });

@@ -794,6 +794,7 @@ ALTER TABLE trading_signals ADD COLUMN IF NOT EXISTS approved_at TIMESTAMPTZ;
 ALTER TABLE trading_signals ADD COLUMN IF NOT EXISTS mfe_r NUMERIC(10, 4);
 ALTER TABLE trading_signals ADD COLUMN IF NOT EXISTS mae_r NUMERIC(10, 4);
 ALTER TABLE trading_signals ADD COLUMN IF NOT EXISTS realized_r NUMERIC(10, 4);
+ALTER TABLE trading_signals ADD COLUMN IF NOT EXISTS realized_pips NUMERIC(14, 2);
 ALTER TABLE trading_signals ADD COLUMN IF NOT EXISTS duration_minutes INTEGER;
 ALTER TABLE trading_signals ADD COLUMN IF NOT EXISTS closed_at TIMESTAMPTZ;
 ALTER TABLE trading_signals ADD COLUMN IF NOT EXISTS signal_key TEXT;
@@ -1495,6 +1496,38 @@ export async function bootstrapDatabase(): Promise<void> {
           isActive: true,
         },
       });
+  }
+
+  // Seed initial QRIS IDR tier pricing & enablement once (admin edits via PATCH /api/admin/memberships/:id remain preserved)
+  const [qrisDefaultsFlag] = await db
+    .select()
+    .from(appSettings)
+    .where(eq(appSettings.key, 'qris_defaults_seeded_v1'));
+  if (!qrisDefaultsFlag) {
+    const defaultQrisPricing: Array<{ tier: string; priceIdr: number; durationDays: number }> = [
+      { tier: 'bronze', priceIdr: 49000, durationDays: 30 },
+      { tier: 'silver', priceIdr: 99000, durationDays: 30 },
+      { tier: 'gold', priceIdr: 249000, durationDays: 30 },
+      { tier: 'platinum', priceIdr: 499000, durationDays: 30 },
+      { tier: 'diamond', priceIdr: 999000, durationDays: 30 },
+    ];
+    for (const cfg of defaultQrisPricing) {
+      const [row] = await db.select().from(memberships).where(eq(memberships.tier, cfg.tier));
+      if (row && (row.qrisPriceIdr === null || row.qrisPriceIdr === undefined)) {
+        await db
+          .update(memberships)
+          .set({
+            qrisPriceIdr: cfg.priceIdr,
+            qrisEnabled: true,
+            durationDays: row.durationDays > 0 ? row.durationDays : cfg.durationDays,
+          })
+          .where(eq(memberships.id, row.id));
+      }
+    }
+    await db
+      .insert(appSettings)
+      .values({ key: 'qris_defaults_seeded_v1', value: 'true', isSecret: false })
+      .onConflictDoNothing({ target: appSettings.key });
   }
 
   // Deactivate only legacy 'vip' tier if present and migrate users cleanly to Platinum
@@ -2587,7 +2620,8 @@ export async function bootstrapDatabase(): Promise<void> {
         }
         continue;
       }
-      if (!u.vipOverrideManual) {
+      const hasActivePaidExpiry = Boolean(u.membershipExpiresAt && u.membershipExpiresAt > new Date());
+      if (!u.vipOverrideManual && !hasActivePaidExpiry) {
         await db
           .update(users)
           .set({

@@ -91,8 +91,8 @@ type OnboardingChoice =
 export function formatIbStatusReason(reason: string | null | undefined, lang: Lang): string {
   if (!reason) {
     return lang === 'id'
-      ? 'Hubungkan akun trading untuk mengaktifkan keanggotaan Anda.'
-      : 'Link a trading account to activate your membership.';
+      ? 'Opsional: hubungkan akun trading Exness/HFM untuk membuka fitur rebate, cashback, dan statistik volume lot.'
+      : 'Optional: link an Exness/HFM trading account to unlock broker rebates, cashback, and lot volume stats.';
   }
   const normalized = reason.trim().toLowerCase();
   if (
@@ -100,8 +100,8 @@ export function formatIbStatusReason(reason: string | null | undefined, lang: La
     normalized.includes('akun trading ib belum terverifikasi')
   ) {
     return lang === 'id'
-      ? 'Hubungkan akun trading untuk mengaktifkan keanggotaan Anda.'
-      : 'Link a trading account to activate your membership.';
+      ? 'Akun trading broker belum terverifikasi. Hubungkan akun trading hanya jika ingin mengklaim rebate & cashback broker.'
+      : 'Broker trading account not verified yet. Link a trading account when you want broker rebates & cashback.';
   }
   return reason;
 }
@@ -110,39 +110,39 @@ export function getIbStatusBadge(status: IbVerificationStatus, lang: Lang) {
   switch (status) {
     case 'verified':
       return {
-        label: 'Verified',
-        sub: lang === 'id' ? 'Membership Aktif' : 'Membership Active',
+        label: lang === 'id' ? 'IB: Terverifikasi' : 'IB: Verified',
+        sub: lang === 'id' ? 'Akun Trading Terhubung' : 'Trading Account Connected',
         cls: 'bg-[#10B981]/15 border-[#10B981]/35 text-[#10B981]',
         icon: ShieldCheck,
       };
     case 'pending':
       return {
-        label: 'Pending',
-        sub: lang === 'id' ? 'Menunggu Verifikasi' : 'Verification Pending',
+        label: lang === 'id' ? 'IB: Menunggu' : 'IB: Pending',
+        sub: lang === 'id' ? 'Menunggu Verifikasi Broker' : 'Broker Verification Pending',
         cls: 'bg-[#D4AF37]/12 border-[#D4AF37]/35 text-[#E5C76B]',
         icon: Clock,
       };
     case 'rejected':
       return {
-        label: 'Rejected',
-        sub: lang === 'id' ? 'Verifikasi Ditolak' : 'Verification Rejected',
+        label: lang === 'id' ? 'IB: Ditolak' : 'IB: Rejected',
+        sub: lang === 'id' ? 'Verifikasi Broker Ditolak' : 'Broker Verification Rejected',
         cls: 'bg-slate-800/90 border-slate-600/80 text-[#CBD5E1]',
         icon: XCircle,
       };
     case 'revoked':
       return {
-        label: 'Revoked',
-        sub: lang === 'id' ? 'Membership Nonaktif' : 'Membership Inactive',
+        label: lang === 'id' ? 'IB: Nonaktif' : 'IB: Revoked',
+        sub: lang === 'id' ? 'Afiliasi Broker Nonaktif' : 'Broker Affiliation Inactive',
         cls: 'bg-[#1A1612] border-[#B89B5E]/35 text-[#D4B475]',
         icon: ShieldAlert,
       };
     default:
       return {
-        label: lang === 'id' ? 'Belum Aktif' : 'Not Active',
+        label: lang === 'id' ? 'IB: Belum Terverifikasi' : 'IB: Unverified',
         sub:
           lang === 'id'
-            ? 'Hubungkan akun trading untuk mengaktifkan keanggotaan Anda.'
-            : 'Link a trading account to activate your membership.',
+            ? 'Opsional — wajib hanya untuk fitur rebate, cashback & statistik broker.'
+            : 'Optional — required only for broker rebates, cashback & account stats.',
         cls: 'bg-[#111827] border-[#D4AF37]/25 text-[#CBD5E1]',
         icon: AlertTriangle,
       };

@@ -431,9 +431,10 @@ export function SignalDetailModal({ detail, lang, onClose }: Props) {
                     {getAiValidationBadgeStyle(detAi.aiValidation).label}
                   </span>
                 </div>
-                {detAi.aiConfidenceScore !== null && (
+                {(detAi.aiConfidenceScore !== null || (detAi.isAiGenerated && detAi.model)) && (
                   <span className="font-mono-num text-[11px] text-[#F3D97E]">
-                    Confidence {detAi.aiConfidenceScore}/100
+                    {detAi.isAiGenerated && detAi.model ? `${detAi.model}${detAi.aiConfidenceScore !== null ? ' · ' : ''}` : ''}
+                    {detAi.aiConfidenceScore !== null ? `Confidence ${detAi.aiConfidenceScore}/100` : ''}
                   </span>
                 )}
               </div>

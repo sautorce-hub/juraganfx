@@ -651,7 +651,7 @@ export function AiOutlookAndNewsView({
                     <div>
                       <span className="text-[#64748B] block">Provider / Model</span>
                       <span className="font-mono-num text-[#F8FAFC]">
-                        {outlook.configuredProvider || outlook.provider} / {outlook.configuredModel || outlook.model}
+                        {outlook.configuredProvider || outlook.provider} / {isAiSuccess ? outlook.model : (outlook.configuredModel || outlook.model)}
                       </span>
                     </div>
                     <div>

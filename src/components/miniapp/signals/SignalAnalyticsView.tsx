@@ -264,6 +264,7 @@ export function SignalAnalyticsView({
                 </strong>
               </span>
               <span className="text-slate-400">
+                {aiSummary.isAiGenerated && aiSummary.model ? `${aiSummary.model} · ` : ''}
                 {aiSummary.aiConfidenceScore !== null ? `Confidence ${aiSummary.aiConfidenceScore}/100 · ` : ''}
                 {formatSignalDateTimeWib(aiSummary.analyzedAt)}
               </span>

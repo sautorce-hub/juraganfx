@@ -43,6 +43,8 @@ import {
   getAiSignalValidationEvaluation,
   getOrRefreshPairAiMarketSummary,
   resetAiRateLimitStateForTests,
+  resolveGeminiFallbackModels,
+  runPublicChatbotTurn,
   validateTradingSignalWithAi,
 } from '../server/services/aiAnalysis.ts';
 import {
@@ -1618,6 +1620,336 @@ describe('Signal Accuracy Audit, Statistics Consistency & Premium UI', () => {
       expect(telemetry.timeframesChecked).toEqual(['M5', 'M15', 'M30', 'H1']);
       expect(telemetry.pairsChecked).toContain('XAU/USD');
       expect(telemetry.pairsChecked).toContain('BTC/USD');
+    });
+
+    it('supports Gemini model auto-fallback, skips rate-limited primary during cooldown, isolates non-429 errors, and preserves safe UNAVAILABLE/WAIT states', async () => {
+      const prevKey = process.env.GEMINI_API_KEY;
+      const prevProvider = process.env.AI_PROVIDER;
+      const prevModel = process.env.AI_MODEL;
+      const prevFallback = process.env.AI_GEMINI_FALLBACK_MODELS;
+      const origFetch = globalThis.fetch;
+
+      const buildXauSnap = (offsetSec = 0) => {
+        const nowSec = Math.floor(Date.now() / 1000) - offsetSec;
+        const bars = Array.from({ length: 80 }, (_, idx) => {
+          const base = 3980 + idx * 0.4;
+          return {
+            time: nowSec - (80 - idx) * 3600,
+            open: Number((base - 0.5).toFixed(2)),
+            high: Number((base + 1.8).toFixed(2)),
+            low: Number((base - 1.5).toFixed(2)),
+            close: Number((base + 0.9).toFixed(2)),
+            volume: 1000 + idx * 10,
+            isClosed: true,
+          };
+        });
+        const snap = computeIndicatorSnapshot(bars)!;
+        const candleDt = new Date(bars[bars.length - 1].time * 1000);
+        return { snap, candleDt };
+      };
+
+      const makeSignalInput = (candleDt: Date, snap: ReturnType<typeof computeIndicatorSnapshot> & object) => ({
+        instrument: 'XAU/USD',
+        timeframe: 'H1' as const,
+        direction: 'BUY' as const,
+        strategyCode: 'trend_following',
+        decimals: 2,
+        candleTime: candleDt,
+        entryMin: snap.lastClose - 0.5,
+        entryMax: snap.lastClose + 0.5,
+        stopLoss: snap.lastClose - 8,
+        tp1: snap.lastClose + 12,
+        tp2: snap.lastClose + 20,
+        tp3: snap.lastClose + 28,
+        riskReward: 1.5,
+        confluenceScore: 86,
+        scoreBreakdown: { trend: 25, momentum: 20, structure: 20, volatility: 12, levelRoom: 9 },
+        technicalReasons: ['Bullish pullback'],
+        invalidationConditions: 'Close below SL',
+        snap,
+        isStale: false,
+      });
+
+      const makeGeminiApprovalResponse = (decision: 'APPROVE' | 'WAIT', summary: string) =>
+        new Response(
+          JSON.stringify({
+            candidates: [
+              {
+                content: {
+                  parts: [
+                    {
+                      text: JSON.stringify({
+                        aiMarketBias: 'Bullish',
+                        decision,
+                        aiConfidenceScore: decision === 'APPROVE' ? 84 : 61,
+                        aiConfidenceFactors: [
+                          { factor: 'MTF Alignment', impact: 'positive', detail: 'M15–H1 bullish' },
+                        ],
+                        idealEntryZone: '4010.00 - 4012.00',
+                        aiSummary: summary,
+                        supportingFactors: ['EMA20 > EMA50'],
+                        mainRisks: ['US session volatility'],
+                        invalidationConditions: 'Close below 4000.00',
+                        rejectionReason: decision === 'WAIT' ? 'Entry agak melebar' : null,
+                      }),
+                    },
+                  ],
+                },
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+
+      const extractModelFromUrl = (input: RequestInfo | URL): string => {
+        const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+        const m = url.match(/models\/([^/:?]+)/);
+        return m ? m[1] : 'unknown';
+      };
+
+      try {
+        process.env.AI_PROVIDER = 'gemini';
+        process.env.GEMINI_API_KEY = 'AIzaTestFallbackKey987654321000000000';
+        delete process.env.AI_MODEL;
+        delete process.env.AI_GEMINI_FALLBACK_MODELS;
+        await db.delete(appSettings).where(eq(appSettings.key, 'ai_provider'));
+        await db.delete(appSettings).where(eq(appSettings.key, 'ai_model'));
+        await db.delete(appSettings).where(eq(appSettings.key, 'ai_fallback_models'));
+
+        // Verify fallback list resolution (default verified model, env order, deprecated filtering, disable flag)
+        expect(resolveGeminiFallbackModels('gemini-4-hydrogen')).toEqual(['gemini-3.1-flash-lite']);
+        expect(
+          resolveGeminiFallbackModels(
+            'gemini-4-hydrogen',
+            'gemini-4-hydrogen, gemini-2.0-flash, gemini-3.1-flash-lite, gemini-4-neon, gemini-3.1-flash-lite'
+          )
+        ).toEqual(['gemini-3.1-flash-lite', 'gemini-4-neon']);
+        expect(resolveGeminiFallbackModels('gemini-4-hydrogen', 'none')).toEqual([]);
+
+        // (a) Primary model succeeds directly
+        resetAiRateLimitStateForTests();
+        const attemptedA: string[] = [];
+        globalThis.fetch = (async (input) => {
+          const model = extractModelFromUrl(input);
+          attemptedA.push(model);
+          return makeGeminiApprovalResponse('APPROVE', 'Struktur bullish valid pada primary model.');
+        }) as typeof fetch;
+
+        const ctxA = buildXauSnap(10_800);
+        const resA = await validateTradingSignalWithAi(makeSignalInput(ctxA.candleDt, ctxA.snap));
+        expect(attemptedA).toEqual(['gemini-4-hydrogen']);
+        expect(resA.meta.aiStatus).toBe('success');
+        expect(resA.meta.aiValidation).toBe('APPROVED');
+        expect(resA.meta.model).toBe('gemini-4-hydrogen');
+        expect(resA.meta.isAiGenerated).toBe(true);
+
+        // (b) Primary model returns 429 with Retry-After: 45 -> switches immediately to fallback without wasting retries,
+        // and subsequent call during cooldown skips the rate-limited primary and calls fallback directly.
+        resetAiRateLimitStateForTests();
+        const attemptedB: string[] = [];
+        globalThis.fetch = (async (input) => {
+          const model = extractModelFromUrl(input);
+          attemptedB.push(model);
+          if (model === 'gemini-4-hydrogen') {
+            return new Response(
+              JSON.stringify({ error: { code: 429, message: 'RESOURCE_EXHAUSTED: primary quota reached' } }),
+              {
+                status: 429,
+                headers: { 'Content-Type': 'application/json', 'Retry-After': '45' },
+              }
+            );
+          }
+          return makeGeminiApprovalResponse('APPROVE', 'Fallback model approved setup.');
+        }) as typeof fetch;
+
+        const ctxB1 = buildXauSnap(14_400);
+        const resB1 = await validateTradingSignalWithAi(makeSignalInput(ctxB1.candleDt, ctxB1.snap));
+        expect(attemptedB).toEqual(['gemini-4-hydrogen', 'gemini-3.1-flash-lite']);
+        expect(resB1.meta.aiStatus).toBe('success');
+        expect(resB1.meta.aiValidation).toBe('APPROVED');
+        expect(resB1.meta.model).toBe('gemini-3.1-flash-lite');
+        expect(getAiRateLimitStatus().isRateLimited).toBe(false);
+
+        const ctxB2 = buildXauSnap(18_000);
+        const resB2 = await validateTradingSignalWithAi(makeSignalInput(ctxB2.candleDt, ctxB2.snap));
+        expect(attemptedB).toEqual(['gemini-4-hydrogen', 'gemini-3.1-flash-lite', 'gemini-3.1-flash-lite']);
+        expect(resB2.meta.model).toBe('gemini-3.1-flash-lite');
+
+        // (c) Custom fallback order + multiple models returning 429 -> tries next model, enters full cooldown,
+        // and returns safe UNAVAILABLE without auto-approving
+        resetAiRateLimitStateForTests();
+        process.env.AI_GEMINI_FALLBACK_MODELS = 'gemini-3.1-flash-lite, gemini-4-neon';
+        const attemptedC: string[] = [];
+        globalThis.fetch = (async (input) => {
+          const model = extractModelFromUrl(input);
+          attemptedC.push(model);
+          return new Response(
+            JSON.stringify({ error: { code: 429, message: 'RESOURCE_EXHAUSTED: quota exceeded' } }),
+            { status: 429, headers: { 'Content-Type': 'application/json', 'Retry-After': '30' } }
+          );
+        }) as typeof fetch;
+
+        const ctxC = buildXauSnap(21_600);
+        const resC = await validateTradingSignalWithAi(makeSignalInput(ctxC.candleDt, ctxC.snap));
+        expect(attemptedC).toEqual(['gemini-4-hydrogen', 'gemini-3.1-flash-lite', 'gemini-4-neon']);
+        expect(resC.meta.aiStatus).toBe('rate_limited');
+        expect(resC.meta.aiValidation).toBe('UNAVAILABLE');
+        expect(resC.meta.isAiGenerated).toBe(false);
+        expect(getAiRateLimitStatus(['gemini-4-hydrogen', 'gemini-3.1-flash-lite', 'gemini-4-neon']).isRateLimited).toBe(true);
+
+        // Subsequent call during full cooldown must NOT hit fetch at all
+        const ctxC2 = buildXauSnap(25_200);
+        const resC2 = await validateTradingSignalWithAi(makeSignalInput(ctxC2.candleDt, ctxC2.snap));
+        expect(resC2.meta.aiStatus).toBe('rate_limited');
+        expect(resC2.meta.aiValidation).toBe('UNAVAILABLE');
+        expect(attemptedC).toEqual(['gemini-4-hydrogen', 'gemini-3.1-flash-lite', 'gemini-4-neon']);
+
+        // (d) Invalid API key (401) & invalid model (404) do NOT trigger fallback switching and never leak API key
+        resetAiRateLimitStateForTests();
+        delete process.env.AI_GEMINI_FALLBACK_MODELS;
+        const attemptedD: string[] = [];
+        globalThis.fetch = (async (input) => {
+          attemptedD.push(extractModelFromUrl(input));
+          return new Response(
+            JSON.stringify({
+              error: {
+                code: 401,
+                status: 'UNAUTHENTICATED',
+                message: 'API_KEY_INVALID for key AIzaTestFallbackKey987654321000000000',
+              },
+            }),
+            { status: 401, headers: { 'Content-Type': 'application/json' } }
+          );
+        }) as typeof fetch;
+
+        const ctxD = buildXauSnap(28_800);
+        const resD = await validateTradingSignalWithAi(makeSignalInput(ctxD.candleDt, ctxD.snap));
+        expect(attemptedD).toEqual(['gemini-4-hydrogen']); // Never switches on invalid API key
+        expect(resD.meta.aiStatus).toBe('provider_error');
+        expect(resD.meta.aiValidation).toBe('UNAVAILABLE');
+        expect(resD.meta.aiSummary).not.toContain('AIzaTestFallbackKey');
+        expect(resD.meta.rejectionReason || '').not.toContain('AIzaTestFallbackKey');
+
+        const attempted404: string[] = [];
+        globalThis.fetch = (async (input) => {
+          attempted404.push(extractModelFromUrl(input));
+          return new Response(
+            JSON.stringify({ error: { code: 404, status: 'NOT_FOUND', message: 'models/gemini-4-hydrogen is not found' } }),
+            { status: 404, headers: { 'Content-Type': 'application/json' } }
+          );
+        }) as typeof fetch;
+        const ctx404 = buildXauSnap(32_400);
+        const res404 = await validateTradingSignalWithAi(makeSignalInput(ctx404.candleDt, ctx404.snap));
+        expect(attempted404).toEqual(['gemini-4-hydrogen']); // Never switches on 404 invalid model
+        expect(res404.meta.aiStatus).toBe('provider_error');
+        expect(res404.meta.aiValidation).toBe('UNAVAILABLE');
+
+        // (e) Short-Retry-After retry (<=5s) retries same model once before switching to fallback,
+        // and when fallback returns WAIT it preserves WAITING state
+        resetAiRateLimitStateForTests();
+        const attemptedE: string[] = [];
+        globalThis.fetch = (async (input) => {
+          const model = extractModelFromUrl(input);
+          attemptedE.push(model);
+          if (model === 'gemini-4-hydrogen') {
+            return new Response(
+              JSON.stringify({ error: { code: 429, message: 'RESOURCE_EXHAUSTED: transient' } }),
+              { status: 429, headers: { 'Content-Type': 'application/json', 'Retry-After': '1' } }
+            );
+          }
+          return makeGeminiApprovalResponse('WAIT', 'Menunggu konfirmasi penutupan candle.');
+        }) as typeof fetch;
+
+        const ctxE = buildXauSnap(36_000);
+        const resE = await validateTradingSignalWithAi(makeSignalInput(ctxE.candleDt, ctxE.snap));
+        expect(attemptedE).toEqual(['gemini-4-hydrogen', 'gemini-4-hydrogen', 'gemini-3.1-flash-lite']);
+        expect(resE.meta.aiStatus).toBe('success');
+        expect(resE.meta.aiValidation).toBe('WAITING');
+        expect(resE.meta.model).toBe('gemini-3.1-flash-lite');
+      } finally {
+        globalThis.fetch = origFetch;
+        if (prevKey === undefined) delete process.env.GEMINI_API_KEY;
+        else process.env.GEMINI_API_KEY = prevKey;
+        if (prevProvider === undefined) delete process.env.AI_PROVIDER;
+        else process.env.AI_PROVIDER = prevProvider;
+        if (prevModel === undefined) delete process.env.AI_MODEL;
+        else process.env.AI_MODEL = prevModel;
+        if (prevFallback === undefined) delete process.env.AI_GEMINI_FALLBACK_MODELS;
+        else process.env.AI_GEMINI_FALLBACK_MODELS = prevFallback;
+        resetAiRateLimitStateForTests();
+      }
+    });
+
+    it('supports GEMINI_FALLBACK_MODELS env override, chatbot fallback, and blocks signal creation when all models return 429', async () => {
+      const prevKey = process.env.GEMINI_API_KEY;
+      const prevProvider = process.env.AI_PROVIDER;
+      const prevFallback = process.env.GEMINI_FALLBACK_MODELS;
+      const origFetch = globalThis.fetch;
+
+      const extractModelFromUrl = (input: RequestInfo | URL): string => {
+        const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+        const m = url.match(/models\/([^/:?]+)/);
+        return m ? m[1] : 'unknown';
+      };
+
+      try {
+        resetAiRateLimitStateForTests();
+        process.env.AI_PROVIDER = 'gemini';
+        process.env.GEMINI_API_KEY = 'AIzaTestChatbotFallback000000000000000';
+        process.env.GEMINI_FALLBACK_MODELS = 'gemini-3.1-flash-lite';
+
+        expect(resolveGeminiFallbackModels('gemini-4-hydrogen')).toEqual(['gemini-3.1-flash-lite']);
+
+        // 1. Chatbot fallback succeeds on 429 from primary
+        const chatAttempted: string[] = [];
+        globalThis.fetch = (async (input) => {
+          const model = extractModelFromUrl(input);
+          chatAttempted.push(model);
+          if (model === 'gemini-4-hydrogen') {
+            return new Response(
+              JSON.stringify({ error: { code: 429, message: 'RESOURCE_EXHAUSTED' } }),
+              { status: 429, headers: { 'Content-Type': 'application/json', 'Retry-After': '45' } }
+            );
+          }
+          return new Response(
+            JSON.stringify({
+              candidates: [{ content: { parts: [{ text: 'Halo! Layanan Juragan FX siap membantu.' }] } }],
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } }
+          );
+        }) as typeof fetch;
+
+        const chatRes = await runPublicChatbotTurn({
+          messages: [{ role: 'user', content: 'Apa itu Juragan FX?' }],
+          language: 'id',
+        });
+        expect(chatAttempted).toEqual(['gemini-4-hydrogen', 'gemini-3.1-flash-lite']);
+        expect(chatRes.model).toBe('gemini-3.1-flash-lite');
+        expect(chatRes.reply).toContain('Juragan FX');
+
+        // 2. Scanner never auto-approves or creates signals when all Gemini models return 429
+        resetAiRateLimitStateForTests();
+        await db.delete(tradingSignals);
+        globalThis.fetch = (async () =>
+          new Response(
+            JSON.stringify({ error: { code: 429, message: 'RESOURCE_EXHAUSTED: all exhausted' } }),
+            { status: 429, headers: { 'Content-Type': 'application/json', 'Retry-After': '30' } }
+          )) as typeof fetch;
+
+        const scanRes = await runAutomatedSignalScan();
+        expect(scanRes.signalsGenerated).toBe(0);
+        const createdSignals = await db.select().from(tradingSignals);
+        expect(createdSignals.length).toBe(0);
+      } finally {
+        globalThis.fetch = origFetch;
+        if (prevKey === undefined) delete process.env.GEMINI_API_KEY;
+        else process.env.GEMINI_API_KEY = prevKey;
+        if (prevProvider === undefined) delete process.env.AI_PROVIDER;
+        else process.env.AI_PROVIDER = prevProvider;
+        if (prevFallback === undefined) delete process.env.GEMINI_FALLBACK_MODELS;
+        else process.env.GEMINI_FALLBACK_MODELS = prevFallback;
+        resetAiRateLimitStateForTests();
+      }
     });
   });
 });

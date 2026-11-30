@@ -20,7 +20,11 @@ const RISK_DISCLOSURE_EN =
   'Risk Disclosure: This analysis is for educational and informational purposes only (AI-assisted / rule-based), not personal financial advice or a profit guarantee. Forex & CFD trading carries substantial risk of loss.';
 
 const DEFAULT_GEMINI_MODEL = 'gemini-4-hydrogen';
+const DEFAULT_GEMINI_FALLBACK_MODELS: readonly string[] = ['gemini-3.1-flash-lite'];
+const DEPRECATED_GEMINI_MODEL_REGEX = /^(?:models\/)?(?:gemini-(?:1\.5|2\.0)(?:-[a-z0-9._-]+)?|gemini-pro)$/i;
 const DEFAULT_OPENAI_MODEL = 'gpt-4o-mini';
+const MAX_GEMINI_COOLDOWN_MS = 300_000;
+const COOLDOWN_LOG_THROTTLE_MS = 30_000;
 
 export type AiExecutionStatus =
   | 'success'
@@ -38,6 +42,7 @@ export function redactSecrets(input: string): string {
     .replace(/sk-[0-9A-Za-z_-]{16,}/g, '[REDACTED_API_KEY]')
     .replace(/postgres(?:ql)?:\/\/[^\s'"]+/gi, '[REDACTED_DATABASE_URL]')
     .replace(/Bearer\s+[A-Za-z0-9._-]+/gi, 'Bearer [REDACTED_TOKEN]')
+    .replace(/(x-goog-api-key\s*[:=]\s*)[^\s'",}]+/gi, '$1[REDACTED_API_KEY]')
     .replace(/([?&](?:api_?key|key|token|secret)=)[^&\s]+/gi, '$1[REDACTED]');
 
   const envSecrets = [
@@ -67,6 +72,8 @@ export function logPipelineEvent(
     aiModel?: string;
     aiKeyPresent?: boolean;
     aiStatus?: string;
+    httpStatus?: number | null;
+    fallbackReason?: string | null;
     latencyMs?: number;
     errorMessage?: string | null;
   }
@@ -83,6 +90,10 @@ export function logPipelineEvent(
     aiModel: payload.aiModel ?? 'none',
     aiKeyPresent: Boolean(payload.aiKeyPresent),
     aiStatus: payload.aiStatus ?? 'unknown',
+    ...(payload.httpStatus !== undefined ? { httpStatus: payload.httpStatus } : {}),
+    ...(payload.fallbackReason !== undefined
+      ? { fallbackReason: payload.fallbackReason ? redactSecrets(payload.fallbackReason) : null }
+      : {}),
     latencyMs: payload.latencyMs ?? 0,
     errorMessage: payload.errorMessage ? redactSecrets(payload.errorMessage) : null,
   };
@@ -96,15 +107,46 @@ export function logPipelineEvent(
   }
 }
 
+function normalizeGeminiModelId(rawModel: string | undefined): string | null {
+  const trimmed = rawModel?.trim().replace(/^models\//i, '');
+  if (!trimmed || DEPRECATED_GEMINI_MODEL_REGEX.test(trimmed)) {
+    return null;
+  }
+  return trimmed;
+}
+
 function normalizeModelForProvider(provider: string, rawModel: string | undefined): string {
   const trimmed = rawModel?.trim();
   if (provider === 'openai') {
     return trimmed || DEFAULT_OPENAI_MODEL;
   }
-  if (!trimmed || /^gemini-(1\.5|2\.0)/i.test(trimmed)) {
-    return DEFAULT_GEMINI_MODEL;
+  return normalizeGeminiModelId(trimmed) || DEFAULT_GEMINI_MODEL;
+}
+
+export function resolveGeminiFallbackModels(primaryModel: string, rawFallbackOverride?: string): string[] {
+  const raw =
+    rawFallbackOverride?.trim() ||
+    process.env.GEMINI_FALLBACK_MODELS?.trim() ||
+    process.env.AI_GEMINI_FALLBACK_MODELS?.trim() ||
+    process.env.AI_FALLBACK_MODELS?.trim() ||
+    '';
+  const trimmed = raw.trim();
+  if (/^(none|off|disabled)$/i.test(trimmed)) {
+    return [];
   }
-  return trimmed;
+  const sourceList = trimmed
+    ? trimmed.split(',')
+    : [...DEFAULT_GEMINI_FALLBACK_MODELS];
+
+  const seen = new Set<string>([primaryModel]);
+  const out: string[] = [];
+  for (const candidate of sourceList) {
+    const normalized = normalizeGeminiModelId(candidate);
+    if (!normalized || seen.has(normalized)) continue;
+    seen.add(normalized);
+    out.push(normalized);
+  }
+  return out;
 }
 
 export async function getAiRuntimeConfig() {
@@ -135,6 +177,14 @@ export async function getAiRuntimeConfig() {
     process.env.AI_DEFAULT_MODEL ||
     undefined;
   const model = normalizeModelForProvider(provider, rawModel);
+  const rawFallback =
+    process.env.GEMINI_FALLBACK_MODELS?.trim() ||
+    process.env.AI_GEMINI_FALLBACK_MODELS?.trim() ||
+    process.env.AI_FALLBACK_MODELS?.trim() ||
+    map.get('ai_fallback_models')?.trim() ||
+    undefined;
+  const fallbackModels = provider === 'gemini' ? resolveGeminiFallbackModels(model, rawFallback) : [];
+  const modelChain = provider === 'gemini' ? [model, ...fallbackModels] : [model];
   const dailyLimit = Math.max(1, Number(map.get('ai_daily_limit_per_user') || 10));
 
   const hasGeminiKey = Boolean(process.env.GEMINI_API_KEY?.trim());
@@ -149,6 +199,8 @@ export async function getAiRuntimeConfig() {
     defaultMode,
     provider,
     model,
+    fallbackModels,
+    modelChain,
     dailyLimit,
     hasGeminiKey,
     hasOpenAiKey,
@@ -260,58 +312,234 @@ const inFlightLlmRequests = new Map<string, Promise<StructuredLlmResult>>();
 const llmResponseCache = new Map<string, { expiresAt: number; result: StructuredLlmResult }>();
 const LLM_CACHE_TTL_MS = 5 * 60 * 1000;
 
-let geminiCooldownUntilMs = 0;
-let geminiConsecutive429 = 0;
-let geminiLastRateLimitMsg: string | null = null;
+interface ModelRateLimitState {
+  cooldownUntilMs: number;
+  consecutive429: number;
+  lastMessage: string;
+}
 
-export function getAiRateLimitStatus(): {
+const geminiModelRateLimits = new Map<string, ModelRateLimitState>();
+let lastConfiguredGeminiChain: string[] = [DEFAULT_GEMINI_MODEL, ...DEFAULT_GEMINI_FALLBACK_MODELS];
+let lastGlobalCooldownLogAtMs = 0;
+
+function isModelInCooldown(model: string, nowMs = Date.now()): {
+  inCooldown: boolean;
+  retryAfterMs: number;
+  state: ModelRateLimitState | undefined;
+} {
+  const state = geminiModelRateLimits.get(model);
+  if (state && nowMs < state.cooldownUntilMs) {
+    return { inCooldown: true, retryAfterMs: state.cooldownUntilMs - nowMs, state };
+  }
+  return { inCooldown: false, retryAfterMs: 0, state };
+}
+
+function recordGeminiModel429(model: string, retryAfterMs: number | null): {
+  cooldownMs: number;
+  retrySec: number;
+  consecutive429: number;
+  message: string;
+} {
+  const prev = geminiModelRateLimits.get(model);
+  const consecutive429 = (prev?.consecutive429 ?? 0) + 1;
+  const baseCooldownMs = Math.min(180_000, 20_000 * Math.pow(2, consecutive429 - 1));
+  const cooldownMs =
+    retryAfterMs && retryAfterMs > 0
+      ? Math.min(MAX_GEMINI_COOLDOWN_MS, Math.max(baseCooldownMs, retryAfterMs))
+      : baseCooldownMs;
+  const retrySec = Math.max(1, Math.ceil(cooldownMs / 1000));
+  const message = `Batas permintaan Gemini AI (${model}) tercapai (HTTP 429). Cooldown otomatis ${retrySec} detik (backoff #${consecutive429}).`;
+  geminiModelRateLimits.set(model, {
+    cooldownUntilMs: Date.now() + cooldownMs,
+    consecutive429,
+    lastMessage: message,
+  });
+  return { cooldownMs, retrySec, consecutive429, message };
+}
+
+function clearGeminiModelCooldown(model: string) {
+  geminiModelRateLimits.delete(model);
+}
+
+export function getAiRateLimitStatus(modelChain?: string[]): {
   isRateLimited: boolean;
   cooldownUntil: string | null;
   retryAfterSeconds: number;
   consecutive429: number;
   message: string | null;
 } {
+  const chain = modelChain && modelChain.length > 0 ? modelChain : lastConfiguredGeminiChain;
   const now = Date.now();
-  const active = now < geminiCooldownUntilMs;
+  const activeStates = chain
+    .map((m) => ({ model: m, state: geminiModelRateLimits.get(m) }))
+    .filter((item): item is { model: string; state: ModelRateLimitState } =>
+      Boolean(item.state && now < item.state.cooldownUntilMs)
+    );
+
+  const allLimited = chain.length > 0 && activeStates.length === chain.length;
+  if (!allLimited) {
+    return {
+      isRateLimited: false,
+      cooldownUntil: null,
+      retryAfterSeconds: 0,
+      consecutive429: 0,
+      message: null,
+    };
+  }
+
+  const earliestRecoveryMs = Math.min(...activeStates.map((s) => s.state.cooldownUntilMs));
+  const retryAfterSeconds = Math.max(1, Math.ceil((earliestRecoveryMs - now) / 1000));
+  const maxConsecutive429 = Math.max(...activeStates.map((s) => s.state.consecutive429));
+  const modelsList = activeStates.map((s) => s.model).join(', ');
   return {
-    isRateLimited: active,
-    cooldownUntil: active ? new Date(geminiCooldownUntilMs).toISOString() : null,
-    retryAfterSeconds: active ? Math.max(1, Math.ceil((geminiCooldownUntilMs - now) / 1000)) : 0,
-    consecutive429: geminiConsecutive429,
-    message: active ? geminiLastRateLimitMsg : null,
+    isRateLimited: true,
+    cooldownUntil: new Date(earliestRecoveryMs).toISOString(),
+    retryAfterSeconds,
+    consecutive429: maxConsecutive429,
+    message: `Seluruh model Gemini (${modelsList}) mencapai batas permintaan (HTTP 429). Cooldown otomatis tersisa ${retryAfterSeconds} detik.`,
   };
 }
 
 export function resetAiRateLimitStateForTests() {
-  geminiCooldownUntilMs = 0;
-  geminiConsecutive429 = 0;
-  geminiLastRateLimitMsg = null;
+  geminiModelRateLimits.clear();
+  lastConfiguredGeminiChain = [
+    DEFAULT_GEMINI_MODEL,
+    ...resolveGeminiFallbackModels(DEFAULT_GEMINI_MODEL),
+  ];
+  lastGlobalCooldownLogAtMs = 0;
   llmResponseCache.clear();
   inFlightLlmRequests.clear();
 }
 
-function parseRateLimitError(err: unknown): {
-  is429: boolean;
+type GeminiErrorKind =
+  | 'rate_limit'
+  | 'auth_invalid'
+  | 'invalid_model'
+  | 'bad_request'
+  | 'timeout'
+  | 'provider_error';
+
+function parseRetryAfterHeaderValue(headerVal: string | null | undefined): number | null {
+  if (!headerVal) return null;
+  const trimmed = headerVal.trim();
+  const numericSec = Number(trimmed);
+  if (Number.isFinite(numericSec) && numericSec > 0) {
+    return Math.min(MAX_GEMINI_COOLDOWN_MS, Math.round(numericSec * 1000));
+  }
+  const parsedDateMs = Date.parse(trimmed);
+  if (Number.isFinite(parsedDateMs) && parsedDateMs > Date.now()) {
+    return Math.min(MAX_GEMINI_COOLDOWN_MS, parsedDateMs - Date.now());
+  }
+  return null;
+}
+
+function parseRetryAfterMs(err: unknown, rawMsg: string, capturedHeader?: string | null): number | null {
+  const fromCaptured = parseRetryAfterHeaderValue(capturedHeader);
+  if (fromCaptured !== null) {
+    return fromCaptured;
+  }
+
+  const anyErr = err as {
+    retryAfterMs?: number;
+    response?: { headers?: { get?: (name: string) => string | null } };
+    headers?: { get?: (name: string) => string | null } | Record<string, string | undefined>;
+  } | null;
+
+  if (typeof anyErr?.retryAfterMs === 'number' && Number.isFinite(anyErr.retryAfterMs) && anyErr.retryAfterMs > 0) {
+    return Math.min(MAX_GEMINI_COOLDOWN_MS, Math.round(anyErr.retryAfterMs));
+  }
+
+  const headerVal: string | null | undefined =
+    anyErr?.response?.headers?.get?.('retry-after') ??
+    (typeof (anyErr?.headers as { get?: (name: string) => string | null } | undefined)?.get === 'function'
+      ? (anyErr?.headers as { get: (name: string) => string | null }).get('retry-after')
+      : (anyErr?.headers as Record<string, string | undefined> | undefined)?.['retry-after']);
+
+  const fromErrHeader = parseRetryAfterHeaderValue(headerVal);
+  if (fromErrHeader !== null) {
+    return fromErrHeader;
+  }
+
+  const retryDelayMatch = rawMsg.match(/"retryDelay"\s*:\s*"(\d+(?:\.\d+)?)s"/i);
+  if (retryDelayMatch) {
+    return Math.min(MAX_GEMINI_COOLDOWN_MS, Math.round(Number(retryDelayMatch[1]) * 1000));
+  }
+  const secMatch = rawMsg.match(/retry\s*(?:after|in)?\s*(\d+(?:\.\d+)?)\s*(?:s|sec|seconds)/i);
+  if (secMatch) {
+    return Math.min(MAX_GEMINI_COOLDOWN_MS, Math.round(Number(secMatch[1]) * 1000));
+  }
+  const msMatch = rawMsg.match(/retry\s*(?:after|in)?\s*(\d+)\s*ms/i);
+  if (msMatch) {
+    return Math.min(MAX_GEMINI_COOLDOWN_MS, Number(msMatch[1]));
+  }
+  return null;
+}
+
+function classifyGeminiError(err: unknown, capturedRetryAfterHeader?: string | null): {
+  kind: GeminiErrorKind;
+  httpStatus: number | null;
   retryAfterMs: number | null;
   message: string;
 } {
-  const anyErr = err as { status?: number; statusCode?: number; code?: number | string; message?: string; error?: { code?: number; status?: string } } | null;
+  const anyErr = err as {
+    status?: number;
+    statusCode?: number;
+    code?: number | string;
+    message?: string;
+    error?: { code?: number; status?: string };
+  } | null;
   const rawMsg = err instanceof Error ? err.message : String(err || 'AI error');
-  const statusNum = Number(anyErr?.status ?? anyErr?.statusCode ?? anyErr?.code ?? anyErr?.error?.code ?? NaN);
-  const is429 =
-    statusNum === 429 ||
-    /\b429\b|RESOURCE_EXHAUSTED|too many requests|quota exceeded|rate.?limit/i.test(rawMsg);
-  if (!is429) {
-    return { is429: false, retryAfterMs: null, message: rawMsg };
+  const directStatus = Number(anyErr?.status ?? anyErr?.statusCode ?? anyErr?.error?.code ?? anyErr?.code ?? NaN);
+  const msgStatusMatch =
+    rawMsg.match(/"code"\s*:\s*(\d{3})/) ||
+    rawMsg.match(/\bstatus[:\s]+(\d{3})\b/i) ||
+    rawMsg.match(/\bHTTP\s+(\d{3})\b/i);
+  const parsedStatus =
+    Number.isFinite(directStatus) && directStatus >= 400 && directStatus < 600
+      ? directStatus
+      : msgStatusMatch
+      ? Number(msgStatusMatch[1])
+      : null;
+
+  const isAuthError =
+    parsedStatus === 401 ||
+    parsedStatus === 403 ||
+    /API_KEY_INVALID|API key not valid|invalid api key|PERMISSION_DENIED|UNAUTHENTICATED|unauthorized/i.test(rawMsg);
+  if (isAuthError) {
+    return { kind: 'auth_invalid', httpStatus: parsedStatus ?? 401, retryAfterMs: null, message: rawMsg };
   }
-  const secMatch = rawMsg.match(/retry\s*(?:after|in)?\s*(\d+(?:\.\d+)?)\s*(?:s|sec|seconds)/i);
-  const msMatch = rawMsg.match(/(\d+)\s*ms/i);
-  const retryAfterMs = secMatch
-    ? Math.round(Number(secMatch[1]) * 1000)
-    : msMatch
-    ? Number(msMatch[1])
-    : null;
-  return { is429: true, retryAfterMs, message: rawMsg };
+
+  const is429 =
+    parsedStatus === 429 ||
+    /\b429\b|RESOURCE_EXHAUSTED|too many requests|quota exceeded|rate.?limit/i.test(rawMsg);
+  if (is429) {
+    return {
+      kind: 'rate_limit',
+      httpStatus: 429,
+      retryAfterMs: parseRetryAfterMs(err, rawMsg, capturedRetryAfterHeader),
+      message: rawMsg,
+    };
+  }
+
+  const isInvalidModel =
+    parsedStatus === 404 ||
+    /NOT_FOUND|is not found for API version|model.*not found|not supported for generateContent/i.test(rawMsg);
+  if (isInvalidModel) {
+    return { kind: 'invalid_model', httpStatus: parsedStatus ?? 404, retryAfterMs: null, message: rawMsg };
+  }
+
+  const isBadRequest =
+    parsedStatus === 400 ||
+    /INVALID_ARGUMENT|FAILED_PRECONDITION|malformed/i.test(rawMsg);
+  if (isBadRequest) {
+    return { kind: 'bad_request', httpStatus: parsedStatus ?? 400, retryAfterMs: null, message: rawMsg };
+  }
+
+  if (/timeout|timed out|aborted/i.test(rawMsg)) {
+    return { kind: 'timeout', httpStatus: parsedStatus, retryAfterMs: null, message: rawMsg };
+  }
+
+  return { kind: 'provider_error', httpStatus: parsedStatus, retryAfterMs: null, message: rawMsg };
 }
 
 function sleepMs(ms: number): Promise<void> {
@@ -399,12 +627,28 @@ async function invokeStructuredLlm(params: {
         };
       }
 
+      const modelChain = cfg.modelChain.length > 0 ? cfg.modelChain : [cfg.model || DEFAULT_GEMINI_MODEL];
+      lastConfiguredGeminiChain = modelChain;
+
       const nowMs = Date.now();
-      if (nowMs < geminiCooldownUntilMs) {
-        const retrySec = Math.max(1, Math.ceil((geminiCooldownUntilMs - nowMs) / 1000));
-        const cooldownMsg =
-          geminiLastRateLimitMsg ||
-          `Batas permintaan Gemini AI (HTTP 429) aktif. Cooldown otomatis tersisa ${retrySec} detik.`;
+      const availableModels = modelChain.filter((m) => !isModelInCooldown(m, nowMs).inCooldown);
+      if (availableModels.length === 0) {
+        const rlStatus = getAiRateLimitStatus(modelChain);
+        if (nowMs - lastGlobalCooldownLogAtMs >= COOLDOWN_LOG_THROTTLE_MS) {
+          lastGlobalCooldownLogAtMs = nowMs;
+          logPipelineEvent('warn', {
+            endpoint: params.scope,
+            status: 'cooldown_short_circuit',
+            aiProvider: 'gemini',
+            aiModel: modelChain.join(','),
+            aiKeyPresent: true,
+            aiStatus: 'rate_limited',
+            httpStatus: 429,
+            fallbackReason: 'all_models_in_cooldown',
+            latencyMs: 0,
+            errorMessage: rlStatus.message,
+          });
+        }
         return {
           ok: false,
           provider: 'rule_based',
@@ -414,114 +658,206 @@ async function invokeStructuredLlm(params: {
           keyPresent: true,
           aiStatus: 'rate_limited',
           latencyMs: 0,
-          error: cooldownMsg,
+          error:
+            rlStatus.message ||
+            `Seluruh model Gemini mencapai batas permintaan (HTTP 429). Cooldown otomatis tersisa ${rlStatus.retryAfterSeconds} detik.`,
         };
       }
 
+      let capturedRetryAfterHeader: string | null = null;
       const ai = new GoogleGenAI({
         apiKey: process.env.GEMINI_API_KEY!.trim(),
-        httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+        httpOptions: {
+          headers: { 'User-Agent': 'aistudio-build' },
+          fetch: (async (input: RequestInfo | URL, init?: RequestInit) => {
+            const res = await fetch(input, init);
+            if (res.status === 429) {
+              capturedRetryAfterHeader = res.headers?.get?.('retry-after') ?? null;
+            }
+            return res;
+          }) as typeof fetch,
+        },
       });
 
       const maxAttempts = 2;
-      let lastErr: unknown = null;
+      let lastRateLimitMessage = '';
 
-      for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-        try {
-          const response = await Promise.race([
-            ai.models.generateContent({
-              model: cfg.model || DEFAULT_GEMINI_MODEL,
-              contents: `INPUT DATA:\n${params.userPrompt}`,
-              config: {
-                systemInstruction: params.systemPrompt,
-                responseMimeType: 'application/json',
-                ...(params.responseSchema ? { responseSchema: params.responseSchema } : {}),
-              },
-            }),
-            new Promise<never>((_, reject) =>
-              setTimeout(() => reject(new Error(`AI provider request timed out after ${timeoutMs}ms`)), timeoutMs)
-            ),
-          ]);
+      for (let mIdx = 0; mIdx < availableModels.length; mIdx++) {
+        const currentModel = availableModels[mIdx];
+        const hasNextModel = mIdx < availableModels.length - 1;
+        let modelAttemptStartMs = Date.now();
+        let lastErr: unknown = null;
+        let lastRetryAfterHeader: string | null = null;
+        let rateLimitedOnCurrentModel = false;
 
-          const rawText = response.text || '';
-          if (!rawText.trim()) {
-            throw new Error('Gemini mengembalikan respons kosong');
+        for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+          capturedRetryAfterHeader = null;
+          try {
+            const response = await Promise.race([
+              ai.models.generateContent({
+                model: currentModel,
+                contents: `INPUT DATA:\n${params.userPrompt}`,
+                config: {
+                  systemInstruction: params.systemPrompt,
+                  responseMimeType: 'application/json',
+                  ...(params.responseSchema ? { responseSchema: params.responseSchema } : {}),
+                },
+              }),
+              new Promise<never>((_, reject) =>
+                setTimeout(() => reject(new Error(`AI provider request timed out after ${timeoutMs}ms`)), timeoutMs)
+              ),
+            ]);
+
+            const rawText = response.text || '';
+            if (!rawText.trim()) {
+              throw new Error('Gemini mengembalikan respons kosong');
+            }
+            const parsed = parseJsonFromLlmText(rawText);
+            const latencyMs = Date.now() - startMs;
+
+            clearGeminiModelCooldown(currentModel);
+
+            await db.insert(aiUsageLogs).values({
+              userId: params.userId,
+              scope: params.scope,
+              provider: 'gemini',
+              model: currentModel,
+              status: 'success',
+              latencyMs,
+            });
+
+            logPipelineEvent('info', {
+              endpoint: params.scope,
+              status: currentModel !== cfg.model ? 'fallback_success' : 'ok',
+              aiProvider: 'gemini',
+              aiModel: currentModel,
+              aiKeyPresent: true,
+              aiStatus: 'success',
+              httpStatus: 200,
+              fallbackReason:
+                currentModel !== cfg.model ? `primary_${cfg.model}_rate_limited_or_unavailable` : null,
+              latencyMs,
+              errorMessage:
+                currentModel !== cfg.model
+                  ? `Fallback succeeded using ${currentModel} (primary ${cfg.model} unavailable/rate-limited)`
+                  : null,
+            });
+
+            const successRes: StructuredLlmResult = {
+              ok: true,
+              provider: 'gemini',
+              model: currentModel,
+              configuredProvider: 'gemini',
+              configuredModel: cfg.model || DEFAULT_GEMINI_MODEL,
+              keyPresent: true,
+              aiStatus: 'success',
+              latencyMs,
+              data: parsed,
+            };
+            if (params.dedupeKey) {
+              llmResponseCache.set(params.dedupeKey, {
+                expiresAt: Date.now() + LLM_CACHE_TTL_MS,
+                result: successRes,
+              });
+            }
+            return successRes;
+          } catch (err) {
+            lastErr = err;
+            lastRetryAfterHeader = capturedRetryAfterHeader;
+            const classified = classifyGeminiError(err, capturedRetryAfterHeader);
+            if (classified.kind === 'rate_limit') {
+              const shouldRetrySameModel =
+                attempt < maxAttempts &&
+                (classified.retryAfterMs === null || classified.retryAfterMs <= 5000);
+              if (shouldRetrySameModel) {
+                const backoffMs =
+                  process.env.NODE_ENV === 'test'
+                    ? Math.min(80, classified.retryAfterMs ?? 30)
+                    : classified.retryAfterMs !== null
+                    ? Math.min(5000, classified.retryAfterMs)
+                    : 800 * attempt + Math.floor(Math.random() * 250);
+                await sleepMs(backoffMs);
+                continue;
+              }
+              rateLimitedOnCurrentModel = true;
+              break;
+            }
+            // Non-rate-limit error: do NOT retry or switch models
+            break;
           }
-          const parsed = parseJsonFromLlmText(rawText);
-          const latencyMs = Date.now() - startMs;
+        }
 
-          // Reset rate limit cooldown on clean success
-          geminiConsecutive429 = 0;
-          geminiCooldownUntilMs = 0;
-          geminiLastRateLimitMsg = null;
+        const classified = classifyGeminiError(lastErr, lastRetryAfterHeader);
+        const safeMsg = redactSecrets(classified.message);
+        const attemptLatencyMs = Date.now() - modelAttemptStartMs;
+        const totalLatencyMs = Date.now() - startMs;
 
+        if (rateLimitedOnCurrentModel || classified.kind === 'rate_limit') {
+          const rl = recordGeminiModel429(currentModel, classified.retryAfterMs);
+          lastRateLimitMessage = rl.message;
           await db.insert(aiUsageLogs).values({
             userId: params.userId,
             scope: params.scope,
             provider: 'gemini',
-            model: cfg.model || DEFAULT_GEMINI_MODEL,
-            status: 'success',
-            latencyMs,
+            model: currentModel,
+            status: 'rate_limited',
+            latencyMs: attemptLatencyMs,
+            errorMessage: safeMsg,
           });
-          const successRes: StructuredLlmResult = {
-            ok: true,
-            provider: 'gemini',
-            model: cfg.model || DEFAULT_GEMINI_MODEL,
+          logPipelineEvent('warn', {
+            endpoint: params.scope,
+            status: hasNextModel ? 'fallback_switch' : 'rate_limited',
+            aiProvider: 'gemini',
+            aiModel: currentModel,
+            aiKeyPresent: true,
+            aiStatus: 'rate_limited',
+            httpStatus: 429,
+            fallbackReason: hasNextModel ? 'http_429_rate_limit' : 'all_models_rate_limited',
+            latencyMs: attemptLatencyMs,
+            errorMessage: hasNextModel
+              ? `HTTP 429 on ${currentModel}; switching to fallback ${availableModels[mIdx + 1]}`
+              : `HTTP 429 on ${currentModel}; all models exhausted (${safeMsg})`,
+          });
+          if (hasNextModel) {
+            continue;
+          }
+          const combinedRl = getAiRateLimitStatus(modelChain);
+          return {
+            ok: false,
+            provider: 'rule_based',
+            model: 'deterministic',
             configuredProvider: 'gemini',
-            configuredModel: cfg.model || DEFAULT_GEMINI_MODEL,
+            configuredModel: cfg.model,
             keyPresent: true,
-            aiStatus: 'success',
-            latencyMs,
-            data: parsed,
+            aiStatus: 'rate_limited',
+            latencyMs: totalLatencyMs,
+            error: combinedRl.message || lastRateLimitMessage,
           };
-          if (params.dedupeKey) {
-            llmResponseCache.set(params.dedupeKey, {
-              expiresAt: Date.now() + LLM_CACHE_TTL_MS,
-              result: successRes,
-            });
-          }
-          return successRes;
-        } catch (err) {
-          lastErr = err;
-          const rl = parseRateLimitError(err);
-          if (rl.is429 && attempt < maxAttempts) {
-            const backoffMs =
-              process.env.NODE_ENV === 'test'
-                ? Math.min(80, rl.retryAfterMs ?? 30)
-                : Math.min(2500, rl.retryAfterMs ?? 800 * attempt + Math.floor(Math.random() * 250));
-            if ((rl.retryAfterMs ?? 0) <= 5000) {
-              await sleepMs(backoffMs);
-              continue;
-            }
-          }
-          break;
         }
-      }
 
-      const parsedErr = parseRateLimitError(lastErr);
-      const rawMsg = parsedErr.message;
-      const safeMsg = redactSecrets(rawMsg);
-      const isTimeout = /timeout|timed out|aborted/i.test(safeMsg);
-      const latencyMs = Date.now() - startMs;
-
-      if (parsedErr.is429) {
-        geminiConsecutive429 += 1;
-        const baseCooldownMs = Math.min(180_000, 20_000 * Math.pow(2, geminiConsecutive429 - 1));
-        const cooldownMs =
-          parsedErr.retryAfterMs && parsedErr.retryAfterMs > 0
-            ? Math.min(300_000, Math.max(baseCooldownMs, parsedErr.retryAfterMs))
-            : baseCooldownMs;
-        geminiCooldownUntilMs = Date.now() + cooldownMs;
-        const retrySec = Math.max(1, Math.ceil(cooldownMs / 1000));
-        geminiLastRateLimitMsg = `Batas permintaan Gemini AI tercapai (HTTP 429). Validasi AI dijeda otomatis ${retrySec} detik (backoff #${geminiConsecutive429}).`;
+        // Unrelated errors (invalid API key, malformed request, invalid model ID, timeout, 5xx)
+        // MUST NOT switch to fallback models.
+        const isTimeout = classified.kind === 'timeout';
         await db.insert(aiUsageLogs).values({
           userId: params.userId,
           scope: params.scope,
           provider: 'gemini',
-          model: cfg.model,
-          status: 'rate_limited',
-          latencyMs,
+          model: currentModel,
+          status: 'error',
+          latencyMs: totalLatencyMs,
           errorMessage: safeMsg,
+        });
+        logPipelineEvent('warn', {
+          endpoint: params.scope,
+          status: 'error',
+          aiProvider: 'gemini',
+          aiModel: currentModel,
+          aiKeyPresent: true,
+          aiStatus: isTimeout ? 'timeout' : 'provider_error',
+          httpStatus: classified.httpStatus,
+          fallbackReason: `no_fallback_${classified.kind}`,
+          latencyMs: totalLatencyMs,
+          errorMessage: `Non-fallback error (${classified.kind}, HTTP ${classified.httpStatus ?? 'N/A'}) on ${currentModel}: ${safeMsg}`,
         });
         return {
           ok: false,
@@ -530,32 +866,11 @@ async function invokeStructuredLlm(params: {
           configuredProvider: 'gemini',
           configuredModel: cfg.model,
           keyPresent: true,
-          aiStatus: 'rate_limited',
-          latencyMs,
-          error: geminiLastRateLimitMsg,
+          aiStatus: isTimeout ? 'timeout' : 'provider_error',
+          latencyMs: totalLatencyMs,
+          error: safeMsg,
         };
       }
-
-      await db.insert(aiUsageLogs).values({
-        userId: params.userId,
-        scope: params.scope,
-        provider: 'gemini',
-        model: cfg.model,
-        status: 'error',
-        latencyMs,
-        errorMessage: safeMsg,
-      });
-      return {
-        ok: false,
-        provider: 'rule_based',
-        model: 'deterministic',
-        configuredProvider: 'gemini',
-        configuredModel: cfg.model,
-        keyPresent: true,
-        aiStatus: isTimeout ? 'timeout' : 'provider_error',
-        latencyMs,
-        error: safeMsg,
-      };
     }
 
   if (cfg.provider === 'openai') {
@@ -1297,7 +1612,12 @@ export async function runPublicChatbotTurn(params: {
     throw err;
   }
 
-  const model = DEFAULT_GEMINI_MODEL;
+  const cfg = await getAiRuntimeConfig();
+  const primaryModel = cfg.provider === 'gemini' ? cfg.model : DEFAULT_GEMINI_MODEL;
+  const fallbackList = cfg.provider === 'gemini' ? cfg.fallbackModels : resolveGeminiFallbackModels(primaryModel);
+  const modelChain = [primaryModel, ...fallbackList];
+  lastConfiguredGeminiChain = modelChain;
+
   const startMs = Date.now();
   const xauInfo = params.liveContext?.xauPrice
     ? `$${params.liveContext.xauPrice}`
@@ -1350,67 +1670,187 @@ export async function runPublicChatbotTurn(params: {
     finalMessage = `${trailingUser.parts[0].text}\n${finalMessage}`;
   }
 
-  try {
-    const ai = new GoogleGenAI({
-      apiKey: geminiKey,
-      httpOptions: {
-        headers: {
-          'User-Agent': 'aistudio-build',
-        },
-      },
-    });
-
-    const chat = ai.chats.create({
-      model,
-      history: normalizedHistory,
-      config: {
-        systemInstruction,
-      },
-    });
-
-    const response = await chat.sendMessage({ message: finalMessage });
-    const replyText = response.text?.trim();
-    if (!replyText) {
-      throw new Error(
-        lang === 'en'
-          ? 'Empty response received from Gemini AI.'
-          : 'Respons AI kosong dari Gemini API.'
-      );
+  const nowMs = Date.now();
+  const availableModels = modelChain.filter((m) => !isModelInCooldown(m, nowMs).inCooldown);
+  if (availableModels.length === 0) {
+    const rlStatus = getAiRateLimitStatus(modelChain);
+    if (nowMs - lastGlobalCooldownLogAtMs >= COOLDOWN_LOG_THROTTLE_MS) {
+      lastGlobalCooldownLogAtMs = nowMs;
+      logPipelineEvent('warn', {
+        endpoint: 'public_chatbot',
+        status: 'cooldown_short_circuit',
+        aiProvider: 'gemini',
+        aiModel: modelChain.join(','),
+        httpStatus: 429,
+        fallbackReason: 'all_models_in_cooldown',
+        aiKeyPresent: true,
+        aiStatus: 'rate_limited',
+        latencyMs: 0,
+        errorMessage: rlStatus.message,
+      });
     }
-
-    await db.insert(aiUsageLogs).values({
-      userId: null,
-      scope: 'public_chatbot',
-      provider: 'gemini',
-      model,
-      status: 'success',
-      latencyMs: Date.now() - startMs,
-    });
-
-    return {
-      reply: replyText,
-      model,
-      timestamp: new Date().toISOString(),
-    };
-  } catch (err) {
-    const msg = redactSecrets(err instanceof Error ? err.message : 'Gagal menghubungi layanan Gemini AI');
-    await db.insert(aiUsageLogs).values({
-      userId: null,
-      scope: 'public_chatbot',
-      provider: 'gemini',
-      model,
-      status: 'error',
-      latencyMs: Date.now() - startMs,
-      errorMessage: msg,
-    });
     const outErr = new Error(
       lang === 'en'
-        ? `Unable to reach AI assistant right now (${msg}).`
-        : `Asisten AI sedang mengalami gangguan sementara (${msg}).`
+        ? `AI assistant temporarily rate-limited. Please retry in ${rlStatus.retryAfterSeconds}s.`
+        : `Asisten AI sedang mencapai batas permintaan sementara. Coba lagi dalam ${rlStatus.retryAfterSeconds} detik.`
     ) as Error & { statusCode?: number };
-    outErr.statusCode = 502;
+    outErr.statusCode = 429;
     throw outErr;
   }
+
+  let capturedChatRetryAfterHeader: string | null = null;
+  const ai = new GoogleGenAI({
+    apiKey: geminiKey,
+    httpOptions: {
+      headers: {
+        'User-Agent': 'aistudio-build',
+      },
+      fetch: (async (input: RequestInfo | URL, init?: RequestInit) => {
+        const res = await fetch(input, init);
+        if (res.status === 429) {
+          capturedChatRetryAfterHeader = res.headers?.get?.('retry-after') ?? null;
+        }
+        return res;
+      }) as typeof fetch,
+    },
+  });
+
+  let lastErr: unknown = null;
+  let lastSwitchReason: string | null = availableModels.includes(primaryModel) ? null : 'primary_in_cooldown';
+
+  for (let mIdx = 0; mIdx < availableModels.length; mIdx++) {
+    const currentModel = availableModels[mIdx];
+    const hasNextModel = mIdx < availableModels.length - 1;
+    capturedChatRetryAfterHeader = null;
+    try {
+      const chat = ai.chats.create({
+        model: currentModel,
+        history: normalizedHistory,
+        config: {
+          systemInstruction,
+        },
+      });
+
+      const response = await chat.sendMessage({ message: finalMessage });
+      const replyText = response.text?.trim();
+      if (!replyText) {
+        throw new Error(
+          lang === 'en'
+            ? 'Empty response received from Gemini AI.'
+            : 'Respons AI kosong dari Gemini API.'
+        );
+      }
+
+      clearGeminiModelCooldown(currentModel);
+      const latencyMs = Date.now() - startMs;
+      await db.insert(aiUsageLogs).values({
+        userId: null,
+        scope: 'public_chatbot',
+        provider: 'gemini',
+        model: currentModel,
+        status: 'success',
+        latencyMs,
+      });
+      const isFallbackSuccess = currentModel !== primaryModel;
+      logPipelineEvent('info', {
+        endpoint: 'public_chatbot',
+        status: isFallbackSuccess ? 'fallback_success' : 'ok',
+        aiProvider: 'gemini',
+        aiModel: currentModel,
+        httpStatus: 200,
+        fallbackReason: isFallbackSuccess ? lastSwitchReason || 'http_429_rate_limit' : null,
+        aiKeyPresent: true,
+        aiStatus: 'success',
+        latencyMs,
+      });
+
+      return {
+        reply: replyText,
+        model: currentModel,
+        timestamp: new Date().toISOString(),
+      };
+    } catch (err) {
+      lastErr = err;
+      const classified = classifyGeminiError(err, capturedChatRetryAfterHeader);
+      const safeMsg = redactSecrets(classified.message);
+      if (classified.kind === 'rate_limit') {
+        lastSwitchReason = 'http_429_rate_limit';
+        recordGeminiModel429(currentModel, classified.retryAfterMs);
+        await db.insert(aiUsageLogs).values({
+          userId: null,
+          scope: 'public_chatbot',
+          provider: 'gemini',
+          model: currentModel,
+          status: 'rate_limited',
+          latencyMs: Date.now() - startMs,
+          errorMessage: safeMsg,
+        });
+        logPipelineEvent('warn', {
+          endpoint: 'public_chatbot',
+          status: hasNextModel ? 'fallback_switch' : 'rate_limited',
+          aiProvider: 'gemini',
+          aiModel: currentModel,
+          aiKeyPresent: true,
+          aiStatus: 'rate_limited',
+          httpStatus: 429,
+          fallbackReason: hasNextModel ? 'http_429_rate_limit' : 'all_models_rate_limited',
+          latencyMs: Date.now() - startMs,
+          errorMessage: hasNextModel
+            ? `HTTP 429 on ${currentModel}; switching to ${availableModels[mIdx + 1]}`
+            : `HTTP 429 on ${currentModel}; all models rate-limited`,
+        });
+        if (hasNextModel) {
+          continue;
+        }
+        const outErr = new Error(
+          lang === 'en'
+            ? 'AI assistant temporarily rate-limited. Please try again shortly.'
+            : 'Asisten AI sedang mencapai batas permintaan sementara. Silakan coba lagi sebentar.'
+        ) as Error & { statusCode?: number };
+        outErr.statusCode = 429;
+        throw outErr;
+      }
+
+      const latencyMs = Date.now() - startMs;
+      await db.insert(aiUsageLogs).values({
+        userId: null,
+        scope: 'public_chatbot',
+        provider: 'gemini',
+        model: currentModel,
+        status: 'error',
+        latencyMs,
+        errorMessage: safeMsg,
+      });
+      logPipelineEvent('warn', {
+        endpoint: 'public_chatbot',
+        status: 'error',
+        aiProvider: 'gemini',
+        aiModel: currentModel,
+        httpStatus: classified.httpStatus,
+        fallbackReason: classified.kind,
+        aiKeyPresent: true,
+        aiStatus: classified.kind === 'timeout' ? 'timeout' : 'provider_error',
+        latencyMs,
+        errorMessage: `Non-fallback error (${classified.kind}, HTTP ${classified.httpStatus ?? 'N/A'}) on ${currentModel}: ${safeMsg}`,
+      });
+      const outErr = new Error(
+        lang === 'en'
+          ? `Unable to reach AI assistant right now (${safeMsg}).`
+          : `Asisten AI sedang mengalami gangguan sementara (${safeMsg}).`
+      ) as Error & { statusCode?: number };
+      outErr.statusCode = 502;
+      throw outErr;
+    }
+  }
+
+  const fallbackErrMsg = redactSecrets(lastErr instanceof Error ? lastErr.message : 'Gagal menghubungi layanan Gemini AI');
+  const outErr = new Error(
+    lang === 'en'
+      ? `Unable to reach AI assistant right now (${fallbackErrMsg}).`
+      : `Asisten AI sedang mengalami gangguan sementara (${fallbackErrMsg}).`
+  ) as Error & { statusCode?: number };
+  outErr.statusCode = 502;
+  throw outErr;
 }
 
 // ---------------------------------------------------------------------------
@@ -1906,7 +2346,7 @@ export async function validateTradingSignalWithAi(params: {
     const cachedStatus = typeof sj.aiStatus === 'string' ? sj.aiStatus : '';
     const ageMs = Date.now() - existing.createdAt.getTime();
     const rateLimitRecovered =
-      cachedStatus === 'rate_limited' && Date.now() >= geminiCooldownUntilMs;
+      cachedStatus === 'rate_limited' && !getAiRateLimitStatus().isRateLimited;
     const missingKeyNowReady =
       cachedStatus === 'missing_api_key' && Boolean(process.env.GEMINI_API_KEY?.trim());
     if (

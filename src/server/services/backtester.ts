@@ -3,7 +3,7 @@ import { db } from '../../db/index.ts';
 import { backtestRuns, backtestTrades, marketInstruments } from '../../db/schema.ts';
 import { computeIndicatorSnapshot, OhlcvBar } from './indicators.ts';
 import { getStoredCandles, SupportedTimeframe } from './ohlcvProvider.ts';
-import { evaluateStrategyModule } from './signalEngine.ts';
+import { evaluateStrategyModule, getSnapshotDirectionalBias } from './signalEngine.ts';
 import { LedgerError } from './ledger.ts';
 
 export interface BacktestRequest {
@@ -21,10 +21,12 @@ export interface BacktestRequest {
   params?: Record<string, unknown>;
   adminId?: number;
   candlesOverride?: OhlcvBar[];
+  higherTfBarsOverride?: OhlcvBar[];
 }
 
 export function simulateStrategyBacktest(params: {
   bars: OhlcvBar[];
+  higherTfBars?: OhlcvBar[];
   strategyCode: string;
   decimals: number;
   pipSize: number;
@@ -39,6 +41,7 @@ export function simulateStrategyBacktest(params: {
 }) {
   const {
     bars,
+    higherTfBars,
     strategyCode,
     decimals,
     pipSize,
@@ -83,18 +86,32 @@ export function simulateStrategyBacktest(params: {
 
   const pipValPerLot = contractSize * pipSize;
   const costPips = spreadPips + slippagePips * 2;
+  let htfCursor = 0;
 
   let i = 35;
   while (i < bars.length - 2) {
-    // STRICT NO LOOK-AHEAD: indicator snapshot sees strictly bars[0..i]
-    const slice = bars.slice(0, i + 1);
+    // STRICT NO LOOK-AHEAD: indicator snapshot sees strictly closed window ending at index i
+    const slice = bars.slice(Math.max(0, i - 320), i + 1);
     const snap = computeIndicatorSnapshot(slice);
     if (!snap) {
       i++;
       continue;
     }
 
-    const candidate = evaluateStrategyModule(strategyCode, slice, snap, null, decimals, strategyParams);
+    let htfTrend: 'bullish' | 'bearish' | 'ranging' | null = null;
+    if (higherTfBars && higherTfBars.length >= 30) {
+      const currentT = bars[i].time;
+      while (htfCursor < higherTfBars.length && higherTfBars[htfCursor].time <= currentT) {
+        htfCursor++;
+      }
+      if (htfCursor >= 30) {
+        const htfSlice = higherTfBars.slice(Math.max(0, htfCursor - 220), htfCursor);
+        const htfSnap = computeIndicatorSnapshot(htfSlice);
+        htfTrend = htfSnap ? getSnapshotDirectionalBias(htfSnap) : null;
+      }
+    }
+
+    const candidate = evaluateStrategyModule(strategyCode, slice, snap, htfTrend, decimals, strategyParams);
     if (candidate.decision === 'NO_TRADE') {
       i++;
       continue;
@@ -232,11 +249,19 @@ export async function runAndPersistBacktest(req: BacktestRequest) {
   const contractSize = inst ? Number(inst.contractSize) : 100000;
 
   let bars = req.candlesOverride || [];
+  const startDt = req.startDate ? new Date(req.startDate) : undefined;
+  const endDt = req.endDate ? new Date(req.endDate) : undefined;
   if (bars.length === 0) {
-    const startDt = req.startDate ? new Date(req.startDate) : undefined;
-    const endDt = req.endDate ? new Date(req.endDate) : undefined;
-    const stored = await getStoredCandles(req.symbol, req.timeframe, 1000, startDt, endDt);
+    const stored = await getStoredCandles(req.symbol, req.timeframe, 1500, startDt, endDt);
     bars = stored.bars;
+  }
+
+  let higherTfBars = req.higherTfBarsOverride;
+  if (!higherTfBars && ['M5', 'M15', 'M30'].includes(req.timeframe)) {
+    const htfStored = await getStoredCandles(req.symbol, 'H1', 1500, startDt, endDt);
+    if (htfStored.bars.length >= 30) {
+      higherTfBars = htfStored.bars;
+    }
   }
 
   const initialCapital = req.initialCapital ?? 10000;
@@ -248,6 +273,7 @@ export async function runAndPersistBacktest(req: BacktestRequest) {
 
   const sim = simulateStrategyBacktest({
     bars,
+    higherTfBars,
     strategyCode: req.strategyCode,
     decimals,
     pipSize,
@@ -258,7 +284,11 @@ export async function runAndPersistBacktest(req: BacktestRequest) {
     commissionPerLot,
     slippagePips,
     inSampleRatioPct,
-    strategyParams: req.params,
+    strategyParams: {
+      ...(req.params || {}),
+      symbol: req.symbol,
+      timeframe: req.timeframe,
+    },
   });
 
   const startDate = req.startDate || new Date(bars[0].time * 1000).toISOString().slice(0, 10);

@@ -3,7 +3,7 @@ import { db } from '../../db/index.ts';
 import { marketAlerts, marketInstruments, marketScannerResults, notifications } from '../../db/schema.ts';
 import { computeIndicatorSnapshot } from './indicators.ts';
 import { getStoredCandles, SupportedTimeframe } from './ohlcvProvider.ts';
-import { analyzeMultiIndicatorSetup } from './signalEngine.ts';
+import { analyzeMultiIndicatorSetup, evaluateMtfHierarchyAlignment } from './signalEngine.ts';
 
 export async function runMarketScannerPass(
   timeframesInput?: SupportedTimeframe | SupportedTimeframe[]
@@ -33,13 +33,27 @@ export async function runMarketScannerPass(
   const now = new Date();
 
   for (const inst of instruments) {
-    // Load HTF reference for context
-    const d1Res = await getStoredCandles(inst.symbol, 'D1', 120);
-    const d1Snap = d1Res.bars.length >= 30 ? computeIndicatorSnapshot(d1Res.bars) : null;
-    const h4Res = await getStoredCandles(inst.symbol, 'H4', 120);
-    const h4Snap = h4Res.bars.length >= 30 ? computeIndicatorSnapshot(h4Res.bars) : null;
+    const needsHigherAboveH1 = timeframes.some((t) => t === 'H4' || t === 'D1');
+    const d1Snap = needsHigherAboveH1
+      ? (() => {
+          return null as ReturnType<typeof computeIndicatorSnapshot> | null;
+        })()
+      : null;
 
-    let latestH4OrAnySnap = h4Snap;
+    let loadedD1Snap = d1Snap;
+    if (needsHigherAboveH1) {
+      const d1Res = await getStoredCandles(inst.symbol, 'D1', 120);
+      loadedD1Snap = d1Res.bars.length >= 30 ? computeIndicatorSnapshot(d1Res.bars) : null;
+    }
+
+    // Load strictly M5..H1 context for M5..H1 signals
+    const mtfMap: Partial<Record<'M5' | 'M15' | 'M30' | 'H1', { snap: ReturnType<typeof computeIndicatorSnapshot> }>> = {};
+    for (const mtf of ['M5', 'M15', 'M30', 'H1'] as const) {
+      const mtfRes = await getStoredCandles(inst.symbol, mtf, 220);
+      mtfMap[mtf] = { snap: mtfRes.bars.length >= 30 ? computeIndicatorSnapshot(mtfRes.bars) : null };
+    }
+
+    let latestRefSnap = mtfMap.H1?.snap ?? mtfMap.M30?.snap ?? null;
     let detectedAlertsSetup = false;
     let firstSummary = '';
 
@@ -51,16 +65,25 @@ export async function runMarketScannerPass(
       if (!snap) continue;
       scanned++;
 
-      if (!latestH4OrAnySnap || tf === 'H4') {
-        latestH4OrAnySnap = snap;
+      if (!latestRefSnap || tf === 'H1' || tf === 'H4') {
+        latestRefSnap = snap;
       }
 
-      const htfTrend =
-        tf === 'D1'
-          ? d1Snap?.marketStructure.trend ?? null
-          : tf === 'H4'
-          ? d1Snap?.marketStructure.trend ?? null
-          : h4Snap?.marketStructure.trend ?? d1Snap?.marketStructure.trend ?? null;
+      let htfTrend: 'bullish' | 'bearish' | 'ranging' | null = null;
+      let mtfConflict = false;
+      let mtfConflictReason: string | null = null;
+
+      if (tf === 'D1' || tf === 'H4') {
+        htfTrend = loadedD1Snap?.marketStructure.trend ?? null;
+      } else {
+        const align = evaluateMtfHierarchyAlignment({
+          entryTimeframe: tf,
+          mtfMap,
+        });
+        htfTrend = align.htfTrend;
+        mtfConflict = align.hasConflict;
+        mtfConflictReason = align.conflictReason;
+      }
 
       const analysis = analyzeMultiIndicatorSetup({
         symbol: inst.symbol,
@@ -68,6 +91,8 @@ export async function runMarketScannerPass(
         bars,
         snap,
         htfTrend,
+        mtfConflict,
+        mtfConflictReason,
         decimals: inst.decimals,
         minRiskReward: 1.5,
         isStale: validation.isStale,
@@ -104,6 +129,13 @@ export async function runMarketScannerPass(
       const summary = `${inst.symbol} ${tf} [${analysis.decision}]: ${reasonsText}`;
       if (!firstSummary) firstSummary = summary;
       if (analysis.decision !== 'WAIT') detectedAlertsSetup = true;
+
+      const atrVal = snap.atr14 ?? 0;
+      const ema20Val = snap.ema20 ?? snap.lastClose;
+      const idealEntryZone =
+        atrVal > 0
+          ? `${(ema20Val - atrVal * 0.25).toFixed(inst.decimals)} – ${(ema20Val + atrVal * 0.25).toFixed(inst.decimals)}`
+          : snap.lastClose.toFixed(inst.decimals);
 
       const scannerKey = `${inst.symbol}:${tf}`;
       const payloadJson = {
@@ -168,6 +200,8 @@ export async function runMarketScannerPass(
         riskReward: analysis.riskReward,
         reasons: analysis.reasons,
         waitReasons: analysis.waitReasons,
+        invalidationConditions: analysis.invalidationConditions,
+        idealEntryZone,
         lastCandleAt: validation.lastCandleAt,
         isStale: validation.isStale,
         dataSource: source,
@@ -207,7 +241,7 @@ export async function runMarketScannerPass(
       opportunitiesDetected++;
     }
 
-    if (latestH4OrAnySnap) {
+    if (latestRefSnap) {
       const activeAlerts = await db
         .select()
         .from(marketAlerts)
@@ -217,19 +251,19 @@ export async function runMarketScannerPass(
         const target = al.targetValue ? Number(al.targetValue) : null;
         let fired = false;
         let msg = '';
-        if (al.conditionType === 'price_above' && target !== null && latestH4OrAnySnap.lastClose >= target) {
+        if (al.conditionType === 'price_above' && target !== null && latestRefSnap.lastClose >= target) {
           fired = true;
-          msg = `${inst.symbol} reached ${latestH4OrAnySnap.lastClose.toFixed(inst.decimals)} (above ${target})`;
-        } else if (al.conditionType === 'price_below' && target !== null && latestH4OrAnySnap.lastClose <= target) {
+          msg = `${inst.symbol} reached ${latestRefSnap.lastClose.toFixed(inst.decimals)} (above ${target})`;
+        } else if (al.conditionType === 'price_below' && target !== null && latestRefSnap.lastClose <= target) {
           fired = true;
-          msg = `${inst.symbol} reached ${latestH4OrAnySnap.lastClose.toFixed(inst.decimals)} (below ${target})`;
+          msg = `${inst.symbol} reached ${latestRefSnap.lastClose.toFixed(inst.decimals)} (below ${target})`;
         } else if (
           al.conditionType === 'rsi_extreme' &&
-          latestH4OrAnySnap.rsi14 !== null &&
-          (latestH4OrAnySnap.rsi14 >= 70 || latestH4OrAnySnap.rsi14 <= 30)
+          latestRefSnap.rsi14 !== null &&
+          (latestRefSnap.rsi14 >= 70 || latestRefSnap.rsi14 <= 30)
         ) {
           fired = true;
-          msg = `${inst.symbol} RSI extreme: ${latestH4OrAnySnap.rsi14.toFixed(1)}`;
+          msg = `${inst.symbol} RSI extreme: ${latestRefSnap.rsi14.toFixed(1)}`;
         } else if (al.conditionType === 'scanner_setup' && detectedAlertsSetup) {
           fired = true;
           msg = firstSummary;

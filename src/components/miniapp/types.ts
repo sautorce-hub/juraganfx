@@ -274,10 +274,18 @@ export type AiSignalValidationDecision = 'APPROVED' | 'REJECTED' | 'WAITING' | '
 
 export type AiMarketBias = 'Bullish' | 'Bearish' | 'Neutral';
 
+export interface AiConfidenceFactor {
+  factor: string;
+  impact: 'positive' | 'negative' | 'neutral';
+  detail: string;
+}
+
 export interface SignalAiMetadata {
   aiMarketBias: AiMarketBias;
   aiValidation: AiSignalValidationDecision;
   aiConfidenceScore: number | null;
+  aiConfidenceFactors?: AiConfidenceFactor[];
+  idealEntryZone?: string | null;
   aiSummary: string;
   supportingFactors: string[];
   mainRisks: string[];
@@ -314,6 +322,8 @@ export interface PairAiMarketSummaryDto {
   instrument: string;
   language: 'id' | 'en';
   aiMarketBias: AiMarketBias;
+  aiConfidenceScore: number | null;
+  aiConfidenceFactors: AiConfidenceFactor[];
   aiAvailable: boolean;
   isAiGenerated: boolean;
   aiStatus: string;
@@ -349,9 +359,13 @@ export interface AiRejectedSetupItem {
   aiValidation: AiSignalValidationDecision;
   aiMarketBias: AiMarketBias;
   aiConfidenceScore: number | null;
+  aiConfidenceFactors?: AiConfidenceFactor[];
+  idealEntryZone?: string | null;
   rejectionReason: string;
   aiSummary: string;
+  supportingFactors?: string[];
   mainRisks: string[];
+  invalidationConditions?: string | null;
   analyzedAt: string;
 }
 

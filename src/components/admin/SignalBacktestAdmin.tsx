@@ -463,9 +463,12 @@ export function SignalBacktestAdmin({ onNotify }: { onNotify: (msg: string) => v
           <div>
             <label className="text-[10px] text-[#94A3B8]">Strategy</label>
             <select value={btStrategy} onChange={(e) => setBtStrategy(e.target.value)} className="w-full mt-0.5 rounded bg-[#111827] border border-slate-700 px-2 py-1.5">
-              {strategies.map((s) => (
-                <option key={s.code} value={s.code}>{s.name}</option>
-              ))}
+              <option value="multi_indicator">Multi-Indicator Confluence (M5–H1)</option>
+              {strategies
+                .filter((s) => s.code !== 'multi_indicator')
+                .map((s) => (
+                  <option key={s.code} value={s.code}>{s.name}</option>
+                ))}
             </select>
           </div>
           <div>

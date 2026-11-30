@@ -131,6 +131,8 @@ interface WaitSetupItem {
   trend: string;
   reasons: string[];
   waitReasons: string[];
+  invalidationConditions?: string;
+  idealEntryZone?: string;
   scannedAt: string;
 }
 
@@ -1029,11 +1031,19 @@ export function SignalsIntelligenceView({
               <div className="space-y-3">
                 <div className="rounded-xl bg-[#080D15] border border-slate-800/90 p-3 space-y-2">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2 font-mono-num">
-                      <span className="text-[11px] text-[#64748B] font-sans">AI Market Bias:</span>
-                      <span className={`font-extrabold text-xs ${getAiBiasColor(aiMarketSummary.aiMarketBias)}`}>
-                        {aiMarketSummary.aiMarketBias.toUpperCase()}
-                      </span>
+                    <div className="flex flex-wrap items-center gap-3 font-mono-num">
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-[11px] text-[#64748B] font-sans">AI Market Bias:</span>
+                        <span className={`font-extrabold text-xs ${getAiBiasColor(aiMarketSummary.aiMarketBias)}`}>
+                          {aiMarketSummary.aiMarketBias.toUpperCase()}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-[11px] text-[#64748B] font-sans">AI Confidence:</span>
+                        <span className="font-extrabold text-xs text-[#F3D97E]">
+                          {aiMarketSummary.aiConfidenceScore !== null ? `${aiMarketSummary.aiConfidenceScore}/100` : '—'}
+                        </span>
+                      </div>
                     </div>
                     <div className="text-[10px] font-mono-num text-[#64748B]">
                       {aiMarketSummary.model} · {new Date(aiMarketSummary.analyzedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
@@ -1041,6 +1051,32 @@ export function SignalsIntelligenceView({
                     </div>
                   </div>
                   <p className="text-[11.5px] text-[#E2E8F0] leading-relaxed">{aiMarketSummary.summary}</p>
+                  {Array.isArray(aiMarketSummary.aiConfidenceFactors) && aiMarketSummary.aiConfidenceFactors.length > 0 && (
+                    <div className="pt-2 border-t border-slate-800/80 grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                      {aiMarketSummary.aiConfidenceFactors.slice(0, 6).map((cf, idx) => (
+                        <div
+                          key={idx}
+                          className="rounded-lg bg-[#0B111C] border border-slate-800/80 px-2.5 py-1.5 flex items-start justify-between gap-2"
+                        >
+                          <div className="min-w-0">
+                            <div className="text-[10px] font-semibold text-[#F8FAFC] truncate">{cf.factor}</div>
+                            <div className="text-[10px] text-[#94A3B8] leading-snug">{cf.detail}</div>
+                          </div>
+                          <span
+                            className={`text-[9px] font-mono-num font-bold uppercase shrink-0 ${
+                              cf.impact === 'positive'
+                                ? 'text-[#10B981]'
+                                : cf.impact === 'negative'
+                                ? 'text-[#EF4444]'
+                                : 'text-[#94A3B8]'
+                            }`}
+                          >
+                            {cf.impact}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
 
                 {/* Multi-Timeframe Grid M5 / M15 / M30 / H1 */}
@@ -1602,6 +1638,11 @@ export function SignalsIntelligenceView({
                                 <span className={`font-bold ${getAiBiasColor(aiMeta.aiMarketBias)}`}>
                                   {aiMeta.aiMarketBias.toUpperCase()}
                                 </span>
+                                {aiBadge && (
+                                  <span className={`px-1.5 py-0.5 rounded border text-[9px] font-bold ${aiBadge.cls}`}>
+                                    {aiBadge.label}
+                                  </span>
+                                )}
                               </div>
                               <div className="flex items-center gap-2">
                                 <span className="text-[#94A3B8] font-sans">AI Conf:</span>
@@ -1611,9 +1652,49 @@ export function SignalsIntelligenceView({
                               </div>
                             </div>
                             <p className="text-[#CBD5E1] leading-relaxed">{aiMeta.aiSummary}</p>
-                            {aiMeta.mainRisks.length > 0 && (
-                              <div className="text-[10px] text-amber-300/90">
-                                Risk: {aiMeta.mainRisks[0]}
+                            {aiMeta.idealEntryZone && (
+                              <div className="text-[10px] font-mono-num text-sky-300">
+                                {lang === 'id' ? 'Area Entry Ideal:' : 'Ideal Entry Zone:'} {aiMeta.idealEntryZone}
+                              </div>
+                            )}
+                            {Array.isArray(aiMeta.aiConfidenceFactors) && aiMeta.aiConfidenceFactors.length > 0 && (
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-1 pt-0.5">
+                                {aiMeta.aiConfidenceFactors.slice(0, 4).map((cf, idx) => (
+                                  <div key={idx} className="text-[10px] text-[#94A3B8] truncate">
+                                    <span
+                                      className={`font-semibold ${
+                                        cf.impact === 'positive'
+                                          ? 'text-[#10B981]'
+                                          : cf.impact === 'negative'
+                                          ? 'text-[#EF4444]'
+                                          : 'text-[#CBD5E1]'
+                                      }`}
+                                    >
+                                      [{cf.impact === 'positive' ? '+' : cf.impact === 'negative' ? '−' : '•'} {cf.factor}]
+                                    </span>{' '}
+                                    {cf.detail}
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                            {(aiMeta.mainRisks.length > 0 || aiMeta.invalidationConditions || aiMeta.rejectionReason) && (
+                              <div className="space-y-0.5 pt-0.5 text-[10px]">
+                                {aiMeta.rejectionReason && (
+                                  <div className="text-red-300 font-semibold">
+                                    {lang === 'id' ? 'Alasan AI:' : 'AI Hold/Reject:'} {aiMeta.rejectionReason}
+                                  </div>
+                                )}
+                                {aiMeta.mainRisks.length > 0 && (
+                                  <div className="text-amber-300/90">
+                                    {lang === 'id' ? 'Risiko:' : 'Risk:'} {aiMeta.mainRisks[0]}
+                                  </div>
+                                )}
+                                {(aiMeta.invalidationConditions || s.invalidationConditions) && (
+                                  <div className="text-[#EF4444]/90">
+                                    {lang === 'id' ? 'Invalidasi:' : 'Invalidation:'}{' '}
+                                    {aiMeta.invalidationConditions || s.invalidationConditions}
+                                  </div>
+                                )}
                               </div>
                             )}
                           </div>
@@ -1694,6 +1775,21 @@ export function SignalsIntelligenceView({
                             <span>{new Date(rej.analyzedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
                           </div>
                           <p className="text-[11px] text-[#CBD5E1]">{rej.rejectionReason}</p>
+                          {rej.idealEntryZone && (
+                            <div className="text-[10px] font-mono-num text-sky-300">
+                              {lang === 'id' ? 'Area Entry Ideal:' : 'Ideal Entry:'} {rej.idealEntryZone}
+                            </div>
+                          )}
+                          {rej.mainRisks && rej.mainRisks.length > 0 && (
+                            <div className="text-[10px] text-amber-300/90">
+                              {lang === 'id' ? 'Risiko:' : 'Risk:'} {rej.mainRisks[0]}
+                            </div>
+                          )}
+                          {rej.invalidationConditions && (
+                            <div className="text-[10px] text-[#EF4444]/90">
+                              {lang === 'id' ? 'Invalidasi:' : 'Invalidation:'} {rej.invalidationConditions}
+                            </div>
+                          )}
                         </div>
                       );
                     })}
@@ -1713,12 +1809,22 @@ export function SignalsIntelligenceView({
                           {w.symbol} · <span className="text-sky-300">{w.timeframe}</span>
                         </span>
                         <span className="text-[11px] text-[#F3D97E] font-bold">
-                          WAIT · Conf {w.confidenceScore}%
+                          {w.decision || 'WAIT'} · Conf {w.confidenceScore}%
                         </span>
                       </div>
                       <p className="text-[11px] text-[#94A3B8]">
                         {w.waitReasons[0] || w.reasons[0] || 'Menunggu konfluensi indikator lebih kuat.'}
                       </p>
+                      {w.idealEntryZone && (
+                        <div className="text-[10px] font-mono-num text-sky-300">
+                          {lang === 'id' ? 'Area Pantauan:' : 'Watch Zone:'} {w.idealEntryZone}
+                        </div>
+                      )}
+                      {w.invalidationConditions && (
+                        <div className="text-[10px] text-[#EF4444]/90">
+                          {lang === 'id' ? 'Invalidasi:' : 'Invalidation:'} {w.invalidationConditions}
+                        </div>
+                      )}
                     </div>
                   ))}
                 </div>
@@ -2448,6 +2554,47 @@ export function SignalsIntelligenceView({
                     </div>
                   </div>
                   <p className="text-[#CBD5E1] leading-relaxed">{detAi.aiSummary}</p>
+                  {detAi.idealEntryZone && (
+                    <div className="rounded-lg bg-[#0B111C] border border-slate-800 px-2.5 py-1.5 text-[11px] font-mono-num text-sky-300">
+                      {lang === 'id' ? 'Area Entry Ideal:' : 'Ideal Entry Zone:'} {detAi.idealEntryZone}
+                    </div>
+                  )}
+                  {Array.isArray(detAi.aiConfidenceFactors) && detAi.aiConfidenceFactors.length > 0 && (
+                    <div className="space-y-1">
+                      <div className="text-[10px] font-bold uppercase text-[#F3D97E]">
+                        {lang === 'id' ? 'Breakdown Faktor Confidence AI' : 'Explainable AI Confidence Factors'}
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                        {detAi.aiConfidenceFactors.map((cf, idx) => (
+                          <div
+                            key={idx}
+                            className="rounded-lg bg-[#0B111C] border border-slate-800 px-2.5 py-1.5 flex items-start justify-between gap-2"
+                          >
+                            <div className="min-w-0">
+                              <div className="text-[10px] font-semibold text-[#F8FAFC]">{cf.factor}</div>
+                              <div className="text-[10px] text-[#94A3B8]">{cf.detail}</div>
+                            </div>
+                            <span
+                              className={`text-[9px] font-mono-num font-bold uppercase shrink-0 ${
+                                cf.impact === 'positive'
+                                  ? 'text-[#10B981]'
+                                  : cf.impact === 'negative'
+                                  ? 'text-[#EF4444]'
+                                  : 'text-[#94A3B8]'
+                              }`}
+                            >
+                              {cf.impact}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                  {detAi.rejectionReason && (
+                    <div className="text-[11px] text-red-300 font-semibold">
+                      {lang === 'id' ? 'Alasan Hold / Penolakan:' : 'Hold / Rejection Reason:'} {detAi.rejectionReason}
+                    </div>
+                  )}
                   {detAi.supportingFactors.length > 0 && (
                     <div className="space-y-1">
                       <div className="text-[10px] font-bold uppercase text-[#10B981]">
@@ -2470,6 +2617,14 @@ export function SignalsIntelligenceView({
                           <li key={idx}>• {r}</li>
                         ))}
                       </ul>
+                    </div>
+                  )}
+                  {detAi.invalidationConditions && (
+                    <div className="text-[11px] text-[#EF4444]/90">
+                      <strong className="uppercase text-[10px]">
+                        {lang === 'id' ? 'Kondisi Invalidasi: ' : 'Invalidation: '}
+                      </strong>
+                      {detAi.invalidationConditions}
                     </div>
                   )}
                   <div className="text-[10px] font-mono-num text-[#64748B]">

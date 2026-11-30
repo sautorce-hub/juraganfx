@@ -1180,8 +1180,8 @@ vipIntelligenceRouter.get(
       }
 
       const overlays = computeIndicatorSeries(candleData.bars);
-      const htfTf: SupportedTimeframe = timeframe === 'D1' ? 'D1' : timeframe === 'H4' ? 'D1' : 'H4';
-      const htfData = await getStoredCandles(inst.symbol, htfTf, 100);
+      const htfTf: SupportedTimeframe = timeframe === 'D1' ? 'D1' : timeframe === 'H4' ? 'D1' : 'H1';
+      const htfData = await getStoredCandles(inst.symbol, htfTf, 120);
       const htfSnap = htfData.bars.length >= 30 ? computeIndicatorSnapshot(htfData.bars) : null;
       const analysis = analyzeMultiIndicatorSetup({
         symbol: inst.symbol,

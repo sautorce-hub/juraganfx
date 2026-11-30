@@ -74,7 +74,15 @@ export interface IndicatorSnapshot {
     prevSwingLow: number | null;
     structureLabel: string;
   };
-  breakout: { bullishBreakout: boolean; bearishBreakout: boolean; rangeHigh: number; rangeLow: number } | null;
+  breakout: {
+    bullishBreakout: boolean;
+    bearishBreakout: boolean;
+    rangeHigh: number;
+    rangeLow: number;
+    penetrationAtr?: number;
+    closeStrengthPct?: number;
+    falseBreakoutRisk?: boolean;
+  } | null;
   candlestickPatterns: string[];
   volumeAnalysis: {
     available: boolean;
@@ -614,6 +622,36 @@ export function computeIndicatorSnapshot(rawBars: OhlcvBar[]): IndicatorSnapshot
   const curAdx = adxArr[lastIdx];
   const curStoch = stochArr[lastIdx];
 
+  const lastBarObj = bars[lastIdx];
+  const lastBarRange = Math.max(lastBarObj.high - lastBarObj.low, 1e-9);
+  const safeAtr = atr14 && atr14 > 0 ? atr14 : lastBarRange;
+  const bullPenetration =
+    breakout.bullishBreakout && safeAtr > 0 ? (lastClose - rangeHigh) / safeAtr : 0;
+  const bearPenetration =
+    breakout.bearishBreakout && safeAtr > 0 ? (rangeLow - lastClose) / safeAtr : 0;
+  const penetrationAtr = Number(Math.max(bullPenetration, bearPenetration, 0).toFixed(3));
+  const bullCloseStrength = (lastClose - lastBarObj.low) / lastBarRange;
+  const bearCloseStrength = (lastBarObj.high - lastClose) / lastBarRange;
+  const closeStrengthPct = Number(
+    (
+      (breakout.bearishBreakout ? bearCloseStrength : bullCloseStrength) * 100
+    ).toFixed(1)
+  );
+  const upperWickRatio = (lastBarObj.high - Math.max(lastBarObj.open, lastClose)) / lastBarRange;
+  const lowerWickRatio = (Math.min(lastBarObj.open, lastClose) - lastBarObj.low) / lastBarRange;
+  const falseBreakoutRisk =
+    (breakout.bullishBreakout &&
+      (penetrationAtr < 0.08 || bullCloseStrength < 0.55 || upperWickRatio > 0.42 || (curAdx ? curAdx.adx < 20 : false))) ||
+    (breakout.bearishBreakout &&
+      (penetrationAtr < 0.08 || bearCloseStrength < 0.55 || lowerWickRatio > 0.42 || (curAdx ? curAdx.adx < 20 : false)));
+
+  const enrichedBreakout = {
+    ...breakout,
+    penetrationAtr,
+    closeStrengthPct,
+    falseBreakoutRisk,
+  };
+
   const adxEnriched: IndicatorSnapshot['adx14'] = curAdx
     ? {
         ...curAdx,
@@ -740,7 +778,7 @@ export function computeIndicatorSnapshot(rawBars: OhlcvBar[]): IndicatorSnapshot
       prevSwingLow: structure.prevSwingLow,
       structureLabel: structure.structureLabel,
     },
-    breakout,
+    breakout: enrichedBreakout,
     candlestickPatterns: detectCandlestickPatterns(bars),
     volumeAnalysis: {
       available: volAvailable,

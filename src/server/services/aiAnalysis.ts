@@ -1,4 +1,4 @@
-import { GoogleGenAI } from '@google/genai';
+import { GoogleGenAI, Schema, Type } from '@google/genai';
 import { and, desc, eq, gte, lte, ne } from 'drizzle-orm';
 import { db } from '../../db/index.ts';
 import {
@@ -35,10 +35,16 @@ export function redactSecrets(input: string): string {
   let sanitized = input
     .replace(/AIza[0-9A-Za-z_-]{20,}/g, '[REDACTED_API_KEY]')
     .replace(/sk-[0-9A-Za-z_-]{16,}/g, '[REDACTED_API_KEY]')
+    .replace(/postgres(?:ql)?:\/\/[^\s'"]+/gi, '[REDACTED_DATABASE_URL]')
     .replace(/Bearer\s+[A-Za-z0-9._-]+/gi, 'Bearer [REDACTED_TOKEN]')
     .replace(/([?&](?:api_?key|key|token|secret)=)[^&\s]+/gi, '$1[REDACTED]');
 
-  const envSecrets = [process.env.GEMINI_API_KEY, process.env.OPENAI_API_KEY, process.env.MARKET_DATA_API_KEY];
+  const envSecrets = [
+    process.env.GEMINI_API_KEY,
+    process.env.OPENAI_API_KEY,
+    process.env.MARKET_DATA_API_KEY,
+    process.env.DATABASE_URL,
+  ];
   for (const secret of envSecrets) {
     const trimmed = secret?.trim();
     if (trimmed && trimmed.length >= 8) {
@@ -236,13 +242,7 @@ async function verifyAiAccessAndQuota(
   }
 }
 
-async function invokeStructuredLlm(params: {
-  userId: number | null;
-  scope: string;
-  systemPrompt: string;
-  userPrompt: string;
-  preCheckedAccess?: boolean;
-}): Promise<{
+interface StructuredLlmResult {
   ok: boolean;
   provider: string;
   model: string;
@@ -253,51 +253,41 @@ async function invokeStructuredLlm(params: {
   latencyMs: number;
   data?: Record<string, unknown>;
   error?: string;
-}> {
+}
+
+const inFlightLlmRequests = new Map<string, Promise<StructuredLlmResult>>();
+
+async function invokeStructuredLlm(params: {
+  userId: number | null;
+  scope: string;
+  systemPrompt: string;
+  userPrompt: string;
+  preCheckedAccess?: boolean;
+  responseSchema?: Schema;
+  dedupeKey?: string;
+}): Promise<StructuredLlmResult> {
   const cfg = await getAiRuntimeConfig();
   if (!params.preCheckedAccess) {
     await verifyAiAccessAndQuota(params.userId, params.scope, cfg);
   }
 
-  if (!cfg.enabled) {
-    const reason =
-      cfg.defaultMode === 'deterministic' || cfg.defaultMode === 'rule_based'
-        ? `Mode AI dikonfigurasi ke ${cfg.defaultMode} via AI_DEFAULT_MODE`
-        : 'Analisis AI dinonaktifkan via konfigurasi server (ENABLE_AI_ANALYSIS=false)';
-    await db.insert(aiUsageLogs).values({
-      userId: params.userId,
-      scope: params.scope,
-      provider: 'rule_based',
-      model: 'deterministic',
-      status: 'fallback',
-      errorMessage: reason,
-    });
-    return {
-      ok: false,
-      provider: 'rule_based',
-      model: 'deterministic',
-      configuredProvider: cfg.provider,
-      configuredModel: cfg.model,
-      keyPresent: cfg.keyPresentForProvider,
-      aiStatus: 'disabled',
-      latencyMs: 0,
-      error: reason,
-    };
+  if (params.dedupeKey && inFlightLlmRequests.has(params.dedupeKey)) {
+    return inFlightLlmRequests.get(params.dedupeKey)!;
   }
 
-  const startMs = Date.now();
-  const timeoutMs = Math.max(4000, Number(process.env.AI_REQUEST_TIMEOUT_MS || 20000));
-
-  if (cfg.provider === 'gemini') {
-    if (!cfg.hasGeminiKey) {
-      const msg = 'API key Gemini (GEMINI_API_KEY) belum dikonfigurasi di server.';
+  const runCall = async (): Promise<StructuredLlmResult> => {
+    if (!cfg.enabled) {
+      const reason =
+        cfg.defaultMode === 'deterministic' || cfg.defaultMode === 'rule_based'
+          ? `Mode AI dikonfigurasi ke ${cfg.defaultMode} via AI_DEFAULT_MODE`
+          : 'Analisis AI dinonaktifkan via konfigurasi server (ENABLE_AI_ANALYSIS=false)';
       await db.insert(aiUsageLogs).values({
         userId: params.userId,
         scope: params.scope,
         provider: 'rule_based',
         model: 'deterministic',
         status: 'fallback',
-        errorMessage: msg,
+        errorMessage: reason,
       });
       return {
         ok: false,
@@ -305,30 +295,59 @@ async function invokeStructuredLlm(params: {
         model: 'deterministic',
         configuredProvider: cfg.provider,
         configuredModel: cfg.model,
-        keyPresent: false,
-        aiStatus: 'missing_api_key',
+        keyPresent: cfg.keyPresentForProvider,
+        aiStatus: 'disabled' as AiExecutionStatus,
         latencyMs: 0,
-        error: msg,
+        error: reason,
       };
     }
 
-    try {
-      const ai = new GoogleGenAI({
-        apiKey: process.env.GEMINI_API_KEY!.trim(),
-        httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
-      });
-      const response = await Promise.race([
-        ai.models.generateContent({
-          model: cfg.model || DEFAULT_GEMINI_MODEL,
-          contents: `${params.systemPrompt}\n\nRespond strictly with valid JSON only.\n\nINPUT DATA:\n${params.userPrompt}`,
-          config: {
-            responseMimeType: 'application/json',
-          },
-        }),
-        new Promise<never>((_, reject) =>
-          setTimeout(() => reject(new Error(`AI provider request timed out after ${timeoutMs}ms`)), timeoutMs)
-        ),
-      ]);
+    const startMs = Date.now();
+    const timeoutMs = Math.max(4000, Number(process.env.AI_REQUEST_TIMEOUT_MS || 20000));
+
+    if (cfg.provider === 'gemini') {
+      if (!cfg.hasGeminiKey) {
+        const msg = 'API key Gemini (GEMINI_API_KEY) belum dikonfigurasi di server.';
+        await db.insert(aiUsageLogs).values({
+          userId: params.userId,
+          scope: params.scope,
+          provider: 'rule_based',
+          model: 'deterministic',
+          status: 'fallback',
+          errorMessage: msg,
+        });
+        return {
+          ok: false,
+          provider: 'rule_based',
+          model: 'deterministic',
+          configuredProvider: cfg.provider,
+          configuredModel: cfg.model,
+          keyPresent: false,
+          aiStatus: 'missing_api_key' as AiExecutionStatus,
+          latencyMs: 0,
+          error: msg,
+        };
+      }
+
+      try {
+        const ai = new GoogleGenAI({
+          apiKey: process.env.GEMINI_API_KEY!.trim(),
+          httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+        });
+        const response = await Promise.race([
+          ai.models.generateContent({
+            model: cfg.model || DEFAULT_GEMINI_MODEL,
+            contents: `INPUT DATA:\n${params.userPrompt}`,
+            config: {
+              systemInstruction: params.systemPrompt,
+              responseMimeType: 'application/json',
+              ...(params.responseSchema ? { responseSchema: params.responseSchema } : {}),
+            },
+          }),
+          new Promise<never>((_, reject) =>
+            setTimeout(() => reject(new Error(`AI provider request timed out after ${timeoutMs}ms`)), timeoutMs)
+          ),
+        ]);
 
       const rawText = response.text || '';
       if (!rawText.trim()) {
@@ -481,26 +500,36 @@ async function invokeStructuredLlm(params: {
     }
   }
 
-  const unsupportedMsg = `Provider AI "${cfg.provider}" belum didukung atau API key tidak tersedia.`;
-  await db.insert(aiUsageLogs).values({
-    userId: params.userId,
-    scope: params.scope,
-    provider: 'rule_based',
-    model: 'deterministic',
-    status: 'fallback',
-    errorMessage: unsupportedMsg,
-  });
-  return {
-    ok: false,
-    provider: 'rule_based',
-    model: 'deterministic',
-    configuredProvider: cfg.provider,
-    configuredModel: cfg.model,
-    keyPresent: false,
-    aiStatus: 'missing_api_key',
-    latencyMs: 0,
-    error: unsupportedMsg,
+    const unsupportedMsg = `Provider AI "${cfg.provider}" belum didukung atau API key tidak tersedia.`;
+    await db.insert(aiUsageLogs).values({
+      userId: params.userId,
+      scope: params.scope,
+      provider: 'rule_based',
+      model: 'deterministic',
+      status: 'fallback',
+      errorMessage: unsupportedMsg,
+    });
+    return {
+      ok: false,
+      provider: 'rule_based',
+      model: 'deterministic',
+      configuredProvider: cfg.provider,
+      configuredModel: cfg.model,
+      keyPresent: false,
+      aiStatus: 'missing_api_key' as AiExecutionStatus,
+      latencyMs: 0,
+      error: unsupportedMsg,
+    };
   };
+
+  if (params.dedupeKey) {
+    const promise = runCall().finally(() => {
+      inFlightLlmRequests.delete(params.dedupeKey!);
+    });
+    inFlightLlmRequests.set(params.dedupeKey, promise);
+    return promise;
+  }
+  return runCall();
 }
 
 export interface MarketInstrumentInput {
@@ -1235,10 +1264,18 @@ export async function runPublicChatbotTurn(params: {
 export type AiSignalValidationDecision = 'APPROVED' | 'REJECTED' | 'WAITING' | 'UNAVAILABLE';
 export type AiMarketBias = 'Bullish' | 'Bearish' | 'Neutral';
 
+export interface AiConfidenceFactor {
+  factor: string;
+  impact: 'positive' | 'negative' | 'neutral';
+  detail: string;
+}
+
 export interface SignalAiMetadata {
   aiMarketBias: AiMarketBias;
   aiValidation: AiSignalValidationDecision;
   aiConfidenceScore: number | null;
+  aiConfidenceFactors?: AiConfidenceFactor[];
+  idealEntryZone?: string | null;
   aiSummary: string;
   supportingFactors: string[];
   mainRisks: string[];
@@ -1279,6 +1316,8 @@ export interface PairAiMarketSummaryDto {
   isAiGenerated: boolean;
   aiStatus: AiExecutionStatus | 'pending_refresh';
   cached: boolean;
+  aiConfidenceScore: number | null;
+  aiConfidenceFactors: AiConfidenceFactor[];
   timeframeAlignmentSummary: string;
   summary: string;
   supportLevels: number[];
@@ -1328,19 +1367,50 @@ function normalizeStringArray(raw: unknown, max = 5): string[] {
     .slice(0, max);
 }
 
+function normalizeConfidenceFactors(raw: unknown, max = 6): AiConfidenceFactor[] {
+  if (!Array.isArray(raw)) return [];
+  const out: AiConfidenceFactor[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const obj = item as Record<string, unknown>;
+    const factor = typeof obj.factor === 'string' ? redactSecrets(obj.factor.trim()) : '';
+    const detail = typeof obj.detail === 'string' ? redactSecrets(obj.detail.trim()) : '';
+    const rawImpact = typeof obj.impact === 'string' ? obj.impact.trim().toLowerCase() : 'neutral';
+    const impact: 'positive' | 'negative' | 'neutral' =
+      rawImpact === 'positive' || rawImpact === 'negative' ? rawImpact : 'neutral';
+    if (factor && detail) {
+      out.push({ factor, impact, detail });
+    }
+    if (out.length >= max) break;
+  }
+  return out;
+}
+
 function deriveBiasFromSnapshot(snap: IndicatorSnapshot | null): AiMarketBias {
   if (!snap) return 'Neutral';
+  if (snap.ema20 !== null && snap.ema50 !== null) {
+    if (
+      snap.lastClose > snap.ema20 &&
+      snap.ema20 > snap.ema50 &&
+      (snap.ema200 === null || snap.lastClose > snap.ema200 || snap.marketStructure.trend !== 'bearish')
+    ) {
+      return 'Bullish';
+    }
+    if (
+      snap.lastClose < snap.ema20 &&
+      snap.ema20 < snap.ema50 &&
+      (snap.ema200 === null || snap.lastClose < snap.ema200 || snap.marketStructure.trend !== 'bullish')
+    ) {
+      return 'Bearish';
+    }
+  }
   if (snap.marketStructure.trend === 'bullish') return 'Bullish';
   if (snap.marketStructure.trend === 'bearish') return 'Bearish';
-  if (snap.ema20 !== null && snap.ema50 !== null) {
-    if (snap.lastClose > snap.ema20 && snap.ema20 > snap.ema50) return 'Bullish';
-    if (snap.lastClose < snap.ema20 && snap.ema20 < snap.ema50) return 'Bearish';
-  }
   return 'Neutral';
 }
 
 function buildCompactTfSummary(
-  tf: 'M5' | 'M15' | 'M30' | 'H1' | 'H4',
+  tf: 'M5' | 'M15' | 'M30' | 'H1',
   snap: IndicatorSnapshot | null,
   decimals: number,
   isStale: boolean,
@@ -1406,6 +1476,236 @@ function buildCompactTfSummary(
   };
 }
 
+function buildExplainableMarketAudit(params: {
+  direction?: 'BUY' | 'SELL';
+  snap: IndicatorSnapshot;
+  mtfRows: ReturnType<typeof buildCompactTfSummary>[];
+  decimals: number;
+  riskReward?: number;
+  highImpactCount: number;
+  lang?: 'id' | 'en';
+}): {
+  factors: AiConfidenceFactor[];
+  baselineScore: number;
+  idealEntryZone: string;
+} {
+  const { direction, snap, mtfRows, decimals, riskReward, highImpactCount, lang = 'id' } = params;
+  const factors: AiConfidenceFactor[] = [];
+  let score = 50;
+
+  const targetBias: AiMarketBias | null =
+    direction === 'BUY' ? 'Bullish' : direction === 'SELL' ? 'Bearish' : null;
+  const availMtf = mtfRows.filter((r) => r.available && !r.isStale);
+  const h1Row = mtfRows.find((r) => r.timeframe === 'H1');
+  const h1Bias = h1Row?.bias ?? 'Neutral';
+  const sameBiasCount = targetBias
+    ? availMtf.filter((r) => r.bias === targetBias).length
+    : Math.max(
+        availMtf.filter((r) => r.bias === 'Bullish').length,
+        availMtf.filter((r) => r.bias === 'Bearish').length
+      );
+  const oppBiasCount = targetBias
+    ? availMtf.filter((r) => r.bias !== 'Neutral' && r.bias !== targetBias).length
+    : Math.min(
+        availMtf.filter((r) => r.bias === 'Bullish').length,
+        availMtf.filter((r) => r.bias === 'Bearish').length
+      );
+
+  if (oppBiasCount === 0 && sameBiasCount >= 3) {
+    score += 14;
+    factors.push({
+      factor: 'MTF Alignment (M5–H1)',
+      impact: 'positive',
+      detail:
+        lang === 'id'
+          ? `${sameBiasCount}/${availMtf.length} timeframe M5–H1 searah tanpa konflik trend.`
+          : `${sameBiasCount}/${availMtf.length} M5–H1 timeframes aligned with zero conflict.`,
+    });
+  } else if (oppBiasCount > 0) {
+    score -= 12;
+    factors.push({
+      factor: 'MTF Divergence',
+      impact: 'negative',
+      detail:
+        lang === 'id'
+          ? `Terdapat perbedaan bias antar timeframe M5–H1 (H1: ${h1Bias}).`
+          : `Cross-timeframe divergence across M5–H1 (H1: ${h1Bias}).`,
+    });
+  } else {
+    factors.push({
+      factor: 'MTF Alignment (M5–H1)',
+      impact: 'neutral',
+      detail:
+        lang === 'id'
+          ? `${sameBiasCount}/${Math.max(1, availMtf.length)} timeframe mendukung bias utama (H1: ${h1Bias}).`
+          : `${sameBiasCount}/${Math.max(1, availMtf.length)} timeframes support primary bias (H1: ${h1Bias}).`,
+    });
+  }
+
+  const adxVal = snap.adx14?.adx ?? 0;
+  if (adxVal >= 25) {
+    score += 10;
+    factors.push({
+      factor: 'ADX Trend Strength',
+      impact: 'positive',
+      detail: `ADX ${adxVal.toFixed(1)} (>= 25) mengonfirmasi kekuatan trend.`,
+    });
+  } else if (adxVal >= 20) {
+    score += 4;
+    factors.push({
+      factor: 'ADX Trend Strength',
+      impact: 'neutral',
+      detail: `ADX ${adxVal.toFixed(1)} moderat (20–25); tetap disiplin dengan SL.`,
+    });
+  } else {
+    score -= 12;
+    factors.push({
+      factor: 'Weak / Sideways ADX',
+      impact: 'negative',
+      detail: `ADX ${adxVal.toFixed(1)} < 20 menandakan momentum trend lemah / ranging.`,
+    });
+  }
+
+  const atr = snap.atr14 && snap.atr14 > 0 ? snap.atr14 : 0;
+  const distAtr =
+    atr > 0 && snap.ema20 !== null ? Math.abs(snap.lastClose - snap.ema20) / atr : null;
+  const pctB = snap.bollinger?.percentB ?? null;
+  if (distAtr !== null && distAtr <= 1.25 && (pctB === null || (pctB >= 0.15 && pctB <= 0.85))) {
+    score += 8;
+    factors.push({
+      factor: 'Entry Proximity & Volatility',
+      impact: 'positive',
+      detail: `Jarak ke EMA20 ${distAtr.toFixed(2)} ATR (ideal, tidak mengejar harga).`,
+    });
+  } else if ((distAtr !== null && distAtr > 1.75) || (pctB !== null && (pctB > 0.92 || pctB < 0.08))) {
+    score -= 10;
+    factors.push({
+      factor: 'Extension / Overbought Risk',
+      impact: 'negative',
+      detail: `Harga cukup jauh dari EMA20 (${distAtr?.toFixed(2) ?? '—'} ATR) atau mendekati batas Bollinger (%B ${pctB?.toFixed(2) ?? '—'}).`,
+    });
+  }
+
+  if (snap.breakout?.falseBreakoutRisk) {
+    score -= 14;
+    factors.push({
+      factor: 'False Breakout Warning',
+      impact: 'negative',
+      detail: 'Penutupan breakout lemah / penolakan wick berlawanan arah terdeteksi.',
+    });
+  }
+
+  if (typeof riskReward === 'number') {
+    if (riskReward >= 1.8) {
+      score += 6;
+      factors.push({
+        factor: 'Risk/Reward & S/R Room',
+        impact: 'positive',
+        detail: `R:R terstruktur 1:${riskReward.toFixed(2)} dengan ruang gerak ke TP1.`,
+      });
+    } else if (riskReward < 1.5) {
+      score -= 8;
+      factors.push({
+        factor: 'Tight Risk/Reward',
+        impact: 'negative',
+        detail: `R:R ${riskReward.toFixed(2)} di bawah standar optimal.`,
+      });
+    }
+  }
+
+  if (highImpactCount > 0) {
+    score -= 6;
+    factors.push({
+      factor: 'Macro Event Volatility',
+      impact: 'negative',
+      detail: `${highImpactCount} rilis high-impact aktif dalam jendela pantauan.`,
+    });
+  }
+
+  const ema20 = snap.ema20 ?? snap.lastClose;
+  const zoneLow = (ema20 - atr * 0.25).toFixed(decimals);
+  const zoneHigh = (ema20 + atr * 0.25).toFixed(decimals);
+  const idealEntryZone =
+    atr > 0
+      ? `${zoneLow} – ${zoneHigh} (EMA20 ± 0.25 ATR)`
+      : `${snap.lastClose.toFixed(decimals)}`;
+
+  return {
+    factors: factors.slice(0, 6),
+    baselineScore: Math.max(10, Math.min(95, Math.round(score))),
+    idealEntryZone,
+  };
+}
+
+const SIGNAL_VALIDATION_SCHEMA: Schema = {
+  type: Type.OBJECT,
+  properties: {
+    aiMarketBias: { type: Type.STRING, enum: ['Bullish', 'Bearish', 'Neutral'] },
+    decision: { type: Type.STRING, enum: ['APPROVE', 'REJECT', 'WAIT'] },
+    aiConfidenceScore: { type: Type.INTEGER },
+    aiConfidenceFactors: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          factor: { type: Type.STRING },
+          impact: { type: Type.STRING, enum: ['positive', 'negative', 'neutral'] },
+          detail: { type: Type.STRING },
+        },
+        required: ['factor', 'impact', 'detail'],
+      },
+    },
+    idealEntryZone: { type: Type.STRING },
+    aiSummary: { type: Type.STRING },
+    supportingFactors: { type: Type.ARRAY, items: { type: Type.STRING } },
+    mainRisks: { type: Type.ARRAY, items: { type: Type.STRING } },
+    invalidationConditions: { type: Type.STRING },
+    rejectionReason: { type: Type.STRING, nullable: true },
+  },
+  required: [
+    'aiMarketBias',
+    'decision',
+    'aiConfidenceScore',
+    'aiSummary',
+    'supportingFactors',
+    'mainRisks',
+    'invalidationConditions',
+  ],
+};
+
+const MARKET_SUMMARY_SCHEMA: Schema = {
+  type: Type.OBJECT,
+  properties: {
+    aiMarketBias: { type: Type.STRING, enum: ['Bullish', 'Bearish', 'Neutral'] },
+    aiConfidenceScore: { type: Type.INTEGER },
+    aiConfidenceFactors: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          factor: { type: Type.STRING },
+          impact: { type: Type.STRING, enum: ['positive', 'negative', 'neutral'] },
+          detail: { type: Type.STRING },
+        },
+        required: ['factor', 'impact', 'detail'],
+      },
+    },
+    timeframeAlignmentSummary: { type: Type.STRING },
+    summary: { type: Type.STRING },
+    breakoutRiskNote: { type: Type.STRING },
+    entryZoneNote: { type: Type.STRING },
+    mainRisks: { type: Type.ARRAY, items: { type: Type.STRING } },
+  },
+  required: [
+    'aiMarketBias',
+    'timeframeAlignmentSummary',
+    'summary',
+    'breakoutRiskNote',
+    'entryZoneNote',
+    'mainRisks',
+  ],
+};
+
 export async function validateTradingSignalWithAi(params: {
   instrument: string;
   timeframe: SupportedTimeframe;
@@ -1427,7 +1727,7 @@ export async function validateTradingSignalWithAi(params: {
   snap: IndicatorSnapshot;
   isStale?: boolean;
   multiTimeframeSnapshots?: Partial<
-    Record<'M5' | 'M15' | 'M30' | 'H1' | 'H4', { snap: IndicatorSnapshot | null; isStale: boolean; lastCandleAt: string | null }>
+    Record<'M5' | 'M15' | 'M30' | 'H1', { snap: IndicatorSnapshot | null; isStale: boolean; lastCandleAt: string | null }>
   >;
   upcomingEvents?: Array<{ title: string; currency: string; impact: string; eventTime: string }>;
 }): Promise<{ meta: SignalAiMetadata; recordId: number | null }> {
@@ -1458,6 +1758,8 @@ export async function validateTradingSignalWithAi(params: {
           aiMarketBias: normalizeAiBias(sj.aiMarketBias, deriveBiasFromSnapshot(params.snap)),
           aiValidation: cachedDecision,
           aiConfidenceScore: typeof sj.aiConfidenceScore === 'number' ? sj.aiConfidenceScore : null,
+          aiConfidenceFactors: normalizeConfidenceFactors(sj.aiConfidenceFactors),
+          idealEntryZone: typeof sj.idealEntryZone === 'string' ? sj.idealEntryZone : null,
           aiSummary: typeof sj.aiSummary === 'string' ? sj.aiSummary : existing.summary,
           supportingFactors: normalizeStringArray(sj.supportingFactors, 5),
           mainRisks: normalizeStringArray(sj.mainRisks, 5),
@@ -1492,6 +1794,10 @@ export async function validateTradingSignalWithAi(params: {
       aiMarketBias: deterministicBias,
       aiValidation: 'REJECTED',
       aiConfidenceScore: null,
+      aiConfidenceFactors: [
+        { factor: 'OHLCV Telemetry', impact: 'negative', detail: 'Data candle stale atau ATR tidak valid.' },
+      ],
+      idealEntryZone: null,
       aiSummary: reason,
       supportingFactors: [],
       mainRisks: ['Data OHLCV stale atau ATR tidak valid'],
@@ -1533,7 +1839,7 @@ export async function validateTradingSignalWithAi(params: {
     return { meta, recordId: saved.id };
   }
 
-  const mtfPayload = (['M5', 'M15', 'M30', 'H1', 'H4'] as const).map((tf) => {
+  const mtfPayload = SIGNAL_AI_TFS.map((tf) => {
     const entry = params.multiTimeframeSnapshots?.[tf];
     if (entry) {
       return buildCompactTfSummary(tf, entry.snap, params.decimals, entry.isStale, entry.lastCandleAt);
@@ -1544,6 +1850,17 @@ export async function validateTradingSignalWithAi(params: {
     return buildCompactTfSummary(tf, null, params.decimals, true, null);
   });
 
+  const highImpactEvents = (params.upcomingEvents || []).filter((e) => e.impact === 'high');
+  const auditBaseline = buildExplainableMarketAudit({
+    direction: params.direction,
+    snap: params.snap,
+    mtfRows: mtfPayload,
+    decimals: params.decimals,
+    riskReward: params.riskReward,
+    highImpactCount: highImpactEvents.length,
+    lang: 'id',
+  });
+
   const promptData = {
     instrument: symbol,
     timeframe: params.timeframe,
@@ -1551,6 +1868,7 @@ export async function validateTradingSignalWithAi(params: {
       direction: params.direction,
       strategyCode: params.strategyCode,
       entryZone: [params.entryMin, params.entryMax],
+      idealEntryZoneHint: auditBaseline.idealEntryZone,
       stopLoss: params.stopLoss,
       tp1: params.tp1,
       tp2: params.tp2,
@@ -1562,6 +1880,7 @@ export async function validateTradingSignalWithAi(params: {
       invalidationConditions: params.invalidationConditions,
     },
     multiTimeframeIndicators: mtfPayload,
+    explainableTelemetryFactors: auditBaseline.factors,
     upcomingEvents: (params.upcomingEvents || []).slice(0, 6),
   };
 
@@ -1569,27 +1888,18 @@ export async function validateTradingSignalWithAi(params: {
     userId: null,
     scope: 'signal_validation',
     preCheckedAccess: true,
-    systemPrompt: `You are the senior quantitative trading risk officer for Juragan FX. Critically audit a proposed ${params.direction} signal on ${symbol} (${params.timeframe}) strictly using the verified OHLCV indicator telemetry (M5, M15, M30, H1, H4), Support/Resistance, R:R, and economic calendar events in INPUT DATA.
+    dedupeKey: refKey,
+    responseSchema: SIGNAL_VALIDATION_SCHEMA,
+    systemPrompt: `You are the senior quantitative trading risk officer for Juragan FX. Critically audit a proposed ${params.direction} signal on ${symbol} (${params.timeframe}) strictly using the verified OHLCV indicator telemetry across M5, M15, M30, and H1 ONLY (never expect or reference H4/D1), Support/Resistance, R:R, and economic calendar events in INPUT DATA.
 Rules:
 1. Never invent prices, news, or indicators not present in INPUT DATA.
-2. Evaluate: multi-timeframe alignment, trend (EMA 20/50/200), momentum (RSI/MACD), trend strength (ADX/+DI/-DI), volatility/chasing risk (distance from EMA20 in ATR & Bollinger %B), false breakout risk, SL room vs ATR, S/R blocking TP1, and high-impact news volatility risk.
+2. Evaluate: M5–H1 multi-timeframe alignment, trend (EMA 20/50/200), momentum (RSI/MACD), trend strength (ADX/+DI/-DI), volatility/chasing risk (distance from EMA20 in ATR & Bollinger %B), false breakout risk, SL room vs ATR, S/R blocking TP1, and high-impact news volatility risk.
 3. Choose decision:
-   - "APPROVE" ONLY if setup quality is solid, aligned, not overly chased, and free of critical contradictions/event spikes.
-   - "WAIT" if direction has merit but entry is extended/early or lower/higher timeframe confirmation is mixed.
-   - "REJECT" if setup conflicts with macro trend, choppy ranging regime, false breakout risk, blocked by nearby S/R, or unsafe around high-impact news.
-4. Provide an independent, honest "aiConfidenceScore" (0-100) reflecting real trade quality (do not inflate).
-5. Write concise Indonesian explanations (1-2 sentences for aiSummary) with explicit risk awareness.
-Return strictly valid JSON with keys:
-{
-  "aiMarketBias": "Bullish" | "Bearish" | "Neutral",
-  "decision": "APPROVE" | "REJECT" | "WAIT",
-  "aiConfidenceScore": number,
-  "aiSummary": string,
-  "supportingFactors": string[],
-  "mainRisks": string[],
-  "invalidationConditions": string,
-  "rejectionReason": string | null
-}`,
+   - "APPROVE" ONLY if setup quality is solid, aligned across M5–H1, not overly chased, and free of critical contradictions/event spikes.
+   - "WAIT" if direction has merit but entry is extended/early or M5–H1 timeframe confirmation is mixed/conflicting.
+   - "REJECT" if setup conflicts with H1/M30 trend, choppy ranging regime, false breakout risk, blocked by nearby S/R, or unsafe around high-impact news.
+4. Provide an independent, honest, explainable "aiConfidenceScore" (0-100) backed by specific "aiConfidenceFactors" (do NOT clone technicalConfluenceScore blindly or use arbitrary numbers).
+5. Provide concise Indonesian explanations (1-2 sentences for aiSummary) and "idealEntryZone" grounded in INPUT DATA.`,
     userPrompt: JSON.stringify(promptData),
   });
 
@@ -1602,11 +1912,13 @@ Return strictly valid JSON with keys:
       aiMarketBias: deterministicBias,
       aiValidation: 'UNAVAILABLE',
       aiConfidenceScore: null,
-      aiSummary: `AI Unavailable (${safeError}). Sinyal hanya mengandalkan guard teknikal ketat tanpa konfirmasi AI.`,
+      aiConfidenceFactors: auditBaseline.factors,
+      idealEntryZone: auditBaseline.idealEntryZone,
+      aiSummary: `AI Unavailable (${safeError}). Publikasi sinyal ditahan karena validasi Gemini AI belum tersedia.`,
       supportingFactors: [],
-      mainRisks: ['Validasi AI tidak aktif atau mengalami timeout; status AI ditandai Unavailable.'],
+      mainRisks: ['Validasi AI tidak aktif atau mengalami timeout; sinyal ditahan hingga konfirmasi AI tersedia.'],
       invalidationConditions: params.invalidationConditions,
-      rejectionReason: null,
+      rejectionReason: `AI Unavailable: ${safeError}`,
       provider: llm.provider,
       model: llm.model,
       isAiGenerated: false,
@@ -1649,7 +1961,13 @@ Return strictly valid JSON with keys:
   const rawScore = Number(llm.data.aiConfidenceScore);
   const aiConfidenceScore = Number.isFinite(rawScore)
     ? Math.max(0, Math.min(100, Math.round(rawScore)))
-    : null;
+    : auditBaseline.baselineScore;
+  const parsedFactors = normalizeConfidenceFactors(llm.data.aiConfidenceFactors, 6);
+  const aiConfidenceFactors = parsedFactors.length > 0 ? parsedFactors : auditBaseline.factors;
+  const idealEntryZone =
+    typeof llm.data.idealEntryZone === 'string' && llm.data.idealEntryZone.trim()
+      ? redactSecrets(llm.data.idealEntryZone.trim())
+      : auditBaseline.idealEntryZone;
   const aiSummary =
     typeof llm.data.aiSummary === 'string' && llm.data.aiSummary.trim()
       ? redactSecrets(llm.data.aiSummary.trim())
@@ -1671,6 +1989,8 @@ Return strictly valid JSON with keys:
     aiMarketBias,
     aiValidation: aiDecision,
     aiConfidenceScore,
+    aiConfidenceFactors,
+    idealEntryZone,
     aiSummary,
     supportingFactors,
     mainRisks,
@@ -1766,15 +2086,14 @@ async function collectPairMultiTimeframeContext(instrument: string) {
       eventTime: ev.eventTime.toISOString(),
     }));
 
-  const tfSnapshots: Record<'M5' | 'M15' | 'M30' | 'H1' | 'H4', { snap: IndicatorSnapshot | null; isStale: boolean; lastCandleAt: string | null }> = {
+  const tfSnapshots: Record<'M5' | 'M15' | 'M30' | 'H1', { snap: IndicatorSnapshot | null; isStale: boolean; lastCandleAt: string | null }> = {
     M5: { snap: null, isStale: true, lastCandleAt: null },
     M15: { snap: null, isStale: true, lastCandleAt: null },
     M30: { snap: null, isStale: true, lastCandleAt: null },
     H1: { snap: null, isStale: true, lastCandleAt: null },
-    H4: { snap: null, isStale: true, lastCandleAt: null },
   };
 
-  for (const tf of ['M5', 'M15', 'M30', 'H1', 'H4'] as const) {
+  for (const tf of SIGNAL_AI_TFS) {
     const stored = await getStoredCandles(symbol, tf, 220);
     const closed = stored.bars.filter((b) => b.isClosed !== false);
     const snap = closed.length >= 30 ? computeIndicatorSnapshot(closed) : null;
@@ -1843,11 +2162,17 @@ async function collectPairMultiTimeframeContext(instrument: string) {
       ? 'Bearish'
       : 'Neutral';
 
+  const compactRows = SIGNAL_AI_TFS.map((tf) => {
+    const entry = tfSnapshots[tf];
+    return buildCompactTfSummary(tf, entry.snap, decimals, entry.isStale, entry.lastCandleAt);
+  });
+
   return {
     symbol,
     decimals,
     tfSnapshots,
     tfRows,
+    compactRows,
     refSnap,
     supportLevels,
     resistanceLevels,
@@ -1869,49 +2194,56 @@ export async function getOrRefreshPairAiMarketSummary(params: {
   const refKey = `summary:${ctx.symbol}:${lang}`;
   const cfg = await getAiRuntimeConfig();
 
-  const [latestCached] = await db
-    .select()
-    .from(aiAnalysisRecords)
-    .where(and(eq(aiAnalysisRecords.scope, 'signal_market_summary'), eq(aiAnalysisRecords.referenceKey, refKey)))
-    .orderBy(desc(aiAnalysisRecords.createdAt))
-    .limit(1);
+  if (!params.forceRefresh) {
+    const [latestCached] = await db
+      .select()
+      .from(aiAnalysisRecords)
+      .where(and(eq(aiAnalysisRecords.scope, 'signal_market_summary'), eq(aiAnalysisRecords.referenceKey, refKey)))
+      .orderBy(desc(aiAnalysisRecords.createdAt))
+      .limit(1);
 
-  if (!params.forceRefresh && latestCached) {
-    const sj = (latestCached.structuredJson || {}) as Record<string, unknown>;
-    const ageMs = Date.now() - latestCached.createdAt.getTime();
-    if (sj.candleWatermark === ctx.candleWatermark || ageMs < 15 * 60 * 1000) {
-      return {
-        instrument: ctx.symbol,
-        language: lang,
-        aiMarketBias: normalizeAiBias(sj.aiMarketBias, ctx.fallbackBias),
-        aiAvailable: Boolean(latestCached.isAiGenerated),
-        isAiGenerated: Boolean(latestCached.isAiGenerated),
-        aiStatus: (typeof sj.aiStatus === 'string'
-          ? sj.aiStatus
-          : latestCached.isAiGenerated
-          ? 'success'
-          : 'missing_api_key') as AiExecutionStatus,
-        cached: true,
-        timeframeAlignmentSummary:
-          typeof sj.timeframeAlignmentSummary === 'string' ? sj.timeframeAlignmentSummary : '',
-        summary: latestCached.summary,
-        supportLevels: Array.isArray(sj.supportLevels) ? (sj.supportLevels as number[]) : ctx.supportLevels,
-        resistanceLevels: Array.isArray(sj.resistanceLevels)
-          ? (sj.resistanceLevels as number[])
-          : ctx.resistanceLevels,
-        breakoutRiskNote: typeof sj.breakoutRiskNote === 'string' ? sj.breakoutRiskNote : '',
-        entryZoneNote: typeof sj.entryZoneNote === 'string' ? sj.entryZoneNote : '',
-        mainRisks: normalizeStringArray(sj.mainRisks, 5),
-        upcomingHighImpactEvents: ctx.relevantEvents,
-        timeframes: ctx.tfRows,
-        candleWatermark: ctx.candleWatermark,
-        analyzedAt: latestCached.createdAt.toISOString(),
-        provider: latestCached.provider,
-        model: latestCached.model,
-        errorMessage: typeof sj.errorMessage === 'string' ? sj.errorMessage : null,
-        riskDisclosure: latestCached.riskDisclosure || disclosure,
-      };
+    if (latestCached) {
+      const sj = (latestCached.structuredJson || {}) as Record<string, unknown>;
+      const ageMs = Date.now() - latestCached.createdAt.getTime();
+      if (sj.candleWatermark === ctx.candleWatermark || ageMs < 15 * 60 * 1000) {
+        return {
+          instrument: ctx.symbol,
+          language: lang,
+          aiMarketBias: normalizeAiBias(sj.aiMarketBias, ctx.fallbackBias),
+          aiAvailable: Boolean(latestCached.isAiGenerated),
+          isAiGenerated: Boolean(latestCached.isAiGenerated),
+          aiStatus: (typeof sj.aiStatus === 'string'
+            ? sj.aiStatus
+            : latestCached.isAiGenerated
+            ? 'success'
+            : 'missing_api_key') as AiExecutionStatus,
+          cached: true,
+          aiConfidenceScore: typeof sj.aiConfidenceScore === 'number' ? sj.aiConfidenceScore : null,
+          aiConfidenceFactors: normalizeConfidenceFactors(sj.aiConfidenceFactors),
+          timeframeAlignmentSummary:
+            typeof sj.timeframeAlignmentSummary === 'string' ? sj.timeframeAlignmentSummary : '',
+          summary: latestCached.summary,
+          supportLevels: Array.isArray(sj.supportLevels) ? (sj.supportLevels as number[]) : ctx.supportLevels,
+          resistanceLevels: Array.isArray(sj.resistanceLevels)
+            ? (sj.resistanceLevels as number[])
+            : ctx.resistanceLevels,
+          breakoutRiskNote: typeof sj.breakoutRiskNote === 'string' ? sj.breakoutRiskNote : '',
+          entryZoneNote: typeof sj.entryZoneNote === 'string' ? sj.entryZoneNote : '',
+          mainRisks: normalizeStringArray(sj.mainRisks, 5),
+          upcomingHighImpactEvents: ctx.relevantEvents,
+          timeframes: ctx.tfRows,
+          candleWatermark: ctx.candleWatermark,
+          analyzedAt: latestCached.createdAt.toISOString(),
+          provider: latestCached.provider,
+          model: latestCached.model,
+          errorMessage: typeof sj.errorMessage === 'string' ? sj.errorMessage : null,
+          riskDisclosure: latestCached.riskDisclosure || disclosure,
+        };
+      }
     }
+  } else if (params.userId !== null) {
+    // Enforce membership & daily AI quota BEFORE checking market data completeness
+    await verifyAiAccessAndQuota(params.userId, 'signal_market_summary', cfg);
   }
 
   const alignedCount = ctx.tfRows.filter((r) => r.bias === ctx.fallbackBias && ctx.fallbackBias !== 'Neutral').length;
@@ -1929,6 +2261,8 @@ export async function getOrRefreshPairAiMarketSummary(params: {
       isAiGenerated: false,
       aiStatus: 'no_market_data',
       cached: false,
+      aiConfidenceScore: null,
+      aiConfidenceFactors: [],
       timeframeAlignmentSummary: baseAlignmentStr,
       summary:
         lang === 'id'
@@ -1950,6 +2284,14 @@ export async function getOrRefreshPairAiMarketSummary(params: {
     };
   }
 
+  const auditBaseline = buildExplainableMarketAudit({
+    snap: ctx.refSnap,
+    mtfRows: ctx.compactRows,
+    decimals: ctx.decimals,
+    highImpactCount: ctx.relevantEvents.filter((e) => e.impact === 'high').length,
+    lang,
+  });
+
   // Non-refresh read without valid cache: do NOT call Gemini automatically on GET polls
   if (!params.forceRefresh) {
     const statusHint: PairAiMarketSummaryDto['aiStatus'] = !cfg.enabled
@@ -1965,6 +2307,8 @@ export async function getOrRefreshPairAiMarketSummary(params: {
       isAiGenerated: false,
       aiStatus: statusHint,
       cached: false,
+      aiConfidenceScore: auditBaseline.baselineScore,
+      aiConfidenceFactors: auditBaseline.factors,
       timeframeAlignmentSummary: baseAlignmentStr,
       summary:
         statusHint === 'missing_api_key' || statusHint === 'disabled'
@@ -1982,8 +2326,8 @@ export async function getOrRefreshPairAiMarketSummary(params: {
           : 'Confirm candle close and ADX >= 20 before entering breakouts.',
       entryZoneNote:
         lang === 'id'
-          ? 'Utamakan area pullback dekat EMA 20 dan hindari mengejar harga yang terlalu jauh dari rata-rata.'
-          : 'Prefer pullback zones near EMA 20 and avoid chasing extended moves.',
+          ? `Area entry ideal di sekitar ${auditBaseline.idealEntryZone}; hindari mengejar harga yang terlalu jauh dari EMA 20.`
+          : `Prefer pullback zones near ${auditBaseline.idealEntryZone} and avoid chasing extended moves.`,
       mainRisks: ctx.relevantEvents
         .filter((e) => e.impact === 'high')
         .map((e) => `${e.currency} High-Impact: ${e.title}`),
@@ -2003,41 +2347,25 @@ export async function getOrRefreshPairAiMarketSummary(params: {
     };
   }
 
-  // Manual refresh (or background refresh with pre-verified null userId)
-  if (params.userId !== null) {
-    await verifyAiAccessAndQuota(params.userId, 'signal_market_summary', cfg);
-  }
-
   const llm = await invokeStructuredLlm({
     userId: params.userId,
     scope: 'signal_market_summary',
     preCheckedAccess: true,
-    systemPrompt: `You are Juragan FX's senior quantitative market strategist. Produce a disciplined Multi-Timeframe (M5, M15, M30, H1 + H4 macro context) market summary for ${ctx.symbol} strictly from the verified OHLCV indicator metrics, Support/Resistance levels, and economic calendar events provided in INPUT DATA.
+    dedupeKey: `summary:${ctx.symbol}:${lang}:${ctx.candleWatermark}`,
+    responseSchema: MARKET_SUMMARY_SCHEMA,
+    systemPrompt: `You are Juragan FX's senior quantitative market strategist. Produce a disciplined Multi-Timeframe (M5, M15, M30, and H1 ONLY — never reference or require timeframes above H1) market summary for ${ctx.symbol} strictly from the verified OHLCV indicator metrics, Support/Resistance levels, and economic calendar events provided in INPUT DATA.
 Rules:
 - Never fabricate prices, news, or economic numbers.
-- State clearly whether M5/M15/M30/H1 are aligned or conflicted, assess breakout vs false breakout risk (ADX, %B, EMA20 extension), note ideal entry zone vs late chasing risk, and highlight upcoming high-impact events.
-- Language: ${lang === 'id' ? 'Indonesian' : 'English'}.
-Return strictly valid JSON:
-{
-  "aiMarketBias": "Bullish" | "Bearish" | "Neutral",
-  "timeframeAlignmentSummary": string,
-  "summary": string,
-  "breakoutRiskNote": string,
-  "entryZoneNote": string,
-  "mainRisks": string[]
-}`,
+- State clearly whether M5/M15/M30/H1 are aligned or conflicted, assess breakout vs false breakout risk (ADX, %B, EMA20 extension), note ideal entry zone (${auditBaseline.idealEntryZone}) vs late chasing risk, and highlight upcoming high-impact events.
+- Compute an explainable "aiConfidenceScore" (0-100) backed by specific "aiConfidenceFactors".
+- Language: ${lang === 'id' ? 'Indonesian' : 'English'}.`,
     userPrompt: JSON.stringify({
       instrument: ctx.symbol,
       timeframes: ctx.tfRows,
-      h4Context: buildCompactTfSummary(
-        'H4',
-        ctx.tfSnapshots.H4.snap,
-        ctx.decimals,
-        ctx.tfSnapshots.H4.isStale,
-        ctx.tfSnapshots.H4.lastCandleAt
-      ),
       supportLevels: ctx.supportLevels,
       resistanceLevels: ctx.resistanceLevels,
+      explainableTelemetryFactors: auditBaseline.factors,
+      idealEntryZoneHint: auditBaseline.idealEntryZone,
       upcomingEvents: ctx.relevantEvents,
     }),
   });
@@ -2053,6 +2381,8 @@ Return strictly valid JSON:
       isAiGenerated: false,
       aiStatus: llm.aiStatus,
       cached: false,
+      aiConfidenceScore: null,
+      aiConfidenceFactors: auditBaseline.factors,
       timeframeAlignmentSummary: baseAlignmentStr,
       summary:
         lang === 'id'
@@ -2066,8 +2396,8 @@ Return strictly valid JSON:
           : 'Breakout confirmation requires ADX >= 20 and clean candle close beyond structure.',
       entryZoneNote:
         lang === 'id'
-          ? 'Tunggu konfirmasi struktur atau area pullback di dekat EMA 20.'
-          : 'Wait for structure confirmation or pullback near EMA 20.',
+          ? `Tunggu konfirmasi struktur atau area pullback di dekat ${auditBaseline.idealEntryZone}.`
+          : `Wait for structure confirmation or pullback near ${auditBaseline.idealEntryZone}.`,
       mainRisks: [safeErr],
       upcomingHighImpactEvents: ctx.relevantEvents,
       timeframes: ctx.tfRows,
@@ -2081,6 +2411,12 @@ Return strictly valid JSON:
   }
 
   const aiMarketBias = normalizeAiBias(llm.data.aiMarketBias, ctx.fallbackBias);
+  const rawScore = Number(llm.data.aiConfidenceScore);
+  const aiConfidenceScore = Number.isFinite(rawScore)
+    ? Math.max(0, Math.min(100, Math.round(rawScore)))
+    : auditBaseline.baselineScore;
+  const parsedFactors = normalizeConfidenceFactors(llm.data.aiConfidenceFactors, 6);
+  const aiConfidenceFactors = parsedFactors.length > 0 ? parsedFactors : auditBaseline.factors;
   const timeframeAlignmentSummary =
     typeof llm.data.timeframeAlignmentSummary === 'string' && llm.data.timeframeAlignmentSummary.trim()
       ? redactSecrets(llm.data.timeframeAlignmentSummary.trim())
@@ -2102,6 +2438,8 @@ Return strictly valid JSON:
   const structuredJson = {
     aiMarketBias,
     aiStatus: llm.aiStatus,
+    aiConfidenceScore,
+    aiConfidenceFactors,
     timeframeAlignmentSummary,
     supportLevels: ctx.supportLevels,
     resistanceLevels: ctx.resistanceLevels,
@@ -2138,6 +2476,8 @@ Return strictly valid JSON:
     isAiGenerated: true,
     aiStatus: 'success',
     cached: false,
+    aiConfidenceScore,
+    aiConfidenceFactors,
     timeframeAlignmentSummary,
     summary,
     supportLevels: ctx.supportLevels,

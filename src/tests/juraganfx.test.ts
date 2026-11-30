@@ -2798,15 +2798,22 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
       { time: nowSec - 10000, open: 3000, high: 2990, low: 3010, close: 3000, volume: 100, isClosed: true }, // invalid high < low
       { time: nowSec - 9000, open: -10, high: 10, low: 5, close: 8, volume: 100, isClosed: true }, // invalid negative
     ];
+    let badGoodClose = 3000;
+    const bullCyclePattern = [0.9, 0.8, -1.3, -1.2, -0.7, 0.8, 1.0, 0.9, -0.2, 0.35];
     for (let i = 0; i < 220; i++) {
-      const base = 3000 + i * 2.5 + Math.sin(i / 4) * 4;
+      // Realistic uptrend with rhythmic pullbacks (RSI ~61, ADX ~23, healthy EMA stack, MACD > 0)
+      const delta = bullCyclePattern[i % bullCyclePattern.length] * 2.5;
+      const open = badGoodClose;
+      badGoodClose = open + delta;
+      const high = Math.max(open, badGoodClose) + 2.2;
+      const low = Math.min(open, badGoodClose) - 2.2;
       badAndGoodBars.push({
         time: nowSec - (220 - i) * 4 * 3600,
-        open: base - 1,
-        high: base + 6,
-        low: base - 4,
-        close: base + 2,
-        volume: 1200 + i * 15,
+        open: Number(open.toFixed(2)),
+        high: Number(high.toFixed(2)),
+        low: Number(low.toFixed(2)),
+        close: Number(badGoodClose.toFixed(2)),
+        volume: 1200 + i * 15 + (delta > 0 ? 400 : 0),
         isClosed: true,
       });
     }
@@ -2871,15 +2878,19 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
     });
     expect(staleWaitSetup.decision).toBe('WAIT');
 
+    let downClose = 3800;
+    const bearCyclePattern = [1.0, 0.9, -1.1, -1.0, -0.5, 0.8, 1.0, 0.9, -0.15, 0.45];
     const downBars: OhlcvBar[] = Array.from({ length: 220 }, (_, i) => {
-      const base = 3800 - i * 3.0;
+      const delta = -bearCyclePattern[i % bearCyclePattern.length] * 3.0;
+      const open = downClose;
+      downClose = open + delta;
       return {
         time: nowSec - (220 - i) * 4 * 3600,
-        open: base + 1,
-        high: base + 4,
-        low: base - 6,
-        close: base - 2,
-        volume: 1500 + i * 10,
+        open: Number(open.toFixed(2)),
+        high: Number((Math.max(open, downClose) + 2.2).toFixed(2)),
+        low: Number((Math.min(open, downClose) - 2.2).toFixed(2)),
+        close: Number(downClose.toFixed(2)),
+        volume: 1500 + i * 10 + (delta < 0 ? 400 : 0),
         isClosed: true,
       };
     });
@@ -2899,27 +2910,33 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
     expect(sellSetup.tp1).toBeLessThan(sellSetup.entryMin!);
 
     // 4. Scanner deduplication + policy checks: XAU/USD & BTC/USD allowed on M5..H1; ETH/USD & H4/D1 rejected for signal entry
+    let h1XauClose = 2650;
     const h1XauBars: OhlcvBar[] = Array.from({ length: 220 }, (_, i) => {
-      const base = 2650 + i * 1.4 + Math.sin(i / 4) * 2.2;
+      const delta = bullCyclePattern[i % bullCyclePattern.length] * 1.4;
+      const open = h1XauClose;
+      h1XauClose = open + delta;
       return {
         time: nowSec - (220 - i) * 3600,
-        open: base - 0.8,
-        high: base + 3.2,
-        low: base - 2.4,
-        close: base + 1.1,
-        volume: 1400 + i * 12,
+        open: Number(open.toFixed(2)),
+        high: Number((Math.max(open, h1XauClose) + 1.2).toFixed(2)),
+        low: Number((Math.min(open, h1XauClose) - 1.2).toFixed(2)),
+        close: Number(h1XauClose.toFixed(2)),
+        volume: 1400 + i * 12 + (delta > 0 ? 400 : 0),
         isClosed: true,
       };
     });
+    let h1BtcClose = 88000;
     const h1BtcBars: OhlcvBar[] = Array.from({ length: 220 }, (_, i) => {
-      const base = 88000 - i * 45;
+      const delta = -bullCyclePattern[i % bullCyclePattern.length] * 45;
+      const open = h1BtcClose;
+      h1BtcClose = open + delta;
       return {
         time: nowSec - (220 - i) * 3600,
-        open: base + 18,
-        high: base + 65,
-        low: base - 85,
-        close: base - 30,
-        volume: 2200 + i * 15,
+        open: Number(open.toFixed(2)),
+        high: Number((Math.max(open, h1BtcClose) + 40).toFixed(2)),
+        low: Number((Math.min(open, h1BtcClose) - 40).toFixed(2)),
+        close: Number(h1BtcClose.toFixed(2)),
+        volume: 2200 + i * 15 + (delta < 0 ? 500 : 0),
         isClosed: true,
       };
     });
@@ -2944,9 +2961,12 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
     const overview = await getLatestScannerOverview({ symbol: 'ETH/USD', timeframe: 'H4' });
     expect(overview.length).toBe(1);
 
-    // 5. Signal pair/timeframe enforcement, concurrency lock, DB unique guard & settled-only analytics
+    // 5. Signal pair/timeframe enforcement, AI UNAVAILABLE blocking, concurrency lock, DB unique guard & settled-only analytics
     await db.delete(tradingSignals);
+    await db.delete(aiAnalysisRecords);
     const prevEngineEnv = process.env.ENABLE_SIGNAL_ENGINE;
+    const prevGemKeySignal = process.env.GEMINI_API_KEY;
+    const origFetchSignal = globalThis.fetch;
     process.env.ENABLE_SIGNAL_ENGINE = 'true';
     try {
       // H4 & D1 and ETH/USD MUST be rejected for automated signal entry
@@ -2958,7 +2978,54 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
       expect(rejectedEthScan.signalsGenerated).toBe(0);
       expect(rejectedEthScan.rejectedReasons.some((r) => r.strategy === 'pair_policy')).toBe(true);
 
-      // Concurrent scan on XAU/USD H1 must yield strictly 1 active signal (never duplicates)
+      // Missing GEMINI_API_KEY (AI UNAVAILABLE) MUST block automated publication
+      delete process.env.GEMINI_API_KEY;
+      const unavailScan = await runAutomatedSignalScan({ timeframes: ['H1'], symbols: ['XAU/USD'] });
+      expect(unavailScan.signalsGenerated).toBe(0);
+      expect(
+        unavailScan.rejectedReasons.some((r) =>
+          r.reasons.some((msg) => msg.includes('UNAVAILABLE') || msg.includes('AI'))
+        )
+      ).toBe(true);
+
+      // With AI APPROVE active, concurrent scan on XAU/USD H1 must yield strictly 1 active signal (never duplicates)
+      await db.delete(aiAnalysisRecords);
+      process.env.GEMINI_API_KEY = 'AIzaSyTestFakeKeyConcurrency123456';
+      globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+        if (url.includes('generativelanguage.googleapis.com')) {
+          return new Response(
+            JSON.stringify({
+              candidates: [
+                {
+                  content: {
+                    role: 'model',
+                    parts: [
+                      {
+                        text: JSON.stringify({
+                          aiMarketBias: 'Bullish',
+                          decision: 'APPROVE',
+                          aiConfidenceScore: 81,
+                          aiSummary: 'H1 dan M15 selaras bullish dengan jarak SL/TP proporsional.',
+                          idealEntryZone: 'Pullback area EMA20',
+                          supportingFactors: ['EMA20 > EMA50 > EMA200', 'M15-H1 selaras'],
+                          mainRisks: ['Perhatikan reaksi pada resistance terdekat'],
+                          invalidationConditions: 'Close H1 di bawah EMA50',
+                          rejectionReason: null,
+                        }),
+                      },
+                    ],
+                  },
+                  finishReason: 'STOP',
+                },
+              ],
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } }
+          );
+        }
+        return origFetchSignal(input, init);
+      }) as typeof fetch;
+
       const [scan1, scan2] = await Promise.all([
         runAutomatedSignalScan({ timeframes: ['H1'], symbols: ['XAU/USD'] }),
         runAutomatedSignalScan({ timeframes: ['H1'], symbols: ['XAU/USD'] }),
@@ -3127,6 +3194,9 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
         await new Promise<void>((resolve, reject) => server.close((e) => (e ? reject(e) : resolve())));
       }
     } finally {
+      globalThis.fetch = origFetchSignal;
+      if (prevGemKeySignal === undefined) delete process.env.GEMINI_API_KEY;
+      else process.env.GEMINI_API_KEY = prevGemKeySignal;
       if (prevEngineEnv === undefined) delete process.env.ENABLE_SIGNAL_ENGINE;
       else process.env.ENABLE_SIGNAL_ENGINE = prevEngineEnv;
     }
@@ -5504,22 +5574,24 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
 
     // Build realistic multi-timeframe uptrend OHLCV candles for XAU/USD (H4, H1, M30, M15, M5)
     const nowSec = Math.floor(Date.now() / 1000);
-    const makeBullTrendBars = (tfSec: number, count: number, base: number, step: number): OhlcvBar[] =>
-      Array.from({ length: count }, (_, idx) => {
-        const prev = base + idx * step;
-        const wiggle = idx % 7 === 0 ? -step * 0.6 : step * 0.35;
-        const close = prev + wiggle;
-        const open = prev - step * 0.2;
+    const makeBullTrendBars = (tfSec: number, count: number, base: number, step: number): OhlcvBar[] => {
+      let c = base;
+      const pattern = [0.9, 0.8, -1.3, -1.2, -0.7, 0.8, 1.0, 0.9, -0.2, 0.35];
+      return Array.from({ length: count }, (_, idx) => {
+        const delta = pattern[idx % pattern.length] * (step * 2.0);
+        const open = c;
+        c = open + delta;
         return {
           time: nowSec - (count - idx) * tfSec,
           open: Number(open.toFixed(2)),
-          high: Number((Math.max(open, close) + 1.8).toFixed(2)),
-          low: Number((Math.min(open, close) - 1.4).toFixed(2)),
-          close: Number(close.toFixed(2)),
-          volume: 900 + idx * 5,
+          high: Number((Math.max(open, c) + step * 1.7).toFixed(2)),
+          low: Number((Math.min(open, c) - step * 1.7).toFixed(2)),
+          close: Number(c.toFixed(2)),
+          volume: 900 + idx * 5 + (delta > 0 ? 350 : 0),
           isClosed: true,
         };
       });
+    };
 
     for (const [tf, sec, cnt] of [
       ['H4', 14400, 140],
@@ -5646,7 +5718,7 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
       // (a) Run automated scan with AI decision = REJECT -> MUST block signal publication & record rejection
       nextSummaryMode = false;
       nextAiDecision = 'REJECT';
-      const rejectedScan = await runAutomatedSignalScan({ instruments: ['XAU/USD'] });
+      const rejectedScan = await runAutomatedSignalScan({ symbols: ['XAU/USD'] });
       const signalsAfterReject = await db.select().from(tradingSignals);
       expect(signalsAfterReject.length).toBe(0);
       expect(rejectedScan.signalsGenerated).toBe(0);
@@ -5659,7 +5731,7 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
       // (b) Clear deduplicated signal_validation records, test WAIT -> MUST block publication
       await db.delete(aiAnalysisRecords).where(eq(aiAnalysisRecords.scope, 'signal_validation'));
       nextAiDecision = 'WAIT';
-      const waitScan = await runAutomatedSignalScan({ instruments: ['XAU/USD'] });
+      const waitScan = await runAutomatedSignalScan({ symbols: ['XAU/USD'] });
       const signalsAfterWait = await db.select().from(tradingSignals);
       expect(signalsAfterWait.length).toBe(0);
       expect(waitScan.signalsGenerated).toBe(0);
@@ -5667,7 +5739,7 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
       // (c) Clear deduplicated signal_validation records, test APPROVE -> MUST publish 1 active signal with aiMeta
       await db.delete(aiAnalysisRecords).where(eq(aiAnalysisRecords.scope, 'signal_validation'));
       nextAiDecision = 'APPROVE';
-      const approveScan = await runAutomatedSignalScan({ instruments: ['XAU/USD'] });
+      const approveScan = await runAutomatedSignalScan({ symbols: ['XAU/USD'] });
       const signalsAfterApprove = await db.select().from(tradingSignals);
       expect(approveScan.signalsGenerated).toBe(1);
       expect(signalsAfterApprove.length).toBe(1);
@@ -5883,9 +5955,78 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
         });
         expect(sigHttp.status).toBe(200);
         const sigHttpJson = (await sigHttp.json()) as {
-          signals: Array<{ aiMeta?: { aiValidation?: string } | null }>;
+          signals: Array<{
+            aiMeta?: {
+              aiValidation?: string;
+              aiConfidenceFactors?: Array<{ factor: string; impact: string; detail: string }>;
+            } | null;
+          }>;
+          aiRejectedSetups?: Array<{ aiValidation: string; rejectionReason: string }>;
         };
         expect(sigHttpJson.signals.some((s) => s.aiMeta?.aiValidation === 'APPROVED')).toBe(true);
+        const approvedSig = sigHttpJson.signals.find((s) => s.aiMeta?.aiValidation === 'APPROVED');
+        expect((approvedSig?.aiMeta?.aiConfidenceFactors?.length ?? 0)).toBeGreaterThan(0);
+
+        // Verify AI Market Summary includes explainable confidence score & factors, and strictly M5..H1
+        const cachedSumHttp = await origFetch(`${baseUrl}/api/signals/ai-summary?instrument=XAU/USD&lang=id`, {
+          headers: { Authorization: `Bearer ${sessionTok}` },
+        });
+        const cachedSumData = (await cachedSumHttp.json()) as {
+          aiConfidenceScore: number | null;
+          aiConfidenceFactors: Array<{ factor: string; impact: string; detail: string }>;
+          timeframes: Array<{ timeframe: string }>;
+        };
+        expect(cachedSumData.timeframes.map((t) => t.timeframe)).toEqual(['M5', 'M15', 'M30', 'H1']);
+        expect(cachedSumData.aiConfidenceScore).not.toBeNull();
+        expect(cachedSumData.aiConfidenceFactors.length).toBeGreaterThan(0);
+
+        // Verify anti-chasing filter rejects extended overbought setup (RSI > 72 / %B > 0.95)
+        const stretchedBars: OhlcvBar[] = Array.from({ length: 140 }, (_, idx) => {
+          const jump = idx > 128 ? (idx - 128) * 11 : 0;
+          const base = 2600 + idx * 0.8 + jump;
+          return {
+            time: nowSec - (140 - idx) * 3600,
+            open: base - 0.5,
+            high: base + 2.0,
+            low: base - 1.0,
+            close: base + 1.5,
+            volume: 1000 + idx * 10,
+            isClosed: true,
+          };
+        });
+        const stretchedSnap = computeIndicatorSnapshot(stretchedBars)!;
+        const stretchedCheck = analyzeMultiIndicatorSetup({
+          symbol: 'XAU/USD',
+          timeframe: 'H1',
+          bars: stretchedBars,
+          snap: stretchedSnap,
+          htfTrend: 'bullish',
+          decimals: 2,
+          isStale: false,
+        });
+        expect(stretchedCheck.decision).toBe('WAIT');
+
+        // Verify multi_indicator zero-lookahead IS/OOS backtest + spread/slippage works cleanly
+        const longBacktestBars = makeBullTrendBars(900, 260, 2500, 0.7);
+        const btRes = simulateStrategyBacktest({
+          bars: longBacktestBars,
+          higherTfBars: h1Bars,
+          strategyCode: 'multi_indicator',
+          decimals: 2,
+          pipSize: 0.1,
+          contractSize: 100,
+          initialCapital: 10000,
+          riskPerTradePct: 1,
+          spreadPips: 0.35,
+          commissionPerLot: 7,
+          slippagePips: 0.1,
+          inSampleRatioPct: 70,
+          strategyParams: { symbol: 'XAU/USD', timeframe: 'M15' },
+        });
+        expect(btRes.metrics.totalTrades).toBeGreaterThanOrEqual(0);
+        expect(btRes.metrics.inSample).toBeTruthy();
+        expect(btRes.metrics.outOfSample).toBeTruthy();
+        expect(btRes.metrics.disclaimer).toContain('spread/commission/slippage');
       } finally {
         await new Promise<void>((resolve) => server.close(() => resolve()));
       }

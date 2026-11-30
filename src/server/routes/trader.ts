@@ -1281,6 +1281,9 @@ traderRouter.get(
             trend: String(ind.trend || r.direction.toLowerCase()),
             reasons: Array.isArray(ind.reasons) ? (ind.reasons as string[]) : [],
             waitReasons: Array.isArray(ind.waitReasons) ? (ind.waitReasons as string[]) : [],
+            invalidationConditions:
+              typeof ind.invalidationConditions === 'string' ? ind.invalidationConditions : undefined,
+            idealEntryZone: typeof ind.idealEntryZone === 'string' ? ind.idealEntryZone : undefined,
             scannedAt: r.scannedAt,
           };
         })
@@ -1319,6 +1322,11 @@ traderRouter.get(
             aiMarketBias: typeof sj.aiMarketBias === 'string' ? sj.aiMarketBias : 'Neutral',
             aiConfidenceScore:
               typeof sj.aiConfidenceScore === 'number' ? sj.aiConfidenceScore : null,
+            aiConfidenceFactors: Array.isArray(sj.aiConfidenceFactors) ? sj.aiConfidenceFactors : [],
+            idealEntryZone: typeof sj.idealEntryZone === 'string' ? sj.idealEntryZone : null,
+            supportingFactors: Array.isArray(sj.supportingFactors) ? (sj.supportingFactors as string[]) : [],
+            invalidationConditions:
+              typeof sj.invalidationConditions === 'string' ? sj.invalidationConditions : null,
             rejectionReason:
               typeof sj.rejectionReason === 'string' && sj.rejectionReason
                 ? sj.rejectionReason
@@ -1329,7 +1337,7 @@ traderRouter.get(
           };
         })
         .filter((item) => {
-          if (!['REJECTED', 'WAITING'].includes(item.aiValidation)) return false;
+          if (!['REJECTED', 'WAITING', 'UNAVAILABLE'].includes(item.aiValidation)) return false;
           if (instrument && item.symbol.toUpperCase() !== instrument.toUpperCase()) return false;
           if (timeframe && item.timeframe.toUpperCase() !== timeframe.toUpperCase()) return false;
           const dedupKey = `${item.symbol}:${item.timeframe}:${item.direction}:${item.aiValidation}`;

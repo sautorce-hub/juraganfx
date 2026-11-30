@@ -4385,9 +4385,9 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
         },
         { decimals: 2, pointSize: '0.01', tickSize: '0.01', pipSize: '0.10', contractSize: '100' }
       );
-      expect(calcCheck.runningPips).toBe(500);
-      expect(calcCheck.runningPipsEquivalent).toBe(50);
-      expect(calcCheck.pipUnit).toBe('points');
+      expect(calcCheck.runningPips).toBe(50);
+      expect(calcCheck.runningPipsEquivalent).toBeNull();
+      expect(calcCheck.pipUnit).toBe('pips');
       expect(calcCheck.runningPnlPct).toBeCloseTo(0.19, 2);
       expect('runningUsd' in calcCheck).toBe(false);
       expect('realizedUsd' in calcCheck).toBe(false);
@@ -4432,10 +4432,10 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
       expect(tracked).toBeTruthy();
       expect(tracked?.status).toBe('tp1_reached');
       expect(tracked?.currentPrice).toBe('2662.00');
-      expect(tracked?.pipUnit).toBe('points');
-      expect(tracked?.runningPips).toBe(1200);
+      expect(tracked?.pipUnit).toBe('pips');
+      expect(tracked?.runningPips).toBe(120);
       expect(tracked?.realizedTargetLabel).toBe('TP1');
-      expect(tracked?.realizedPips).toBe(1000);
+      expect(tracked?.realizedPips).toBe(100);
       expect(tracked?.tp1Hit).toBe(true);
       expect(tracked?.beActive).toBe(true);
       expect(Array.isArray(sigFeedJson.recentEvents)).toBe(true);
@@ -4464,7 +4464,7 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
       expect(sigUiSrc).toContain('TP2');
       expect(sigUiSrc).toContain('TP3');
       expect(sigUiSrc).toContain('BE ACTIVE');
-      expect(sigUiSrc).toContain('points');
+      expect(sigUiSrc).toContain('pips');
 
       expect(silverTier?.id).toBeGreaterThan(0);
     } finally {
@@ -4580,9 +4580,9 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
         },
         null
       );
-      expect(xauCfg.pipUnit).toBe('points');
-      expect(xauCfg.runningPips).toBe(350);
-      expect(xauCfg.runningPipsEquivalent).toBe(35);
+      expect(xauCfg.pipUnit).toBe('pips');
+      expect(xauCfg.runningPips).toBe(35);
+      expect(xauCfg.runningPipsEquivalent).toBeNull();
 
       const invalidPrice = computeSignalLiveMetrics(
         {
@@ -5113,16 +5113,16 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
       .select()
       .from(marketInstruments)
       .where(eq(marketInstruments.symbol, 'XAU/USD'));
-    const xauPoint = Number(xauInst?.pointSize || 0.01);
-    const expectedWkXau = Number((3.5 / xauPoint).toFixed(1));
-    const expectedTotXau = Number((8.5 / xauPoint).toFixed(1));
+    const xauPip = Number(xauInst?.pipSize || 0.1);
+    const expectedWkXau = Number((3.5 / xauPip).toFixed(1));
+    const expectedTotXau = Number((8.5 / xauPip).toFixed(1));
 
     const metrics = await getSignalPerformanceMetrics();
 
-    expect(metrics.summary.weeklyWins).toBe(2); // XAU +350 points, BTC +500 points
-    expect(metrics.summary.weeklyLosses).toBe(1); // XAU -250 points
+    expect(metrics.summary.weeklyWins).toBe(2); // XAU +35.0 pips, BTC +500 points
+    expect(metrics.summary.weeklyLosses).toBe(1); // XAU -25.0 pips
     expect(metrics.summary.weeklyBreakEvenCount).toBe(1);
-    expect(metrics.summary.wins).toBe(3); // includes prior week XAU +500 points
+    expect(metrics.summary.wins).toBe(3); // includes prior week XAU +50.0 pips
     expect(metrics.summary.losses).toBe(1);
     expect(metrics.summary.activeCount).toBe(1);
 
@@ -5131,17 +5131,21 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
     expect(xauRow).toBeTruthy();
     expect(btcRow).toBeTruthy();
 
-    expect(xauRow!.pipUnit).toBe('points');
+    expect(xauRow!.pipUnit).toBe('pips');
     expect(xauRow!.weeklyRealizedPips).toBeCloseTo(expectedWkXau, 1);
     expect(xauRow!.totalRealizedPips).toBeCloseTo(expectedTotXau, 1);
     expect(btcRow!.pipUnit).toBe('points');
     expect(btcRow!.weeklyRealizedPips).toBeCloseTo(500, 1);
     expect(btcRow!.totalRealizedPips).toBeCloseTo(500, 1);
 
+    const wkPips = metrics.weeklyByUnit.find((u) => u.unit === 'pips');
     const wkPts = metrics.weeklyByUnit.find((u) => u.unit === 'points');
+    const totPips = metrics.totalByUnit.find((u) => u.unit === 'pips');
     const totPts = metrics.totalByUnit.find((u) => u.unit === 'points');
-    expect(wkPts?.value).toBeCloseTo(expectedWkXau + 500, 1);
-    expect(totPts?.value).toBeCloseTo(expectedTotXau + 500, 1);
+    expect(wkPips?.value).toBeCloseTo(expectedWkXau, 1);
+    expect(wkPts?.value).toBeCloseTo(500, 1);
+    expect(totPips?.value).toBeCloseTo(expectedTotXau, 1);
+    expect(totPts?.value).toBeCloseTo(500, 1);
 
     // Performance UI assertions
     expect(sigUiSrc).toContain('Weekly P/L');
@@ -5149,7 +5153,7 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
     expect(sigUiSrc).toContain('Weekly Wins / Losses');
     expect(sigUiSrc).toContain('Total Wins / Losses');
     expect(sigUiSrc).toContain('W / L / BE');
-    expect(sigUiSrc).toContain('points');
+    expect(sigUiSrc).toContain('pips');
   }, 20_000);
 
   it('allows buying and activating VIP Membership via QRIS without broker/IB connection, supports timed renewals, rejects duplicate references & expired orders, and unlocks Rewards without broker', async () => {

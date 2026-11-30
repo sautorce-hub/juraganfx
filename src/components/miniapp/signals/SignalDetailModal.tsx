@@ -217,7 +217,7 @@ export function SignalDetailModal({ detail, lang, onClose }: Props) {
                     pipEquivalent={sig.realizedPipsEquivalent}
                     size="lg"
                     showPipEquivalent={true}
-                    unavailableLabel={sig.status === 'expired' ? '0' : 'Unavailable'}
+                    unavailableLabel={sig.status === 'expired' ? '—' : 'Unavailable'}
                   />
                 )}
               </div>

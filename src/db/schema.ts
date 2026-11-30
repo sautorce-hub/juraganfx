@@ -10,6 +10,11 @@ import {
   timestamp,
   uniqueIndex,
 } from 'drizzle-orm/pg-core';
+import type {
+  BillingPeriod,
+  VipOrderTierSnapshot,
+  VipProrationBreakdown,
+} from '../lib/vipPricing.ts';
 
 // 1. Users & Sessions & Preferences
 export interface MembershipFeatures {
@@ -67,6 +72,14 @@ export const memberships = pgTable('memberships', {
   eligibilityRulesJson: jsonb('eligibility_rules_json').$type<MembershipEligibilityRules>().notNull().default({}),
   benefitsJson: jsonb('benefits_json').$type<string[]>().notNull().default([]),
   qrisPriceIdr: integer('qris_price_idr'),
+  monthlyPriceIdr: integer('monthly_price_idr'),
+  yearlyPriceIdr: integer('yearly_price_idr'),
+  monthlyDurationDays: integer('monthly_duration_days').notNull().default(30),
+  yearlyDurationDays: integer('yearly_duration_days').notNull().default(365),
+  availableBillingPeriodsJson: jsonb('available_billing_periods_json')
+    .$type<BillingPeriod[]>()
+    .notNull()
+    .default(['monthly', 'yearly']),
   qrisEnabled: boolean('qris_enabled').notNull().default(false),
   isActive: boolean('is_active').notNull().default(true),
 });
@@ -88,6 +101,7 @@ export const users = pgTable(
     membershipId: integer('membership_id').references(() => memberships.id),
     membershipActivatedAt: timestamp('membership_activated_at', { withTimezone: true }),
     membershipExpiresAt: timestamp('membership_expires_at', { withTimezone: true }),
+    membershipBillingPeriod: text('membership_billing_period'), // monthly | yearly | null
     vipOverrideManual: boolean('vip_override_manual').notNull().default(false),
     ibStatus: text('ib_status').notNull().default('unverified'), // unverified | pending | verified | rejected | revoked
     ibVerifiedAt: timestamp('ib_verified_at', { withTimezone: true }),
@@ -144,8 +158,17 @@ export const vipUpgradeOrders = pgTable(
       .references(() => memberships.id),
     targetTier: text('target_tier').notNull(),
     previousTier: text('previous_tier'),
+    billingPeriod: text('billing_period').notNull().default('monthly'), // monthly | yearly
+    unitPriceIdr: integer('unit_price_idr').notNull().default(0),
+    basePriceIdr: integer('base_price_idr').notNull().default(0),
+    proratedCreditIdr: integer('prorated_credit_idr').notNull().default(0),
+    finalAmountIdr: integer('final_amount_idr').notNull().default(0),
+    annualSavingsIdr: integer('annual_savings_idr').notNull().default(0),
+    upgradeType: text('upgrade_type').notNull().default('new_purchase'), // new_purchase | renewal | prorated_upgrade | direct_upgrade
     amountIdr: integer('amount_idr').notNull(),
     durationDays: integer('duration_days').notNull().default(30),
+    prorationDetailsJson: jsonb('proration_details_json').$type<VipProrationBreakdown | null>(),
+    tierSnapshotJson: jsonb('tier_snapshot_json').$type<VipOrderTierSnapshot | null>(),
     qrisPayload: text('qris_payload').notNull(),
     qrisImageUrl: text('qris_image_url'),
     merchantName: text('merchant_name').notNull().default('Juragan FX'),

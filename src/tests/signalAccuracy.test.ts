@@ -113,15 +113,33 @@ describe('Signal Accuracy Audit, Statistics Consistency & Premium UI', () => {
   });
 
   describe('1. Centralized Pip & Points Calculation Engine', () => {
-    it('calculates XAU/USD points (pointSize 0.01) and pip equivalent (pipSize 0.10) accurately without labeling points as pips', () => {
+    it('calculates XAU/USD pips (pipSize 0.10, pointSize 0.01) accurately and restores pips display (not points)', () => {
       const spec = resolveSymbolMarketSpec('XAU/USD');
-      expect(spec.primaryUnit).toBe('points');
+      expect(spec.primaryUnit).toBe('pips');
       expect(spec.pointSize).toBe(0.01);
       expect(spec.tickSize).toBe(0.01);
       expect(spec.pipSize).toBe(0.1);
       expect(spec.decimals).toBe(2);
 
-      // BUY: 4000.00 -> 4011.40 => priceDiff +11.40, +1140 points, +114.0 pips
+      // Mandatory validation: XAU/USD 3665.16 -> 3667.72 => priceDiff +2.56, +25.6 pips (NOT 256 points or 2778 pips)
+      const mandatoryMv = calculateSignalPriceMovement({
+        direction: 'BUY',
+        entryPrice: 3665.16,
+        exitPrice: 3667.72,
+        spec,
+      });
+      expect(mandatoryMv).not.toBeNull();
+      expect(mandatoryMv!.signedPriceDiff).toBeCloseTo(2.56, 4);
+      expect(mandatoryMv!.points).toBe(256);
+      expect(mandatoryMv!.pips).toBe(25.6);
+      expect(mandatoryMv!.primaryUnit).toBe('pips');
+      expect(mandatoryMv!.primaryValue).toBe(25.6);
+      expect(mandatoryMv!.pipEquivalent).toBeNull();
+      expect(formatSignalPnlText(mandatoryMv!.primaryValue, 'XAU/USD', mandatoryMv!.primaryUnit)).toBe(
+        '+25.6 pips'
+      );
+
+      // BUY: 4000.00 -> 4011.40 => priceDiff +11.40, +114.0 pips (1140 points)
       const buyMv = calculateSignalPriceMovement({
         direction: 'BUY',
         entryPrice: 4000.0,
@@ -132,15 +150,15 @@ describe('Signal Accuracy Audit, Statistics Consistency & Premium UI', () => {
       expect(buyMv!.signedPriceDiff).toBeCloseTo(11.4, 4);
       expect(buyMv!.points).toBe(1140);
       expect(buyMv!.pips).toBe(114);
-      expect(buyMv!.primaryUnit).toBe('points');
-      expect(buyMv!.primaryValue).toBe(1140);
-      expect(buyMv!.pipEquivalent).toBe(114);
+      expect(buyMv!.primaryUnit).toBe('pips');
+      expect(buyMv!.primaryValue).toBe(114);
+      expect(buyMv!.pipEquivalent).toBeNull();
 
       const formattedBuy = formatSignalPnlText(buyMv!.primaryValue, 'XAU/USD', buyMv!.primaryUnit);
-      expect(formattedBuy).toBe('+1140 points');
-      expect(formattedBuy).not.toContain('pips');
+      expect(formattedBuy).toBe('+114.0 pips');
+      expect(formattedBuy).not.toContain('points');
 
-      // SELL: 4010.00 -> 4013.50 => priceDiff -3.50, -350 points, -35.0 pips
+      // SELL: 4010.00 -> 4013.50 => priceDiff -3.50, -35.0 pips (-350 points)
       const sellLossMv = calculateSignalPriceMovement({
         direction: 'SELL',
         entryPrice: 4010.0,
@@ -151,17 +169,17 @@ describe('Signal Accuracy Audit, Statistics Consistency & Premium UI', () => {
       expect(sellLossMv!.signedPriceDiff).toBeCloseTo(-3.5, 4);
       expect(sellLossMv!.points).toBe(-350);
       expect(sellLossMv!.pips).toBe(-35);
-      expect(formatSignalPnlText(sellLossMv!.primaryValue, 'XAU/USD', 'points')).toBe('-350 points');
+      expect(formatSignalPnlText(sellLossMv!.primaryValue, 'XAU/USD', 'pips')).toBe('-35.0 pips');
 
-      // Break Even: 4000.00 -> 4000.00 => 0 points
+      // Break Even: 4000.00 -> 4000.00 => 0.0 pips
       const beMv = calculateSignalPriceMovement({
         direction: 'BUY',
         entryPrice: 4000.0,
         exitPrice: 4000.0,
         spec,
       });
-      expect(beMv!.points).toBe(0);
-      expect(formatSignalPnlText(beMv!.primaryValue, 'XAU/USD', 'points')).toBe('0 points');
+      expect(beMv!.pips).toBe(0);
+      expect(formatSignalPnlText(beMv!.primaryValue, 'XAU/USD', 'pips')).toBe('0.0 pips');
     });
 
     it('calculates BTC/USD points using BTC broker pointSize (1.0) and tickSize (0.01) independently of XAU/USD', () => {
@@ -232,7 +250,7 @@ describe('Signal Accuracy Audit, Statistics Consistency & Premium UI', () => {
       expect(normalizeSignalUnit('pips', 'EUR/USD')).toBe('pips');
     });
 
-    it('computes computeSignalLiveMetrics accurately for active/closed XAU/USD and returns null when spot quote unavailable', () => {
+    it('computes computeSignalLiveMetrics accurately for active/closed XAU/USD (including 3665.16 -> 3667.72 = 25.6 pips guard against stale/points DB values) and returns null when quote unavailable', () => {
       const activeXau = makeSignalRow({
         instrument: 'XAU/USD',
         direction: 'BUY',
@@ -253,15 +271,56 @@ describe('Signal Accuracy Audit, Statistics Consistency & Premium UI', () => {
         },
         null
       );
-      expect(liveMetrics.pipUnit).toBe('points');
-      expect(liveMetrics.runningPips).toBe(1140);
-      expect(liveMetrics.runningPipsEquivalent).toBe(114);
+      expect(liveMetrics.pipUnit).toBe('pips');
+      expect(liveMetrics.runningPips).toBe(114);
+      expect(liveMetrics.runningPipsEquivalent).toBeNull();
       expect(liveMetrics.pointSize).toBe(0.01);
       expect(liveMetrics.pipSize).toBe(0.1);
 
       const noQuoteMetrics = computeSignalLiveMetrics(activeXau, null, null);
       expect(noQuoteMetrics.currentPrice).toBeNull();
       expect(noQuoteMetrics.runningPips).toBeNull();
+
+      // Mandatory regression check: XAU/USD 3665.16 -> 3667.72 MUST yield +25.6 pips
+      // even if legacy/corrupt DB stored realizedPips='2778.00' or '256.00' points
+      const staleCorruptRow = makeSignalRow({
+        instrument: 'XAU/USD',
+        direction: 'BUY',
+        entryRange: '3665.16 - 3665.16',
+        entryMin: '3665.16',
+        entryMax: '3665.16',
+        tp1: '3667.72',
+        tp1Num: '3667.72',
+        exitPrice: '3667.72',
+        status: 'tp1_reached',
+        realizedPips: '2778.00',
+        pnlUnit: null,
+        closedAt: new Date(),
+      });
+      const corruptResolved = computeSignalLiveMetrics(staleCorruptRow, null, null);
+      expect(corruptResolved.pipUnit).toBe('pips');
+      expect(corruptResolved.realizedPips).toBe(25.6);
+      expect(formatSignalPnlText(corruptResolved.realizedPips, 'XAU/USD', corruptResolved.pipUnit)).toBe(
+        '+25.6 pips'
+      );
+
+      const pointsStoredRow = makeSignalRow({
+        instrument: 'XAU/USD',
+        direction: 'BUY',
+        entryRange: '3665.16 - 3665.16',
+        entryMin: '3665.16',
+        entryMax: '3665.16',
+        tp1: '3667.72',
+        tp1Num: '3667.72',
+        exitPrice: null,
+        status: 'tp1_reached',
+        realizedPips: '256.00',
+        pnlUnit: 'points',
+        closedAt: new Date(),
+      });
+      const convertedResolved = computeSignalLiveMetrics(pointsStoredRow, null, null);
+      expect(convertedResolved.pipUnit).toBe('pips');
+      expect(convertedResolved.realizedPips).toBe(25.6);
     });
   });
 
@@ -557,15 +616,16 @@ describe('Signal Accuracy Audit, Statistics Consistency & Premium UI', () => {
       expect(perf.summary.activeCount).toBe(2);
       expect(perf.summary.winRatePct).toBe(50);
 
-      // XAU/USD Weekly = (3 * 1140) - (4 * 350) + 0 = 3420 - 1400 = +2020 points
-      // XAU/USD Total  = 2020 + (2 * 1000) = +4020 points
+      // XAU/USD Weekly = (3 * 114.0) - (4 * 35.0) + 0 = 342.0 - 140.0 = +202.0 pips
+      // XAU/USD Total  = 202.0 + (2 * 100.0) = +402.0 pips
+      // (Note: seeded with points=1140/350/1000 and pnlUnit='points'; computeSignalLiveMetrics converts cleanly to pips!)
       const xau = perf.byPair.find((r) => r.pair === 'XAU/USD');
       expect(xau).toBeTruthy();
-      expect(xau!.pipUnit).toBe('points');
-      expect(xau!.weeklyRealizedPips).toBe(2020);
-      expect(xau!.totalRealizedPips).toBe(4020);
+      expect(xau!.pipUnit).toBe('pips');
+      expect(xau!.weeklyRealizedPips).toBe(202);
+      expect(xau!.totalRealizedPips).toBe(402);
 
-      // BTC/USD Weekly = 0 points (only prev week loss + active), Total = -500 points
+      // BTC/USD Weekly = 0 points (only prev week loss + active), Total = -500 points (separate from XAU/Forex pips)
       const btc = perf.byPair.find((r) => r.pair === 'BTC/USD');
       expect(btc).toBeTruthy();
       expect(btc!.pipUnit).toBe('points');
@@ -579,16 +639,16 @@ describe('Signal Accuracy Audit, Statistics Consistency & Premium UI', () => {
       expect(eur!.weeklyRealizedPips).toBe(25);
       expect(eur!.totalRealizedPips).toBe(10);
 
-      // Separate unit buckets: NEVER sum pips (EUR) with points (XAU + BTC)
+      // Separate unit buckets: pips (XAU + EUR) NEVER summed with points (BTC)
       const wkPoints = perf.weeklyByUnit.find((u) => u.unit === 'points');
       const wkPips = perf.weeklyByUnit.find((u) => u.unit === 'pips');
-      expect(wkPoints?.value).toBe(2020); // XAU 2020 + BTC 0
-      expect(wkPips?.value).toBe(25); // EUR +25 only
+      expect(wkPoints?.value).toBe(0); // BTC weekly only
+      expect(wkPips?.value).toBe(227); // XAU 202 + EUR 25
 
       const totPoints = perf.totalByUnit.find((u) => u.unit === 'points');
       const totPips = perf.totalByUnit.find((u) => u.unit === 'pips');
-      expect(totPoints?.value).toBe(3520); // XAU 4020 - BTC 500
-      expect(totPips?.value).toBe(10); // EUR +10 only
+      expect(totPoints?.value).toBe(-500); // BTC -500 only
+      expect(totPips?.value).toBe(412); // XAU 402 + EUR 10
     });
   });
 
@@ -676,11 +736,12 @@ describe('Signal Accuracy Audit, Statistics Consistency & Premium UI', () => {
         ])
         .returning();
 
-      // Pre-audit live metric detection preserves each row's true unit
+      // Pre-audit live metric detection converts legacy points-stored row to pips display safely (1140 pts -> 114 pips)
       const prePoints = computeSignalLiveMetrics(legacyPointsRow, null, null);
-      expect(prePoints.pipUnit).toBe('points');
-      expect(prePoints.realizedPips).toBe(1140);
-      expect(prePoints.realizedPipsEquivalent).toBe(114);
+      expect(prePoints.pipUnit).toBe('pips');
+      expect(prePoints.realizedPips).toBe(114);
+      expect(prePoints.realizedPoints).toBe(1140);
+      expect(prePoints.realizedPipsEquivalent).toBeNull();
 
       const prePips = computeSignalLiveMetrics(legacyPipsRow, null, null);
       expect(prePips.pipUnit).toBe('pips');
@@ -702,15 +763,17 @@ describe('Signal Accuracy Audit, Statistics Consistency & Premium UI', () => {
         .from(tradingSignals)
         .where(eq(tradingSignals.id, ambiguousRow.id));
 
+      // Historical DB value preserved safely with pnlUnit='points', while runtime API converts to +114.0 pips
       expect(afterPoints.pnlUnit).toBe('points');
       expect(Number(afterPoints.realizedPoints)).toBe(1140);
+      expect(Number(afterPoints.realizedPips)).toBe(1140);
       expect(Number(afterPoints.exitPrice)).toBeCloseTo(4011.4, 2);
 
       expect(afterPips.pnlUnit).toBe('pips');
-      expect(Number(afterPips.realizedPips)).toBe(114); // never silently multiplied!
+      expect(Number(afterPips.realizedPips)).toBe(114); // never silently multiplied or divided
       expect(Number(afterPips.realizedPoints)).toBe(1140);
 
-      // Ambiguous row must NOT be blindly overwritten!
+      // Ambiguous row must NOT be blindly overwritten in DB!
       expect(afterAmbiguous.pnlUnit).toBeNull();
       expect(Number(afterAmbiguous.realizedPips)).toBe(555);
 
@@ -889,8 +952,8 @@ describe('Signal Accuracy Audit, Statistics Consistency & Premium UI', () => {
 
         const winRes = await getBucket('?bucket=win');
         expect(winRes.signals.length).toBe(1);
-        expect(winRes.signals[0].pipUnit).toBe('points');
-        expect(winRes.signals[0].realizedPips).toBe(1140);
+        expect(winRes.signals[0].pipUnit).toBe('pips');
+        expect(winRes.signals[0].realizedPips).toBe(114);
 
         const lossRes = await getBucket('?bucket=loss&instrument=BTC/USD');
         expect(lossRes.signals.length).toBe(1);
@@ -900,6 +963,7 @@ describe('Signal Accuracy Audit, Statistics Consistency & Premium UI', () => {
         const beRes = await getBucket('?bucket=be');
         expect(beRes.signals.length).toBe(1);
         expect(beRes.signals[0].status).toBe('break_even');
+        expect(beRes.signals[0].pipUnit).toBe('pips');
         expect(beRes.signals[0].realizedPips).toBe(0);
       } finally {
         await new Promise<void>((resolve) => server.close(() => resolve()));
@@ -908,43 +972,59 @@ describe('Signal Accuracy Audit, Statistics Consistency & Premium UI', () => {
   });
 
   describe('5. Frontend Signal Component Output & Modal Chart Render Fix', () => {
-    it('renders +1140 points, -350 points, 0 points, 50.0% WR, and Unavailable states cleanly without mixing pips', () => {
-      const pnlBuyHtml = renderToStaticMarkup(
+    it('renders +25.6 pips, +114.0 pips, -35.0 pips, 0.0 pips for XAU/USD, points separately for BTC/USD, 50.0% WR, and Unavailable states cleanly', () => {
+      const pnlMandatoryHtml = renderToStaticMarkup(
         React.createElement(SignalPnlDisplay, {
-          value: 1140,
+          value: 25.6,
           instrument: 'XAU/USD',
-          pipUnit: 'points',
-          pipEquivalent: 114,
-          showPipEquivalent: true,
+          pipUnit: 'pips',
         })
       );
-      expect(pnlBuyHtml).toContain('+1140 points');
+      expect(pnlMandatoryHtml).toContain('+25.6 pips');
+      expect(pnlMandatoryHtml).not.toContain('points');
+
+      const pnlBuyHtml = renderToStaticMarkup(
+        React.createElement(SignalPnlDisplay, {
+          value: 114,
+          instrument: 'XAU/USD',
+          pipUnit: 'pips',
+        })
+      );
       expect(pnlBuyHtml).toContain('+114.0 pips');
-      expect(pnlBuyHtml).not.toContain('+1140 pips');
+      expect(pnlBuyHtml).not.toContain('points');
 
       const pnlLossHtml = renderToStaticMarkup(
         React.createElement(SignalPnlDisplay, {
-          value: -350,
+          value: -35,
           instrument: 'XAU/USD',
-          pipUnit: 'points',
+          pipUnit: 'pips',
         })
       );
-      expect(pnlLossHtml).toContain('-350 points');
+      expect(pnlLossHtml).toContain('-35.0 pips');
 
       const pnlBeHtml = renderToStaticMarkup(
         React.createElement(SignalPnlDisplay, {
           value: 0,
           instrument: 'XAU/USD',
+          pipUnit: 'pips',
+        })
+      );
+      expect(pnlBeHtml).toContain('0.0 pips');
+
+      const pnlBtcHtml = renderToStaticMarkup(
+        React.createElement(SignalPnlDisplay, {
+          value: 500,
+          instrument: 'BTC/USD',
           pipUnit: 'points',
         })
       );
-      expect(pnlBeHtml).toContain('0 points');
+      expect(pnlBtcHtml).toContain('+500 points');
 
       const pnlUnavailHtml = renderToStaticMarkup(
         React.createElement(SignalPnlDisplay, {
           value: null,
           instrument: 'XAU/USD',
-          pipUnit: 'points',
+          pipUnit: 'pips',
         })
       );
       expect(pnlUnavailHtml).toContain('Unavailable');
@@ -971,8 +1051,8 @@ describe('Signal Accuracy Audit, Statistics Consistency & Premium UI', () => {
           weeklyLosses: 4,
           weeklyBreakEvenCount: 1,
         },
-        weeklyByUnit: [{ unit: 'points', label: 'points', value: 1140, available: true, pairs: ['XAU/USD'] }],
-        totalByUnit: [{ unit: 'points', label: 'points', value: 2140, available: true, pairs: ['XAU/USD'] }],
+        weeklyByUnit: [{ unit: 'pips', label: 'pips', value: 114, available: true, pairs: ['XAU/USD'] }],
+        totalByUnit: [{ unit: 'pips', label: 'pips', value: 214, available: true, pairs: ['XAU/USD'] }],
         byPair: [
           {
             pair: 'XAU/USD',
@@ -988,10 +1068,10 @@ describe('Signal Accuracy Audit, Statistics Consistency & Premium UI', () => {
             winRatePct: 57.14,
             netR: 2.1,
             avgR: 0.3,
-            weeklyRealizedPips: 1140,
-            totalRealizedPips: 2140,
-            netRealizedPips: 2140,
-            pipUnit: 'points',
+            weeklyRealizedPips: 114,
+            totalRealizedPips: 214,
+            netRealizedPips: 214,
+            pipUnit: 'pips',
             profitFactor: 1.8,
           },
         ],
@@ -1008,29 +1088,29 @@ describe('Signal Accuracy Audit, Statistics Consistency & Premium UI', () => {
       );
       expect(summaryHtml).toContain('50.0%');
       expect(summaryHtml).toContain('6W · 6L · 1 BE');
-      expect(summaryHtml).toContain('+1140 points');
-      expect(summaryHtml).toContain('+2140 points');
+      expect(summaryHtml).toContain('+114.0 pips');
+      expect(summaryHtml).toContain('+214.0 pips');
       expect(summaryHtml).toContain('Sen 00:00 WIB');
 
       const activeSig: TradingSignalItem = {
         id: 101,
         instrument: 'XAU/USD',
         direction: 'BUY',
-        entryRange: '4000.00 - 4000.00',
-        stopLoss: '3990.00',
-        tp1: '4011.40',
-        tp2: '4021.27',
-        tp3: '4029.22',
+        entryRange: '3665.16 - 3665.16',
+        stopLoss: '3655.00',
+        tp1: '3667.72',
+        tp2: '3675.00',
+        tp3: '3685.00',
         riskReward: '1:2.0',
         timeframe: 'H1',
         analysis: 'Bullish breakout',
         status: 'active',
         publishedAt: new Date().toISOString(),
-        pipUnit: 'points',
-        runningPips: 1140,
-        runningPipsEquivalent: 114,
-        runningPnlPct: 0.29,
-        currentPrice: '4011.40',
+        pipUnit: 'pips',
+        runningPips: 25.6,
+        runningPipsEquivalent: null,
+        runningPnlPct: 0.07,
+        currentPrice: '3667.72',
         decimals: 2,
       };
       const activeHtml = renderToStaticMarkup(
@@ -1041,8 +1121,8 @@ describe('Signal Accuracy Audit, Statistics Consistency & Premium UI', () => {
         })
       );
       expect(activeHtml).toContain('XAU/USD');
-      expect(activeHtml).toContain('+1140 points');
-      expect(activeHtml).not.toContain('+1140 pips');
+      expect(activeHtml).toContain('+25.6 pips');
+      expect(activeHtml).not.toContain('points');
 
       const historySignals: TradingSignalItem[] = [
         {
@@ -1050,8 +1130,8 @@ describe('Signal Accuracy Audit, Statistics Consistency & Premium UI', () => {
           id: 102,
           status: 'sl_reached',
           closedAt: new Date().toISOString(),
-          realizedPips: -350,
-          exitPriceUsed: 3996.5,
+          realizedPips: -35,
+          exitPriceUsed: 3661.66,
         },
         {
           ...activeSig,
@@ -1059,7 +1139,7 @@ describe('Signal Accuracy Audit, Statistics Consistency & Premium UI', () => {
           status: 'break_even',
           closedAt: new Date().toISOString(),
           realizedPips: 0,
-          exitPriceUsed: 4000,
+          exitPriceUsed: 3665.16,
         },
       ];
       const historyHtml = renderToStaticMarkup(
@@ -1069,8 +1149,8 @@ describe('Signal Accuracy Audit, Statistics Consistency & Premium UI', () => {
           onSelect: () => {},
         })
       );
-      expect(historyHtml).toContain('-350 points');
-      expect(historyHtml).toContain('0 points');
+      expect(historyHtml).toContain('-35.0 pips');
+      expect(historyHtml).toContain('0.0 pips');
     });
 
     it('implements immediate modal chart layout sync & resize handling in TradingChart.tsx and SignalDetailModal.tsx', () => {

@@ -1,6 +1,10 @@
 import { and, count, eq, isNotNull } from 'drizzle-orm';
 import { DEFAULT_FEATURE_GATES_CONFIG, FEATURE_GATES_SETTINGS_KEY } from '../lib/featureGates.ts';
 import { calculateSignalPriceMovement, resolveSymbolMarketSpec } from '../lib/signalMetrics.ts';
+import {
+  LEGACY_V1_QRIS_PRICES_IDR,
+  PROPOSED_VIP_TIER_DEFAULTS,
+} from '../lib/vipPricing.ts';
 import { db, ensureDatabaseReady, executeRawSql } from './index.ts';
 import {
   achievements,
@@ -713,6 +717,11 @@ ALTER TABLE memberships ADD COLUMN IF NOT EXISTS features_json JSONB NOT NULL DE
 ALTER TABLE memberships ADD COLUMN IF NOT EXISTS eligibility_rules_json JSONB NOT NULL DEFAULT '{}'::jsonb;
 ALTER TABLE memberships ADD COLUMN IF NOT EXISTS ai_daily_quota INTEGER NOT NULL DEFAULT 5;
 ALTER TABLE memberships ADD COLUMN IF NOT EXISTS qris_price_idr INTEGER;
+ALTER TABLE memberships ADD COLUMN IF NOT EXISTS monthly_price_idr INTEGER;
+ALTER TABLE memberships ADD COLUMN IF NOT EXISTS yearly_price_idr INTEGER;
+ALTER TABLE memberships ADD COLUMN IF NOT EXISTS monthly_duration_days INTEGER NOT NULL DEFAULT 30;
+ALTER TABLE memberships ADD COLUMN IF NOT EXISTS yearly_duration_days INTEGER NOT NULL DEFAULT 365;
+ALTER TABLE memberships ADD COLUMN IF NOT EXISTS available_billing_periods_json JSONB NOT NULL DEFAULT '["monthly","yearly"]'::jsonb;
 ALTER TABLE memberships ADD COLUMN IF NOT EXISTS qris_enabled BOOLEAN NOT NULL DEFAULT false;
 
 CREATE TABLE IF NOT EXISTS vip_upgrade_orders (
@@ -722,8 +731,17 @@ CREATE TABLE IF NOT EXISTS vip_upgrade_orders (
   target_membership_id INTEGER NOT NULL REFERENCES memberships(id),
   target_tier TEXT NOT NULL,
   previous_tier TEXT,
+  billing_period TEXT NOT NULL DEFAULT 'monthly',
+  unit_price_idr INTEGER NOT NULL DEFAULT 0,
+  base_price_idr INTEGER NOT NULL DEFAULT 0,
+  prorated_credit_idr INTEGER NOT NULL DEFAULT 0,
+  final_amount_idr INTEGER NOT NULL DEFAULT 0,
+  annual_savings_idr INTEGER NOT NULL DEFAULT 0,
+  upgrade_type TEXT NOT NULL DEFAULT 'new_purchase',
   amount_idr INTEGER NOT NULL,
   duration_days INTEGER NOT NULL DEFAULT 30,
+  proration_details_json JSONB,
+  tier_snapshot_json JSONB,
   qris_payload TEXT NOT NULL,
   qris_image_url TEXT,
   merchant_name TEXT NOT NULL DEFAULT 'Juragan FX',
@@ -739,11 +757,21 @@ CREATE TABLE IF NOT EXISTS vip_upgrade_orders (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+ALTER TABLE vip_upgrade_orders ADD COLUMN IF NOT EXISTS billing_period TEXT NOT NULL DEFAULT 'monthly';
+ALTER TABLE vip_upgrade_orders ADD COLUMN IF NOT EXISTS unit_price_idr INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE vip_upgrade_orders ADD COLUMN IF NOT EXISTS base_price_idr INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE vip_upgrade_orders ADD COLUMN IF NOT EXISTS prorated_credit_idr INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE vip_upgrade_orders ADD COLUMN IF NOT EXISTS final_amount_idr INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE vip_upgrade_orders ADD COLUMN IF NOT EXISTS annual_savings_idr INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE vip_upgrade_orders ADD COLUMN IF NOT EXISTS upgrade_type TEXT NOT NULL DEFAULT 'new_purchase';
+ALTER TABLE vip_upgrade_orders ADD COLUMN IF NOT EXISTS proration_details_json JSONB;
+ALTER TABLE vip_upgrade_orders ADD COLUMN IF NOT EXISTS tier_snapshot_json JSONB;
 CREATE INDEX IF NOT EXISTS vip_upgrade_orders_user_idx ON vip_upgrade_orders(user_id);
 CREATE INDEX IF NOT EXISTS vip_upgrade_orders_status_idx ON vip_upgrade_orders(status);
 
 ALTER TABLE users ADD COLUMN IF NOT EXISTS membership_activated_at TIMESTAMPTZ;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS membership_expires_at TIMESTAMPTZ;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS membership_billing_period TEXT;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS birth_date TEXT;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS last_risk_check_at TIMESTAMPTZ;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS ib_status TEXT NOT NULL DEFAULT 'unverified';
@@ -1480,62 +1508,72 @@ export async function bootstrapDatabase(): Promise<void> {
     await db
       .insert(memberships)
       .values(t)
-      .onConflictDoUpdate({
-        target: memberships.tier,
-        set: {
-          name: t.name,
-          rank: t.rank,
-          icon: t.icon,
-          color: t.color,
-          badgeStyle: t.badgeStyle,
-          descriptionId: t.descriptionId,
-          descriptionEn: t.descriptionEn,
-          cashbackBonusPct: t.cashbackBonusPct,
-          minVerifiedAccounts: t.minVerifiedAccounts,
-          minVolumeLots: t.minVolumeLots,
-          minLifetimeCashbackUsd: t.minLifetimeCashbackUsd,
-          vipSignalsAccess: t.vipSignalsAccess,
-          withdrawalPriority: t.withdrawalPriority,
-          birthdayBonusPoints: t.birthdayBonusPoints,
-          monthlyBonusPoints: t.monthlyBonusPoints,
-          aiDailyQuota: t.aiDailyQuota,
-          featuresJson: t.featuresJson,
-          eligibilityRulesJson: t.eligibilityRulesJson,
-          benefitsJson: t.benefitsJson,
-          isActive: true,
-        },
-      });
+      .onConflictDoNothing({ target: memberships.tier });
   }
 
-  // Seed initial QRIS IDR tier pricing & enablement once (admin edits via PATCH /api/admin/memberships/:id remain preserved)
-  const [qrisDefaultsFlag] = await db
+  // Safely migrate/seed proposed monthly & yearly VIP pricing without wiping custom admin configurations or historical invoices
+  const [pricingV2Flag] = await db
     .select()
     .from(appSettings)
-    .where(eq(appSettings.key, 'qris_defaults_seeded_v1'));
-  if (!qrisDefaultsFlag) {
-    const defaultQrisPricing: Array<{ tier: string; priceIdr: number; durationDays: number }> = [
-      { tier: 'bronze', priceIdr: 49000, durationDays: 30 },
-      { tier: 'silver', priceIdr: 99000, durationDays: 30 },
-      { tier: 'gold', priceIdr: 249000, durationDays: 30 },
-      { tier: 'platinum', priceIdr: 499000, durationDays: 30 },
-      { tier: 'diamond', priceIdr: 999000, durationDays: 30 },
-    ];
-    for (const cfg of defaultQrisPricing) {
-      const [row] = await db.select().from(memberships).where(eq(memberships.tier, cfg.tier));
-      if (row && (row.qrisPriceIdr === null || row.qrisPriceIdr === undefined)) {
-        await db
-          .update(memberships)
-          .set({
-            qrisPriceIdr: cfg.priceIdr,
-            qrisEnabled: true,
-            durationDays: row.durationDays > 0 ? row.durationDays : cfg.durationDays,
-          })
-          .where(eq(memberships.id, row.id));
-      }
+    .where(eq(appSettings.key, 'vip_pricing_defaults_v2'));
+  if (!pricingV2Flag) {
+    for (const def of Object.values(PROPOSED_VIP_TIER_DEFAULTS)) {
+      const [row] = await db.select().from(memberships).where(eq(memberships.tier, def.tier));
+      if (!row) continue;
+
+      const legacyV1 = LEGACY_V1_QRIS_PRICES_IDR[def.tier];
+      const existingQris = row.qrisPriceIdr !== null && row.qrisPriceIdr !== undefined ? Number(row.qrisPriceIdr) : null;
+      const isCustomNonLegacyPrice =
+        existingQris !== null && existingQris > 0 && existingQris !== legacyV1;
+
+      const resolvedMonthly =
+        row.monthlyPriceIdr !== null && row.monthlyPriceIdr !== undefined && row.monthlyPriceIdr > 0
+          ? Number(row.monthlyPriceIdr)
+          : isCustomNonLegacyPrice
+          ? existingQris!
+          : def.monthlyPriceIdr;
+
+      const resolvedYearly =
+        row.yearlyPriceIdr !== null && row.yearlyPriceIdr !== undefined && row.yearlyPriceIdr > 0
+          ? Number(row.yearlyPriceIdr)
+          : isCustomNonLegacyPrice
+          ? resolvedMonthly * 10
+          : def.yearlyPriceIdr;
+
+      await db
+        .update(memberships)
+        .set({
+          monthlyPriceIdr: resolvedMonthly,
+          yearlyPriceIdr: resolvedYearly,
+          qrisPriceIdr: resolvedMonthly,
+          monthlyDurationDays: row.monthlyDurationDays > 0 ? row.monthlyDurationDays : def.monthlyDurationDays,
+          yearlyDurationDays: row.yearlyDurationDays > 0 ? row.yearlyDurationDays : def.yearlyDurationDays,
+          availableBillingPeriodsJson:
+            Array.isArray(row.availableBillingPeriodsJson) && row.availableBillingPeriodsJson.length > 0
+              ? row.availableBillingPeriodsJson
+              : ['monthly', 'yearly'],
+          qrisEnabled: true,
+        })
+        .where(eq(memberships.id, row.id));
     }
+
+    // Backfill snapshot columns on any pre-existing invoices so historical invoices stay immutable
+    await executeRawSql(`
+      UPDATE vip_upgrade_orders
+      SET
+        unit_price_idr = CASE WHEN unit_price_idr = 0 THEN amount_idr ELSE unit_price_idr END,
+        base_price_idr = CASE WHEN base_price_idr = 0 THEN amount_idr ELSE base_price_idr END,
+        final_amount_idr = CASE WHEN final_amount_idr = 0 THEN amount_idr ELSE final_amount_idr END
+      WHERE unit_price_idr = 0 OR base_price_idr = 0 OR final_amount_idr = 0;
+    `);
+
     await db
       .insert(appSettings)
       .values({ key: 'qris_defaults_seeded_v1', value: 'true', isSecret: false })
+      .onConflictDoNothing({ target: appSettings.key });
+    await db
+      .insert(appSettings)
+      .values({ key: 'vip_pricing_defaults_v2', value: 'true', isSecret: false })
       .onConflictDoNothing({ target: appSettings.key });
   }
 
@@ -2208,8 +2246,8 @@ export async function bootstrapDatabase(): Promise<void> {
   // Seed 14 Configurable Market Instruments (explicit point_size, tick_size, pip_size, contract_size)
   const hasMarketApiKey = Boolean(process.env.MARKET_DATA_API_KEY?.trim());
   const instrumentSeeds = [
-    { symbol: 'XAU/USD', name: 'Gold Spot / USD', category: 'metals', contractSize: '100.0000', pointSize: '0.010000', tickSize: '0.010000', pipSize: '0.100000', decimals: 2, providerSymbol: 'XAU/USD', providerSupported: true, isEnabled: true, sessionRule: '24_7', spreadTypicalPips: '25.00', source: hasMarketApiKey ? 'configured_provider' : 'binance_paxg_spot' },
-    { symbol: 'XAG/USD', name: 'Silver Spot / USD', category: 'metals', contractSize: '5000.0000', pointSize: '0.001000', tickSize: '0.001000', pipSize: '0.010000', decimals: 3, providerSymbol: 'XAG/USD', providerSupported: hasMarketApiKey, isEnabled: hasMarketApiKey, sessionRule: '24_5', spreadTypicalPips: '20.00', source: hasMarketApiKey ? 'configured_provider' : 'requires_market_api_key' },
+    { symbol: 'XAU/USD', name: 'Gold Spot / USD', category: 'metals', contractSize: '100.0000', pointSize: '0.010000', tickSize: '0.010000', pipSize: '0.100000', decimals: 2, providerSymbol: 'XAU/USD', providerSupported: true, isEnabled: true, sessionRule: '24_7', spreadTypicalPips: '2.50', source: hasMarketApiKey ? 'configured_provider' : 'binance_paxg_spot' },
+    { symbol: 'XAG/USD', name: 'Silver Spot / USD', category: 'metals', contractSize: '5000.0000', pointSize: '0.001000', tickSize: '0.001000', pipSize: '0.010000', decimals: 3, providerSymbol: 'XAG/USD', providerSupported: hasMarketApiKey, isEnabled: hasMarketApiKey, sessionRule: '24_5', spreadTypicalPips: '2.00', source: hasMarketApiKey ? 'configured_provider' : 'requires_market_api_key' },
     { symbol: 'EUR/USD', name: 'Euro / US Dollar', category: 'forex', contractSize: '100000.0000', pointSize: '0.000010', tickSize: '0.000010', pipSize: '0.000100', decimals: 5, providerSymbol: 'EUR/USD', providerSupported: hasMarketApiKey, isEnabled: hasMarketApiKey, sessionRule: '24_5', spreadTypicalPips: '1.00', source: hasMarketApiKey ? 'configured_provider' : 'requires_market_api_key' },
     { symbol: 'GBP/USD', name: 'British Pound / USD', category: 'forex', contractSize: '100000.0000', pointSize: '0.000010', tickSize: '0.000010', pipSize: '0.000100', decimals: 5, providerSymbol: 'GBP/USD', providerSupported: hasMarketApiKey, isEnabled: hasMarketApiKey, sessionRule: '24_5', spreadTypicalPips: '1.20', source: hasMarketApiKey ? 'configured_provider' : 'requires_market_api_key' },
     { symbol: 'USD/JPY', name: 'US Dollar / Japanese Yen', category: 'forex', contractSize: '100000.0000', pointSize: '0.001000', tickSize: '0.001000', pipSize: '0.010000', decimals: 3, providerSymbol: 'USD/JPY', providerSupported: hasMarketApiKey, isEnabled: hasMarketApiKey, sessionRule: '24_5', spreadTypicalPips: '1.20', source: hasMarketApiKey ? 'configured_provider' : 'requires_market_api_key' },
@@ -2236,6 +2274,14 @@ export async function bootstrapDatabase(): Promise<void> {
       })
       .where(eq(marketInstruments.symbol, inst.symbol));
   }
+  await db
+    .update(marketInstruments)
+    .set({ spreadTypicalPips: '2.50' })
+    .where(and(eq(marketInstruments.symbol, 'XAU/USD'), eq(marketInstruments.spreadTypicalPips, '25.00')));
+  await db
+    .update(marketInstruments)
+    .set({ spreadTypicalPips: '2.00' })
+    .where(and(eq(marketInstruments.symbol, 'XAG/USD'), eq(marketInstruments.spreadTypicalPips, '20.00')));
   await db
     .update(marketInstruments)
     .set({
@@ -2751,7 +2797,7 @@ export async function bootstrapDatabase(): Promise<void> {
           const matchesPips =
             Math.abs(stored - mv.pips) <= Math.max(0.5, Math.abs(mv.pips) * 0.05);
 
-          if (spec.primaryUnit === 'points' && matchesPoints) {
+          if (matchesPoints && !matchesPips) {
             await db
               .update(tradingSignals)
               .set({

@@ -98,9 +98,7 @@ export function SignalHistoryList({ signals, lang, onSelect, onUnlockRequest }: 
                   showPct={true}
                   unavailableLabel={
                     sig.status === 'expired'
-                      ? '0'
-                      : lang === 'id'
-                      ? 'Unavailable'
+                      ? '—'
                       : 'Unavailable'
                   }
                 />

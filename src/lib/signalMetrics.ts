@@ -36,7 +36,7 @@ const SYMBOL_SPECS: Record<string, Omit<SymbolMarketSpec, 'symbol'>> = {
     tickSize: 0.01,
     pipSize: 0.1,
     contractSize: 100,
-    primaryUnit: 'points',
+    primaryUnit: 'pips',
   },
   'XAG/USD': {
     decimals: 3,
@@ -44,7 +44,7 @@ const SYMBOL_SPECS: Record<string, Omit<SymbolMarketSpec, 'symbol'>> = {
     tickSize: 0.001,
     pipSize: 0.01,
     contractSize: 5000,
-    primaryUnit: 'points',
+    primaryUnit: 'pips',
   },
   'BTC/USD': {
     decimals: 2,
@@ -101,8 +101,6 @@ export function normalizeSignalUnit(
 export function getPrimarySignalUnit(symbol: string): SignalDisplayUnit {
   const s = symbol.trim().toUpperCase();
   if (
-    s.includes('XAU') ||
-    s.includes('XAG') ||
     s.includes('BTC') ||
     s.includes('ETH') ||
     s.includes('NAS100') ||
@@ -235,6 +233,13 @@ export function alignPriceToTick(price: number, tickSize: number, decimals: numb
 export function roundMetricValue(val: number): number {
   if (Math.abs(val) < 0.05) return 0;
   return Number(val.toFixed(1));
+}
+
+export function convertPointsToPips(pointsValue: number, spec: SymbolMarketSpec): number {
+  if (!Number.isFinite(pointsValue) || !Number.isFinite(spec.pointSize) || !Number.isFinite(spec.pipSize) || spec.pipSize <= 0) {
+    return pointsValue;
+  }
+  return roundMetricValue(pointsValue * (spec.pointSize / spec.pipSize));
 }
 
 export function calculateSignalPriceMovement(params: {

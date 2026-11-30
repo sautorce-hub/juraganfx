@@ -3,6 +3,7 @@ import { db } from '../../db/index.ts';
 import { marketCandles, marketInstruments, signalHistory, tradingSignals } from '../../db/schema.ts';
 import {
   calculateSignalPriceMovement,
+  convertPointsToPips,
   getDefaultSymbolMarketSpec,
   getPrimarySignalUnit,
   normalizeSignalUnit,
@@ -627,9 +628,7 @@ export function computeSignalLiveMetrics(
     }
   }
 
-  let resolvedUnit: SignalDisplayUnit = sig.pnlUnit
-    ? normalizeSignalUnit(sig.pnlUnit, sig.instrument)
-    : spec.primaryUnit;
+  const resolvedUnit: SignalDisplayUnit = spec.primaryUnit;
 
   const mvHit =
     entryPriceUsed !== null && hitPrice !== null && Number.isFinite(hitPrice) && hitPrice > 0
@@ -645,49 +644,69 @@ export function computeSignalLiveMetrics(
     realizedPoints = mvHit.points;
   }
 
+  const storedUnitNorm = sig.pnlUnit ? normalizeSignalUnit(sig.pnlUnit, sig.instrument) : null;
+
   if (sig.status === 'expired') {
-    realizedPips = storedSignedPips;
-  } else if (sig.pnlUnit) {
-    if (resolvedUnit === 'points' && realizedPoints !== null) {
-      realizedPips = realizedPoints;
-    } else if (storedSignedPips !== null) {
-      realizedPips = storedSignedPips;
-    } else if (mvHit) {
-      realizedPips = resolvedUnit === 'points' ? mvHit.points : mvHit.pips;
-    }
-    if (mvHit) {
+    realizedPips = null;
+    realizedPipsEquivalent = null;
+  } else if (
+    sig.status === 'break_even' ||
+    (sig.status === 'closed' && sig.realizedR !== null && Number(sig.realizedR) === 0)
+  ) {
+    if (sig.exitPrice !== null && sig.exitPrice !== undefined && mvHit) {
+      realizedPips = mvHit.primaryValue;
+      realizedPoints = mvHit.points;
       realizedPnlPct = mvHit.pnlPct;
-      realizedPipsEquivalent = resolvedUnit === 'points' ? mvHit.pipEquivalent : null;
-    } else if (realizedPips === 0) {
+    } else if (
+      storedSignedPips !== null &&
+      storedUnitNorm !== 'points' &&
+      Math.abs(storedSignedPips) <= 5
+    ) {
+      realizedPips = storedSignedPips;
       realizedPnlPct = 0;
+    } else {
+      realizedPips = 0;
+      realizedPoints = 0;
+      realizedPnlPct = 0;
+    }
+  } else if (mvHit) {
+    realizedPoints = mvHit.points;
+    realizedPnlPct = mvHit.pnlPct;
+    realizedPipsEquivalent = resolvedUnit === 'points' ? mvHit.pipEquivalent : null;
+
+    if (sig.exitPrice !== null && sig.exitPrice !== undefined) {
+      // Explicit entry & exit prices are authoritative: P/L always matches actual Entry -> Exit movement
+      realizedPips = mvHit.primaryValue;
+    } else if (storedSignedPips === null) {
+      realizedPips = mvHit.primaryValue;
+    } else if (resolvedUnit === 'pips' && storedUnitNorm === 'points') {
+      // Never use stored points as pips without converting to pip unit
+      realizedPips = mvHit.pips;
+    } else {
+      const matchesPointsOnly =
+        resolvedUnit === 'pips' &&
+        Math.abs(storedSignedPips - mvHit.points) <= Math.max(1.0, Math.abs(mvHit.points) * 0.05) &&
+        Math.abs(storedSignedPips - mvHit.pips) > Math.max(0.5, Math.abs(mvHit.pips) * 0.05);
+      const wrongSign =
+        (storedSignedPips > 0.1 && mvHit.primaryValue < -0.1) ||
+        (storedSignedPips < -0.1 && mvHit.primaryValue > 0.1);
+      const wildlyMismatched =
+        Math.abs(storedSignedPips) > Math.max(Math.abs(mvHit.primaryValue) * 2.0, 20);
+
+      realizedPips =
+        matchesPointsOnly || wrongSign || wildlyMismatched
+          ? mvHit.primaryValue
+          : storedSignedPips;
     }
   } else if (storedSignedPips !== null) {
-    // Legacy row without explicit pnl_unit: detect unit safely from entry/exit diff without changing stored magnitude
-    if (mvHit) {
-      const matchesPips =
-        Math.abs(storedSignedPips - mvHit.pips) <= Math.max(0.5, Math.abs(mvHit.pips) * 0.05);
-      const matchesPoints =
-        Math.abs(storedSignedPips - mvHit.points) <= Math.max(1.0, Math.abs(mvHit.points) * 0.05);
-      if (spec.primaryUnit === 'points' && matchesPips && !matchesPoints) {
-        resolvedUnit = 'pips';
-      } else if (spec.primaryUnit === 'points' && matchesPoints) {
-        resolvedUnit = 'points';
-      }
-      realizedPnlPct = mvHit.pnlPct;
-      realizedPipsEquivalent = resolvedUnit === 'points' ? mvHit.pipEquivalent : null;
-    } else if (storedSignedPips === 0) {
+    if (resolvedUnit === 'pips' && storedUnitNorm === 'points') {
+      realizedPips = convertPointsToPips(storedSignedPips, spec);
+    } else {
+      realizedPips = storedSignedPips;
+    }
+    if (realizedPips === 0) {
       realizedPnlPct = 0;
     }
-    realizedPips = storedSignedPips;
-  } else if (mvHit) {
-    realizedPips = mvHit.primaryValue;
-    realizedPoints = mvHit.points;
-    realizedPipsEquivalent = mvHit.pipEquivalent;
-    realizedPnlPct = mvHit.pnlPct;
-  } else if (sig.status === 'break_even') {
-    realizedPips = 0;
-    realizedPoints = 0;
-    realizedPnlPct = 0;
   }
 
   const lotCalc = computeConservativePositionLot({
@@ -1685,6 +1704,15 @@ export async function getRecentSignalMilestoneEvents(options?: {
     const snap = (r.snapshotJson || {}) as Record<string, unknown>;
     const keyRaw = typeof snap.milestoneKey === 'string' ? snap.milestoneKey : '';
     if (!VALID_MILESTONE_KEYS.has(keyRaw as SignalMilestoneKey)) continue;
+    const rawSnapUnit = typeof snap.pipUnit === 'string' ? snap.pipUnit : null;
+    const primaryUnit = getPrimarySignalUnit(r.instrument);
+    const snapUnitNorm = normalizeSignalUnit(rawSnapUnit, r.instrument);
+    let evPips = typeof snap.pips === 'number' && Number.isFinite(snap.pips) ? snap.pips : null;
+    if (evPips !== null && primaryUnit === 'pips' && snapUnitNorm === 'points') {
+      const instSpec = resolveSymbolMarketSpec(r.instrument, null, process.env.SIGNAL_XAU_PIP_SIZE);
+      evPips = convertPointsToPips(evPips, instSpec);
+    }
+
     events.push({
       id: r.historyId,
       signalId: r.signalId,
@@ -1695,8 +1723,8 @@ export async function getRecentSignalMilestoneEvents(options?: {
       entryPrice: typeof snap.entryPrice === 'string' ? snap.entryPrice : null,
       levelPrice: typeof snap.levelPrice === 'string' ? snap.levelPrice : null,
       beLevel: typeof snap.beLevel === 'string' ? snap.beLevel : null,
-      pips: typeof snap.pips === 'number' && Number.isFinite(snap.pips) ? snap.pips : null,
-      pipUnit: normalizeSignalUnit(typeof snap.pipUnit === 'string' ? snap.pipUnit : null, r.instrument),
+      pips: evPips,
+      pipUnit: primaryUnit,
       pnlPct: typeof snap.pnlPct === 'number' && Number.isFinite(snap.pnlPct) ? snap.pnlPct : null,
       minMembershipTier: r.minMembershipTier,
       vipOnly: r.vipOnly,
@@ -2033,10 +2061,7 @@ export async function getSignalPerformanceMetrics(filters?: {
 
   const byPair = Array.from(pairAcc.values()).map((row) => {
     const decided = row.wins + row.losses;
-    const primaryUnit = getPrimarySignalUnit(row.pair);
-    // Keep pure legacy pips if all rows for this pair used legacy pips; otherwise align to primaryUnit (points for XAU/BTC)
-    const effectiveUnit: SignalDisplayUnit =
-      row.unitSet.size === 1 && row.unitSet.has('pips') ? 'pips' : primaryUnit;
+    const effectiveUnit: SignalDisplayUnit = getPrimarySignalUnit(row.pair);
 
     let wkSum = 0;
     let totSum = 0;

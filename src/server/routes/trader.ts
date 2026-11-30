@@ -1525,12 +1525,14 @@ traderRouter.get(
               .limit(1),
       ]);
 
+      const specMap = new Map(instSpecs.map((i) => [i.symbol.toUpperCase(), i]));
+
       if (format === 'csv') {
-        const header = 'ID,Instrument,Direction,Timeframe,Strategy,Status,Entry,SL,TP1,RealizedR,MFE_R,MAE_R,DurationMin,PublishedAt,ClosedAt';
-        const rows = stats.signals.map(
-          (s) =>
-            `${s.id},${s.instrument},${s.direction},${s.timeframe},${s.strategyCode || 'manual'},${s.status},"${s.entryRange}",${s.stopLoss},${s.tp1},${s.realizedR ?? ''},${s.mfeR ?? ''},${s.maeR ?? ''},${s.durationMinutes ?? ''},${s.publishedAt.toISOString()},${s.closedAt ? s.closedAt.toISOString() : ''}`
-        );
+        const header = 'ID,Instrument,Direction,Timeframe,Strategy,Status,Entry,SL,TP1,ExitPrice,RealizedPnl,PnlUnit,RealizedR,MFE_R,MAE_R,DurationMin,PublishedAt,ClosedAt';
+        const rows = stats.signals.map((s) => {
+          const m = computeSignalLiveMetrics(s, null, specMap.get(s.instrument.toUpperCase()) ?? null, null);
+          return `${s.id},${s.instrument},${s.direction},${s.timeframe},${s.strategyCode || 'manual'},${s.status},"${s.entryRange}",${s.stopLoss},${s.tp1},${m.exitPriceUsed ?? ''},${m.realizedPips ?? ''},${m.pipUnit},${s.realizedR ?? ''},${s.mfeR ?? ''},${s.maeR ?? ''},${s.durationMinutes ?? ''},${s.publishedAt.toISOString()},${s.closedAt ? s.closedAt.toISOString() : ''}`;
+        });
         res.setHeader('Content-Type', 'text/csv; charset=utf-8');
         res.setHeader('Content-Disposition', 'attachment; filename="juraganfx-signal-performance.csv"');
         return res.send([header, ...rows].join('\n'));
@@ -1543,7 +1545,6 @@ traderRouter.get(
             maxRiskPerTradePct: Number(riskRow.maxRiskPerTradePct),
           }
         : null;
-      const specMap = new Map(instSpecs.map((i) => [i.symbol.toUpperCase(), i]));
       const syms = Array.from(new Set(stats.signals.map((s) => s.instrument)));
       const quotes = syms.length > 0 ? await getRealTimeQuotesForSymbols(syms) : new Map();
 

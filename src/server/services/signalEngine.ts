@@ -1751,8 +1751,7 @@ export async function runAutomatedSignalScan(options?: {
             existingActive.direction === candidate.decision;
 
           const resolvedSpec = resolveSymbolMarketSpec(inst.symbol, inst);
-          const spreadUnitStep =
-            resolvedSpec.primaryUnit === 'points' ? resolvedSpec.pointSize : resolvedSpec.pipSize;
+          const spreadUnitStep = resolvedSpec.pipSize;
           const validation = validateSignalCandidate({
             instrument: inst.symbol,
             candidate,
@@ -1842,10 +1841,7 @@ export async function runAutomatedSignalScan(options?: {
               existingActive.direction === consensusCandidate.decision;
 
             const resolvedMultiSpec = resolveSymbolMarketSpec(inst.symbol, inst);
-            const multiSpreadUnitStep =
-              resolvedMultiSpec.primaryUnit === 'points'
-                ? resolvedMultiSpec.pointSize
-                : resolvedMultiSpec.pipSize;
+            const multiSpreadUnitStep = resolvedMultiSpec.pipSize;
             const multiValidation = validateSignalCandidate({
               instrument: inst.symbol,
               candidate: consensusCandidate,

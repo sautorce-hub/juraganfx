@@ -24,8 +24,10 @@ import {
   userQuizAttempts,
   userRiskSettings,
   users,
+  vipUpgradeOrders,
   wallets,
 } from '../../db/schema.ts';
+import { resolveMembershipPricingSpec } from '../../lib/vipPricing.ts';
 import { formatDec, parseDec } from '../utils/decimal.ts';
 import { isUserVipSuperAdmin } from '../utils/superAdmin.ts';
 import { creditWalletAvailableTx, DbOrTx, ensureWalletTx, LedgerError } from './ledger.ts';
@@ -292,6 +294,7 @@ export async function syncUserVipTier(tx: DbOrTx, userId: number) {
           membershipId: null,
           membershipActivatedAt: null,
           membershipExpiresAt: null,
+          membershipBillingPeriod: null,
           vipOverrideManual: false,
           updatedAt: now,
         })
@@ -398,7 +401,12 @@ export async function syncUserVipTier(tx: DbOrTx, userId: number) {
       manualOverrideExpiredOrSuperseded = true;
       await tx
         .update(users)
-        .set({ vipOverrideManual: false, membershipExpiresAt: null, updatedAt: now })
+        .set({
+          vipOverrideManual: false,
+          membershipExpiresAt: null,
+          membershipBillingPeriod: null,
+          updatedAt: now,
+        })
         .where(eq(users.id, userId));
     }
   }
@@ -419,6 +427,7 @@ export async function syncUserVipTier(tx: DbOrTx, userId: number) {
         vipOverrideManual: manualOverrideExpiredOrSuperseded ? false : user.vipOverrideManual,
         membershipActivatedAt: now,
         membershipExpiresAt: expiresAt,
+        membershipBillingPeriod: null,
         updatedAt: now,
       })
       .where(eq(users.id, userId));
@@ -529,9 +538,91 @@ export async function getUserVipSummary(tx: DbOrTx, userId: number) {
     .limit(10);
 
   const [freshUser] = await tx.select().from(users).where(eq(users.id, userId));
+  const [latestOrder] = await tx
+    .select()
+    .from(vipUpgradeOrders)
+    .where(eq(vipUpgradeOrders.userId, userId))
+    .orderBy(desc(vipUpgradeOrders.createdAt))
+    .limit(1);
+
   const resolvedFeatures = isVipSuperAdmin
     ? { ...VIP_SUPER_ADMIN_ALL_FEATURES }
     : ((currentTier?.featuresJson || {}) as Record<string, boolean>);
+
+  const enrichedAllTiers = activeTiers.map((t) => {
+    const spec = resolveMembershipPricingSpec(t);
+    return {
+      ...t,
+      monthlyPriceIdr: spec.monthlyPriceIdr,
+      yearlyPriceIdr: spec.yearlyPriceIdr,
+      monthlyDurationDays: spec.monthlyDurationDays,
+      yearlyDurationDays: spec.yearlyDurationDays,
+      availableBillingPeriods: spec.availableBillingPeriods,
+      annualSavingsIdr: spec.annualSavingsIdr,
+      equivalentFreeMonths: spec.equivalentFreeMonths,
+    };
+  });
+
+  const startDate = freshUser?.membershipActivatedAt
+    ? freshUser.membershipActivatedAt.toISOString()
+    : null;
+  const expirationDate = freshUser?.membershipExpiresAt
+    ? freshUser.membershipExpiresAt.toISOString()
+    : null;
+
+  const isPaidMembership = Boolean(
+    (freshUser?.vipOverrideManual ?? user.vipOverrideManual) &&
+      (freshUser?.membershipExpiresAt !== null || latestOrder?.status === 'paid_verified')
+  );
+
+  const billingPeriod: 'monthly' | 'yearly' | 'volume_lots' | 'admin_grant' | null =
+    isVipSuperAdmin
+      ? 'admin_grant'
+      : freshUser?.membershipBillingPeriod === 'monthly' || freshUser?.membershipBillingPeriod === 'yearly'
+      ? freshUser.membershipBillingPeriod
+      : isPaidMembership
+      ? ((latestOrder?.status === 'paid_verified' &&
+        (latestOrder.billingPeriod === 'monthly' || latestOrder.billingPeriod === 'yearly')
+          ? latestOrder.billingPeriod
+          : 'monthly') as 'monthly' | 'yearly')
+      : ibVerified && hasVipAccess
+      ? 'volume_lots'
+      : null;
+
+  const renewalStatus: 'manual' | 'auto_volume' | 'none' =
+    isPaidMembership || membershipStatus === 'expired'
+      ? 'manual'
+      : ibVerified && hasVipAccess
+      ? 'auto_volume'
+      : 'none';
+
+  const now = new Date();
+  const paymentStatus: string =
+    latestOrder && latestOrder.status === 'pending_payment' && latestOrder.expiresAt > now
+      ? 'pending_payment'
+      : latestOrder && latestOrder.status === 'awaiting_verification'
+      ? 'awaiting_verification'
+      : isPaidMembership && membershipStatus === 'active'
+      ? 'paid_verified'
+      : membershipStatus === 'expired'
+      ? 'expired'
+      : ibVerified && hasVipAccess
+      ? 'volume_unlocked'
+      : latestOrder?.status || 'unpaid';
+
+  // Kejar Lot evaluation target: next tier with minVolumeLots > verifiedLotsNum
+  const nextLotTier =
+    enrichedAllTiers.find((t) => Number(t.minVolumeLots || 0) > metrics.verifiedLotsNum) ||
+    enrichedAllTiers[enrichedAllTiers.length - 1] ||
+    null;
+  const kejarTargetLots = nextLotTier ? Number(nextLotTier.minVolumeLots || 0) : 0;
+  const kejarRemainingLots = Math.max(0, kejarTargetLots - metrics.verifiedLotsNum);
+  const kejarProgressPct =
+    kejarTargetLots <= 0
+      ? ibVerified
+        ? 100
+        : 0
+      : Math.min(100, Math.round((metrics.verifiedLotsNum / kejarTargetLots) * 100));
 
   return {
     ibVerified,
@@ -542,17 +633,23 @@ export async function getUserVipSummary(tx: DbOrTx, userId: number) {
     vipAccess: hasVipAccess,
     ibStatus: freshUser?.ibStatus || user.ibStatus,
     ibStatusReason: freshUser?.ibStatusReason || user.ibStatusReason || null,
-    currentTier,
-    effectiveTier: currentTier,
-    nextTier,
-    allTiers: activeTiers,
+    currentTier: currentTier
+      ? enrichedAllTiers.find((t) => t.id === currentTier.id) || currentTier
+      : null,
+    effectiveTier: currentTier
+      ? enrichedAllTiers.find((t) => t.id === currentTier.id) || currentTier
+      : null,
+    nextTier: nextTier ? enrichedAllTiers.find((t) => t.id === nextTier.id) || nextTier : null,
+    allTiers: enrichedAllTiers,
     vipOverrideManual: isVipSuperAdmin ? true : (freshUser?.vipOverrideManual ?? user.vipOverrideManual),
-    membershipActivatedAt: freshUser?.membershipActivatedAt
-      ? freshUser.membershipActivatedAt.toISOString()
-      : null,
-    membershipExpiresAt: freshUser?.membershipExpiresAt
-      ? freshUser.membershipExpiresAt.toISOString()
-      : null,
+    membershipActivatedAt: startDate,
+    membershipExpiresAt: expirationDate,
+    startDate,
+    expirationDate,
+    billingPeriod,
+    renewalStatus,
+    autoRenewalSupported: false,
+    paymentStatus,
     aiDailyQuota: isVipSuperAdmin
       ? Math.max(999, currentTier?.aiDailyQuota ?? 999)
       : (currentTier?.aiDailyQuota ?? 0),
@@ -566,6 +663,20 @@ export async function getUserVipSummary(tx: DbOrTx, userId: number) {
     cashbackProgressPct,
     cashbackRemainingToNext,
     overallProgressPct,
+    kejarLot: {
+      verifiedLots: metrics.verifiedLotsNum,
+      verifiedLotsStr: metrics.verifiedLotsStr,
+      requiredLots: kejarTargetLots,
+      remainingLots: Number(kejarRemainingLots.toFixed(2)),
+      targetTier: nextLotTier?.tier ?? null,
+      targetTierName: nextLotTier?.name ?? null,
+      progressPct: kejarProgressPct,
+      eligibilityPeriodDays: null,
+      eligibilityLabelId: 'Evaluasi real-time akun IB terverifikasi',
+      eligibilityLabelEn: 'Real-time verified IB account evaluation',
+      qualifiedWithoutPurchase: ibVerified && kejarRemainingLots <= 0,
+      rebateEligibleViaPaidVip: false,
+    },
     history,
   };
 }

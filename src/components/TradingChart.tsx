@@ -75,8 +75,12 @@ export function TradingChart({
     if (!available || !hasData || !containerRef.current) return;
 
     const el = containerRef.current;
+    let disposed = false;
+    let lastWidth = Math.max(0, Math.round(el.clientWidth));
+    const initialWidth = lastWidth > 0 ? lastWidth : Math.max(300, Math.round(el.parentElement?.clientWidth || 320));
+
     const chart = createChart(el, {
-      width: el.clientWidth,
+      width: initialWidth,
       height,
       layout: {
         background: { type: ColorType.Solid, color: '#0B111C' },
@@ -194,16 +198,32 @@ export function TradingChart({
       areaSeries.setData(series);
     }
 
+    const syncChartLayout = (forceFit = false) => {
+      if (disposed || !containerRef.current) return;
+      const w = Math.round(containerRef.current.clientWidth);
+      if (w > 0) {
+        const shouldFit = forceFit || lastWidth === 0 || Math.abs(w - lastWidth) > 2;
+        lastWidth = w;
+        chart.resize(w, height);
+        if (shouldFit) {
+          chart.timeScale().fitContent();
+        }
+      }
+    };
+
     chart.timeScale().fitContent();
+    const rafId = window.requestAnimationFrame(() => syncChartLayout(true));
+    const settleTimer = window.setTimeout(() => syncChartLayout(true), 80);
 
     const ro = new ResizeObserver(() => {
-      if (containerRef.current) {
-        chart.applyOptions({ width: containerRef.current.clientWidth });
-      }
+      syncChartLayout(false);
     });
     ro.observe(el);
 
     return () => {
+      disposed = true;
+      window.cancelAnimationFrame(rafId);
+      window.clearTimeout(settleTimer);
       ro.disconnect();
       chart.remove();
     };
@@ -224,7 +244,7 @@ export function TradingChart({
   }
 
   return (
-    <div className="rounded-xl bg-[#0B111C] border border-slate-800 overflow-hidden">
+    <div className="rounded-xl bg-[#0B111C] border border-slate-800 overflow-hidden w-full min-w-0">
       <div className="flex flex-col gap-1.5 px-3.5 py-2.5 border-b border-slate-800/80 text-xs">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-3 flex-wrap">
@@ -275,7 +295,7 @@ export function TradingChart({
           </div>
         )}
       </div>
-      <div ref={containerRef} style={{ height }} className="w-full" />
+      <div ref={containerRef} style={{ height, minHeight: height }} className="w-full min-w-0 relative" />
     </div>
   );
 }

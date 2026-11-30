@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import { Request, Router } from 'express';
 import rateLimit from 'express-rate-limit';
-import { and, desc, eq, gte, ilike, inArray, isNull, lte, or, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, gte, ilike, inArray, isNotNull, isNull, lt, lte, or, sql } from 'drizzle-orm';
 import QRCode from 'qrcode';
 import { z } from 'zod';
 import { db } from '../../db/index.ts';
@@ -418,6 +418,8 @@ traderRouter.get('/dashboard', requireUserAuth, async (req: AuthenticatedRequest
                 ...sig,
                 displayStatus,
                 pipUnit,
+                realizedPips: null,
+                realizedPoints: null,
                 beActive: false,
                 tp1Hit: false,
                 tp2Hit: false,
@@ -1168,7 +1170,20 @@ traderRouter.get(
       const instrument = typeof req.query.instrument === 'string' ? req.query.instrument.trim() : '';
       const timeframe = typeof req.query.timeframe === 'string' ? req.query.timeframe.trim().toUpperCase() : '';
       const status = typeof req.query.status === 'string' ? req.query.status.trim() : '';
-      const bucket = typeof req.query.bucket === 'string' ? req.query.bucket.trim().toLowerCase() : 'all';
+      const rawBucket =
+        typeof req.query.outcome === 'string' && req.query.outcome.trim()
+          ? req.query.outcome.trim().toLowerCase()
+          : typeof req.query.bucket === 'string'
+          ? req.query.bucket.trim().toLowerCase()
+          : 'all';
+      const bucket = rawBucket;
+      const reqLimit = Number(req.query.limit);
+      const queryLimit =
+        Number.isFinite(reqLimit) && reqLimit > 0
+          ? Math.min(200, Math.round(reqLimit))
+          : bucket === 'recent'
+          ? 20
+          : 100;
 
       await evaluateSignalLifecycleTick().catch(() => null);
 
@@ -1191,18 +1206,46 @@ traderRouter.get(
         conditions.push(inArray(tradingSignals.status, [...SIGNAL_OPEN_STATUSES]));
         conditions.push(isNull(tradingSignals.closedAt));
         conditions.push(inArray(tradingSignals.timeframe, [...SIGNAL_ALLOWED_TIMEFRAMES]));
-      } else if (bucket === 'closed') {
+      } else if (bucket === 'closed' || bucket === 'history') {
         conditions.push(
-          inArray(tradingSignals.status, [
-            'tp3_reached',
-            'sl_reached',
-            'break_even',
-            'expired',
-            'closed',
-            'outcome_uncertain',
-            'invalidated',
-            'cancelled',
-          ])
+          or(
+            isNotNull(tradingSignals.closedAt),
+            inArray(tradingSignals.status, [
+              'tp3_reached',
+              'sl_reached',
+              'break_even',
+              'expired',
+              'closed',
+              'outcome_uncertain',
+              'invalidated',
+              'cancelled',
+            ])
+          )!
+        );
+      } else if (bucket === 'win') {
+        conditions.push(
+          or(
+            eq(tradingSignals.status, 'tp3_reached'),
+            and(
+              inArray(tradingSignals.status, ['tp1_reached', 'tp2_reached']),
+              isNotNull(tradingSignals.closedAt)
+            ),
+            and(eq(tradingSignals.status, 'closed'), gt(tradingSignals.realizedR, '0'))
+          )!
+        );
+      } else if (bucket === 'loss') {
+        conditions.push(
+          or(
+            eq(tradingSignals.status, 'sl_reached'),
+            and(eq(tradingSignals.status, 'closed'), lt(tradingSignals.realizedR, '0'))
+          )!
+        );
+      } else if (bucket === 'be') {
+        conditions.push(
+          or(
+            eq(tradingSignals.status, 'break_even'),
+            and(eq(tradingSignals.status, 'closed'), eq(tradingSignals.realizedR, '0'))
+          )!
         );
       }
 
@@ -1212,7 +1255,7 @@ traderRouter.get(
           .from(tradingSignals)
           .where(and(...conditions))
           .orderBy(desc(tradingSignals.publishedAt))
-          .limit(bucket === 'recent' ? 20 : 100),
+          .limit(queryLimit),
         getMarketFeedHealth(),
         getLatestScannerOverview({
           symbol: instrument || undefined,
@@ -1222,6 +1265,8 @@ traderRouter.get(
           .select({
             symbol: marketInstruments.symbol,
             decimals: marketInstruments.decimals,
+            pointSize: marketInstruments.pointSize,
+            tickSize: marketInstruments.tickSize,
             pipSize: marketInstruments.pipSize,
             contractSize: marketInstruments.contractSize,
             isEnabled: marketInstruments.isEnabled,
@@ -1465,6 +1510,8 @@ traderRouter.get(
           .select({
             symbol: marketInstruments.symbol,
             decimals: marketInstruments.decimals,
+            pointSize: marketInstruments.pointSize,
+            tickSize: marketInstruments.tickSize,
             pipSize: marketInstruments.pipSize,
             contractSize: marketInstruments.contractSize,
           })
@@ -1635,18 +1682,50 @@ traderRouter.get(
       }
 
       const [instRow] = await db
-        .select({ decimals: marketInstruments.decimals })
+        .select({
+          symbol: marketInstruments.symbol,
+          decimals: marketInstruments.decimals,
+          pointSize: marketInstruments.pointSize,
+          tickSize: marketInstruments.tickSize,
+          pipSize: marketInstruments.pipSize,
+          contractSize: marketInstruments.contractSize,
+        })
         .from(marketInstruments)
         .where(eq(marketInstruments.symbol, sig.instrument))
         .limit(1);
-      const candleRes = await getStoredCandles(sig.instrument, (sig.timeframe || 'H1') as SupportedTimeframe, 200);
+      const [candleRes, liveQuoteMap, riskRows] = await Promise.all([
+        getStoredCandles(sig.instrument, (sig.timeframe || 'H1') as SupportedTimeframe, 200),
+        getRealTimeQuotesForSymbols([sig.instrument]),
+        req.isDevPreview
+          ? Promise.resolve([])
+          : db
+              .select()
+              .from(userRiskSettings)
+              .where(eq(userRiskSettings.userId, req.user!.id))
+              .limit(1),
+      ]);
       const overlays = candleRes.bars.length >= 20 ? computeIndicatorSeries(candleRes.bars) : null;
       const sigInd = (sig.indicatorsJson || {}) as Record<string, unknown>;
+      const riskRow = riskRows[0];
+      const riskCtx = riskRow
+        ? {
+            accountEquityUsd: Number(riskRow.accountEquityUsd),
+            maxRiskPerTradePct: Number(riskRow.maxRiskPerTradePct),
+          }
+        : null;
+      const liveMetrics = computeSignalLiveMetrics(
+        sig,
+        liveQuoteMap.get(sig.instrument.toUpperCase()) ?? null,
+        instRow ?? null,
+        riskCtx
+      );
       res.json({
         signal: {
           ...sig,
           decimals: instRow?.decimals ?? 2,
+          locked: false,
           aiMeta: (sigInd.aiMeta as SignalAiMetadata | undefined) ?? null,
+          ...liveMetrics,
         },
         decimals: instRow?.decimals ?? 2,
         source: candleRes.source,

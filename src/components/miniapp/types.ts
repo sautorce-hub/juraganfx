@@ -265,7 +265,7 @@ export interface SignalMilestoneEventDto {
   levelPrice: string | null;
   beLevel: string | null;
   pips: number | null;
-  pipUnit: 'pips' | 'pts';
+  pipUnit: 'points' | 'pips';
   pnlPct: number | null;
   createdAt: string;
 }
@@ -468,13 +468,20 @@ export interface TradingSignalItem {
   status: string;
   publishedAt: string;
   entryPriceUsed?: number | null;
+  exitPriceUsed?: number | null;
   currentPrice?: string | null;
   currentPriceSource?: string | null;
   currentPriceAt?: string | null;
-  pipUnit?: 'pips' | 'pts';
+  pipUnit?: 'points' | 'pips';
+  pointSize?: number;
+  tickSize?: number;
+  pipSize?: number;
   runningPips?: number | null;
+  runningPipsEquivalent?: number | null;
   runningPnlPct?: number | null;
   realizedPips?: number | null;
+  realizedPoints?: number | null;
+  realizedPipsEquivalent?: number | null;
   realizedPnlPct?: number | null;
   realizedTargetLabel?: 'TP1' | 'TP2' | 'TP3' | 'SL' | 'BE' | 'EXPIRED' | 'CLOSED' | null;
   tp1Hit?: boolean;

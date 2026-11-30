@@ -677,6 +677,9 @@ export const tradingSignals = pgTable(
     maeR: numeric('mae_r', { precision: 10, scale: 4 }),
     realizedR: numeric('realized_r', { precision: 10, scale: 4 }),
     realizedPips: numeric('realized_pips', { precision: 14, scale: 2 }),
+    realizedPoints: numeric('realized_points', { precision: 14, scale: 2 }),
+    pnlUnit: text('pnl_unit'), // 'points' | 'pips' | null
+    exitPrice: numeric('exit_price', { precision: 18, scale: 6 }),
     durationMinutes: integer('duration_minutes'),
     closedAt: timestamp('closed_at', { withTimezone: true }),
     evaluationNotes: text('evaluation_notes'),
@@ -1019,6 +1022,8 @@ export const marketInstruments = pgTable('market_instruments', {
   name: text('name').notNull(),
   category: text('category').notNull(), // forex | metals | crypto | indices
   contractSize: numeric('contract_size', { precision: 18, scale: 4 }).notNull().default('100000.0000'),
+  pointSize: numeric('point_size', { precision: 12, scale: 6 }).notNull().default('0.000010'),
+  tickSize: numeric('tick_size', { precision: 12, scale: 6 }).notNull().default('0.000010'),
   pipSize: numeric('pip_size', { precision: 12, scale: 6 }).notNull().default('0.000100'),
   decimals: integer('decimals').notNull().default(5),
   providerSymbol: text('provider_symbol'),

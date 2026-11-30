@@ -1,6 +1,7 @@
 import { desc, eq } from 'drizzle-orm';
 import { db } from '../../db/index.ts';
 import { backtestRuns, backtestTrades, marketInstruments } from '../../db/schema.ts';
+import { resolveSymbolMarketSpec } from '../../lib/signalMetrics.ts';
 import { computeIndicatorSnapshot, OhlcvBar } from './indicators.ts';
 import { getStoredCandles, SupportedTimeframe } from './ohlcvProvider.ts';
 import { evaluateStrategyModule, getSnapshotDirectionalBias } from './signalEngine.ts';
@@ -244,9 +245,10 @@ export function simulateStrategyBacktest(params: {
 
 export async function runAndPersistBacktest(req: BacktestRequest) {
   const [inst] = await db.select().from(marketInstruments).where(eq(marketInstruments.symbol, req.symbol));
-  const decimals = inst?.decimals ?? 5;
-  const pipSize = inst ? Number(inst.pipSize) : 0.0001;
-  const contractSize = inst ? Number(inst.contractSize) : 100000;
+  const spec = resolveSymbolMarketSpec(req.symbol, inst);
+  const decimals = spec.decimals;
+  const pipSize = spec.primaryUnit === 'points' ? spec.pointSize : spec.pipSize;
+  const contractSize = spec.contractSize;
 
   let bars = req.candlesOverride || [];
   const startDt = req.startDate ? new Date(req.startDate) : undefined;

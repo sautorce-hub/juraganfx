@@ -1,5 +1,6 @@
 import { and, count, eq, isNotNull } from 'drizzle-orm';
 import { DEFAULT_FEATURE_GATES_CONFIG, FEATURE_GATES_SETTINGS_KEY } from '../lib/featureGates.ts';
+import { calculateSignalPriceMovement, resolveSymbolMarketSpec } from '../lib/signalMetrics.ts';
 import { db, ensureDatabaseReady, executeRawSql } from './index.ts';
 import {
   achievements,
@@ -23,6 +24,7 @@ import {
   synchronizationJobs,
   telegramCommunities,
   tradingAccounts,
+  tradingSignals,
   users,
   vipChatRooms,
 } from './schema.ts';
@@ -795,6 +797,9 @@ ALTER TABLE trading_signals ADD COLUMN IF NOT EXISTS mfe_r NUMERIC(10, 4);
 ALTER TABLE trading_signals ADD COLUMN IF NOT EXISTS mae_r NUMERIC(10, 4);
 ALTER TABLE trading_signals ADD COLUMN IF NOT EXISTS realized_r NUMERIC(10, 4);
 ALTER TABLE trading_signals ADD COLUMN IF NOT EXISTS realized_pips NUMERIC(14, 2);
+ALTER TABLE trading_signals ADD COLUMN IF NOT EXISTS realized_points NUMERIC(14, 2);
+ALTER TABLE trading_signals ADD COLUMN IF NOT EXISTS pnl_unit TEXT;
+ALTER TABLE trading_signals ADD COLUMN IF NOT EXISTS exit_price NUMERIC(18, 6);
 ALTER TABLE trading_signals ADD COLUMN IF NOT EXISTS duration_minutes INTEGER;
 ALTER TABLE trading_signals ADD COLUMN IF NOT EXISTS closed_at TIMESTAMPTZ;
 ALTER TABLE trading_signals ADD COLUMN IF NOT EXISTS signal_key TEXT;
@@ -854,6 +859,8 @@ CREATE TABLE IF NOT EXISTS market_instruments (
   name TEXT NOT NULL,
   category TEXT NOT NULL,
   contract_size NUMERIC(18, 4) NOT NULL DEFAULT 100000.0000,
+  point_size NUMERIC(12, 6) NOT NULL DEFAULT 0.000010,
+  tick_size NUMERIC(12, 6) NOT NULL DEFAULT 0.000010,
   pip_size NUMERIC(12, 6) NOT NULL DEFAULT 0.000100,
   decimals INTEGER NOT NULL DEFAULT 5,
   provider_symbol TEXT,
@@ -865,6 +872,8 @@ CREATE TABLE IF NOT EXISTS market_instruments (
   last_fetched_at TIMESTAMPTZ,
   source TEXT NOT NULL DEFAULT 'unconfigured'
 );
+ALTER TABLE market_instruments ADD COLUMN IF NOT EXISTS point_size NUMERIC(12, 6) NOT NULL DEFAULT 0.000010;
+ALTER TABLE market_instruments ADD COLUMN IF NOT EXISTS tick_size NUMERIC(12, 6) NOT NULL DEFAULT 0.000010;
 
 CREATE TABLE IF NOT EXISTS market_candles (
   id SERIAL PRIMARY KEY,
@@ -2196,26 +2205,36 @@ export async function bootstrapDatabase(): Promise<void> {
     await db.insert(rewardStoreItems).values(item).onConflictDoNothing({ target: rewardStoreItems.code });
   }
 
-  // Seed 14 Configurable Market Instruments (strictly honest provider support flags)
+  // Seed 14 Configurable Market Instruments (explicit point_size, tick_size, pip_size, contract_size)
   const hasMarketApiKey = Boolean(process.env.MARKET_DATA_API_KEY?.trim());
   const instrumentSeeds = [
-    { symbol: 'XAU/USD', name: 'Gold Spot / USD', category: 'metals', contractSize: '100.0000', pipSize: '0.010000', decimals: 2, providerSymbol: 'XAU/USD', providerSupported: true, isEnabled: true, sessionRule: '24_7', spreadTypicalPips: '25.00', source: hasMarketApiKey ? 'configured_provider' : 'binance_paxg_spot' },
-    { symbol: 'XAG/USD', name: 'Silver Spot / USD', category: 'metals', contractSize: '5000.0000', pipSize: '0.001000', decimals: 3, providerSymbol: 'XAG/USD', providerSupported: hasMarketApiKey, isEnabled: hasMarketApiKey, sessionRule: '24_5', spreadTypicalPips: '20.00', source: hasMarketApiKey ? 'configured_provider' : 'requires_market_api_key' },
-    { symbol: 'EUR/USD', name: 'Euro / US Dollar', category: 'forex', contractSize: '100000.0000', pipSize: '0.000100', decimals: 5, providerSymbol: 'EUR/USD', providerSupported: hasMarketApiKey, isEnabled: hasMarketApiKey, sessionRule: '24_5', spreadTypicalPips: '1.00', source: hasMarketApiKey ? 'configured_provider' : 'requires_market_api_key' },
-    { symbol: 'GBP/USD', name: 'British Pound / USD', category: 'forex', contractSize: '100000.0000', pipSize: '0.000100', decimals: 5, providerSymbol: 'GBP/USD', providerSupported: hasMarketApiKey, isEnabled: hasMarketApiKey, sessionRule: '24_5', spreadTypicalPips: '1.20', source: hasMarketApiKey ? 'configured_provider' : 'requires_market_api_key' },
-    { symbol: 'USD/JPY', name: 'US Dollar / Japanese Yen', category: 'forex', contractSize: '100000.0000', pipSize: '0.010000', decimals: 3, providerSymbol: 'USD/JPY', providerSupported: hasMarketApiKey, isEnabled: hasMarketApiKey, sessionRule: '24_5', spreadTypicalPips: '1.20', source: hasMarketApiKey ? 'configured_provider' : 'requires_market_api_key' },
-    { symbol: 'AUD/USD', name: 'Australian Dollar / USD', category: 'forex', contractSize: '100000.0000', pipSize: '0.000100', decimals: 5, providerSymbol: 'AUD/USD', providerSupported: hasMarketApiKey, isEnabled: hasMarketApiKey, sessionRule: '24_5', spreadTypicalPips: '1.30', source: hasMarketApiKey ? 'configured_provider' : 'requires_market_api_key' },
-    { symbol: 'NZD/USD', name: 'New Zealand Dollar / USD', category: 'forex', contractSize: '100000.0000', pipSize: '0.000100', decimals: 5, providerSymbol: 'NZD/USD', providerSupported: hasMarketApiKey, isEnabled: hasMarketApiKey, sessionRule: '24_5', spreadTypicalPips: '1.60', source: hasMarketApiKey ? 'configured_provider' : 'requires_market_api_key' },
-    { symbol: 'USD/CAD', name: 'US Dollar / Canadian Dollar', category: 'forex', contractSize: '100000.0000', pipSize: '0.000100', decimals: 5, providerSymbol: 'USD/CAD', providerSupported: hasMarketApiKey, isEnabled: hasMarketApiKey, sessionRule: '24_5', spreadTypicalPips: '1.50', source: hasMarketApiKey ? 'configured_provider' : 'requires_market_api_key' },
-    { symbol: 'USD/CHF', name: 'US Dollar / Swiss Franc', category: 'forex', contractSize: '100000.0000', pipSize: '0.000100', decimals: 5, providerSymbol: 'USD/CHF', providerSupported: hasMarketApiKey, isEnabled: hasMarketApiKey, sessionRule: '24_5', spreadTypicalPips: '1.40', source: hasMarketApiKey ? 'configured_provider' : 'requires_market_api_key' },
-    { symbol: 'BTC/USD', name: 'Bitcoin / US Dollar', category: 'crypto', contractSize: '1.0000', pipSize: '1.000000', decimals: 2, providerSymbol: 'bitcoin', providerSupported: true, isEnabled: true, sessionRule: '24_7', spreadTypicalPips: '15.00', source: hasMarketApiKey ? 'configured_provider' : 'binance_spot' },
-    { symbol: 'ETH/USD', name: 'Ethereum / US Dollar', category: 'crypto', contractSize: '1.0000', pipSize: '0.100000', decimals: 2, providerSymbol: 'ethereum', providerSupported: true, isEnabled: true, sessionRule: '24_7', spreadTypicalPips: '2.00', source: hasMarketApiKey ? 'configured_provider' : 'binance_spot' },
-    { symbol: 'NAS100', name: 'US Tech 100 Index', category: 'indices', contractSize: '1.0000', pipSize: '1.000000', decimals: 2, providerSymbol: 'NDX', providerSupported: hasMarketApiKey, isEnabled: hasMarketApiKey, sessionRule: 'us_indices', spreadTypicalPips: '2.00', source: hasMarketApiKey ? 'configured_provider' : 'requires_market_api_key' },
-    { symbol: 'US30', name: 'Wall Street 30 Index', category: 'indices', contractSize: '1.0000', pipSize: '1.000000', decimals: 2, providerSymbol: 'DJI', providerSupported: hasMarketApiKey, isEnabled: hasMarketApiKey, sessionRule: 'us_indices', spreadTypicalPips: '3.00', source: hasMarketApiKey ? 'configured_provider' : 'requires_market_api_key' },
-    { symbol: 'SPX500', name: 'S&P 500 Index', category: 'indices', contractSize: '1.0000', pipSize: '0.100000', decimals: 2, providerSymbol: 'SPX', providerSupported: hasMarketApiKey, isEnabled: hasMarketApiKey, sessionRule: 'us_indices', spreadTypicalPips: '0.80', source: hasMarketApiKey ? 'configured_provider' : 'requires_market_api_key' },
+    { symbol: 'XAU/USD', name: 'Gold Spot / USD', category: 'metals', contractSize: '100.0000', pointSize: '0.010000', tickSize: '0.010000', pipSize: '0.100000', decimals: 2, providerSymbol: 'XAU/USD', providerSupported: true, isEnabled: true, sessionRule: '24_7', spreadTypicalPips: '25.00', source: hasMarketApiKey ? 'configured_provider' : 'binance_paxg_spot' },
+    { symbol: 'XAG/USD', name: 'Silver Spot / USD', category: 'metals', contractSize: '5000.0000', pointSize: '0.001000', tickSize: '0.001000', pipSize: '0.010000', decimals: 3, providerSymbol: 'XAG/USD', providerSupported: hasMarketApiKey, isEnabled: hasMarketApiKey, sessionRule: '24_5', spreadTypicalPips: '20.00', source: hasMarketApiKey ? 'configured_provider' : 'requires_market_api_key' },
+    { symbol: 'EUR/USD', name: 'Euro / US Dollar', category: 'forex', contractSize: '100000.0000', pointSize: '0.000010', tickSize: '0.000010', pipSize: '0.000100', decimals: 5, providerSymbol: 'EUR/USD', providerSupported: hasMarketApiKey, isEnabled: hasMarketApiKey, sessionRule: '24_5', spreadTypicalPips: '1.00', source: hasMarketApiKey ? 'configured_provider' : 'requires_market_api_key' },
+    { symbol: 'GBP/USD', name: 'British Pound / USD', category: 'forex', contractSize: '100000.0000', pointSize: '0.000010', tickSize: '0.000010', pipSize: '0.000100', decimals: 5, providerSymbol: 'GBP/USD', providerSupported: hasMarketApiKey, isEnabled: hasMarketApiKey, sessionRule: '24_5', spreadTypicalPips: '1.20', source: hasMarketApiKey ? 'configured_provider' : 'requires_market_api_key' },
+    { symbol: 'USD/JPY', name: 'US Dollar / Japanese Yen', category: 'forex', contractSize: '100000.0000', pointSize: '0.001000', tickSize: '0.001000', pipSize: '0.010000', decimals: 3, providerSymbol: 'USD/JPY', providerSupported: hasMarketApiKey, isEnabled: hasMarketApiKey, sessionRule: '24_5', spreadTypicalPips: '1.20', source: hasMarketApiKey ? 'configured_provider' : 'requires_market_api_key' },
+    { symbol: 'AUD/USD', name: 'Australian Dollar / USD', category: 'forex', contractSize: '100000.0000', pointSize: '0.000010', tickSize: '0.000010', pipSize: '0.000100', decimals: 5, providerSymbol: 'AUD/USD', providerSupported: hasMarketApiKey, isEnabled: hasMarketApiKey, sessionRule: '24_5', spreadTypicalPips: '1.30', source: hasMarketApiKey ? 'configured_provider' : 'requires_market_api_key' },
+    { symbol: 'NZD/USD', name: 'New Zealand Dollar / USD', category: 'forex', contractSize: '100000.0000', pointSize: '0.000010', tickSize: '0.000010', pipSize: '0.000100', decimals: 5, providerSymbol: 'NZD/USD', providerSupported: hasMarketApiKey, isEnabled: hasMarketApiKey, sessionRule: '24_5', spreadTypicalPips: '1.60', source: hasMarketApiKey ? 'configured_provider' : 'requires_market_api_key' },
+    { symbol: 'USD/CAD', name: 'US Dollar / Canadian Dollar', category: 'forex', contractSize: '100000.0000', pointSize: '0.000010', tickSize: '0.000010', pipSize: '0.000100', decimals: 5, providerSymbol: 'USD/CAD', providerSupported: hasMarketApiKey, isEnabled: hasMarketApiKey, sessionRule: '24_5', spreadTypicalPips: '1.50', source: hasMarketApiKey ? 'configured_provider' : 'requires_market_api_key' },
+    { symbol: 'USD/CHF', name: 'US Dollar / Swiss Franc', category: 'forex', contractSize: '100000.0000', pointSize: '0.000010', tickSize: '0.000010', pipSize: '0.000100', decimals: 5, providerSymbol: 'USD/CHF', providerSupported: hasMarketApiKey, isEnabled: hasMarketApiKey, sessionRule: '24_5', spreadTypicalPips: '1.40', source: hasMarketApiKey ? 'configured_provider' : 'requires_market_api_key' },
+    { symbol: 'BTC/USD', name: 'Bitcoin / US Dollar', category: 'crypto', contractSize: '1.0000', pointSize: '1.000000', tickSize: '0.010000', pipSize: '1.000000', decimals: 2, providerSymbol: 'bitcoin', providerSupported: true, isEnabled: true, sessionRule: '24_7', spreadTypicalPips: '15.00', source: hasMarketApiKey ? 'configured_provider' : 'binance_spot' },
+    { symbol: 'ETH/USD', name: 'Ethereum / US Dollar', category: 'crypto', contractSize: '10.0000', pointSize: '0.100000', tickSize: '0.010000', pipSize: '0.100000', decimals: 2, providerSymbol: 'ethereum', providerSupported: true, isEnabled: true, sessionRule: '24_7', spreadTypicalPips: '2.00', source: hasMarketApiKey ? 'configured_provider' : 'binance_spot' },
+    { symbol: 'NAS100', name: 'US Tech 100 Index', category: 'indices', contractSize: '1.0000', pointSize: '1.000000', tickSize: '0.010000', pipSize: '1.000000', decimals: 2, providerSymbol: 'NDX', providerSupported: hasMarketApiKey, isEnabled: hasMarketApiKey, sessionRule: 'us_indices', spreadTypicalPips: '2.00', source: hasMarketApiKey ? 'configured_provider' : 'requires_market_api_key' },
+    { symbol: 'US30', name: 'Wall Street 30 Index', category: 'indices', contractSize: '1.0000', pointSize: '1.000000', tickSize: '0.010000', pipSize: '1.000000', decimals: 2, providerSymbol: 'DJI', providerSupported: hasMarketApiKey, isEnabled: hasMarketApiKey, sessionRule: 'us_indices', spreadTypicalPips: '3.00', source: hasMarketApiKey ? 'configured_provider' : 'requires_market_api_key' },
+    { symbol: 'SPX500', name: 'S&P 500 Index', category: 'indices', contractSize: '1.0000', pointSize: '0.100000', tickSize: '0.010000', pipSize: '0.100000', decimals: 2, providerSymbol: 'SPX', providerSupported: hasMarketApiKey, isEnabled: hasMarketApiKey, sessionRule: 'us_indices', spreadTypicalPips: '0.80', source: hasMarketApiKey ? 'configured_provider' : 'requires_market_api_key' },
   ];
   for (const inst of instrumentSeeds) {
     await db.insert(marketInstruments).values(inst).onConflictDoNothing({ target: marketInstruments.symbol });
+    await db
+      .update(marketInstruments)
+      .set({
+        pointSize: inst.pointSize,
+        tickSize: inst.tickSize,
+        pipSize: inst.pipSize,
+        decimals: inst.decimals,
+        contractSize: inst.contractSize,
+      })
+      .where(eq(marketInstruments.symbol, inst.symbol));
   }
   await db
     .update(marketInstruments)
@@ -2649,6 +2668,145 @@ export async function bootstrapDatabase(): Promise<void> {
     await db
       .insert(appSettings)
       .values({ key: 'legacy_ib_audit_v1_done', value: 'true', isSecret: false })
+      .onConflictDoNothing({ target: appSettings.key });
+  }
+
+  // Idempotent Signal Unit Audit: identify legacy points vs pips rows safely without mutating ambiguous historical records
+  const [sigUnitAuditFlag] = await db
+    .select()
+    .from(appSettings)
+    .where(eq(appSettings.key, 'signal_units_audit_v1_done'));
+  if (!sigUnitAuditFlag) {
+    const [allSignals, allInsts] = await Promise.all([
+      db.select().from(tradingSignals),
+      db.select().from(marketInstruments),
+    ]);
+    const instMap = new Map(allInsts.map((i) => [i.symbol.toUpperCase(), i]));
+    let identifiedPoints = 0;
+    let identifiedPips = 0;
+    let skippedAmbiguous = 0;
+
+    for (const sig of allSignals) {
+      if (sig.pnlUnit) continue;
+      const spec = resolveSymbolMarketSpec(sig.instrument, instMap.get(sig.instrument.toUpperCase()));
+      const entryParts = (sig.entryRange || '').split('-').map((x) => Number(x.trim()));
+      const entryMin = Number(sig.entryMin ?? entryParts[0]);
+      const entryMax = Number(sig.entryMax ?? entryParts[1] ?? entryMin);
+      const entryMid =
+        Number.isFinite(entryMin) && entryMin > 0 && Number.isFinite(entryMax) && entryMax > 0
+          ? (entryMin + entryMax) / 2
+          : Number.isFinite(entryMin) && entryMin > 0
+          ? entryMin
+          : null;
+
+      let exitPx: number | null = sig.exitPrice ? Number(sig.exitPrice) : null;
+      if (exitPx === null || !Number.isFinite(exitPx) || exitPx <= 0) {
+        const tp3 = sig.tp3Num || sig.tp3 ? Number(sig.tp3Num ?? sig.tp3) : null;
+        const tp2 = sig.tp2Num || sig.tp2 ? Number(sig.tp2Num ?? sig.tp2) : null;
+        const tp1 = Number(sig.tp1Num ?? sig.tp1);
+        const sl = Number(sig.stopLossNum ?? sig.stopLoss);
+        if (sig.status === 'tp3_reached' && tp3 && Number.isFinite(tp3)) exitPx = tp3;
+        else if (sig.status === 'tp2_reached' && tp2 && Number.isFinite(tp2)) exitPx = tp2;
+        else if (sig.status === 'tp1_reached' && Number.isFinite(tp1) && tp1 > 0) exitPx = tp1;
+        else if (sig.status === 'sl_reached' && Number.isFinite(sl) && sl > 0) exitPx = sl;
+        else if (sig.status === 'break_even' && entryMid) exitPx = entryMid;
+        else if (sig.status === 'closed') {
+          const rVal = sig.realizedR !== null ? Number(sig.realizedR) : null;
+          if (rVal === 0 && entryMid) exitPx = entryMid;
+          else if (sig.evaluationNotes?.includes('TP2') && tp2 && Number.isFinite(tp2)) exitPx = tp2;
+          else if (sig.evaluationNotes?.includes('TP1') && Number.isFinite(tp1) && tp1 > 0) exitPx = tp1;
+          else if (rVal !== null && entryMid && Number.isFinite(sl) && sl > 0) {
+            const risk = Math.abs(entryMid - sl);
+            exitPx = sig.direction === 'BUY' ? entryMid + rVal * risk : entryMid - rVal * risk;
+          }
+        }
+      }
+
+      const stored = sig.realizedPips !== null ? Number(sig.realizedPips) : null;
+      if (entryMid && exitPx && Number.isFinite(exitPx) && exitPx > 0) {
+        const mv = calculateSignalPriceMovement({
+          direction: sig.direction,
+          entryPrice: entryMid,
+          exitPrice: exitPx,
+          spec,
+        });
+        if (mv) {
+          if (stored === null || !Number.isFinite(stored)) {
+            await db
+              .update(tradingSignals)
+              .set({
+                exitPrice: exitPx.toFixed(Math.min(6, Math.max(2, spec.decimals))),
+                realizedPoints: mv.points.toFixed(2),
+                realizedPips: mv.primaryValue.toFixed(2),
+                pnlUnit: spec.primaryUnit,
+              })
+              .where(eq(tradingSignals.id, sig.id));
+            if (spec.primaryUnit === 'points') identifiedPoints++;
+            else identifiedPips++;
+            continue;
+          }
+
+          const matchesPoints =
+            Math.abs(stored - mv.points) <= Math.max(1.0, Math.abs(mv.points) * 0.05);
+          const matchesPips =
+            Math.abs(stored - mv.pips) <= Math.max(0.5, Math.abs(mv.pips) * 0.05);
+
+          if (spec.primaryUnit === 'points' && matchesPoints) {
+            await db
+              .update(tradingSignals)
+              .set({
+                exitPrice: exitPx.toFixed(Math.min(6, Math.max(2, spec.decimals))),
+                realizedPoints: stored.toFixed(2),
+                pnlUnit: 'points',
+              })
+              .where(eq(tradingSignals.id, sig.id));
+            identifiedPoints++;
+            continue;
+          }
+          if (matchesPips) {
+            await db
+              .update(tradingSignals)
+              .set({
+                exitPrice: exitPx.toFixed(Math.min(6, Math.max(2, spec.decimals))),
+                realizedPoints: mv.points.toFixed(2),
+                pnlUnit: 'pips',
+              })
+              .where(eq(tradingSignals.id, sig.id));
+            identifiedPips++;
+            continue;
+          }
+        }
+      }
+
+      if (sig.status === 'break_even' && (stored === null || Math.abs(stored) < 0.05)) {
+        await db
+          .update(tradingSignals)
+          .set({
+            exitPrice: entryMid ? entryMid.toFixed(Math.min(6, Math.max(2, spec.decimals))) : sig.exitPrice,
+            realizedPoints: '0.00',
+            realizedPips: '0.00',
+            pnlUnit: spec.primaryUnit,
+          })
+          .where(eq(tradingSignals.id, sig.id));
+        if (spec.primaryUnit === 'points') identifiedPoints++;
+        else identifiedPips++;
+      } else {
+        skippedAmbiguous++;
+      }
+    }
+
+    await db.insert(auditLogs).values({
+      actorType: 'system',
+      actorId: 'bootstrap',
+      action: 'signal_units_audited',
+      resourceType: 'trading_signals',
+      resourceId: 'signal_units_audit_v1',
+      detailsJson: { identifiedPoints, identifiedPips, skippedAmbiguous },
+    });
+
+    await db
+      .insert(appSettings)
+      .values({ key: 'signal_units_audit_v1_done', value: 'true', isSecret: false })
       .onConflictDoNothing({ target: appSettings.key });
   }
 }

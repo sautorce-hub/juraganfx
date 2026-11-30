@@ -1,5 +1,6 @@
 import { and, desc, eq, gte, inArray, lte, sql } from 'drizzle-orm';
 import { db } from '../../db/index.ts';
+import { resolveSymbolMarketSpec } from '../../lib/signalMetrics.ts';
 import {
   appSettings,
   economicEvents,
@@ -1749,6 +1750,9 @@ export async function runAutomatedSignalScan(options?: {
             existingActive.timeframe === tf &&
             existingActive.direction === candidate.decision;
 
+          const resolvedSpec = resolveSymbolMarketSpec(inst.symbol, inst);
+          const spreadUnitStep =
+            resolvedSpec.primaryUnit === 'points' ? resolvedSpec.pointSize : resolvedSpec.pipSize;
           const validation = validateSignalCandidate({
             instrument: inst.symbol,
             candidate,
@@ -1758,7 +1762,7 @@ export async function runAutomatedSignalScan(options?: {
             htfTrend,
             sessionRule: inst.sessionRule,
             spreadTypicalPips: Number(inst.spreadTypicalPips),
-            pipSize: Number(inst.pipSize),
+            pipSize: spreadUnitStep,
             minRiskReward: Number(strat.minRiskReward),
             minConfluenceScore: strat.minConfluenceScore,
             maxVolatilityAtrPct: Number(strat.maxVolatilityAtrPct),
@@ -1837,6 +1841,11 @@ export async function runAutomatedSignalScan(options?: {
               existingActive.timeframe === tf &&
               existingActive.direction === consensusCandidate.decision;
 
+            const resolvedMultiSpec = resolveSymbolMarketSpec(inst.symbol, inst);
+            const multiSpreadUnitStep =
+              resolvedMultiSpec.primaryUnit === 'points'
+                ? resolvedMultiSpec.pointSize
+                : resolvedMultiSpec.pipSize;
             const multiValidation = validateSignalCandidate({
               instrument: inst.symbol,
               candidate: consensusCandidate,
@@ -1846,7 +1855,7 @@ export async function runAutomatedSignalScan(options?: {
               htfTrend,
               sessionRule: inst.sessionRule,
               spreadTypicalPips: Number(inst.spreadTypicalPips),
-              pipSize: Number(inst.pipSize),
+              pipSize: multiSpreadUnitStep,
               minRiskReward: 1.5,
               minConfluenceScore: tf === 'M5' ? 74 : 62,
               maxVolatilityAtrPct: 4.5,

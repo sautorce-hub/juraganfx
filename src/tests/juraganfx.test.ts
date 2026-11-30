@@ -3370,16 +3370,22 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
       path.resolve(process.cwd(), 'src/components/miniapp/ExclusiveIndicatorsView.tsx'),
       'utf8'
     );
-    const sigViewSrc = fs.readFileSync(
-      path.resolve(process.cwd(), 'src/components/miniapp/SignalsIntelligenceView.tsx'),
-      'utf8'
-    );
+    const sigDir = path.resolve(process.cwd(), 'src/components/miniapp/signals');
+    const sigViewSrc = [
+      fs.readFileSync(
+        path.resolve(process.cwd(), 'src/components/miniapp/SignalsIntelligenceView.tsx'),
+        'utf8'
+      ),
+      fs.readFileSync(path.join(sigDir, 'SignalSummaryCards.tsx'), 'utf8'),
+      fs.readFileSync(path.join(sigDir, 'ActiveSignalCard.tsx'), 'utf8'),
+      fs.readFileSync(path.join(sigDir, 'SignalHistoryList.tsx'), 'utf8'),
+    ].join('\n');
     expect(indViewSrc).toContain('min-h-[44px]');
     expect(indViewSrc).toContain('grid-cols-1 sm:grid-cols-2 lg:grid-cols-3');
     expect(indViewSrc).toContain('Pivot Points');
     expect(indViewSrc).toContain('Volume & Fib');
-    expect(sigViewSrc).toContain('grid-cols-3 gap-2');
-    expect(sigViewSrc).toContain('Active Signal(s) Pending Settlement');
+    expect(sigViewSrc).toContain('grid-cols-2 lg:grid-cols-4 gap-3');
+    expect(sigViewSrc).toContain('Active Signals');
     expect(activeTp1Sig.id).toBeGreaterThan(0);
   }, 20_000);
 
@@ -4329,10 +4335,14 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
       // Check chatbot is embedded inside MiniApp
       const miniAppSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/pages/MiniApp.tsx'), 'utf8');
       expect(miniAppSrc).toContain('<PublicAiChatbot');
-      const sigUiSrc = fs.readFileSync(
-        path.resolve(process.cwd(), 'src/components/miniapp/SignalsIntelligenceView.tsx'),
-        'utf8'
-      );
+      const sigUiSrc = [
+        fs.readFileSync(path.resolve(process.cwd(), 'src/components/miniapp/SignalsIntelligenceView.tsx'), 'utf8'),
+        fs.readFileSync(path.resolve(process.cwd(), 'src/components/miniapp/signals/SignalStatusBadge.tsx'), 'utf8'),
+        fs.readFileSync(path.resolve(process.cwd(), 'src/components/miniapp/signals/SignalSummaryCards.tsx'), 'utf8'),
+        fs.readFileSync(path.resolve(process.cwd(), 'src/components/miniapp/signals/ActiveSignalCard.tsx'), 'utf8'),
+        fs.readFileSync(path.resolve(process.cwd(), 'src/components/miniapp/signals/SignalAnalyticsView.tsx'), 'utf8'),
+        fs.readFileSync(path.resolve(process.cwd(), 'src/lib/signalMetrics.ts'), 'utf8'),
+      ].join('\n');
       expect(sigUiSrc).toContain('RUNNING');
       expect(sigUiSrc).toContain('P/L Berjalan');
 
@@ -4373,10 +4383,11 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
           fetchedAt: now.toISOString(),
           status: 'live',
         },
-        { decimals: 2, pipSize: '0.01', contractSize: '100' }
+        { decimals: 2, pointSize: '0.01', tickSize: '0.01', pipSize: '0.10', contractSize: '100' }
       );
       expect(calcCheck.runningPips).toBe(500);
-      expect(calcCheck.pipUnit).toBe('pips');
+      expect(calcCheck.runningPipsEquivalent).toBe(50);
+      expect(calcCheck.pipUnit).toBe('points');
       expect(calcCheck.runningPnlPct).toBeCloseTo(0.19, 2);
       expect('runningUsd' in calcCheck).toBe(false);
       expect('realizedUsd' in calcCheck).toBe(false);
@@ -4421,7 +4432,7 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
       expect(tracked).toBeTruthy();
       expect(tracked?.status).toBe('tp1_reached');
       expect(tracked?.currentPrice).toBe('2662.00');
-      expect(tracked?.pipUnit).toBe('pips');
+      expect(tracked?.pipUnit).toBe('points');
       expect(tracked?.runningPips).toBe(1200);
       expect(tracked?.realizedTargetLabel).toBe('TP1');
       expect(tracked?.realizedPips).toBe(1000);
@@ -4449,11 +4460,11 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
       expect(sigUiSrc).not.toContain('runningUsd');
       expect(sigUiSrc).not.toContain('realizedUsd');
       expect(sigUiSrc).toContain('z-[70]');
-      expect(sigUiSrc).toContain('TP1 HIT');
-      expect(sigUiSrc).toContain('TP2 HIT');
-      expect(sigUiSrc).toContain('TP3 HIT');
+      expect(sigUiSrc).toContain('TP1');
+      expect(sigUiSrc).toContain('TP2');
+      expect(sigUiSrc).toContain('TP3');
       expect(sigUiSrc).toContain('BE ACTIVE');
-      expect(sigUiSrc).toContain('pts');
+      expect(sigUiSrc).toContain('points');
 
       expect(silverTier?.id).toBeGreaterThan(0);
     } finally {
@@ -4515,6 +4526,9 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
       updatedAt: now,
       evaluationNotes: null,
       realizedPips: null,
+      realizedPoints: null,
+      pnlUnit: null,
+      exitPrice: null,
     } as typeof tradingSignals.$inferSelect;
 
     const btcLive = computeSignalLiveMetrics(
@@ -4528,7 +4542,7 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
       },
       { decimals: 2, pipSize: '1.000000', contractSize: '1.000000' }
     );
-    expect(btcLive.pipUnit).toBe('pts');
+    expect(btcLive.pipUnit).toBe('points');
     expect(btcLive.runningPips).toBe(650);
     expect(btcLive.realizedPips).toBe(500);
     expect(btcLive.tp1Hit).toBe(true);
@@ -4566,8 +4580,9 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
         },
         null
       );
-      expect(xauCfg.pipUnit).toBe('pips');
-      expect(xauCfg.runningPips).toBe(35);
+      expect(xauCfg.pipUnit).toBe('points');
+      expect(xauCfg.runningPips).toBe(350);
+      expect(xauCfg.runningPipsEquivalent).toBe(35);
 
       const invalidPrice = computeSignalLiveMetrics(
         {
@@ -4708,7 +4723,7 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
     const btcBeActivations = beEvents.filter((e) => e.signalId === beBtc.id && e.milestoneKey === 'BE_ACTIVE');
     expect(btcBeActivations.length).toBe(1);
     expect(btcBeActivations[0].beLevel).toBe('90000.00');
-    expect(btcBeActivations[0].pipUnit).toBe('pts');
+    expect(btcBeActivations[0].pipUnit).toBe('points');
 
     // Return price back to entry -> triggers BE_CLOSED strictly with 0R / 0 pts once
     const quoteMapBeClose = new Map([
@@ -4909,10 +4924,14 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
   it('computes Weekly P/L Pips (Monday-Sunday WIB) and Total P/L Pips from settled trades only, separating pips and points cleanly', async () => {
     const fs = await import('node:fs');
     const path = await import('node:path');
-    const sigUiSrc = fs.readFileSync(
-      path.join(process.cwd(), 'src/components/miniapp/SignalsIntelligenceView.tsx'),
-      'utf8'
-    );
+    const sigDir = path.join(process.cwd(), 'src/components/miniapp/signals');
+    const sigUiSrc = [
+      fs.readFileSync(path.join(process.cwd(), 'src/components/miniapp/SignalsIntelligenceView.tsx'), 'utf8'),
+      fs.readFileSync(path.join(sigDir, 'SignalSummaryCards.tsx'), 'utf8'),
+      fs.readFileSync(path.join(sigDir, 'SignalAnalyticsView.tsx'), 'utf8'),
+      fs.readFileSync(path.join(sigDir, 'SignalPnlDisplay.tsx'), 'utf8'),
+      fs.readFileSync(path.join(process.cwd(), 'src/lib/signalMetrics.ts'), 'utf8'),
+    ].join('\n');
 
     // Clear existing signals for an isolated weekly vs total check
     await db.delete(tradingSignals);
@@ -5094,16 +5113,16 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
       .select()
       .from(marketInstruments)
       .where(eq(marketInstruments.symbol, 'XAU/USD'));
-    const xauPip = Number(xauInst?.pipSize || 0.1);
-    const expectedWkXau = Number((3.5 / xauPip).toFixed(1));
-    const expectedTotXau = Number((8.5 / xauPip).toFixed(1));
+    const xauPoint = Number(xauInst?.pointSize || 0.01);
+    const expectedWkXau = Number((3.5 / xauPoint).toFixed(1));
+    const expectedTotXau = Number((8.5 / xauPoint).toFixed(1));
 
     const metrics = await getSignalPerformanceMetrics();
 
-    expect(metrics.summary.weeklyWins).toBe(2); // XAU +6.0, BTC +500
-    expect(metrics.summary.weeklyLosses).toBe(1); // XAU -2.5
+    expect(metrics.summary.weeklyWins).toBe(2); // XAU +350 points, BTC +500 points
+    expect(metrics.summary.weeklyLosses).toBe(1); // XAU -250 points
     expect(metrics.summary.weeklyBreakEvenCount).toBe(1);
-    expect(metrics.summary.wins).toBe(3); // includes prior week XAU +5.0
+    expect(metrics.summary.wins).toBe(3); // includes prior week XAU +500 points
     expect(metrics.summary.losses).toBe(1);
     expect(metrics.summary.activeCount).toBe(1);
 
@@ -5112,21 +5131,17 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
     expect(xauRow).toBeTruthy();
     expect(btcRow).toBeTruthy();
 
-    expect(xauRow!.pipUnit).toBe('pips');
+    expect(xauRow!.pipUnit).toBe('points');
     expect(xauRow!.weeklyRealizedPips).toBeCloseTo(expectedWkXau, 1);
     expect(xauRow!.totalRealizedPips).toBeCloseTo(expectedTotXau, 1);
-    expect(btcRow!.pipUnit).toBe('pts');
+    expect(btcRow!.pipUnit).toBe('points');
     expect(btcRow!.weeklyRealizedPips).toBeCloseTo(500, 1);
     expect(btcRow!.totalRealizedPips).toBeCloseTo(500, 1);
 
-    const wkPips = metrics.weeklyByUnit.find((u) => u.unit === 'pips');
-    const wkPts = metrics.weeklyByUnit.find((u) => u.unit === 'pts');
-    const totPips = metrics.totalByUnit.find((u) => u.unit === 'pips');
-    const totPts = metrics.totalByUnit.find((u) => u.unit === 'pts');
-    expect(wkPips?.value).toBeCloseTo(expectedWkXau, 1);
-    expect(wkPts?.value).toBeCloseTo(500, 1);
-    expect(totPips?.value).toBeCloseTo(expectedTotXau, 1);
-    expect(totPts?.value).toBeCloseTo(500, 1);
+    const wkPts = metrics.weeklyByUnit.find((u) => u.unit === 'points');
+    const totPts = metrics.totalByUnit.find((u) => u.unit === 'points');
+    expect(wkPts?.value).toBeCloseTo(expectedWkXau + 500, 1);
+    expect(totPts?.value).toBeCloseTo(expectedTotXau + 500, 1);
 
     // Performance UI assertions
     expect(sigUiSrc).toContain('Weekly P/L');

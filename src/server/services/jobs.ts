@@ -346,6 +346,8 @@ const JOB_EXECUTION_PRIORITY: Record<string, number> = {
 export async function runDueBackgroundJobs() {
   const now = new Date();
   const jobs = await db.select().from(synchronizationJobs);
+  const due = jobs.filter((j) => j.isEnabled && (!j.nextRunAt || j.nextRunAt <= now));
+  console.log(`[jobs] tick: ${jobs.length} jobs, ${due.length} due (${due.map((j) => j.jobKey).join(', ') || 'none'})`);
   const sortedJobs = [...jobs].sort(
     (a, b) => (JOB_EXECUTION_PRIORITY[a.jobKey] ?? 50) - (JOB_EXECUTION_PRIORITY[b.jobKey] ?? 50)
   );
@@ -390,6 +392,7 @@ export async function warmMarketIntelligenceOnStartup() {
 
 export function startBackgroundJobScheduler() {
   if (jobTimer) return;
+  console.log('[jobs] background scheduler started (60s tick, warmup in 1.5s)');
   // Warm market data, scanner matrix, and signal engine cleanly right after boot
   setTimeout(() => {
     warmMarketIntelligenceOnStartup().catch((err) =>

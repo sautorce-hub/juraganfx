@@ -873,7 +873,9 @@ traderRouter.post(
           accountHolderName: input.accountHolderName,
           accountNumber: input.accountNumber,
           bankOrNetwork: input.bankOrNetwork,
-          isVerified: true,
+          // Manual admin verification required before first use: a
+          // self-added account must never be treated as verified.
+          isVerified: false,
         })
         .returning();
       res.status(201).json({ account: created });

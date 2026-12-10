@@ -240,6 +240,7 @@ export async function fetchCandlesFromProvider(
 
   // Real-time OHLCV + Volume via Binance public spot klines (XAU/USD via PAXGUSDT, BTC/USD, ETH/USD)
   const binanceCfg = BINANCE_SYMBOL_MAP[symbol];
+  let binanceError: string | null = null;
   if (binanceCfg) {
     try {
       const interval = mapBinanceInterval(timeframe);
@@ -248,6 +249,7 @@ export async function fetchCandlesFromProvider(
         `https://api.binance.com/api/v3/klines?symbol=${binanceCfg.pair}&interval=${interval}&limit=${safeLimit}`,
         { signal: AbortSignal.timeout(7000) }
       );
+      if (!res.ok) binanceError = `Binance HTTP ${res.status}`;
       if (res.ok) {
         const rows = (await res.json()) as Array<[number, string, string, string, string, string, number]>;
         if (Array.isArray(rows) && rows.length > 0) {
@@ -267,7 +269,8 @@ export async function fetchCandlesFromProvider(
           }
         }
       }
-    } catch {
+    } catch (err) {
+      binanceError = err instanceof Error ? `Binance fetch failed: ${err.message}` : 'Binance fetch failed';
       // fall through to backup provider if available
     }
   }
@@ -311,7 +314,9 @@ export async function fetchCandlesFromProvider(
     bars: [],
     source: 'unconfigured',
     available: false,
-    reason: `Verified OHLCV feed for ${symbol} ${timeframe} requires MARKET_DATA_API_KEY configuration.`,
+    reason:
+      binanceError ??
+      `Verified OHLCV feed for ${symbol} ${timeframe} requires MARKET_DATA_API_KEY configuration.`,
   };
 }
 
@@ -465,7 +470,17 @@ export async function syncSupportedInstrumentsCandles(): Promise<{
     // Freshness check is an optimisation; fall through to full sync.
   }
 
-  for (const inst of instruments) {
+  // Binance-mapped symbols (free feed) sync FIRST: a TwelveData quota
+  // exhaustion on a later symbol must never starve them. Previously one
+  // 429 on XAG/USD aborted the whole pass, so XAU/BTC/ETH candles went
+  // stale for hours and no signals could generate (stale-feed guard).
+  const ordered = [...instruments].sort((a, b) => {
+    const aBin = BINANCE_SYMBOL_MAP[a.symbol] ? 0 : 1;
+    const bBin = BINANCE_SYMBOL_MAP[b.symbol] ? 0 : 1;
+    return aBin - bBin;
+  });
+  let twelveDataPaused = false;
+  for (const inst of ordered) {
     const isBuiltInRealtime = Boolean(BINANCE_SYMBOL_MAP[inst.symbol]);
     if (!hasApiKey && !isBuiltInRealtime) {
       continue;
@@ -475,12 +490,19 @@ export async function syncSupportedInstrumentsCandles(): Promise<{
     for (const tf of tfs) {
       const newest = fresh.get(`${inst.symbol}|${tf}`);
       if (newest && Date.now() - newest < TIMEFRAME_MS[tf]) continue;
+      if (twelveDataPaused && !isBuiltInRealtime) {
+        // Quota already exhausted this pass: don't burn more calls.
+        // Binance symbols above still sync because they never touch
+        // TwelveData.
+        continue;
+      }
       const res = await fetchCandlesFromProvider(inst.symbol, tf, 220);
       if (res.reason === 'twelvedata_rate_limited') {
-        // Stop the whole sync pass: further calls in this burst would
-        // only fail and waste the remaining quota.
-        errors.push(`${inst.symbol} ${tf}: TwelveData rate limit reached; sync paused until next run`);
-        return { instrumentsSynced, candlesStored, errors };
+        if (!twelveDataPaused) {
+          errors.push(`${inst.symbol} ${tf}: TwelveData rate limit reached; TwelveData symbols paused until next run (Binance symbols unaffected)`);
+        }
+        twelveDataPaused = true;
+        continue;
       }
       if (res.available && res.bars.length > 0) {
         const n = await persistMarketCandles(inst.symbol, tf, res.bars, res.source);
@@ -491,6 +513,18 @@ export async function syncSupportedInstrumentsCandles(): Promise<{
       }
     }
     if (instHadSuccess) instrumentsSynced++;
+  }
+
+  // Silent starvation guard: 0 bars stored with no errors while the
+  // feed is stale must surface as an error, not a clean "success".
+  if (candlesStored === 0 && errors.length === 0) {
+    let newestOverall = 0;
+    for (const ts of fresh.values()) newestOverall = Math.max(newestOverall, ts);
+    if (newestOverall > 0 && Date.now() - newestOverall > 15 * 60 * 1000) {
+      errors.push(
+        `No new bars stored and newest stored candle is ${Math.round((Date.now() - newestOverall) / 60000)} minutes old; feed may be stalled`
+      );
+    }
   }
 
   return { instrumentsSynced, candlesStored, errors };

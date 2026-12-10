@@ -36,6 +36,7 @@ import {
   tradingAccounts,
   tradingSignals,
   userSessions,
+  userPaymentAccounts,
   users,
   vipUpgradeOrders,
   wallets,
@@ -382,10 +383,24 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
       .set({ availableBalance: '50.000000', lifetimeCashback: '50.000000' })
       .where(eq(wallets.userId, trader.id));
 
+    // Verified payout account required by the manual-verification gate
+    const [verifiedAcct] = await db
+      .insert(userPaymentAccounts)
+      .values({
+        userId: trader.id,
+        paymentMethodId: 1,
+        accountHolderName: 'Withdrawer',
+        accountNumber: '1234567890',
+        bankOrNetwork: 'Bank BCA',
+        isVerified: true,
+      })
+      .returning();
+
     // Concurrent two $40 withdrawal requests against $50 balance
     const p1 = submitWithdrawalRequest({
       userId: trader.id,
       paymentMethodId: 1,
+      userPaymentAccountId: verifiedAcct.id,
       accountHolderName: 'Withdrawer',
       accountNumber: '1234567890',
       bankOrNetwork: 'Bank BCA',
@@ -397,6 +412,7 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
     const p2 = submitWithdrawalRequest({
       userId: trader.id,
       paymentMethodId: 1,
+      userPaymentAccountId: verifiedAcct.id,
       accountHolderName: 'Withdrawer',
       accountNumber: '1234567890',
       bankOrNetwork: 'Bank BCA',
@@ -2180,11 +2196,31 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
 
       // Use USDT (payment method in USD so no external IDR exchange rate call is needed)
       const [usdtMethod] = await db.select().from(paymentMethods).where(eq(paymentMethods.code, 'usdt_trc20'));
+      // Withdrawals require a manually verified payout account: create one and approve it as finance admin.
+      const revAcctRes = await fetch(`${baseUrl}/api/payout-accounts`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${authRev.token}` },
+        body: JSON.stringify({
+          paymentMethodId: usdtMethod.id,
+          accountHolderName: 'AuditTrader',
+          accountNumber: 'TTestWalletAddr12345',
+          bankOrNetwork: 'USDT TRC20',
+        }),
+      });
+      expect(revAcctRes.status).toBe(201);
+      const revAcctJson = (await revAcctRes.json()) as { account: { id: number; isVerified: boolean } };
+      expect(revAcctJson.account.isVerified).toBe(false);
+      const approveRes = await fetch(`${baseUrl}/api/admin/payout-accounts/${revAcctJson.account.id}/approve`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${adminToken}` },
+      });
+      expect(approveRes.status).toBe(200);
       const wdRes = await fetch(`${baseUrl}/api/withdrawals`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${authRev.token}` },
         body: JSON.stringify({
           paymentMethodId: usdtMethod.id,
+          userPaymentAccountId: revAcctJson.account.id,
           accountHolderName: 'AuditTrader',
           accountNumber: 'TTestWalletAddr12345',
           bankOrNetwork: 'USDT TRC20',
@@ -2250,11 +2286,32 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
         (await fetch(`${baseUrl}/api/journal`, { headers: { Authorization: `Bearer ${authDown.token}` } })).status
       ).toBe(403);
 
+      const downAcctRes = await fetch(`${baseUrl}/api/payout-accounts`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${authDown.token}` },
+        body: JSON.stringify({
+          paymentMethodId: usdtMethod.id,
+          accountHolderName: 'DowngradedVip',
+          accountNumber: 'TDowngradeWallet1234',
+          bankOrNetwork: 'USDT TRC20',
+        }),
+      });
+      expect(downAcctRes.status).toBe(201);
+      const downAcctJson = (await downAcctRes.json()) as { account: { id: number } };
+      expect(
+        (
+          await fetch(`${baseUrl}/api/admin/payout-accounts/${downAcctJson.account.id}/approve`, {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${adminToken}` },
+          })
+        ).status
+      ).toBe(200);
       const downWdRes = await fetch(`${baseUrl}/api/withdrawals`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${authDown.token}` },
         body: JSON.stringify({
           paymentMethodId: usdtMethod.id,
+          userPaymentAccountId: downAcctJson.account.id,
           accountHolderName: 'DowngradedVip',
           accountNumber: 'TDowngradeWallet1234',
           bankOrNetwork: 'USDT TRC20',

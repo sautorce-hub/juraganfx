@@ -424,6 +424,43 @@ export async function submitWithdrawalRequest(params: {
       throw new LedgerError('Payment method is unavailable', 400);
     }
 
+    // Manual payout verification: withdrawals go only to a saved
+    // account an admin has verified (name/ownership checked). Free-text
+    // destinations bypass that check, so they are not accepted.
+    if (!params.userPaymentAccountId) {
+      throw new LedgerError(
+        'Pilih akun payout tersimpan yang sudah terverifikasi admin. Tambahkan akun payout lalu tunggu verifikasi admin sebelum menarik dana.',
+        403
+      );
+    }
+    const [payoutAccount] = await tx
+      .select()
+      .from(userPaymentAccounts)
+      .where(
+        and(
+          eq(userPaymentAccounts.id, params.userPaymentAccountId),
+          eq(userPaymentAccounts.userId, params.userId)
+        )
+      );
+    if (!payoutAccount) {
+      throw new LedgerError('Akun payout tidak ditemukan', 404);
+    }
+    if (!payoutAccount.isVerified) {
+      throw new LedgerError(
+        'Akun payout ini belum terverifikasi admin. Tunggu persetujuan admin sebelum menarik dana ke akun ini.',
+        403
+      );
+    }
+    if (
+      payoutAccount.accountNumber !== params.accountNumber ||
+      payoutAccount.accountHolderName !== params.accountHolderName
+    ) {
+      throw new LedgerError(
+        'Detail penarikan harus sama persis dengan akun payout terverifikasi yang dipilih.',
+        400
+      );
+    }
+
     if (cmpDec(params.amountUsd, method.minWithdrawalUsd) < 0) {
       throw new LedgerError(`Minimum withdrawal for ${method.name} is $${method.minWithdrawalUsd}`, 400);
     }

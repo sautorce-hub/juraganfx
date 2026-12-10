@@ -34,6 +34,7 @@ import {
   synchronizationLogs,
   tradingAccounts,
   tradingSignals,
+  userPaymentAccounts,
   users,
   wallets,
   withdrawals,
@@ -969,6 +970,88 @@ adminRouter.post('/withdrawals/:id/transition', requireAdminAuth, requireAdminRo
     });
 
     res.json({ withdrawal: updated });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Manual payout-account verification (finance admin only).
+// New accounts start unverified; withdrawals require a verified one.
+adminRouter.get('/payout-accounts', requireAdminAuth, requireAdminRole(['finance_admin']), async (req, res, next) => {
+  try {
+    const filter = String(req.query.verified || 'pending');
+    const rows = await db
+      .select({
+        id: userPaymentAccounts.id,
+        userId: userPaymentAccounts.userId,
+        paymentMethodId: userPaymentAccounts.paymentMethodId,
+        accountHolderName: userPaymentAccounts.accountHolderName,
+        accountNumber: userPaymentAccounts.accountNumber,
+        bankOrNetwork: userPaymentAccounts.bankOrNetwork,
+        isVerified: userPaymentAccounts.isVerified,
+        createdAt: userPaymentAccounts.createdAt,
+        telegramId: users.telegramId,
+        username: users.username,
+        firstName: users.firstName,
+      })
+      .from(userPaymentAccounts)
+      .innerJoin(users, eq(users.id, userPaymentAccounts.userId))
+      .where(
+        filter === 'verified'
+          ? eq(userPaymentAccounts.isVerified, true)
+          : filter === 'all'
+            ? undefined
+            : eq(userPaymentAccounts.isVerified, false)
+      )
+      .orderBy(desc(userPaymentAccounts.createdAt))
+      .limit(100);
+    res.json({ accounts: rows });
+  } catch (err) {
+    next(err);
+  }
+});
+
+adminRouter.post('/payout-accounts/:id/approve', requireAdminAuth, requireAdminRole(['finance_admin']), async (req: AdminRequest, res, next) => {
+  try {
+    const id = Number(req.params.id);
+    const [account] = await db
+      .update(userPaymentAccounts)
+      .set({ isVerified: true })
+      .where(eq(userPaymentAccounts.id, id))
+      .returning();
+    if (!account) return res.status(404).json({ error: 'Payout account not found' });
+    await db.insert(auditLogs).values({
+      actorType: 'admin',
+      actorId: String(req.admin!.id),
+      action: 'payout_account_approved',
+      resourceType: 'user_payment_account',
+      resourceId: String(id),
+      detailsJson: { userId: account.userId, accountNumber: account.accountNumber },
+    });
+    res.json({ account });
+  } catch (err) {
+    next(err);
+  }
+});
+
+adminRouter.post('/payout-accounts/:id/reject', requireAdminAuth, requireAdminRole(['finance_admin']), async (req: AdminRequest, res, next) => {
+  try {
+    const id = Number(req.params.id);
+    const reason = z.object({ reason: z.string().trim().max(300).optional() }).parse(req.body).reason;
+    const [account] = await db
+      .delete(userPaymentAccounts)
+      .where(eq(userPaymentAccounts.id, id))
+      .returning();
+    if (!account) return res.status(404).json({ error: 'Payout account not found' });
+    await db.insert(auditLogs).values({
+      actorType: 'admin',
+      actorId: String(req.admin!.id),
+      action: 'payout_account_rejected',
+      resourceType: 'user_payment_account',
+      resourceId: String(id),
+      detailsJson: { userId: account.userId, accountNumber: account.accountNumber, reason: reason || null },
+    });
+    res.json({ ok: true });
   } catch (err) {
     next(err);
   }

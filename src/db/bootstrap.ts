@@ -1623,13 +1623,13 @@ export async function bootstrapDatabase(): Promise<void> {
         ],
         linkingStepsId: [
           'Masuk ke Personal Area Exness Anda dan hubungi Live Chat Support Exness.',
-          'Ajukan permohonan perubahan Introducing Broker (Partner Change) ke kode mitra Juragan FX: phupbd8jd8 (atau tautan https://one.toexness.com/a/phupbd8jd8).',
+          'Ajukan permohonan perubahan Introducing Broker (Partner Change) ke kode mitra Juragan FX: phupbd8jd8 (atau tautan https://one.exnessonelink.com/a/phupbd8jd8).',
           'Setelah dikonfirmasi Exness, buka akun trading baru di Personal Area yang sama.',
           'Daftarkan nomor akun baru tersebut di Juragan FX untuk verifikasi jaringan partner.',
         ],
         linkingStepsEn: [
           'Log in to your Exness Personal Area and contact Exness Live Support.',
-          'Request a Partner Change to Juragan FX partner code: phupbd8jd8 (link: https://one.toexness.com/a/phupbd8jd8).',
+          'Request a Partner Change to Juragan FX partner code: phupbd8jd8 (link: https://one.exnessonelink.com/a/phupbd8jd8).',
           'Once confirmed by Exness, open a new trading account under the linked Personal Area.',
           'Submit the new trading account number in Juragan FX for verification.',
         ],
@@ -1786,7 +1786,7 @@ export async function bootstrapDatabase(): Promise<void> {
           ],
           linkingStepsId: [
             'Masuk ke Personal Area Exness Anda dan hubungi Live Chat Support Exness.',
-            'Ajukan permohonan perubahan Introducing Broker (Partner Change) ke kode mitra Juragan FX: phupbd8jd8 (atau tautan https://one.toexness.com/a/phupbd8jd8).',
+            'Ajukan permohonan perubahan Introducing Broker (Partner Change) ke kode mitra Juragan FX: phupbd8jd8 (atau tautan https://one.exnessonelink.com/a/phupbd8jd8).',
             'Setelah dikonfirmasi Exness, buka akun trading baru di Personal Area yang sama.',
             'Daftarkan nomor akun baru tersebut di Juragan FX untuk verifikasi jaringan partner.',
           ],
@@ -2267,7 +2267,7 @@ export async function bootstrapDatabase(): Promise<void> {
   // Seed 14 Configurable Market Instruments (explicit point_size, tick_size, pip_size, contract_size)
   const hasMarketApiKey = Boolean(process.env.MARKET_DATA_API_KEY?.trim());
   const instrumentSeeds = [
-    { symbol: 'XAU/USD', name: 'Gold Spot / USD', category: 'metals', contractSize: '100.0000', pointSize: '0.010000', tickSize: '0.010000', pipSize: '0.100000', decimals: 2, providerSymbol: 'XAU/USD', providerSupported: true, isEnabled: true, sessionRule: '24_7', spreadTypicalPips: '2.50', source: hasMarketApiKey ? 'configured_provider' : 'binance_paxg_spot' },
+    { symbol: 'XAU/USD', name: 'Gold Spot / USD', category: 'metals', contractSize: '100.0000', pointSize: '0.010000', tickSize: '0.010000', pipSize: '0.100000', decimals: 2, providerSymbol: 'XAU/USD', providerSupported: true, isEnabled: true, sessionRule: '24_5', spreadTypicalPips: '2.50', source: hasMarketApiKey ? 'configured_provider' : 'binance_paxg_spot' },
     { symbol: 'XAG/USD', name: 'Silver Spot / USD', category: 'metals', contractSize: '5000.0000', pointSize: '0.001000', tickSize: '0.001000', pipSize: '0.010000', decimals: 3, providerSymbol: 'XAG/USD', providerSupported: hasMarketApiKey, isEnabled: hasMarketApiKey, sessionRule: '24_5', spreadTypicalPips: '2.00', source: hasMarketApiKey ? 'configured_provider' : 'requires_market_api_key' },
     { symbol: 'EUR/USD', name: 'Euro / US Dollar', category: 'forex', contractSize: '100000.0000', pointSize: '0.000010', tickSize: '0.000010', pipSize: '0.000100', decimals: 5, providerSymbol: 'EUR/USD', providerSupported: hasMarketApiKey, isEnabled: hasMarketApiKey, sessionRule: '24_5', spreadTypicalPips: '1.00', source: hasMarketApiKey ? 'configured_provider' : 'requires_market_api_key' },
     { symbol: 'GBP/USD', name: 'British Pound / USD', category: 'forex', contractSize: '100000.0000', pointSize: '0.000010', tickSize: '0.000010', pipSize: '0.000100', decimals: 5, providerSymbol: 'GBP/USD', providerSupported: hasMarketApiKey, isEnabled: hasMarketApiKey, sessionRule: '24_5', spreadTypicalPips: '1.20', source: hasMarketApiKey ? 'configured_provider' : 'requires_market_api_key' },

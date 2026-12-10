@@ -280,9 +280,14 @@ export async function processVerifiedBrokerCommission(commissionId: number) {
         cashbackUsd = maxCommissionCap;
       }
     } else {
-      effectiveRate = hasExplicitOverrideRule
-        ? addDec(addDec(baseRate, membershipBonusPct), activeBoosterPct)
-        : addDec(baseRate, activeBoosterPct);
+      // An explicit per-tier/instrument rule's rateValue IS the total
+      // member share: the tier bonus must not stack on top of it, or a
+      // rule set to 70% would silently pay 70% + bonus (e.g. 90% for
+      // Gold). Only the promo booster stacks, capped at the tier max.
+      // (The fixed-per-lot path below is different: its rate is $/lot,
+      // so the tier bonus is a genuine multiplier there, not a
+      // double-counted percentage.)
+      effectiveRate = addDec(baseRate, activeBoosterPct);
       if (cmpDec(effectiveRate, tierMaxCapPct) > 0) {
         effectiveRate = tierMaxCapPct;
       }

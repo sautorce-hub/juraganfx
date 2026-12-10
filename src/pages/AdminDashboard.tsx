@@ -272,6 +272,7 @@ export function AdminDashboard({ onExitToLanding }: { onExitToLanding: () => voi
     logs: Array<{ id: number; jobKey: string; brokerCode: string | null; status: string; recordsProcessed: number; errorMessage: string | null; startedAt: string }>;
   } | null>(null);
   const [withdrawalsList, setWithdrawalsList] = useState<Array<{ id: number; userId: number; amountUsd: string; netTargetAmount: string; targetCurrency: string; status: string; txReference: string | null; riskFlag: boolean; payoutAccountSnapshot: Record<string, string> }>>([]);
+  const [pendingPayoutAccounts, setPendingPayoutAccounts] = useState<Array<{ id: number; userId: number; paymentMethodId: number; accountHolderName: string; accountNumber: string; bankOrNetwork: string; isVerified: boolean; createdAt: string; telegramId: string; username: string | null; firstName: string }>>([]);
   const [ledgerList, setLedgerList] = useState<Array<{ id: number; userId: number; category: string; direction: string; amountUsd: string; balanceAfter: string; description: string; createdAt: string }>>([]);
   const [auditList, setAuditList] = useState<Array<{ id: number; actorType: string; actorId: string; action: string; resourceType: string; resourceId: string; createdAt: string }>>([]);
   const [ticketsData, setTicketsData] = useState<{
@@ -385,6 +386,8 @@ export function AdminDashboard({ onExitToLanding }: { onExitToLanding: () => voi
     } else if (sec === 'withdrawals') {
       const r = await apiRequest<{ withdrawals: typeof withdrawalsList }>('/api/admin/withdrawals', { authMode: 'admin' });
       setWithdrawalsList(r.withdrawals);
+      const pa = await apiRequest<{ accounts: typeof pendingPayoutAccounts }>('/api/admin/payout-accounts?verified=pending', { authMode: 'admin' });
+      setPendingPayoutAccounts(pa.accounts);
     } else if (sec === 'ledger') {
       const r = await apiRequest<{ entries: typeof ledgerList }>('/api/admin/ledger', { authMode: 'admin' });
       setLedgerList(r.entries);
@@ -2392,6 +2395,43 @@ export function AdminDashboard({ onExitToLanding }: { onExitToLanding: () => voi
 
           {/* WITHDRAWALS */}
           {section === 'withdrawals' && (
+            <>
+            <div className="rounded-xl bg-[#17212F] border border-slate-800 p-4 mb-4">
+              <h3 className="text-sm font-semibold text-[#F8FAFC] mb-1">Verifikasi Akun Payout ({pendingPayoutAccounts.length} menunggu)</h3>
+              <p className="text-xs text-[#94A3B8] mb-3">Akun baru harus disetujui manual sebelum bisa dipakai menarik dana. Periksa nama pemilik akun cocok dengan nama member / akun IB-nya.</p>
+              {pendingPayoutAccounts.length === 0 ? (
+                <p className="text-xs text-[#94A3B8]">Tidak ada akun payout yang menunggu verifikasi.</p>
+              ) : (
+                <div className="space-y-2">
+                  {pendingPayoutAccounts.map((a) => (
+                    <div key={a.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[#080D15] border border-slate-800 px-3 py-2 text-xs">
+                      <div>
+                        <div className="font-semibold text-[#F8FAFC]">{a.bankOrNetwork} · {a.accountNumber}</div>
+                        <div className="text-[#94A3B8]">{a.accountHolderName} — User #{a.userId} (@{a.username || a.telegramId})</div>
+                      </div>
+                      <div className="flex gap-2">
+                        <button
+                          className="rounded-lg bg-[#10B981] px-3 py-1.5 font-semibold text-[#080D15]"
+                          onClick={async () => {
+                            await apiRequest(`/api/admin/payout-accounts/${a.id}/approve`, { method: 'POST', authMode: 'admin' });
+                            setPendingPayoutAccounts((prev) => prev.filter((x) => x.id !== a.id));
+                            setActionMsg(`Akun payout #${a.id} disetujui.`);
+                          }}
+                        >Setujui</button>
+                        <button
+                          className="rounded-lg bg-[#EF4444] px-3 py-1.5 font-semibold text-white"
+                          onClick={async () => {
+                            await apiRequest(`/api/admin/payout-accounts/${a.id}/reject`, { method: 'POST', authMode: 'admin', body: JSON.stringify({ reason: 'Ditolak admin: detail tidak cocok / tidak dapat diverifikasi' }) });
+                            setPendingPayoutAccounts((prev) => prev.filter((x) => x.id !== a.id));
+                            setActionMsg(`Akun payout #${a.id} ditolak dan dihapus. Member harus menambahkan ulang.`);
+                          }}
+                        >Tolak</button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
             <div className="rounded-xl bg-[#17212F] border border-slate-800 overflow-x-auto">
               <table className="w-full text-left text-xs">
                 <thead className="border-b border-slate-800 text-[#94A3B8]">
@@ -2460,6 +2500,7 @@ export function AdminDashboard({ onExitToLanding }: { onExitToLanding: () => voi
                 </tbody>
               </table>
             </div>
+            </>
           )}
 
           {/* LEDGER & EXPORTS */}

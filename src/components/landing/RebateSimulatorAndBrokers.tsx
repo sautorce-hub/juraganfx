@@ -58,7 +58,7 @@ const FALLBACK_BROKERS: LandingBroker[] = [
     descriptionEn:
       'Ultra-fast execution with institutional liquidity, instant withdrawals, and Standard to Raw Spread accounts.',
     officialUrl: 'https://www.exness.com',
-    ibLink: 'https://one.toexness.com/a/phupbd8jd8',
+    ibLink: 'https://one.exnessonelink.com/a/phupbd8jd8',
     accountTypes: [],
   },
   {

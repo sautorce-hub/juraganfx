@@ -35,6 +35,7 @@ interface PayoutAccount {
   accountHolderName: string;
   accountNumber: string;
   bankOrNetwork: string;
+  isVerified: boolean;
 }
 
 interface WithdrawalRow {
@@ -175,6 +176,16 @@ export function WalletTab({
     setSubmitting(true);
     try {
       let savedId = selectedSavedId;
+      const selectedAccount = savedAccounts.find((s) => s.id === savedId);
+      if (selectedAccount && !selectedAccount.isVerified) {
+        setWdError(
+          lang === 'id'
+            ? 'Akun payout ini masih menunggu verifikasi admin. Penarikan bisa dilakukan setelah admin menyetujuinya.'
+            : 'This payout account is still awaiting admin verification. Withdrawals open once an admin approves it.'
+        );
+        setSubmitting(false);
+        return;
+      }
       if (!savedId && savePayout) {
         const created = await apiRequest<{ account: PayoutAccount }>('/api/payout-accounts', {
           method: 'POST',
@@ -186,6 +197,25 @@ export function WalletTab({
           }),
         });
         savedId = created.account.id;
+        // New accounts require manual admin verification before they
+        // can receive withdrawals: stop here and let the member know.
+        setWdError(
+          lang === 'id'
+            ? 'Akun payout baru tersimpan dan menunggu verifikasi admin. Kamu akan bisa menarik dana ke akun ini setelah disetujui.'
+            : 'New payout account saved and awaiting admin verification. You can withdraw to it once approved.'
+        );
+        await loadAll();
+        setSubmitting(false);
+        return;
+      }
+      if (!savedId) {
+        setWdError(
+          lang === 'id'
+            ? 'Pilih akun payout tersimpan yang sudah terverifikasi admin, atau simpan akun baru dan tunggu verifikasi.'
+            : 'Choose a saved payout account verified by an admin, or save a new account and wait for verification.'
+        );
+        setSubmitting(false);
+        return;
       }
 
       await apiRequest('/api/withdrawals', {
@@ -366,6 +396,15 @@ export function WalletTab({
                     {sa.bankOrNetwork} · {sa.accountNumber}
                   </div>
                   <div className="text-[#94A3B8]">{sa.accountHolderName}</div>
+                  <div className={sa.isVerified ? 'text-[#10B981]' : 'text-[#D4AF37]'}>
+                    {sa.isVerified
+                      ? lang === 'id'
+                        ? 'Terverifikasi admin'
+                        : 'Verified by admin'
+                      : lang === 'id'
+                        ? 'Menunggu verifikasi admin'
+                        : 'Awaiting admin verification'}
+                  </div>
                 </div>
                 <button
                   onClick={async () => {
@@ -589,6 +628,7 @@ export function WalletTab({
                       .map((s) => (
                         <option key={s.id} value={s.id}>
                           {s.accountHolderName} — {s.accountNumber}
+                          {s.isVerified ? '' : lang === 'id' ? ' (belum terverifikasi)' : ' (unverified)'}
                         </option>
                       ))}
                   </select>

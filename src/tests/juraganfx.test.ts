@@ -3361,14 +3361,16 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
       .select()
       .from(tradingSignals)
       .where(eq(tradingSignals.id, trailingSig.id));
-    expect(settledTrailing.status).toBe('closed');
-    expect(Number(settledTrailing.realizedR)).toBe(0.5);
+    // Explicit no-partial-credit policy: returning to entry after TP1 is a
+    // break-even exit (0R), excluded from Win Rate — no 0.5R win is credited.
+    expect(settledTrailing.status).toBe('break_even');
+    expect(Number(settledTrailing.realizedR)).toBe(0);
     expect(settledTrailing.closedAt).not.toBeNull();
 
     const settledTrailingPerf = await getSignalPerformanceMetrics();
-    expect(settledTrailingPerf.summary.wins).toBe(1);
-    expect(settledTrailingPerf.summary.winRatePct).toBe(100);
-    expect(settledTrailingPerf.summary.tp1Hits).toBe(1);
+    expect(settledTrailingPerf.summary.wins).toBe(0);
+    expect(settledTrailingPerf.summary.winRatePct).toBe(0);
+    expect(settledTrailingPerf.summary.tp1Hits).toBe(0);
 
     // 4. Frontend responsive & clean numeric layout checks (mobile breakpoints + separated indicator cards)
     const indViewSrc = fs.readFileSync(
@@ -3797,7 +3799,7 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
 
       const cfg = await getAiRuntimeConfig();
       expect(cfg.provider).toBe('gemini');
-      expect(cfg.model).toBe('gemini-4-hydrogen');
+      expect(cfg.model).toBe('gemini-flash-lite-latest');
       expect(cfg.keyPresentForProvider).toBe(false);
 
       // 3. AI Market Outlook with missing market data returns honest no_market_data (never fabricates prices)

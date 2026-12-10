@@ -35,7 +35,8 @@ export function hashToken(token: string): string {
 export function signSessionToken(payload: Record<string, unknown>, ttlSeconds = 86400 * 7): string {
   const exp = Math.floor(Date.now() / 1000) + ttlSeconds;
   const jti = crypto.randomBytes(8).toString('hex');
-  const body = Buffer.from(JSON.stringify({ ...payload, jti, exp })).toString('base64url');
+  const iat = Math.floor(Date.now() / 1000);
+  const body = Buffer.from(JSON.stringify({ ...payload, jti, iat, exp })).toString('base64url');
   const sig = crypto.createHmac('sha256', getSessionSecret()).update(body).digest('base64url');
   return `${body}.${sig}`;
 }

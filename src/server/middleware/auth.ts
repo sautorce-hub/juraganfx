@@ -88,7 +88,7 @@ export async function requireAdminAuth(req: AdminRequest, res: Response, next: N
     if (!token) {
       return res.status(401).json({ error: 'Administrator authentication required' });
     }
-    const payload = verifySessionToken<{ kind: string; adminId: number; role: string }>(token);
+    const payload = verifySessionToken<{ kind: string; adminId: number; role: string; iat?: number }>(token);
     if (!payload || payload.kind !== 'admin' || !payload.adminId) {
       return res.status(401).json({ error: 'Invalid or expired administrator session' });
     }
@@ -100,6 +100,17 @@ export async function requireAdminAuth(req: AdminRequest, res: Response, next: N
 
     if (!admin || !admin.isActive) {
       return res.status(403).json({ error: 'Administrator account is inactive' });
+    }
+
+    // Revocation: tokens issued before the admin's revocation watermark
+    // (set by logout-all) are rejected even though their signature/expiry
+    // are still valid.
+    if (
+      admin.tokensValidAfter &&
+      payload.iat !== undefined &&
+      payload.iat * 1000 < new Date(admin.tokensValidAfter).getTime()
+    ) {
+      return res.status(401).json({ error: 'Administrator session was revoked' });
     }
 
     req.admin = admin;

@@ -17,7 +17,9 @@ import {
   creditWalletAvailableTx,
   creditWalletPendingTx,
   DbOrTx,
+  promotePendingCashbackTx,
   reverseAvailableCashbackTx,
+  reversePendingCashbackTx,
 } from './ledger.ts';
 import { getActiveCashbackBoosterPct, syncUserVipTier } from './gamification.ts';
 import { getVipTierRebateBoundsTx } from './rebateConfig.ts';
@@ -39,7 +41,7 @@ export async function selectMatchingCashbackRule(
     .orderBy(desc(cashbackRules.version), desc(cashbackRules.id));
 
   // Score specificity: instrument (+4), membershipTier (+2), accountTypeId (+1)
-  let best = rules[0] ?? null;
+  let best: (typeof rules)[number] | null = null;
   let bestScore = -1;
 
   for (const r of rules) {
@@ -79,6 +81,21 @@ export async function processVerifiedBrokerCommission(commissionId: number) {
         return { processed: false, reason: 'already_reversed_or_uncredited' };
       }
       const cb = existingTx[0];
+      if (cb.status === 'pending') {
+        await reversePendingCashbackTx(tx, {
+          userId: cb.userId,
+          amountUsd: cb.cashbackUsd,
+          referenceType: 'cashback_transaction',
+          referenceId: String(cb.id),
+          idempotencyKey: `cb_rev_pend:${cb.id}`,
+          description: `Pending cashback reversed for broker commission #${commission.externalTxId}`,
+        });
+        await tx
+          .update(cashbackTransactions)
+          .set({ status: 'reversed', reversedReason: 'Broker commission reversed' })
+          .where(eq(cashbackTransactions.id, cb.id));
+        return { processed: true, reversed: true, cashbackTransactionId: cb.id };
+      }
       await reverseAvailableCashbackTx(tx, {
         userId: cb.userId,
         amountUsd: cb.cashbackUsd,
@@ -101,7 +118,34 @@ export async function processVerifiedBrokerCommission(commissionId: number) {
       .from(cashbackTransactions)
       .where(eq(cashbackTransactions.idempotencyKey, idempotencyKey));
     if (existingCb.length > 0) {
-      return { processed: false, reason: 'duplicate_cashback', cashbackTransaction: existingCb[0] };
+      const cb = existingCb[0];
+      // A commission first seen as pending must promote its cashback to
+      // available once the broker confirms it; otherwise the money is
+      // stuck in pending forever (no other code ever promotes it).
+      if (cb.status === 'pending' && commission.status !== 'pending' && commission.status !== 'reversed') {
+        await promotePendingCashbackTx(tx, {
+          userId: cb.userId,
+          amountUsd: cb.cashbackUsd,
+          referenceType: 'cashback_transaction',
+          referenceId: String(cb.id),
+          idempotencyKey: `ledger_cb_prom:${cb.id}`,
+          description: `Cashback confirmed for commission #${commission.externalTxId}`,
+        });
+        const [promoted] = await tx
+          .update(cashbackTransactions)
+          .set({ status: 'available', confirmedAt: new Date() })
+          .where(eq(cashbackTransactions.id, cb.id))
+          .returning();
+        await tx.insert(notifications).values({
+          userId: cb.userId,
+          title: 'Rebate Cashback Credited',
+          body: `+$${cb.cashbackUsd} credited from confirmed commission #${commission.externalTxId}.`,
+          category: 'rebate',
+        });
+        await syncUserVipTier(tx, cb.userId);
+        return { processed: true, promoted: true, cashbackTransaction: promoted };
+      }
+      return { processed: false, reason: 'duplicate_cashback', cashbackTransaction: cb };
     }
 
     if (cmpDec(commission.commissionUsd, '0') <= 0) {

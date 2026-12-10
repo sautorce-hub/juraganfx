@@ -63,6 +63,12 @@ export async function ensureDatabaseReady(): Promise<void> {
   if (process.env.DATABASE_URL) {
     return;
   }
+  const sentinel = path.resolve(process.cwd(), '.data', 'DB_QUARANTINED');
+  if (fs.existsSync(sentinel)) {
+    throw new Error(
+      'Database store was previously quarantined (.data/DB_QUARANTINED exists). Restore the quarantined store and remove the sentinel file before starting.'
+    );
+  }
   getDb();
   if (!global._juraganPglite) return;
   try {
@@ -70,19 +76,37 @@ export async function ensureDatabaseReady(): Promise<void> {
     await global._juraganPglite.exec('SELECT 1;');
   } catch (err) {
     if (isTestMemory) throw err;
-    console.warn('Recovering local PGlite preview store after unclean shutdown:', err instanceof Error ? err.message : err);
+    // NEVER delete the data directory automatically: a transient startup
+    // error (lock contention, unclean shutdown) must not destroy every
+    // user, wallet, signal, and commission record. Quarantine the store
+    // instead and refuse to boot until an operator restores it.
+    const errMsg = err instanceof Error ? err.message : String(err);
     try {
       await global._juraganPglite.close();
     } catch {
       // Ignore close errors on corrupted instance
     }
     const dataDir = path.resolve(process.cwd(), '.data', 'juraganfx-pg');
-    fs.rmSync(dataDir, { recursive: true, force: true });
-    fs.mkdirSync(dataDir, { recursive: true });
-    global._juraganPglite = new PGlite(dataDir);
-    global._juraganDb = drizzlePglite(global._juraganPglite, { schema });
-    db = global._juraganDb;
-    await global._juraganPglite.waitReady;
+    const quarantineDir = `${dataDir}.corrupt-${Date.now()}`;
+    try {
+      fs.renameSync(dataDir, quarantineDir);
+    } catch {
+      // If the directory cannot be moved, leave it untouched.
+    }
+    const sentinel = path.resolve(process.cwd(), '.data', 'DB_QUARANTINED');
+    try {
+      fs.mkdirSync(path.dirname(sentinel), { recursive: true });
+      fs.writeFileSync(
+        sentinel,
+        `Database quarantined at ${new Date().toISOString()}\nMoved to: ${quarantineDir}\nStartup error: ${errMsg}\nRestore the quarantined directory to .data/juraganfx-pg and delete this file before restarting.\n`
+      );
+    } catch {
+      // Sentinel write failure must not mask the original error.
+    }
+    console.error(
+      `FATAL: PGlite store failed to start and was quarantined at ${quarantineDir}. Refusing to boot with an empty database. Restore the quarantined store and remove .data/DB_QUARANTINED before restarting. Error: ${errMsg}`
+    );
+    throw new Error(`Database store quarantined at ${quarantineDir}: ${errMsg}`);
   }
 }
 

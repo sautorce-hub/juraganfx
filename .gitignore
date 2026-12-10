@@ -10,3 +10,6 @@ coverage/
 .data/
 setup-webhook.sh
 .env.bak-*
+backups/
+setup-admin.sh
+__pycache__/

@@ -123,27 +123,19 @@ export async function getRealTimeQuotesForSymbols(
     }
 
     if (missing.includes('XAU/USD')) {
+      // XAU candles are generated from PAXG (Binance), so the live quote
+      // used to settle signals MUST be PAXG too. A Gold-API spot price
+      // is a different instrument and could close signals on moves that
+      // never happened in the candle feed. Gold-API is only a fallback
+      // when Binance is unreachable, and its source label says so.
       fetchTasks.push(
         Promise.allSettled([
-          fetch('https://api.gold-api.com/price/XAU', { signal: AbortSignal.timeout(3500) }),
           fetch('https://api.binance.com/api/v3/ticker/price?symbol=PAXGUSDT', {
             signal: AbortSignal.timeout(3500),
           }),
-        ]).then(async ([goldRes, paxgRes]) => {
+          fetch('https://api.gold-api.com/price/XAU', { signal: AbortSignal.timeout(3500) }),
+        ]).then(async ([paxgRes, goldRes]) => {
           if (freshFetched.has('XAU/USD')) return;
-          if (goldRes.status === 'fulfilled' && goldRes.value.ok) {
-            const g = (await goldRes.value.json()) as { price?: number; updatedAt?: string };
-            if (g.price && g.price > 0) {
-              freshFetched.set('XAU/USD', {
-                symbol: 'XAU/USD',
-                price: Number(g.price),
-                source: 'Gold-API Spot Live',
-                fetchedAt: g.updatedAt || new Date().toISOString(),
-                status: 'live',
-              });
-              return;
-            }
-          }
           if (paxgRes.status === 'fulfilled' && paxgRes.value.ok) {
             const p = (await paxgRes.value.json()) as { price?: string };
             const num = p.price ? Number(p.price) : NaN;
@@ -151,8 +143,21 @@ export async function getRealTimeQuotesForSymbols(
               freshFetched.set('XAU/USD', {
                 symbol: 'XAU/USD',
                 price: num,
-                source: 'PAXG/USDT Spot Live',
+                source: 'PAXG Reference (Binance)',
                 fetchedAt: new Date().toISOString(),
+                status: 'live',
+              });
+              return;
+            }
+          }
+          if (goldRes.status === 'fulfilled' && goldRes.value.ok) {
+            const g = (await goldRes.value.json()) as { price?: number; updatedAt?: string };
+            if (g.price && g.price > 0) {
+              freshFetched.set('XAU/USD', {
+                symbol: 'XAU/USD',
+                price: Number(g.price),
+                source: 'Gold-API Spot Live (fallback, differs from PAXG candle feed)',
+                fetchedAt: g.updatedAt || new Date().toISOString(),
                 status: 'live',
               });
             }
@@ -997,6 +1002,10 @@ export async function evaluateSignalLifecycleTick(options?: {
       beLevel: number | null;
     }> = [];
 
+    // EXIT POLICY (explicit): an exit at the entry price after a TP
+    // milestone is a break-even exit (0R). No partial profit is ever
+    // credited, because no partial close is executed or recorded —
+    // crediting 0.5R/TP2-R for such exits inflated the Win Rate.
     const queueMilestone = (
       milestoneKey: SignalMilestoneKey,
       previousStatus: string,
@@ -1063,29 +1072,29 @@ export async function evaluateSignalLifecycleTick(options?: {
         }
 
         if (beActive && hitEntryBe && nextStatus === 'tp1_reached') {
-          realizedR = 0.5;
-          nextStatus = 'closed';
-          evalNote = `TP1 banked before BE trailing exit (+0.50R) at ${candleIso}`;
+          realizedR = 0;
+          nextStatus = 'break_even';
+          evalNote = `Break Even exit at entry after a TP milestone — closed as BREAK EVEN (0R) at ${candleIso}. No partial profit is credited: no partial close is executed (monitoring only).`;
           break;
         }
 
         if (beActive && hitEntryBe && nextStatus === 'tp2_reached' && tp2 !== null) {
-          realizedR = Number(((tp2 - entryMid) / risk).toFixed(2));
-          nextStatus = 'closed';
-          evalNote = `TP2 banked before BE trailing exit (+${realizedR}R) at ${candleIso}`;
+          realizedR = 0;
+          nextStatus = 'break_even';
+          evalNote = `Break Even exit at entry after a TP milestone — closed as BREAK EVEN (0R) at ${candleIso}. No partial profit is credited: no partial close is executed (monitoring only).`;
           break;
         }
 
         if (hitSl) {
           const prev = nextStatus;
           if (nextStatus === 'tp2_reached' && tp2 !== null) {
-            realizedR = Number(((tp2 - entryMid) / risk).toFixed(2));
-            nextStatus = 'closed';
-            evalNote = `TP2 banked before trailing SL (+${realizedR}R) at ${candleIso}`;
+            realizedR = 0;
+            nextStatus = 'break_even';
+            evalNote = `Break Even exit at entry after a TP milestone — closed as BREAK EVEN (0R) at ${candleIso}. No partial profit is credited: no partial close is executed (monitoring only).`;
           } else if (nextStatus === 'tp1_reached') {
-            realizedR = 0.5;
-            nextStatus = 'closed';
-            evalNote = `TP1 banked before trailing SL (+0.50R) at ${candleIso}`;
+            realizedR = 0;
+            nextStatus = 'break_even';
+            evalNote = `Break Even exit at entry after a TP milestone — closed as BREAK EVEN (0R) at ${candleIso}. No partial profit is credited: no partial close is executed (monitoring only).`;
           } else if (beActive) {
             realizedR = 0;
             nextStatus = 'break_even';
@@ -1182,29 +1191,29 @@ export async function evaluateSignalLifecycleTick(options?: {
         }
 
         if (beActive && hitEntryBe && nextStatus === 'tp1_reached') {
-          realizedR = 0.5;
-          nextStatus = 'closed';
-          evalNote = `TP1 banked before BE trailing exit (+0.50R) at ${candleIso}`;
+          realizedR = 0;
+          nextStatus = 'break_even';
+          evalNote = `Break Even exit at entry after a TP milestone — closed as BREAK EVEN (0R) at ${candleIso}. No partial profit is credited: no partial close is executed (monitoring only).`;
           break;
         }
 
         if (beActive && hitEntryBe && nextStatus === 'tp2_reached' && tp2 !== null) {
-          realizedR = Number(((entryMid - tp2) / risk).toFixed(2));
-          nextStatus = 'closed';
-          evalNote = `TP2 banked before BE trailing exit (+${realizedR}R) at ${candleIso}`;
+          realizedR = 0;
+          nextStatus = 'break_even';
+          evalNote = `Break Even exit at entry after a TP milestone — closed as BREAK EVEN (0R) at ${candleIso}. No partial profit is credited: no partial close is executed (monitoring only).`;
           break;
         }
 
         if (hitSl) {
           const prev = nextStatus;
           if (nextStatus === 'tp2_reached' && tp2 !== null) {
-            realizedR = Number(((entryMid - tp2) / risk).toFixed(2));
-            nextStatus = 'closed';
-            evalNote = `TP2 banked before trailing SL (+${realizedR}R) at ${candleIso}`;
+            realizedR = 0;
+            nextStatus = 'break_even';
+            evalNote = `Break Even exit at entry after a TP milestone — closed as BREAK EVEN (0R) at ${candleIso}. No partial profit is credited: no partial close is executed (monitoring only).`;
           } else if (nextStatus === 'tp1_reached') {
-            realizedR = 0.5;
-            nextStatus = 'closed';
-            evalNote = `TP1 banked before trailing SL (+0.50R) at ${candleIso}`;
+            realizedR = 0;
+            nextStatus = 'break_even';
+            evalNote = `Break Even exit at entry after a TP milestone — closed as BREAK EVEN (0R) at ${candleIso}. No partial profit is credited: no partial close is executed (monitoring only).`;
           } else if (beActive) {
             realizedR = 0;
             nextStatus = 'break_even';
@@ -1318,23 +1327,23 @@ export async function evaluateSignalLifecycleTick(options?: {
             evalNote = `Live spot (${spot}) returned to entry while BE active — BE CLOSED (0R).`;
             queueMilestone('BE_CLOSED', prev, nextStatus, evalNote, entryMid, entryMid);
           } else if (beActive && spot <= entryMid && nextStatus === 'tp1_reached') {
-            realizedR = 0.5;
-            nextStatus = 'closed';
-            evalNote = `TP1 banked before BE exit on live spot (${spot})`;
+            realizedR = 0;
+            nextStatus = 'break_even';
+            evalNote = `Break Even exit at entry after a TP milestone on live spot (${spot}) — 0R. No partial profit is credited: no partial close is executed (monitoring only).`;
           } else if (beActive && spot <= entryMid && nextStatus === 'tp2_reached' && tp2 !== null) {
-            realizedR = Number(((tp2 - entryMid) / risk).toFixed(2));
-            nextStatus = 'closed';
-            evalNote = `TP2 banked before BE exit on live spot (${spot})`;
+            realizedR = 0;
+            nextStatus = 'break_even';
+            evalNote = `Break Even exit at entry after a TP milestone on live spot (${spot}) — 0R. No partial profit is credited: no partial close is executed (monitoring only).`;
           } else if (spot <= sl) {
             const prev = nextStatus;
             if (nextStatus === 'tp2_reached' && tp2 !== null) {
-              realizedR = Number(((tp2 - entryMid) / risk).toFixed(2));
-              nextStatus = 'closed';
-              evalNote = `TP2 banked before trailing SL on live spot (${spot})`;
+              realizedR = 0;
+              nextStatus = 'break_even';
+              evalNote = `Break Even exit at entry after a TP milestone on live spot (${spot}) — 0R. No partial profit is credited: no partial close is executed (monitoring only).`;
             } else if (nextStatus === 'tp1_reached') {
-              realizedR = 0.5;
-              nextStatus = 'closed';
-              evalNote = `TP1 banked before trailing SL on live spot (${spot})`;
+              realizedR = 0;
+              nextStatus = 'break_even';
+              evalNote = `Break Even exit at entry after a TP milestone on live spot (${spot}) — 0R. No partial profit is credited: no partial close is executed (monitoring only).`;
             } else if (beActive) {
               realizedR = 0;
               nextStatus = 'break_even';
@@ -1412,23 +1421,23 @@ export async function evaluateSignalLifecycleTick(options?: {
             evalNote = `Live spot (${spot}) returned to entry while BE active — BE CLOSED (0R).`;
             queueMilestone('BE_CLOSED', prev, nextStatus, evalNote, entryMid, entryMid);
           } else if (beActive && spot >= entryMid && nextStatus === 'tp1_reached') {
-            realizedR = 0.5;
-            nextStatus = 'closed';
-            evalNote = `TP1 banked before BE exit on live spot (${spot})`;
+            realizedR = 0;
+            nextStatus = 'break_even';
+            evalNote = `Break Even exit at entry after a TP milestone on live spot (${spot}) — 0R. No partial profit is credited: no partial close is executed (monitoring only).`;
           } else if (beActive && spot >= entryMid && nextStatus === 'tp2_reached' && tp2 !== null) {
-            realizedR = Number(((entryMid - tp2) / risk).toFixed(2));
-            nextStatus = 'closed';
-            evalNote = `TP2 banked before BE exit on live spot (${spot})`;
+            realizedR = 0;
+            nextStatus = 'break_even';
+            evalNote = `Break Even exit at entry after a TP milestone on live spot (${spot}) — 0R. No partial profit is credited: no partial close is executed (monitoring only).`;
           } else if (spot >= sl) {
             const prev = nextStatus;
             if (nextStatus === 'tp2_reached' && tp2 !== null) {
-              realizedR = Number(((entryMid - tp2) / risk).toFixed(2));
-              nextStatus = 'closed';
-              evalNote = `TP2 banked before trailing SL on live spot (${spot})`;
+              realizedR = 0;
+              nextStatus = 'break_even';
+              evalNote = `Break Even exit at entry after a TP milestone on live spot (${spot}) — 0R. No partial profit is credited: no partial close is executed (monitoring only).`;
             } else if (nextStatus === 'tp1_reached') {
-              realizedR = 0.5;
-              nextStatus = 'closed';
-              evalNote = `TP1 banked before trailing SL on live spot (${spot})`;
+              realizedR = 0;
+              nextStatus = 'break_even';
+              evalNote = `Break Even exit at entry after a TP milestone on live spot (${spot}) — 0R. No partial profit is credited: no partial close is executed (monitoring only).`;
             } else if (beActive) {
               realizedR = 0;
               nextStatus = 'break_even';

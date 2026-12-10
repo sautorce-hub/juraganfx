@@ -376,9 +376,16 @@ export async function checkAccountUnderAdminIb(params: {
       )
     );
 
-  if (clientRecord) {
+  // A cached partner-client row is only trusted while fresh: rows older
+  // than 7 days fall through to the live API check below instead of
+  // keeping a possibly detached account verified forever.
+  const recordFresh =
+    clientRecord && Date.now() - new Date(clientRecord.syncedAt).getTime() < 7 * 24 * 3600 * 1000;
+  if (clientRecord && recordFresh) {
     const raw = (clientRecord.rawPayload || {}) as Record<string, unknown>;
-    const rawStatus = String(raw.status || raw.ib_status || '').toLowerCase();
+    const rawStatus = String(
+      raw.status || raw.ib_status || raw.client_status || raw.partner_status || ''
+    ).toLowerCase();
     if (
       raw.under_ib === false ||
       raw.affiliated === false ||
@@ -411,13 +418,20 @@ export async function checkAccountUnderAdminIb(params: {
       try {
         const parsedUrl = new URL(baseUrl);
         if (parsedUrl.protocol === 'https:') {
-          const path = '/v1/partnership/reports/clients';
-          const res = await fetch(new URL(path, parsedUrl.origin).toString(), {
-            method: 'GET',
-            headers: buildExnessSignedHeaders(apiKey, secretKey, 'GET', path),
-            signal: AbortSignal.timeout(8000),
-          });
-          if (res.ok) {
+          // Paginate until the account is found or pages are exhausted:
+          // concluding "not under IB" from a single page can reject a
+          // legitimate account sitting on a later page.
+          let matched: Record<string, unknown> | null = null;
+          let sawRows = false;
+          for (let page = 0; page < 50 && !matched; page++) {
+            const offset = page * 100;
+            const path = `/v1/partnership/reports/clients?limit=100&offset=${offset}`;
+            const res = await fetch(new URL(path, parsedUrl.origin).toString(), {
+              method: 'GET',
+              headers: buildExnessSignedHeaders(apiKey, secretKey, 'GET', path),
+              signal: AbortSignal.timeout(8000),
+            });
+            if (!res.ok) break;
             const payload = (await res.json()) as {
               data?: Array<Record<string, unknown>>;
               clients?: Array<Record<string, unknown>>;
@@ -427,6 +441,7 @@ export async function checkAccountUnderAdminIb(params: {
               : Array.isArray(payload.clients)
               ? payload.clients
               : [];
+            if (rows.length > 0) sawRows = true;
 
             for (const item of rows) {
               const extId = String(item.client_uid || item.id || '');
@@ -445,27 +460,25 @@ export async function checkAccountUnderAdminIb(params: {
                   target: [brokerClients.brokerId, brokerClients.externalClientId, brokerClients.accountNumber],
                   set: { rawPayload: item, syncedAt: new Date() },
                 });
+              if (acctNum === cleanAcct) matched = item;
             }
-
-            const matched = rows.find(
-              (item) => String(item.account_id || item.trading_account || '').trim() === cleanAcct
-            );
-            if (matched) {
-              const extId = String(matched.client_uid || matched.id || 'exness_api');
-              return {
-                affiliationStatus: 'under_ib',
-                source: 'api',
-                externalClientId: extId,
-                reason: `Terverifikasi langsung melalui Exness Partner API (${extId}).`,
-              };
-            }
-            if (rows.length > 0) {
-              return {
-                affiliationStatus: 'not_under_ib',
-                source: 'api',
-                reason: 'Akun Exness tidak ditemukan pada daftar klien aktif di bawah IB Admin.',
-              };
-            }
+            if (rows.length < 100) break;
+          }
+          if (matched) {
+            const extId = String(matched.client_uid || matched.id || 'exness_api');
+            return {
+              affiliationStatus: 'under_ib',
+              source: 'api',
+              externalClientId: extId,
+              reason: `Terverifikasi langsung melalui Exness Partner API (${extId}).`,
+            };
+          }
+          if (sawRows) {
+            return {
+              affiliationStatus: 'not_under_ib',
+              source: 'api',
+              reason: 'Akun Exness tidak ditemukan pada daftar klien aktif di bawah IB Admin.',
+            };
           }
         }
       } catch {

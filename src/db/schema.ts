@@ -247,6 +247,7 @@ export const adminUsers = pgTable('admin_users', {
   mfaEnabled: boolean('mfa_enabled').notNull().default(false),
   roleSlug: text('role_slug').notNull().default('super_admin'),
   isActive: boolean('is_active').notNull().default(true),
+  tokensValidAfter: timestamp('tokens_valid_after', { withTimezone: true }),
   lastLoginAt: timestamp('last_login_at', { withTimezone: true }),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 });

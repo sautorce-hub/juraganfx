@@ -19,7 +19,7 @@ const RISK_DISCLOSURE_ID =
 const RISK_DISCLOSURE_EN =
   'Risk Disclosure: This analysis is for educational and informational purposes only (AI-assisted / rule-based), not personal financial advice or a profit guarantee. Forex & CFD trading carries substantial risk of loss.';
 
-const DEFAULT_GEMINI_MODEL = 'gemini-4-hydrogen';
+const DEFAULT_GEMINI_MODEL = 'gemini-flash-lite-latest';
 const DEFAULT_GEMINI_FALLBACK_MODELS: readonly string[] = ['gemini-3.1-flash-lite'];
 const DEPRECATED_GEMINI_MODEL_REGEX = /^(?:models\/)?(?:gemini-(?:1\.5|2\.0)(?:-[a-z0-9._-]+)?|gemini-pro)$/i;
 const DEFAULT_OPENAI_MODEL = 'gpt-4o-mini';

@@ -1744,10 +1744,10 @@ describe('Signal Accuracy Audit, Statistics Consistency & Premium UI', () => {
 
         const ctxA = buildXauSnap(10_800);
         const resA = await validateTradingSignalWithAi(makeSignalInput(ctxA.candleDt, ctxA.snap));
-        expect(attemptedA).toEqual(['gemini-4-hydrogen']);
+        expect(attemptedA).toEqual(['gemini-flash-lite-latest']);
         expect(resA.meta.aiStatus).toBe('success');
         expect(resA.meta.aiValidation).toBe('APPROVED');
-        expect(resA.meta.model).toBe('gemini-4-hydrogen');
+        expect(resA.meta.model).toBe('gemini-flash-lite-latest');
         expect(resA.meta.isAiGenerated).toBe(true);
 
         // (b) Primary model returns 429 with Retry-After: 45 -> switches immediately to fallback without wasting retries,
@@ -1757,7 +1757,7 @@ describe('Signal Accuracy Audit, Statistics Consistency & Premium UI', () => {
         globalThis.fetch = (async (input) => {
           const model = extractModelFromUrl(input);
           attemptedB.push(model);
-          if (model === 'gemini-4-hydrogen') {
+          if (model === 'gemini-flash-lite-latest') {
             return new Response(
               JSON.stringify({ error: { code: 429, message: 'RESOURCE_EXHAUSTED: primary quota reached' } }),
               {
@@ -1771,7 +1771,7 @@ describe('Signal Accuracy Audit, Statistics Consistency & Premium UI', () => {
 
         const ctxB1 = buildXauSnap(14_400);
         const resB1 = await validateTradingSignalWithAi(makeSignalInput(ctxB1.candleDt, ctxB1.snap));
-        expect(attemptedB).toEqual(['gemini-4-hydrogen', 'gemini-3.1-flash-lite']);
+        expect(attemptedB).toEqual(['gemini-flash-lite-latest', 'gemini-3.1-flash-lite']);
         expect(resB1.meta.aiStatus).toBe('success');
         expect(resB1.meta.aiValidation).toBe('APPROVED');
         expect(resB1.meta.model).toBe('gemini-3.1-flash-lite');
@@ -1779,7 +1779,7 @@ describe('Signal Accuracy Audit, Statistics Consistency & Premium UI', () => {
 
         const ctxB2 = buildXauSnap(18_000);
         const resB2 = await validateTradingSignalWithAi(makeSignalInput(ctxB2.candleDt, ctxB2.snap));
-        expect(attemptedB).toEqual(['gemini-4-hydrogen', 'gemini-3.1-flash-lite', 'gemini-3.1-flash-lite']);
+        expect(attemptedB).toEqual(['gemini-flash-lite-latest', 'gemini-3.1-flash-lite', 'gemini-3.1-flash-lite']);
         expect(resB2.meta.model).toBe('gemini-3.1-flash-lite');
 
         // (c) Custom fallback order + multiple models returning 429 -> tries next model, enters full cooldown,
@@ -1798,18 +1798,18 @@ describe('Signal Accuracy Audit, Statistics Consistency & Premium UI', () => {
 
         const ctxC = buildXauSnap(21_600);
         const resC = await validateTradingSignalWithAi(makeSignalInput(ctxC.candleDt, ctxC.snap));
-        expect(attemptedC).toEqual(['gemini-4-hydrogen', 'gemini-3.1-flash-lite', 'gemini-4-neon']);
+        expect(attemptedC).toEqual(['gemini-flash-lite-latest', 'gemini-3.1-flash-lite', 'gemini-4-neon']);
         expect(resC.meta.aiStatus).toBe('rate_limited');
         expect(resC.meta.aiValidation).toBe('UNAVAILABLE');
         expect(resC.meta.isAiGenerated).toBe(false);
-        expect(getAiRateLimitStatus(['gemini-4-hydrogen', 'gemini-3.1-flash-lite', 'gemini-4-neon']).isRateLimited).toBe(true);
+        expect(getAiRateLimitStatus(['gemini-flash-lite-latest', 'gemini-3.1-flash-lite', 'gemini-4-neon']).isRateLimited).toBe(true);
 
         // Subsequent call during full cooldown must NOT hit fetch at all
         const ctxC2 = buildXauSnap(25_200);
         const resC2 = await validateTradingSignalWithAi(makeSignalInput(ctxC2.candleDt, ctxC2.snap));
         expect(resC2.meta.aiStatus).toBe('rate_limited');
         expect(resC2.meta.aiValidation).toBe('UNAVAILABLE');
-        expect(attemptedC).toEqual(['gemini-4-hydrogen', 'gemini-3.1-flash-lite', 'gemini-4-neon']);
+        expect(attemptedC).toEqual(['gemini-flash-lite-latest', 'gemini-3.1-flash-lite', 'gemini-4-neon']);
 
         // (d) Invalid API key (401) & invalid model (404) do NOT trigger fallback switching and never leak API key
         resetAiRateLimitStateForTests();
@@ -1831,7 +1831,7 @@ describe('Signal Accuracy Audit, Statistics Consistency & Premium UI', () => {
 
         const ctxD = buildXauSnap(28_800);
         const resD = await validateTradingSignalWithAi(makeSignalInput(ctxD.candleDt, ctxD.snap));
-        expect(attemptedD).toEqual(['gemini-4-hydrogen']); // Never switches on invalid API key
+        expect(attemptedD).toEqual(['gemini-flash-lite-latest']); // Never switches on invalid API key
         expect(resD.meta.aiStatus).toBe('provider_error');
         expect(resD.meta.aiValidation).toBe('UNAVAILABLE');
         expect(resD.meta.aiSummary).not.toContain('AIzaTestFallbackKey');
@@ -1847,7 +1847,7 @@ describe('Signal Accuracy Audit, Statistics Consistency & Premium UI', () => {
         }) as typeof fetch;
         const ctx404 = buildXauSnap(32_400);
         const res404 = await validateTradingSignalWithAi(makeSignalInput(ctx404.candleDt, ctx404.snap));
-        expect(attempted404).toEqual(['gemini-4-hydrogen']); // Never switches on 404 invalid model
+        expect(attempted404).toEqual(['gemini-flash-lite-latest']); // Never switches on 404 invalid model
         expect(res404.meta.aiStatus).toBe('provider_error');
         expect(res404.meta.aiValidation).toBe('UNAVAILABLE');
 
@@ -1858,7 +1858,7 @@ describe('Signal Accuracy Audit, Statistics Consistency & Premium UI', () => {
         globalThis.fetch = (async (input) => {
           const model = extractModelFromUrl(input);
           attemptedE.push(model);
-          if (model === 'gemini-4-hydrogen') {
+          if (model === 'gemini-flash-lite-latest') {
             return new Response(
               JSON.stringify({ error: { code: 429, message: 'RESOURCE_EXHAUSTED: transient' } }),
               { status: 429, headers: { 'Content-Type': 'application/json', 'Retry-After': '1' } }
@@ -1869,7 +1869,7 @@ describe('Signal Accuracy Audit, Statistics Consistency & Premium UI', () => {
 
         const ctxE = buildXauSnap(36_000);
         const resE = await validateTradingSignalWithAi(makeSignalInput(ctxE.candleDt, ctxE.snap));
-        expect(attemptedE).toEqual(['gemini-4-hydrogen', 'gemini-4-hydrogen', 'gemini-3.1-flash-lite']);
+        expect(attemptedE).toEqual(['gemini-flash-lite-latest', 'gemini-flash-lite-latest', 'gemini-3.1-flash-lite']);
         expect(resE.meta.aiStatus).toBe('success');
         expect(resE.meta.aiValidation).toBe('WAITING');
         expect(resE.meta.model).toBe('gemini-3.1-flash-lite');
@@ -1916,7 +1916,7 @@ describe('Signal Accuracy Audit, Statistics Consistency & Premium UI', () => {
         globalThis.fetch = (async (input) => {
           const model = extractModelFromUrl(input);
           chatAttempted.push(model);
-          if (model === 'gemini-4-hydrogen') {
+          if (model === 'gemini-flash-lite-latest') {
             return new Response(
               JSON.stringify({ error: { code: 429, message: 'RESOURCE_EXHAUSTED' } }),
               { status: 429, headers: { 'Content-Type': 'application/json', 'Retry-After': '45' } }
@@ -1934,7 +1934,7 @@ describe('Signal Accuracy Audit, Statistics Consistency & Premium UI', () => {
           messages: [{ role: 'user', content: 'Apa itu Juragan FX?' }],
           language: 'id',
         });
-        expect(chatAttempted).toEqual(['gemini-4-hydrogen', 'gemini-3.1-flash-lite']);
+        expect(chatAttempted).toEqual(['gemini-flash-lite-latest', 'gemini-3.1-flash-lite']);
         expect(chatRes.model).toBe('gemini-3.1-flash-lite');
         expect(chatRes.reply).toContain('Juragan FX');
 
@@ -2082,7 +2082,7 @@ describe('Signal Accuracy Audit, Statistics Consistency & Premium UI', () => {
         const ctx1 = buildXauSnap(40_000);
         const res1 = await validateTradingSignalWithAi(makeSignalInput(ctx1.candleDt, ctx1.snap));
         expect(callsA.map((c) => c.target)).toEqual([
-          'gemini-4-hydrogen',
+          'gemini-flash-lite-latest',
           'gemini-3.1-flash-lite',
           'upstage',
         ]);
@@ -2131,7 +2131,7 @@ describe('Signal Accuracy Audit, Statistics Consistency & Premium UI', () => {
 
         const ctx3 = buildXauSnap(47_200);
         const res3 = await validateTradingSignalWithAi(makeSignalInput(ctx3.candleDt, ctx3.snap));
-        expect(callsC).toEqual(['gemini:gemini-4-hydrogen', 'upstage:solar-pro-4']);
+        expect(callsC).toEqual(['gemini:gemini-flash-lite-latest', 'upstage:solar-pro-4']);
         expect(res3.meta.provider).toBe('upstage');
         expect(res3.meta.model).toBe('solar-pro-4');
         expect(res3.meta.aiValidation).toBe('APPROVED');
@@ -2150,7 +2150,7 @@ describe('Signal Accuracy Audit, Statistics Consistency & Premium UI', () => {
 
         const ctx4 = buildXauSnap(50_800);
         const res4 = await validateTradingSignalWithAi(makeSignalInput(ctx4.candleDt, ctx4.snap));
-        expect(callsD).toEqual(['gemini-4-hydrogen']);
+        expect(callsD).toEqual(['gemini-flash-lite-latest']);
         expect(res4.meta.aiValidation).toBe('UNAVAILABLE');
         expect(res4.meta.isAiGenerated).toBe(false);
 
@@ -2169,7 +2169,7 @@ describe('Signal Accuracy Audit, Statistics Consistency & Premium UI', () => {
 
         const ctx5 = buildXauSnap(54_400);
         const res5 = await validateTradingSignalWithAi(makeSignalInput(ctx5.candleDt, ctx5.snap));
-        expect(callsE).toEqual(['gemini-4-hydrogen']);
+        expect(callsE).toEqual(['gemini-flash-lite-latest']);
         expect(res5.meta.aiValidation).toBe('UNAVAILABLE');
         expect(res5.meta.isAiGenerated).toBe(false);
 
@@ -2228,7 +2228,7 @@ describe('Signal Accuracy Audit, Statistics Consistency & Premium UI', () => {
           messages: [{ role: 'user', content: 'Apa itu Juragan FX?' }],
           language: 'id',
         });
-        expect(chatCalls).toEqual(['gemini:gemini-4-hydrogen', 'upstage:solar-pro-4']);
+        expect(chatCalls).toEqual(['gemini:gemini-flash-lite-latest', 'upstage:solar-pro-4']);
         expect(chatFallbackRes.model).toBe('solar-pro-4');
         expect(chatFallbackRes.reply).toContain('Upstage Solar Pro 4');
       } finally {

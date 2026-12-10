@@ -65,7 +65,16 @@ export function createExpressApp() {
     });
   }
 
+  const adminAuthLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 20,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { error: 'Too many admin auth attempts, please try again later' },
+  });
+
   app.use('/api/auth', authLimiter, authRouter);
+  app.use('/api/admin/auth', adminAuthLimiter);
   app.use('/api/admin', adminRouter);
   app.use('/api', traderRouter);
 

@@ -116,6 +116,7 @@ CREATE TABLE IF NOT EXISTS admin_users (
   mfa_enabled BOOLEAN NOT NULL DEFAULT false,
   role_slug TEXT NOT NULL DEFAULT 'super_admin',
   is_active BOOLEAN NOT NULL DEFAULT true,
+  tokens_valid_after TIMESTAMPTZ,
   last_login_at TIMESTAMPTZ,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
@@ -607,6 +608,7 @@ CREATE TABLE IF NOT EXISTS exchange_rates (
   fetched_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+ALTER TABLE admin_users ADD COLUMN IF NOT EXISTS tokens_valid_after TIMESTAMPTZ;
 ALTER TABLE memberships ADD COLUMN IF NOT EXISTS min_volume_lots NUMERIC(18, 6) NOT NULL DEFAULT 0.000000;
 ALTER TABLE memberships ADD COLUMN IF NOT EXISTS min_lifetime_cashback_usd NUMERIC(18, 6) NOT NULL DEFAULT 0.000000;
 ALTER TABLE memberships ADD COLUMN IF NOT EXISTS vip_signals_access BOOLEAN NOT NULL DEFAULT false;
@@ -1552,7 +1554,7 @@ export async function bootstrapDatabase(): Promise<void> {
             Array.isArray(row.availableBillingPeriodsJson) && row.availableBillingPeriodsJson.length > 0
               ? row.availableBillingPeriodsJson
               : ['monthly', 'yearly'],
-          qrisEnabled: true,
+          qrisEnabled: false,
         })
         .where(eq(memberships.id, row.id));
     }
@@ -1591,8 +1593,8 @@ export async function bootstrapDatabase(): Promise<void> {
   }
 
   // Seed initial brokers (Exness & HFM)
-  const defaultExnessIbLink = process.env.EXNESS_IB_LINK?.trim() || 'https://one.toexness.com/a/phupbd8jd8';
-  const defaultHfmIbLink = process.env.HFM_IB_LINK?.trim() || 'https://www.hfm.com/sv/id/hfapp?refid=30532365';
+  const defaultExnessIbLink = process.env.EXNESS_IB_LINK?.trim() || '';
+  const defaultHfmIbLink = process.env.HFM_IB_LINK?.trim() || '';
 
   const [{ value: brokerCount }] = await db.select({ value: count() }).from(brokers);
   if (brokerCount === 0) {
@@ -1971,18 +1973,25 @@ export async function bootstrapDatabase(): Promise<void> {
   for (const j of jobSeeds) {
     await db.insert(synchronizationJobs).values(j).onConflictDoNothing({ target: synchronizationJobs.jobKey });
   }
+  // Env-configured scan/monitor intervals must update existing job rows.
+  await db
+    .update(synchronizationJobs)
+    .set({ intervalSeconds: sigScanInterval })
+    .where(eq(synchronizationJobs.jobKey, 'signal_engine_scan'));
+  await db
+    .update(synchronizationJobs)
+    .set({ intervalSeconds: sigMonitorInterval })
+    .where(eq(synchronizationJobs.jobKey, 'signal_monitor'));
 
   // Default non-secret app settings
   const defaultSettings = [
     { key: 'referral_reward_pct_of_platform_rev', value: '20', isSecret: false },
     { key: 'telegram_support_handle', value: '@JuraganFXSupport', isSecret: false },
-    { key: 'allow_browser_fallback_login', value: 'true', isSecret: false },
     { key: 'high_risk_withdrawal_threshold_usd', value: '1000', isSecret: false },
     { key: 'enable_points_cash_conversion', value: 'false', isSecret: false },
     { key: 'signal_publication_mode', value: process.env.ENABLE_AUTO_SIGNAL_PUBLISH === 'true' ? 'auto_publish' : 'auto_approval', isSecret: false },
-    { key: 'signal_min_confluence_score', value: '65', isSecret: false },
     { key: 'ai_provider', value: process.env.AI_PROVIDER || 'gemini', isSecret: false },
-    { key: 'ai_model', value: process.env.AI_MODEL || 'gemini-4-hydrogen', isSecret: false },
+    { key: 'ai_model', value: process.env.AI_MODEL || 'gemini-flash-lite-latest', isSecret: false },
     { key: 'ai_daily_limit_per_user', value: '10', isSecret: false },
     { key: 'checkin_reset_timezone', value: 'Asia/Jakarta', isSecret: false },
     { key: FEATURE_GATES_SETTINGS_KEY, value: JSON.stringify(DEFAULT_FEATURE_GATES_CONFIG), isSecret: false },
@@ -2003,6 +2012,17 @@ export async function bootstrapDatabase(): Promise<void> {
   ];
   for (const s of defaultSettings) {
     await db.insert(appSettings).values(s).onConflictDoNothing({ target: appSettings.key });
+  }
+  // Config precedence: an explicitly set env var wins over a seeded DB
+  // row. Without this, changing AI_MODEL/AI_PROVIDER in .env never took
+  // effect on an existing database (onConflictDoNothing seeds).
+  const envAiModel = (process.env.AI_MODEL || process.env.AI_DEFAULT_MODEL || '').trim();
+  if (envAiModel) {
+    await db.update(appSettings).set({ value: envAiModel }).where(eq(appSettings.key, 'ai_model'));
+  }
+  const envAiProvider = (process.env.AI_PROVIDER || process.env.AI_DEFAULT_PROVIDER || '').trim();
+  if (envAiProvider) {
+    await db.update(appSettings).set({ value: envAiProvider }).where(eq(appSettings.key, 'ai_provider'));
   }
 
   // Seed interactive Gamification Missions
@@ -2600,6 +2620,24 @@ export async function bootstrapDatabase(): Promise<void> {
       target: telegramCommunities.code,
       set: { isActive: true, minMembershipTier: c.minMembershipTier },
     });
+  }
+  // Repair community chatIds that were seeded as URLs/empty: a valid
+  // numeric/@username env value replaces only invalid stored values,
+  // never an admin-chosen valid value.
+  for (const c of communitySeeds) {
+    const envChatId = (c.chatId || '').trim();
+    if (!/^-?\d+$/.test(envChatId) && !/^@[A-Za-z0-9_]{5,}$/.test(envChatId)) continue;
+    const [existing] = await db
+      .select()
+      .from(telegramCommunities)
+      .where(eq(telegramCommunities.code, c.code));
+    const stored = (existing?.chatId || '').trim();
+    if (stored === '' || stored.startsWith('http')) {
+      await db
+        .update(telegramCommunities)
+        .set({ chatId: envChatId })
+        .where(eq(telegramCommunities.code, c.code));
+    }
   }
 
   // Seed VIP Member Discussion Rooms

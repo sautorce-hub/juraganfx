@@ -176,6 +176,134 @@ export async function creditWalletPendingTx(
   return { wallet: updatedWallet, entry, duplicate: false };
 }
 
+export async function promotePendingCashbackTx(
+  tx: DbOrTx,
+  params: {
+    userId: number;
+    amountUsd: string;
+    referenceType: string;
+    referenceId: string;
+    idempotencyKey: string;
+    description: string;
+  }
+) {
+  // Move a confirmed cashback amount from pending to available. Both legs
+  // are recorded so the wallet history stays auditable, and the amount
+  // counts toward lifetime cashback exactly once (at promotion time).
+  if (cmpDec(params.amountUsd, '0') <= 0) {
+    throw new LedgerError('Promotion amount must be positive');
+  }
+  const dup = await tx
+    .select()
+    .from(ledgerEntries)
+    .where(eq(ledgerEntries.idempotencyKey, params.idempotencyKey));
+  if (dup.length > 0) {
+    return { duplicate: true };
+  }
+  await ensureWalletTx(tx, params.userId);
+  const [wallet] = await tx
+    .select()
+    .from(wallets)
+    .where(eq(wallets.userId, params.userId))
+    .for('update');
+  if (cmpDec(wallet.pendingBalance, params.amountUsd) < 0) {
+    throw new LedgerError('Insufficient pending balance to promote cashback', 409);
+  }
+  const pendingBefore = wallet.pendingBalance;
+  const pendingAfter = subDec(pendingBefore, params.amountUsd);
+  const availBefore = wallet.availableBalance;
+  const availAfter = addDec(availBefore, params.amountUsd);
+  const newLifetime = addDec(wallet.lifetimeCashback, params.amountUsd);
+  await tx
+    .update(wallets)
+    .set({
+      pendingBalance: pendingAfter,
+      availableBalance: availAfter,
+      lifetimeCashback: newLifetime,
+      updatedAt: new Date(),
+    })
+    .where(eq(wallets.id, wallet.id));
+  await tx.insert(ledgerEntries).values({
+    walletId: wallet.id,
+    userId: params.userId,
+    ledgerAccountCode: 'USER_PENDING',
+    category: 'cashback_credit',
+    direction: 'debit',
+    amountUsd: params.amountUsd,
+    balanceBefore: pendingBefore,
+    balanceAfter: pendingAfter,
+    referenceType: params.referenceType,
+    referenceId: params.referenceId,
+    idempotencyKey: `${params.idempotencyKey}:pending`,
+    description: `Cashback confirmed: ${params.description}`,
+  });
+  await tx.insert(ledgerEntries).values({
+    walletId: wallet.id,
+    userId: params.userId,
+    ledgerAccountCode: 'USER_AVAILABLE',
+    category: 'cashback_credit',
+    direction: 'credit',
+    amountUsd: params.amountUsd,
+    balanceBefore: availBefore,
+    balanceAfter: availAfter,
+    referenceType: params.referenceType,
+    referenceId: params.referenceId,
+    idempotencyKey: `${params.idempotencyKey}:available`,
+    description: `Cashback confirmed: ${params.description}`,
+  });
+  return { duplicate: false };
+}
+
+export async function reversePendingCashbackTx(
+  tx: DbOrTx,
+  params: {
+    userId: number;
+    amountUsd: string;
+    referenceType: string;
+    referenceId: string;
+    idempotencyKey: string;
+    description: string;
+  }
+) {
+  const dup = await tx
+    .select()
+    .from(ledgerEntries)
+    .where(eq(ledgerEntries.idempotencyKey, params.idempotencyKey));
+  if (dup.length > 0) {
+    return { duplicate: true };
+  }
+  await ensureWalletTx(tx, params.userId);
+  const [wallet] = await tx
+    .select()
+    .from(wallets)
+    .where(eq(wallets.userId, params.userId))
+    .for('update');
+  const before = wallet.pendingBalance;
+  if (cmpDec(before, params.amountUsd) < 0) {
+    throw new LedgerError('Insufficient pending balance to reverse cashback', 409);
+  }
+  const after = subDec(before, params.amountUsd);
+  await tx
+    .update(wallets)
+    .set({ pendingBalance: after, updatedAt: new Date() })
+    .where(eq(wallets.id, wallet.id));
+  await tx.insert(ledgerEntries).values({
+    walletId: wallet.id,
+    userId: params.userId,
+    ledgerAccountCode: 'USER_PENDING',
+    category: 'cashback_reversal',
+    direction: 'debit',
+    amountUsd: params.amountUsd,
+    balanceBefore: before,
+    balanceAfter: after,
+    referenceType: params.referenceType,
+    referenceId: params.referenceId,
+    idempotencyKey: params.idempotencyKey,
+    description: params.description,
+  });
+  return { duplicate: false };
+}
+
 export async function reverseAvailableCashbackTx(
   tx: DbOrTx,
   params: {

@@ -195,9 +195,14 @@ export async function getMarketOverviewQuotes(): Promise<{
         livePrice = Number(pJson.lastPrice);
         sourceLabel = 'PAXG/USD Spot Live';
       }
-      if (pJson.priceChangePercent) changePct = Number(pJson.priceChangePercent).toFixed(2);
-      if (pJson.highPrice) high24 = Number(pJson.highPrice).toFixed(2);
-      if (pJson.lowPrice) low24 = Number(pJson.lowPrice).toFixed(2);
+      // 24h stats belong to the instrument that produced the price.
+      // Only attach PAXG stats when the displayed price is a PAXG price;
+      // a Gold-API spot price with PAXG stats would mix two instruments.
+      if (sourceLabel.startsWith('PAXG')) {
+        if (pJson.priceChangePercent) changePct = Number(pJson.priceChangePercent).toFixed(2);
+        if (pJson.highPrice) high24 = Number(pJson.highPrice).toFixed(2);
+        if (pJson.lowPrice) low24 = Number(pJson.lowPrice).toFixed(2);
+      }
     }
 
     if (livePrice && livePrice > 0) {

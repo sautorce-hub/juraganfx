@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { eq } from 'drizzle-orm';
+import { and, eq, inArray, lt } from 'drizzle-orm';
 import { db } from '../../../db/index.ts';
 import {
   brokerClients,
@@ -158,12 +158,32 @@ export class ExnessPartnerAdapter implements IBrokerAdapter {
     const baseUrl = validateExnessUrl(cfg.baseUrl)!;
 
     try {
-      // Read-only Exness Partner synchronization
-      const path = '/v1/partnership/reports/clients';
-      const url = new URL(path, baseUrl.origin).toString();
-      const headers = this.buildSignedHeaders('GET', path);
-
-      const response = await fetchWithRetry(url, { method: 'GET', headers });
+      // Read-only Exness Partner synchronization, paginated: the clients
+      // report is page-limited, so a single request can silently miss
+      // accounts on later pages. Each page is signed with its exact
+      // path+query, as the signature covers the query string.
+      const allRows: Array<Record<string, unknown>> = [];
+      let response: Response | null = null;
+      for (let page = 0; page < 50; page++) {
+        const offset = page * 100;
+        const path = `/v1/partnership/reports/clients?limit=100&offset=${offset}`;
+        const url = new URL(path, baseUrl.origin).toString();
+        const headers = this.buildSignedHeaders('GET', path);
+        response = await fetchWithRetry(url, { method: 'GET', headers });
+        if (!response.ok) break;
+        const pagePayload = (await response.json()) as {
+          data?: Array<Record<string, unknown>>;
+          clients?: Array<Record<string, unknown>>;
+        };
+        const pageRows = Array.isArray(pagePayload.data)
+          ? pagePayload.data
+          : Array.isArray(pagePayload.clients)
+          ? pagePayload.clients
+          : [];
+        allRows.push(...pageRows);
+        if (pageRows.length < 100) break;
+      }
+      response = response!;
 
       if (response.status === 401 || response.status === 403) {
         const msg = `Exness authentication failed (HTTP ${response.status}). Verify EXNESS_API_KEY, EXNESS_SECRET_KEY, and official partner endpoint schema.`;
@@ -215,15 +235,7 @@ export class ExnessPartnerAdapter implements IBrokerAdapter {
         };
       }
 
-      const payload = (await response.json()) as {
-        data?: Array<Record<string, unknown>>;
-        clients?: Array<Record<string, unknown>>;
-      };
-      const rows = Array.isArray(payload.data)
-        ? payload.data
-        : Array.isArray(payload.clients)
-        ? payload.clients
-        : [];
+      const rows = allRows;
 
       const [exnessBroker] = await db.select().from(brokers).where(eq(brokers.code, 'exness'));
       let clientsSynced = 0;
@@ -254,15 +266,35 @@ export class ExnessPartnerAdapter implements IBrokerAdapter {
                 syncedAt: syncedAtNow,
               },
             });
-          // Mark matching trading account affiliate check timestamp
+          // Mark matching trading account affiliate check timestamp.
+          // Scoped to this broker and to accounts that are not rejected /
+          // revoked: an Exness record must never verify an HFM account
+          // with the same number, nor resurrect a rejected account.
           await db
             .update(tradingAccounts)
             .set({ partnerNetworkVerified: true, lastAffiliateCheckAt: syncedAtNow, updatedAt: syncedAtNow })
-            .where(eq(tradingAccounts.accountNumber, acctNum));
+            .where(
+              and(
+                eq(tradingAccounts.accountNumber, acctNum),
+                eq(tradingAccounts.brokerId, exnessBroker.id),
+                inArray(tradingAccounts.status, ['verified', 'pending'])
+              )
+            );
           clientsSynced++;
         }
 
         if (rows.length > 0) {
+          // Prune stale partner-client rows: any Exness row not seen in
+          // this sync no longer represents the partner network, so it
+          // must not keep an account verified after detachment.
+          await db
+            .delete(brokerClients)
+            .where(
+              and(
+                eq(brokerClients.brokerId, exnessBroker.id),
+                lt(brokerClients.syncedAt, syncedAtNow)
+              )
+            );
           await runPeriodicIbAffiliationAudit();
         }
       }

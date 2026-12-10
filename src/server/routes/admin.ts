@@ -107,7 +107,10 @@ adminRouter.post('/auth/setup', async (req, res, next) => {
 
     const input = adminSetupSchema.parse(req.body);
     const expectedPasscode = process.env.ADMIN_BOOTSTRAP_PASSCODE?.trim();
-    if (expectedPasscode && input.bootstrapPasscode !== expectedPasscode) {
+    if (!expectedPasscode) {
+      return res.status(403).json({ error: 'Bootstrap passcode is not configured on the server' });
+    }
+    if (input.bootstrapPasscode !== expectedPasscode) {
       return res.status(403).json({ error: 'Invalid bootstrap passcode' });
     }
 
@@ -227,6 +230,26 @@ adminRouter.post('/auth/mfa/enable', requireAdminAuth, async (req: AdminRequest,
   }
 });
 
+adminRouter.post('/auth/logout-all', requireAdminAuth, async (req: AdminRequest, res, next) => {
+  try {
+    await db
+      .update(adminUsers)
+      .set({ tokensValidAfter: new Date() })
+      .where(eq(adminUsers.id, req.admin!.id));
+    await db.insert(auditLogs).values({
+      actorType: 'admin',
+      actorId: String(req.admin!.id),
+      action: 'admin_logout_all',
+      resourceType: 'admin_user',
+      resourceId: String(req.admin!.id),
+      ipAddress: req.ip || null,
+    });
+    res.json({ ok: true });
+  } catch (err) {
+    next(err);
+  }
+});
+
 adminRouter.get('/auth/me', requireAdminAuth, async (req: AdminRequest, res) => {
   const a = req.admin!;
   res.json({
@@ -236,7 +259,7 @@ adminRouter.get('/auth/me', requireAdminAuth, async (req: AdminRequest, res) => 
       name: a.name,
       roleSlug: a.roleSlug,
       mfaEnabled: a.mfaEnabled,
-      mfaSecret: a.mfaEnabled ? undefined : a.mfaSecret,
+      // mfaSecret is never returned: it is only shown once at enrollment.
     },
   });
 });

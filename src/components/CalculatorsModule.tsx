@@ -42,8 +42,8 @@ const INSTRUMENTS: InstrumentSpec[] = [
   { symbol: 'EUR/USD', contractSize: 100000, pipSize: 0.0001, defaultPrice: 1.08, label: 'FX Major (100,000 units/lot)' },
   { symbol: 'GBP/USD', contractSize: 100000, pipSize: 0.0001, defaultPrice: 1.26, label: 'FX Major (100,000 units/lot)' },
   { symbol: 'USD/JPY', contractSize: 100000, pipSize: 0.01, defaultPrice: 152.0, label: 'FX JPY Pair (100,000 units/lot)' },
-  { symbol: 'XAU/USD', contractSize: 100, pipSize: 0.01, defaultPrice: 2650.0, label: 'Gold Spot (100 oz/lot)' },
-  { symbol: 'XAG/USD', contractSize: 5000, pipSize: 0.001, defaultPrice: 31.0, label: 'Silver Spot (5,000 oz/lot)' },
+  { symbol: 'XAU/USD', contractSize: 100, pipSize: 0.1, defaultPrice: 2650.0, label: 'Gold Spot (100 oz/lot)' },
+  { symbol: 'XAG/USD', contractSize: 5000, pipSize: 0.01, defaultPrice: 31.0, label: 'Silver Spot (5,000 oz/lot)' },
   { symbol: 'BTC/USD', contractSize: 1, pipSize: 1.0, defaultPrice: 90000.0, label: 'Bitcoin CFD (1 BTC/lot)' },
 ];
 

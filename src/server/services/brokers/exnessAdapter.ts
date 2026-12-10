@@ -12,6 +12,7 @@ import {
 import { processVerifiedBrokerCommission } from '../cashbackEngine.ts';
 import { runPeriodicIbAffiliationAudit } from '../ibVerification.ts';
 import { BrokerIntegrationStatus, BrokerSyncResult, IBrokerAdapter } from './types.ts';
+import { buildExnessSignedHeaders } from './exnessSigning.ts';
 
 const ALLOWED_EXNESS_HOSTS = new Set([
   'my.exnessaffiliates.com',
@@ -119,22 +120,8 @@ export class ExnessPartnerAdapter implements IBrokerAdapter {
 
   private buildSignedHeaders(method: string, pathWithQuery: string, bodyObj: Record<string, unknown> = {}) {
     const cfg = this.getConfig();
-    const timestamp = String(Date.now());
-    const dataB64 = Buffer.from(JSON.stringify(bodyObj)).toString('base64url');
-    const canonical = `${timestamp}.${method.toUpperCase()}.${pathWithQuery}.${dataB64}`;
-    const signature = crypto
-      .createHmac('sha256', cfg.secretKey)
-      .update(canonical)
-      .digest('base64url');
-
-    return {
-      'EXN-API-KEY': cfg.apiKey,
-      'EXN-TIMESTAMP': timestamp,
-      'EXN-SIGN-VERSION': '1',
-      'EXN-DATA': dataB64,
-      'EXN-SIGN': signature,
-      Accept: 'application/json',
-    };
+    const bodyText = method.toUpperCase() === 'GET' ? '' : JSON.stringify(bodyObj);
+    return buildExnessSignedHeaders(cfg.apiKey, cfg.secretKey, method, pathWithQuery, bodyText);
   }
 
   async syncAll(): Promise<BrokerSyncResult> {

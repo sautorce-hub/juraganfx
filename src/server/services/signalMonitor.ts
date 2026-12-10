@@ -24,7 +24,9 @@ export interface RealTimeQuoteInfo {
 
 export type InstrumentSpecInfo = SymbolMarketSpec;
 
-const QUOTE_CACHE_TTL_MS = 6_000;
+// 60s: the free TwelveData plan allows 8 credits/minute, so quotes must not
+// be re-fetched every few seconds. DB snapshots still serve between refreshes.
+const QUOTE_CACHE_TTL_MS = 60_000;
 const quoteMemoryCache = new Map<string, { cachedAt: number; quote: RealTimeQuoteInfo }>();
 
 export function getSignalPipUnit(symbol: string): SignalDisplayUnit {

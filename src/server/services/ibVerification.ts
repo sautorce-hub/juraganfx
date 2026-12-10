@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { buildExnessSignedHeaders } from './brokers/exnessSigning.ts';
 import { and, asc, desc, eq, inArray } from 'drizzle-orm';
 import { db } from '../../db/index.ts';
 import {
@@ -411,20 +412,9 @@ export async function checkAccountUnderAdminIb(params: {
         const parsedUrl = new URL(baseUrl);
         if (parsedUrl.protocol === 'https:') {
           const path = '/v1/partnership/reports/clients';
-          const timestamp = String(Date.now());
-          const dataB64 = Buffer.from(JSON.stringify({})).toString('base64url');
-          const canonical = `${timestamp}.GET.${path}.${dataB64}`;
-          const signature = crypto.createHmac('sha256', secretKey).update(canonical).digest('base64url');
           const res = await fetch(new URL(path, parsedUrl.origin).toString(), {
             method: 'GET',
-            headers: {
-              'EXN-API-KEY': apiKey,
-              'EXN-TIMESTAMP': timestamp,
-              'EXN-SIGN-VERSION': '1',
-              'EXN-DATA': dataB64,
-              'EXN-SIGN': signature,
-              Accept: 'application/json',
-            },
+            headers: buildExnessSignedHeaders(apiKey, secretKey, 'GET', path),
             signal: AbortSignal.timeout(8000),
           });
           if (res.ok) {

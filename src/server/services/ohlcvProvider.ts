@@ -180,11 +180,18 @@ export async function fetchCandlesFromProvider(
   const provider = (process.env.MARKET_DATA_PROVIDER || 'twelvedata').toLowerCase();
   const apiKey = process.env.MARKET_DATA_API_KEY?.trim();
 
-  if (apiKey && provider === 'twelvedata') {
+  // Binance-mapped symbols (XAU via PAXG, BTC, ETH) use the free Binance
+  // spot feed directly: calling TwelveData first for them only burns the
+  // free-plan quota (8 credits/min) for data Binance serves for free.
+  const skipTwelveData = Boolean(BINANCE_SYMBOL_MAP[symbol]);
+  if (apiKey && provider === 'twelvedata' && !skipTwelveData) {
     try {
       const interval = mapTwelveDataInterval(timeframe);
       const url = `https://api.twelvedata.com/time_series?symbol=${encodeURIComponent(symbol)}&interval=${interval}&outputsize=${limit}&apikey=${encodeURIComponent(apiKey)}`;
       const res = await fetch(url, { signal: AbortSignal.timeout(10000) });
+      if (res.status === 429) {
+        return { bars: [], source: 'twelvedata', available: false, reason: 'twelvedata_rate_limited' };
+      }
       if (res.ok) {
         const json = (await res.json()) as {
           status?: string;
@@ -417,6 +424,22 @@ export async function syncSupportedInstrumentsCandles(): Promise<{
   const errors: string[] = [];
   const hasApiKey = Boolean(process.env.MARKET_DATA_API_KEY?.trim());
 
+  // Freshness map: skip (symbol, timeframe) pairs whose newest stored
+  // candle is younger than one timeframe period, so repeat sync runs
+  // (every 5 min) do not re-fetch the full 6-timeframe matrix from
+  // TwelveData on the free plan.
+  const fresh = new Map<string, number>();
+  try {
+    const rows = await db.select().from(marketCandles);
+    for (const r of rows) {
+      const key = `${r.symbol}|${r.timeframe}`;
+      const ts = new Date(r.openTime).getTime();
+      if (ts > (fresh.get(key) ?? 0)) fresh.set(key, ts);
+    }
+  } catch {
+    // Freshness check is an optimisation; fall through to full sync.
+  }
+
   for (const inst of instruments) {
     const isBuiltInRealtime = Boolean(BINANCE_SYMBOL_MAP[inst.symbol]);
     if (!hasApiKey && !isBuiltInRealtime) {
@@ -425,7 +448,15 @@ export async function syncSupportedInstrumentsCandles(): Promise<{
     const tfs: SupportedTimeframe[] = ['M5', 'M15', 'M30', 'H1', 'H4', 'D1'];
     let instHadSuccess = false;
     for (const tf of tfs) {
+      const newest = fresh.get(`${inst.symbol}|${tf}`);
+      if (newest && Date.now() - newest < TIMEFRAME_MS[tf]) continue;
       const res = await fetchCandlesFromProvider(inst.symbol, tf, 220);
+      if (res.reason === 'twelvedata_rate_limited') {
+        // Stop the whole sync pass: further calls in this burst would
+        // only fail and waste the remaining quota.
+        errors.push(`${inst.symbol} ${tf}: TwelveData rate limit reached; sync paused until next run`);
+        return { instrumentsSynced, candlesStored, errors };
+      }
       if (res.available && res.bars.length > 0) {
         const n = await persistMarketCandles(inst.symbol, tf, res.bars, res.source);
         candlesStored += n;

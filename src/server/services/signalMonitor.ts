@@ -960,6 +960,9 @@ export async function evaluateSignalLifecycleTick(options?: {
       .orderBy(marketCandles.openTime);
 
     const candles = rawCandles.filter((c) => {
+      // A forming candle's high/low is not final: only closed candles
+      // may trigger entry, TP, SL, or break-even outcomes.
+      if (c.isClosed === false) return false;
       const openMs = new Date(c.openTime).getTime();
       if (sig.candleTime) {
         return openMs > sig.candleTime.getTime();

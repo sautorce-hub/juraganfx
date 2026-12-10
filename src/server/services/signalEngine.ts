@@ -1962,7 +1962,7 @@ export async function runAutomatedSignalScan(options?: {
                 spreadTypicalPips: Number(inst.spreadTypicalPips),
                 pipSize: multiSpreadUnitStep,
                 minRiskReward: 1.5,
-                minConfluenceScore: tf === 'M5' ? 68 : 60,
+                minConfluenceScore: tf === 'M5' ? 75 : 70,
                 maxVolatilityAtrPct: 4.5,
                 hasActiveDuplicate: existingActive !== null && !isSameDirUpdate,
                 upcomingHighImpactEventTitle: null,
@@ -2164,6 +2164,12 @@ export async function runAutomatedSignalScan(options?: {
  * has zero rows in live dev/prod runtime using real synced OHLCV bars from PostgreSQL.
  */
 export async function replayRecentHistoricalSignalsIfEmpty(): Promise<number> {
+  // Historical replay inserts unvalidated backtest-style signals into the
+  // live signal history and pollutes the displayed Win Rate. It must only
+  // run when explicitly opted in (e.g. seeding a demo database).
+  if (process.env.ENABLE_SIGNAL_REPLAY !== 'true') {
+    return 0;
+  }
   if (process.env.NODE_ENV === 'test' || process.env.TEST_USE_MEMORY_DB === 'true') {
     return 0;
   }

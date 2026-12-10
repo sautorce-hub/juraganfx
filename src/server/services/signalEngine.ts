@@ -628,7 +628,9 @@ export function analyzeMultiIndicatorSetup(params: {
   };
 
   let decision: 'BUY' | 'SELL' | 'WAIT' = 'WAIT';
-  const minRequiredConf = timeframe === 'M5' ? 68 : 60;
+  // Unified with validateSignalCandidate (M5 75 / others 70): the strategy
+  // gate must not emit setups the engine gate then rejects.
+  const minRequiredConf = timeframe === 'M5' ? 75 : 70;
 
   if (!params.isStale && !params.upcomingHighImpactEventTitle && !params.mtfConflict && atr > 0 && netDiff >= 20 && confidenceScore >= minRequiredConf) {
     decision = bullTotal > bearTotal ? 'BUY' : 'SELL';
@@ -1337,7 +1339,7 @@ export function validateSignalCandidate(params: {
     100,
     sb.trendScore + sb.momentumScore + sb.structureScore + sb.volatilityScore + sb.candlestickScore
   );
-  const minConf = params.timeframe === 'M5' ? Math.max(params.minConfluenceScore, 68) : params.minConfluenceScore;
+  const minConf = params.timeframe === 'M5' ? Math.max(params.minConfluenceScore, 75) : Math.max(params.minConfluenceScore, 70);
   if (confluenceScore < minConf) {
     reasons.push(`Confluence score ${confluenceScore} below minimum ${minConf}`);
   }

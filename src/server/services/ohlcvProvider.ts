@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, lte } from 'drizzle-orm';
+import { and, desc, eq, gte, lte, ne } from 'drizzle-orm';
 import { db } from '../../db/index.ts';
 import { marketCandles, marketInstruments } from '../../db/schema.ts';
 import { OhlcvBar } from './indicators.ts';
@@ -199,6 +199,8 @@ export async function fetchCandlesFromProvider(
           values?: Array<{ datetime: string; open: string; high: string; low: string; close: string; volume?: string }>;
         };
         if (json.values && json.values.length > 0) {
+          const tdNowMs = Date.now();
+          const tdTfMs = TIMEFRAME_MS[timeframe];
           const bars: OhlcvBar[] = json.values
             .slice()
             .reverse()
@@ -209,7 +211,9 @@ export async function fetchCandlesFromProvider(
               low: Number(v.low),
               close: Number(v.close),
               volume: v.volume !== undefined ? Number(v.volume) : null,
-              isClosed: true,
+              // TwelveData returns the currently-forming bar too: it is
+              // closed only once its full interval has elapsed.
+              isClosed: (Math.floor(new Date(v.datetime.includes('T') ? v.datetime : `${v.datetime}Z`).getTime() / 1000) * 1000 + tdTfMs) <= tdNowMs,
             }))
             .filter((b) => Number.isFinite(b.close) && b.time > 0);
           const validated = validateOhlcvBars(bars, timeframe);
@@ -347,6 +351,23 @@ export async function persistMarketCandles(
           },
         });
       saved++;
+    }
+
+    // Single-grid guarantee for Binance-mapped symbols: rows written by
+    // another provider on a different time grid (e.g. legacy TwelveData
+    // H4 rows) interleave into a zigzag series and corrupt indicators.
+    // When this symbol has a dedicated realtime feed, drop other
+    // sources' rows for this symbol/timeframe after each persist.
+    if (BINANCE_SYMBOL_MAP[symbol]?.sourceLabel === source) {
+      await tx
+        .delete(marketCandles)
+        .where(
+          and(
+            eq(marketCandles.symbol, symbol),
+            eq(marketCandles.timeframe, timeframe),
+            ne(marketCandles.source, source)
+          )
+        );
     }
 
     const last = validated.validBars[validated.validBars.length - 1];

@@ -520,7 +520,23 @@ adminVipRouter.patch(
           name: z.string().min(2).max(120).optional(),
           descriptionId: z.string().max(400).optional(),
           descriptionEn: z.string().max(400).optional(),
-          chatId: z.string().max(80).nullable().optional(),
+          chatId: z
+            .string()
+            .max(80)
+            .nullable()
+            .optional()
+            .refine(
+              (v) =>
+                v === undefined ||
+                v === null ||
+                v.trim() === '' ||
+                /^-?\d{5,20}$/.test(v.trim()) ||
+                /^@[A-Za-z0-9_]{5,32}$/.test(v.trim()),
+              {
+                message:
+                  'chatId harus berupa ID chat numerik Telegram (mis. -100...) atau @username; URL (mis. t.me/...) tidak diterima',
+              }
+            ),
           minMembershipTier: z.enum(['bronze', 'silver', 'gold', 'platinum', 'diamond']).optional(),
           isActive: z.boolean().optional(),
         })

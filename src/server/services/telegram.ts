@@ -302,8 +302,16 @@ export function getTelegramBot(): Bot | null {
 export function getTelegramWebhookMiddleware() {
   const bot = getTelegramBot();
   if (!bot) return null;
+  const secret = process.env.TELEGRAM_WEBHOOK_SECRET?.trim();
+  if (!secret) {
+    // Fail closed: without a secret token, grammy would accept ANY
+    // unsigned POST as a Telegram update. Reject everything instead.
+    return (_req: unknown, res: { status: (code: number) => { json: (body: unknown) => void } }) => {
+      res.status(401).json({ error: 'Telegram webhook secret is not configured' });
+    };
+  }
   return webhookCallback(bot, 'express', {
-    secretToken: process.env.TELEGRAM_WEBHOOK_SECRET?.trim() || undefined,
+    secretToken: secret,
   });
 }
 

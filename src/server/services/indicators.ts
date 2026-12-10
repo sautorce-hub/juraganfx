@@ -285,8 +285,12 @@ export function calcAdx(bars: OhlcvBar[], period = 14) {
   const dxValues: number[] = [];
   const diPairs: Array<{ plusDi: number; minusDi: number; idx: number }> = [];
 
-  for (let i = period; i < trList.length; i++) {
-    if (i > period) {
+  // Wilder's smoothing: the first DX uses the initial 14-period sums
+  // (bars 1..14) and belongs to bar index `period`; each later DX
+  // incorporates that bar's own TR/DM. Starting at `period` skipped
+  // trList[period] entirely, lagging every DX by one bar.
+  for (let i = period - 1; i < trList.length; i++) {
+    if (i > period - 1) {
       smoothTr = smoothTr - smoothTr / period + trList[i];
       smoothPlus = smoothPlus - smoothPlus / period + dmPlusList[i];
       smoothMinus = smoothMinus - smoothMinus / period + dmMinusList[i];

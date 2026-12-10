@@ -1955,7 +1955,8 @@ export async function bootstrapDatabase(): Promise<void> {
   const sigMonitorInterval = Math.max(15, Number(process.env.SIGNAL_MONITOR_INTERVAL_SECONDS || 30));
   const jobSeeds = [
     { jobKey: 'exness_sync', brokerCode: 'exness', intervalSeconds: 300, isEnabled: true },
-    { jobKey: 'hfm_sync', brokerCode: 'hfm', intervalSeconds: 600, isEnabled: true },
+    // HFM has no Partner API integration (stub); commissions flow via CSV import, so the job stays disabled.
+    { jobKey: 'hfm_sync', brokerCode: 'hfm', intervalSeconds: 600, isEnabled: false },
     { jobKey: 'exchange_rate_refresh', brokerCode: null, intervalSeconds: 1800, isEnabled: true },
     { jobKey: 'expired_promo_cleanup', brokerCode: null, intervalSeconds: 3600, isEnabled: true },
     { jobKey: 'market_data_sync', brokerCode: null, intervalSeconds: 300, isEnabled: true },

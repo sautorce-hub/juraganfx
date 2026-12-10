@@ -1,4 +1,4 @@
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { db } from '../../db/index.ts';
 import {
   auditLogs,
@@ -331,12 +331,15 @@ export async function reverseAvailableCashbackTx(
     .where(eq(wallets.userId, params.userId))
     .for('update');
 
-  // Prevent negative balance manipulation: cap debit at available or require admin reconciliation
+  // A reversal must never get stuck just because the user already
+  // withdrew part of the balance: debit what is available, record the
+  // unrecovered shortfall as an auditable ledger entry for admin
+  // reconciliation, and still mark the cashback reversed. Future
+  // credits do not auto-repay the shortfall; an admin settles it.
   const before = wallet.availableBalance;
-  if (cmpDec(before, params.amountUsd) < 0) {
-    throw new LedgerError('Insufficient available balance to reverse cashback', 409);
-  }
-  const after = subDec(before, params.amountUsd);
+  const recovered = cmpDec(before, params.amountUsd) >= 0 ? params.amountUsd : before;
+  const shortfall = subDec(params.amountUsd, recovered);
+  const after = subDec(before, recovered);
   const newLifetime = cmpDec(wallet.lifetimeCashback, params.amountUsd) >= 0
     ? subDec(wallet.lifetimeCashback, params.amountUsd)
     : '0.000000';
@@ -356,17 +359,34 @@ export async function reverseAvailableCashbackTx(
     ledgerAccountCode: 'USER_AVAILABLE',
     category: 'cashback_reversal',
     direction: 'debit',
-    amountUsd: params.amountUsd,
+    amountUsd: recovered,
     balanceBefore: before,
     balanceAfter: after,
     referenceType: params.referenceType,
     referenceId: params.referenceId,
     idempotencyKey: params.idempotencyKey,
-    description: params.description,
+    description: cmpDec(shortfall, '0') > 0 ? `${params.description} (shortfall $${shortfall} unrecovered: balance already withdrawn)` : params.description,
     createdByAdminId: params.adminId ?? null,
   });
+  if (cmpDec(shortfall, '0') > 0) {
+    await tx.insert(ledgerEntries).values({
+      walletId: wallet.id,
+      userId: params.userId,
+      ledgerAccountCode: 'USER_AVAILABLE',
+      category: 'cashback_reversal',
+      direction: 'debit',
+      amountUsd: shortfall,
+      balanceBefore: after,
+      balanceAfter: after,
+      referenceType: params.referenceType,
+      referenceId: params.referenceId,
+      idempotencyKey: `${params.idempotencyKey}:shortfall`,
+      description: `Unrecovered reversal shortfall for ${params.referenceType} #${params.referenceId}: user had withdrawn $${shortfall} before reversal. Admin reconciliation required.`,
+      createdByAdminId: params.adminId ?? null,
+    });
+  }
 
-  return { duplicate: false };
+  return { duplicate: false, shortfall };
 }
 
 export async function submitWithdrawalRequest(params: {
@@ -386,7 +406,12 @@ export async function submitWithdrawalRequest(params: {
     const existing = await tx
       .select()
       .from(withdrawals)
-      .where(eq(withdrawals.idempotencyKey, params.idempotencyKey));
+      .where(
+        and(
+          eq(withdrawals.idempotencyKey, params.idempotencyKey),
+          eq(withdrawals.userId, params.userId)
+        )
+      );
     if (existing.length > 0) {
       return { withdrawal: existing[0], duplicate: true };
     }

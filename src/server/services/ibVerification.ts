@@ -1116,6 +1116,22 @@ export async function adminSettleRevokedUserBalance(params: {
   const [user] = await db.select().from(users).where(eq(users.id, params.userId));
   if (!user) throw new LedgerError('User not found', 404);
 
+  // Settlement applies only to users whose IB affiliation was actually
+  // revoked; settling any verified user's balance would be a payout
+  // bypass. Check trading-account revocation (or a revoked IB status).
+  const revokedAccts = await db
+    .select()
+    .from(tradingAccounts)
+    .where(
+      and(eq(tradingAccounts.userId, user.id), eq(tradingAccounts.status, 'revoked'))
+    );
+  if (revokedAccts.length === 0 && user.ibStatus !== 'revoked') {
+    throw new LedgerError(
+      'Pengguna ini tidak memiliki akun IB yang dicabut; penyelesaian saldo pasca-pencabutan tidak berlaku.',
+      409
+    );
+  }
+
   return db.transaction(async (tx) => {
     await ensureWalletTx(tx, user.id);
     const [wallet] = await tx.select().from(wallets).where(eq(wallets.userId, user.id)).for('update');

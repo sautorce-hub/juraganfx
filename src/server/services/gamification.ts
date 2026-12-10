@@ -145,7 +145,7 @@ export async function getUserTradingMetrics(tx: DbOrTx, userId: number) {
   const cbRows = await tx
     .select()
     .from(cashbackTransactions)
-    .where(and(eq(cashbackTransactions.userId, userId), ne(cashbackTransactions.status, 'reversed')));
+    .where(and(eq(cashbackTransactions.userId, userId), eq(cashbackTransactions.status, 'available')));
 
   let totalLotsUnits = 0n;
   for (const row of cbRows) {
@@ -232,7 +232,9 @@ export async function syncUserVipTier(tx: DbOrTx, userId: number) {
           )
         );
       for (const v of activeTempVouchers) {
-        const targetRank = Math.round(Number(v.valueNumeric || 3));
+        const rawRank = Number(v.valueNumeric);
+        if (!Number.isFinite(rawRank) || rawRank <= 0) continue;
+        const targetRank = Math.round(rawRank);
         const voucherTier = activeTiers.find((t) => t.rank === targetRank);
         if (voucherTier && voucherTier.rank > paidTier.rank) {
           paidTier = voucherTier;
@@ -342,12 +344,13 @@ export async function syncUserVipTier(tx: DbOrTx, userId: number) {
     if (metrics.verifiedAccountsCount < minAccts) continue;
 
     // Upgrade strictly based on real broker-verified volume lots (never account-count shortcut or dummy volume)
+    // Both requirements apply when both are set: volume alone must not
+    // qualify a tier that also demands lifetime cashback, and vice versa.
+    const hasRequirement = minLots > 0 || minCb > 0;
     const meetsLots =
-      minLots > 0
-        ? metrics.verifiedLotsNum >= minLots
-        : minCb > 0
-        ? metrics.lifetimeCashbackNum >= minCb
-        : false;
+      hasRequirement &&
+      (minLots <= 0 || metrics.verifiedLotsNum >= minLots) &&
+      (minCb <= 0 || metrics.lifetimeCashbackNum >= minCb);
 
     const minTenure = Number(rules.minTenureDays ?? 0);
     const meetsTenure = minTenure <= 0 || metrics.tenureDays >= minTenure;
@@ -370,7 +373,9 @@ export async function syncUserVipTier(tx: DbOrTx, userId: number) {
       )
     );
   for (const v of activeTempVouchers) {
-    const targetRank = Math.round(Number(v.valueNumeric || 3));
+    const rawRank = Number(v.valueNumeric);
+    if (!Number.isFinite(rawRank) || rawRank <= 0) continue;
+    const targetRank = Math.round(rawRank);
     const voucherTier = activeTiers.find((t) => t.rank === targetRank);
     if (voucherTier && voucherTier.rank > qualifiedTier.rank) {
       qualifiedTier = voucherTier;
@@ -823,7 +828,9 @@ export async function getUserEffectiveTier(tx: DbOrTx, userId: number) {
       )
     );
   for (const v of activeTempVouchers) {
-    const tRank = Math.round(Number(v.valueNumeric || 3));
+    const rawRank = Number(v.valueNumeric);
+    if (!Number.isFinite(rawRank) || rawRank <= 0) continue;
+    const tRank = Math.round(rawRank);
     const found = allTiers.find((t) => t.rank === tRank);
     if (found && (!matched || found.rank > matched.rank)) {
       matched = found;

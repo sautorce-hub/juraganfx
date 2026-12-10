@@ -23,7 +23,7 @@ import { processNotificationQueue } from './telegram.ts';
 const WORKER_ID = `worker-${crypto.randomBytes(4).toString('hex')}`;
 let jobTimer: NodeJS.Timeout | null = null;
 
-async function acquireJobLock(jobKey: string, leaseSeconds = 120): Promise<boolean> {
+async function acquireJobLock(jobKey: string, leaseSeconds = 900): Promise<boolean> {
   const now = new Date();
   const lockUntil = new Date(now.getTime() + leaseSeconds * 1000);
 
@@ -78,6 +78,8 @@ async function recordJobRun(params: {
   await releaseJobLock(params.jobKey, params.status, params.message, params.intervalSeconds);
 }
 
+const runningJobs = new Set<string>();
+
 export async function runJobByKey(jobKey: string, force = false) {
   const [job] = await db
     .select()
@@ -86,6 +88,20 @@ export async function runJobByKey(jobKey: string, force = false) {
 
   if (!job) throw new Error(`Unknown job: ${jobKey}`);
   if (!force && !job.isEnabled) return { skipped: true, reason: 'disabled' };
+  if (runningJobs.has(jobKey)) return { skipped: true, reason: 'already_running_in_process' };
+  runningJobs.add(jobKey);
+  try {
+    return await runJobByKeyInner(jobKey, job, force);
+  } finally {
+    runningJobs.delete(jobKey);
+  }
+}
+
+async function runJobByKeyInner(
+  jobKey: string,
+  job: typeof synchronizationJobs.$inferSelect,
+  force: boolean
+) {
 
   const locked = await acquireJobLock(jobKey);
   if (!locked && !force) return { skipped: true, reason: 'locked_by_another_instance' };
@@ -141,7 +157,7 @@ export async function runJobByKey(jobKey: string, force = false) {
       const msg = `Synced ${res.candlesStored} OHLCV bars across ${res.instrumentsSynced} instruments (${res.errors.length} errors).`;
       await recordJobRun({
         jobKey,
-        status: 'success',
+        status: res.candlesStored === 0 && res.errors.length > 0 ? 'error' : 'success',
         recordsProcessed: res.candlesStored,
         message: msg,
         startedAt,
@@ -158,7 +174,8 @@ export async function runJobByKey(jobKey: string, force = false) {
         timeframes: ['M5', 'M15', 'M30', 'H1'],
         symbols: ['XAU/USD', 'BTC/USD'],
       });
-      await evaluateSignalLifecycleTick();
+      // Lifecycle evaluation is owned solely by the signal_monitor job
+      // (30s); running it here too doubled live-quote usage per scan.
       const msg = `Scanned ${res.scannedInstruments} instruments, generated ${res.signalsGenerated}, updated ${res.signalsUpdated}, filtered ${res.rejectedReasons.length}.`;
       await recordJobRun({
         jobKey,
@@ -342,7 +359,11 @@ export async function runDueBackgroundJobs() {
   }
 }
 
+let warmupDone = false;
+
 export async function warmMarketIntelligenceOnStartup() {
+  if (warmupDone) return;
+  warmupDone = true;
   if (process.env.NODE_ENV === 'test' || process.env.TEST_USE_MEMORY_DB === 'true') return;
   try {
     await syncSupportedInstrumentsCandles();
@@ -371,9 +392,9 @@ export function startBackgroundJobScheduler() {
   if (jobTimer) return;
   // Warm market data, scanner matrix, and signal engine cleanly right after boot
   setTimeout(() => {
-    warmMarketIntelligenceOnStartup()
-      .then(() => runDueBackgroundJobs())
-      .catch((err) => console.error('Background job tick error:', err));
+    warmMarketIntelligenceOnStartup().catch((err) =>
+      console.error('Background job tick error:', err)
+    );
   }, 1500);
   jobTimer = setInterval(() => {
     runDueBackgroundJobs().catch((err) => console.error('Background job tick error:', err));

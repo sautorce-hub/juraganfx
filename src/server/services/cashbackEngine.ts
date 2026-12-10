@@ -71,7 +71,11 @@ export async function processVerifiedBrokerCommission(commissionId: number) {
       return { processed: false, reason: 'commission_not_found' };
     }
 
-    // Handle commission reversal
+    // Handle commission reversal. Referral rewards already credited are
+    // intentionally NOT clawed back from the referrer: they were funded
+    // from platform revenue at credit time and the referrer did nothing
+    // wrong. The platform absorbs reversal losses; the member's own
+    // cashback is reversed below (including any shortfall handling).
     if (commission.status === 'reversed') {
       const existingTx = await tx
         .select()
@@ -136,6 +140,55 @@ export async function processVerifiedBrokerCommission(commissionId: number) {
           .set({ status: 'available', confirmedAt: new Date() })
           .where(eq(cashbackTransactions.id, cb.id))
           .returning();
+        // A commission first seen as pending never ran the referral block
+        // at creation time, so create the referral reward now from the
+        // stored platform revenue, exactly as the available-at-creation
+        // path does. Idempotent: skipped if the reward already exists.
+        const [promoUser] = await tx.select().from(users).where(eq(users.id, cb.userId));
+        if (promoUser?.referredByUserId && promoUser.referredByUserId !== promoUser.id) {
+          const [promoRefRow] = await tx
+            .select()
+            .from(referrals)
+            .where(eq(referrals.referredUserId, promoUser.id));
+          const promoRevenue = cb.platformRevenueUsd ?? '0.000000';
+          if (promoRefRow && promoRefRow.status !== 'flagged' && cmpDec(promoRevenue, '0') > 0) {
+            const [promoSetting] = await tx
+              .select()
+              .from(appSettings)
+              .where(eq(appSettings.key, 'referral_reward_pct_of_platform_rev'));
+            const promoReward = pctDec(promoRevenue, promoSetting?.value || '20');
+            if (cmpDec(promoReward, '0') > 0) {
+              const [existingReward] = await tx
+                .select()
+                .from(referralRewards)
+                .where(eq(referralRewards.idempotencyKey, `ref_reward:${cb.id}`));
+              if (!existingReward) {
+                const [promoRefReward] = await tx
+                  .insert(referralRewards)
+                  .values({
+                    referralId: promoRefRow.id,
+                    referrerUserId: promoRefRow.referrerUserId,
+                    referredUserId: promoUser.id,
+                    cashbackTransactionId: cb.id,
+                    rewardUsd: promoReward,
+                    status: 'credited',
+                    idempotencyKey: `ref_reward:${cb.id}`,
+                  })
+                  .returning();
+                await creditWalletAvailableTx(tx, {
+                  userId: promoRefRow.referrerUserId,
+                  amountUsd: promoReward,
+                  category: 'referral_reward',
+                  referenceType: 'referral_reward',
+                  referenceId: String(promoRefReward.id),
+                  idempotencyKey: `ledger_ref:${promoRefReward.id}`,
+                  description: `Referral reward from partner trader #${promoUser.id} (confirmed commission)`,
+                  countAsLifetime: false,
+                });
+              }
+            }
+          }
+        }
         await tx.insert(notifications).values({
           userId: cb.userId,
           title: 'Rebate Cashback Credited',

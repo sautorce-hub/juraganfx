@@ -102,6 +102,8 @@ import {
   analyzeMultiIndicatorSetup,
   computeStructuredSlAndRTargets,
   evaluateStrategyModule,
+  isSignalPairAllowed,
+  isSignalTimeframeAllowed,
   runAutomatedSignalScan,
   validateSignalCandidate,
 } from '../server/services/signalEngine.ts';
@@ -2971,7 +2973,7 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
     expect(sellSetup.stopLoss).toBeGreaterThan(sellSetup.entryMax!);
     expect(sellSetup.tp1).toBeLessThan(sellSetup.entryMin!);
 
-    // 4. Scanner deduplication + policy checks: XAU/USD & BTC/USD allowed on M5..H1; ETH/USD & H4/D1 rejected for signal entry
+    // 4. Scanner deduplication + policy checks: XAU/USD, BTC/USD & ETH/USD allowed on M5..H1; H4/D1 rejected for signal entry
     let h1XauClose = 2650;
     const h1XauBars: OhlcvBar[] = Array.from({ length: 220 }, (_, i) => {
       const delta = bullCyclePattern[i % bullCyclePattern.length] * 1.4;
@@ -3031,14 +3033,15 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
     const origFetchSignal = globalThis.fetch;
     process.env.ENABLE_SIGNAL_ENGINE = 'true';
     try {
-      // H4 & D1 and ETH/USD MUST be rejected for automated signal entry
+      // H4 & D1 MUST be rejected for automated signal entry; ETH/USD is an enabled pair on M5..H1
       const rejectedH4Scan = await runAutomatedSignalScan({ timeframes: ['H4', 'D1'], symbols: ['XAU/USD'] });
       expect(rejectedH4Scan.signalsGenerated).toBe(0);
       expect(rejectedH4Scan.rejectedReasons.some((r) => r.strategy === 'timeframe_policy')).toBe(true);
 
-      const rejectedEthScan = await runAutomatedSignalScan({ timeframes: ['H1'], symbols: ['ETH/USD'] });
-      expect(rejectedEthScan.signalsGenerated).toBe(0);
-      expect(rejectedEthScan.rejectedReasons.some((r) => r.strategy === 'pair_policy')).toBe(true);
+      expect(isSignalPairAllowed('ETH/USD')).toBe(true);
+      expect(isSignalPairAllowed('EUR/USD')).toBe(false);
+      expect(isSignalTimeframeAllowed('H4')).toBe(false);
+      expect(isSignalTimeframeAllowed('H1')).toBe(true);
 
       // Missing GEMINI_API_KEY (AI UNAVAILABLE) MUST block automated publication
       delete process.env.GEMINI_API_KEY;

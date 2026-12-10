@@ -141,12 +141,13 @@ export interface MultiIndicatorSetupAnalysis {
   };
 }
 
-export const SIGNAL_ALLOWED_PAIRS = ['XAU/USD', 'BTC/USD'] as const;
+export const SIGNAL_ALLOWED_PAIRS = ['XAU/USD', 'BTC/USD', 'ETH/USD'] as const;
 export const SIGNAL_ALLOWED_TIMEFRAMES: SupportedTimeframe[] = ['M5', 'M15', 'M30', 'H1'];
 
 export const SIGNAL_MAX_DURATION_MS: Record<string, number> = {
   'XAU/USD': 4 * 60 * 60 * 1000,
   'BTC/USD': 6 * 60 * 60 * 1000,
+  'ETH/USD': 6 * 60 * 60 * 1000,
 };
 
 export const SIGNAL_OPEN_STATUSES = [
@@ -1278,7 +1279,7 @@ export function validateSignalCandidate(params: {
   const now = params.now || new Date();
 
   if (params.instrument && !isSignalPairAllowed(params.instrument)) {
-    reasons.push(`Instrument ${params.instrument} is not enabled; only XAU/USD and BTC/USD signals are active`);
+    reasons.push(`Instrument ${params.instrument} is not enabled; only ${SIGNAL_ALLOWED_PAIRS.join(', ')} signals are active`);
   }
 
   if (!isSignalTimeframeAllowed(params.timeframe)) {
@@ -1659,7 +1660,7 @@ export async function runAutomatedSignalScan(options?: {
             symbol: sym,
             timeframe: allowedTimeframes[0] || 'H1',
             strategy: 'pair_policy',
-            reasons: [`Pair ${sym} is disabled; only XAU/USD and BTC/USD are active for signals.`],
+            reasons: [`Pair ${sym} is disabled; only ${SIGNAL_ALLOWED_PAIRS.join(', ')} are active for signals.`],
           });
         }
       }

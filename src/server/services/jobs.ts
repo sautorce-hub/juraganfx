@@ -80,6 +80,12 @@ async function recordJobRun(params: {
 
 const runningJobs = new Set<string>();
 
+// A single hung job handler must never stall the whole scheduler:
+// one stuck execution used to hold its in-process guard forever, so
+// every later tick skipped it silently and downstream jobs (candle
+// sync, signal scan) starved with no error anywhere.
+const JOB_EXECUTION_TIMEOUT_MS = 240_000;
+
 export async function runJobByKey(jobKey: string, force = false) {
   const [job] = await db
     .select()
@@ -87,11 +93,29 @@ export async function runJobByKey(jobKey: string, force = false) {
     .where(eq(synchronizationJobs.jobKey, jobKey));
 
   if (!job) throw new Error(`Unknown job: ${jobKey}`);
-  if (!force && !job.isEnabled) return { skipped: true, reason: 'disabled' };
-  if (runningJobs.has(jobKey)) return { skipped: true, reason: 'already_running_in_process' };
+  if (!force && !job.isEnabled) {
+    console.log(`[jobs] ${jobKey}: skipped (disabled)`);
+    return { skipped: true, reason: 'disabled' };
+  }
+  if (runningJobs.has(jobKey)) {
+    console.log(`[jobs] ${jobKey}: skipped (already_running_in_process — a previous execution never settled)`);
+    return { skipped: true, reason: 'already_running_in_process' };
+  }
   runningJobs.add(jobKey);
   try {
-    return await runJobByKeyInner(jobKey, job, force);
+    const result = await Promise.race([
+      runJobByKeyInner(jobKey, job, force),
+      new Promise<never>((_, reject) =>
+        setTimeout(() => reject(new Error(`Job ${jobKey} timed out after ${JOB_EXECUTION_TIMEOUT_MS / 1000}s`)), JOB_EXECUTION_TIMEOUT_MS)
+      ),
+    ]);
+    return result;
+  } catch (err) {
+    // Timeout (or handler error escaping the inner try): release the
+    // DB lease so the next tick can retry instead of waiting 900s.
+    console.error(`[jobs] ${jobKey}: execution failed/timed out:`, err);
+    await releaseJobLock(jobKey, 'error', err instanceof Error ? err.message : String(err), job.intervalSeconds).catch(() => null);
+    return { skipped: true, reason: 'execution_timeout_or_error', error: err instanceof Error ? err.message : String(err) };
   } finally {
     runningJobs.delete(jobKey);
   }
@@ -104,7 +128,10 @@ async function runJobByKeyInner(
 ) {
 
   const locked = await acquireJobLock(jobKey);
-  if (!locked && !force) return { skipped: true, reason: 'locked_by_another_instance' };
+  if (!locked && !force) {
+    console.log(`[jobs] ${jobKey}: skipped (locked_by_another_instance)`);
+    return { skipped: true, reason: 'locked_by_another_instance' };
+  }
 
   const startedAt = new Date();
   try {
@@ -354,9 +381,12 @@ export async function runDueBackgroundJobs() {
   for (const job of sortedJobs) {
     if (!job.isEnabled) continue;
     if (!job.nextRunAt || job.nextRunAt <= now) {
-      await runJobByKey(job.jobKey, false).catch((err) => {
+      const started = Date.now();
+      const outcome = await runJobByKey(job.jobKey, false).catch((err) => {
         console.error(`Background job ${job.jobKey} isolated error:`, err);
+        return { skipped: true, reason: 'isolated_error' };
       });
+      console.log(`[jobs] ${job.jobKey}: done in ${Date.now() - started}ms`, JSON.stringify(outcome).slice(0, 200));
     }
   }
 }
@@ -367,6 +397,7 @@ export async function warmMarketIntelligenceOnStartup() {
   if (warmupDone) return;
   warmupDone = true;
   if (process.env.NODE_ENV === 'test' || process.env.TEST_USE_MEMORY_DB === 'true') return;
+  console.log('[jobs] warmup started');
   try {
     await syncSupportedInstrumentsCandles();
     await runMarketScannerPass(['M5', 'M15', 'M30', 'H1']);
@@ -388,6 +419,7 @@ export async function warmMarketIntelligenceOnStartup() {
   } catch (err) {
     console.error('Startup market intelligence warmup error:', err);
   }
+  console.log('[jobs] warmup finished');
 }
 
 export function startBackgroundJobScheduler() {

@@ -52,36 +52,40 @@ export interface RebateSystemConfig {
   updatedAt?: string;
 }
 
+// Tier rebate ladder (owner decision 10 Dec 2026): Diamond tops out at
+// 70%, not 85% — the owner keeps at least 30% of partner commission
+// before referral. Caps are base + 10 so boosters never push a tier
+// past its ceiling either.
 export const DEFAULT_VIP_TIER_REBATE_RULES: VipTierRebateRule[] = [
   {
     tier: 'bronze',
     name: 'Bronze',
-    baseRebatePct: 50,
-    maxWithBoosterPct: 65,
+    baseRebatePct: 40,
+    maxWithBoosterPct: 50,
   },
   {
     tier: 'silver',
     name: 'Silver',
-    baseRebatePct: 60,
-    maxWithBoosterPct: 75,
+    baseRebatePct: 50,
+    maxWithBoosterPct: 60,
   },
   {
     tier: 'gold',
     name: 'Gold',
-    baseRebatePct: 70,
-    maxWithBoosterPct: 85,
+    baseRebatePct: 60,
+    maxWithBoosterPct: 70,
   },
   {
     tier: 'platinum',
     name: 'Platinum',
-    baseRebatePct: 80,
-    maxWithBoosterPct: 90,
+    baseRebatePct: 65,
+    maxWithBoosterPct: 75,
   },
   {
     tier: 'diamond',
     name: 'Diamond',
-    baseRebatePct: 85,
-    maxWithBoosterPct: 90,
+    baseRebatePct: 70,
+    maxWithBoosterPct: 80,
   },
 ];
 
@@ -342,7 +346,7 @@ export const DEFAULT_ACCOUNT_COMMISSION_RULES: BrokerAccountCommissionRule[] = [
 export const FALLBACK_USD_IDR_RATE = 18365;
 
 export const DEFAULT_REBATE_CONFIG: RebateSystemConfig = {
-  baseMemberSharePct: 50,
+  baseMemberSharePct: 40,
   maxTotalPayoutPct: 90,
   vipTiers: DEFAULT_VIP_TIER_REBATE_RULES,
   accounts: DEFAULT_ACCOUNT_COMMISSION_RULES,

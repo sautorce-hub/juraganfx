@@ -363,6 +363,49 @@ traderRouter.get('/dashboard', requireUserAuth, async (req: AuthenticatedRequest
       )
       .orderBy(desc(tradingSignals.publishedAt))
       .limit(4);
+
+    // Outcome-only teaser for the home page: the most recent settled signal.
+    // No entry/SL/TP levels are exposed, so non-members see proof, not tradeable content.
+    const [teaserRow] = await db
+      .select({
+        instrument: tradingSignals.instrument,
+        direction: tradingSignals.direction,
+        timeframe: tradingSignals.timeframe,
+        status: tradingSignals.status,
+        realizedPips: tradingSignals.realizedPips,
+        closedAt: tradingSignals.closedAt,
+      })
+      .from(tradingSignals)
+      .where(
+        and(
+          eq(tradingSignals.approvalStatus, 'approved'),
+          inArray(tradingSignals.status, ['tp1_reached', 'tp2_reached', 'tp3_reached', 'sl_reached', 'break_even', 'closed']),
+          isNotNull(tradingSignals.closedAt)
+        )
+      )
+      .orderBy(desc(tradingSignals.closedAt))
+      .limit(1);
+    const signalTeaser = teaserRow
+      ? {
+          instrument: teaserRow.instrument,
+          direction: teaserRow.direction,
+          timeframe: teaserRow.timeframe,
+          status: teaserRow.status,
+          realizedPips: teaserRow.realizedPips === null ? null : Number(teaserRow.realizedPips),
+          closedAt: teaserRow.closedAt ? teaserRow.closedAt.toISOString() : null,
+        }
+      : null;
+    // Platform-wide totals for honest social proof on the home page.
+    const [totalsRow] = await db
+      .select({ total: sql<string>`COALESCE(SUM(${wallets.lifetimeCashback}), 0)` })
+      .from(wallets);
+    const [memberCountRow] = await db
+      .select({ count: sql<number>`COUNT(*)::int` })
+      .from(users);
+    const platformTotals = {
+      totalLifetimeCashbackUsd: Number(totalsRow?.total ?? 0),
+      totalMembers: memberCountRow?.count ?? 0,
+    };
     const upcomingEvents = await db
       .select()
       .from(economicEvents)
@@ -548,6 +591,8 @@ traderRouter.get('/dashboard', requireUserAuth, async (req: AuthenticatedRequest
       })),
       rebateConfig,
       latestSignals: formattedSignals,
+      signalTeaser,
+      platformTotals,
       upcomingEvents: hasMembershipAccess ? upcomingEvents : [],
       announcements: recentNotifications.filter((n) => n.userId === null || n.category === 'announcement').slice(0, 3),
       unreadNotifications: unreadCount,

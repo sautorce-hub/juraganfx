@@ -681,6 +681,18 @@ export interface DashboardPayload {
   }>;
   rebateConfig?: RebateSystemConfig;
   latestSignals: TradingSignalItem[];
+  signalTeaser?: {
+    instrument: string;
+    direction: string;
+    timeframe: string;
+    status: string;
+    realizedPips: number | null;
+    closedAt: string | null;
+  } | null;
+  platformTotals?: {
+    totalLifetimeCashbackUsd: number;
+    totalMembers: number;
+  };
   upcomingEvents: Array<{
     id: number;
     title: string;

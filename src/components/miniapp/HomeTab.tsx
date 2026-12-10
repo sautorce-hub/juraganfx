@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ArrowDownToLine,
   Award,
@@ -8,7 +8,9 @@ import {
   Calculator,
   Calendar,
   CandlestickChart,
+  CheckCircle2,
   ChevronRight,
+  Circle,
   Coins,
   CreditCard,
   Crown,
@@ -26,6 +28,7 @@ import {
   Radar,
   ShieldAlert,
   Sparkles,
+  TrendingDown,
   TrendingUp,
   Trophy,
   Users,
@@ -35,6 +38,7 @@ import { Area, AreaChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'rec
 import type { FeatureGateKey } from '../../lib/featureGates.ts';
 import { DICTIONARY, DisplayCurrency, formatMoney, Lang } from '../../lib/i18n.ts';
 import { getVipTierRebateRule } from '../../lib/rebateCatalog.ts';
+import { apiRequest } from '../../lib/api.ts';
 import { hapticTap } from '../../lib/telegram.ts';
 import { BrokerLogo } from '../BrandAssets.tsx';
 import { getIbStatusBadge } from './IbOnboardingView.tsx';
@@ -99,6 +103,94 @@ export function HomeTab({
   const activeRebatePct = currentTier
     ? getVipTierRebateRule(data.rebateConfig, currentTier.tier).baseRebatePct
     : 0;
+
+  const [tickerQuotes, setTickerQuotes] = useState<
+    Array<{ symbol: string; name: string; price: string | null; changePct24h: string | null }>
+  >([]);
+  useEffect(() => {
+    let cancelled = false;
+    const loadTicker = async () => {
+      try {
+        const res = await apiRequest<{
+          quotes: Array<{ symbol: string; name: string; price: string | null; changePct24h: string | null }>;
+        }>('/api/public/ticker', { authMode: 'none' });
+        if (!cancelled) setTickerQuotes(res.quotes || []);
+      } catch {
+        // Ticker is decorative; the proof strip hides itself when quotes are unavailable.
+      }
+    };
+    void loadTicker();
+    const tickerTimer = window.setInterval(() => void loadTicker(), 60_000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(tickerTimer);
+    };
+  }, []);
+
+  const lifetimeNum = Number(wallet.lifetimeCashback || 0);
+  const availableNum = Number(wallet.availableBalance || 0);
+  const showPotentialTeaser = !hasMembershipAccess && lifetimeNum === 0 && availableNum === 0;
+  const bronzeRate = getVipTierRebateRule(data.rebateConfig, 'bronze').baseRebatePct;
+  const [lotsPerWeek, setLotsPerWeek] = useState(10);
+  const potentialMonthlyUsd = lotsPerWeek * 4.33 * 8 * (bronzeRate / 100);
+
+  const teaser = data.signalTeaser || null;
+  const teaserBadge =
+    teaser == null
+      ? null
+      : teaser.status === 'sl_reached'
+        ? { label: 'SL', cls: 'bg-[#EF4444]/15 border-[#EF4444]/40 text-[#FCA5A5]' }
+        : teaser.status === 'tp3_reached'
+          ? { label: 'TP3 HIT', cls: 'bg-[#10B981]/20 border-[#10B981]/40 text-[#10B981]' }
+          : teaser.status === 'tp2_reached'
+            ? { label: 'TP2 HIT', cls: 'bg-[#10B981]/20 border-[#10B981]/40 text-[#34D399]' }
+            : teaser.status === 'tp1_reached'
+              ? { label: 'TP1 HIT', cls: 'bg-[#10B981]/20 border-[#10B981]/40 text-[#6EE7B7]' }
+              : teaser.status === 'break_even'
+                ? { label: 'BE', cls: 'bg-sky-500/20 border-sky-400/40 text-sky-300' }
+                : { label: 'CLOSED', cls: 'bg-slate-500/20 border-slate-400/40 text-[#CBD5E1]' };
+  const teaserPips =
+    teaser?.realizedPips == null
+      ? null
+      : `${teaser.realizedPips > 0 ? '+' : ''}${teaser.realizedPips.toFixed(0)} pips`;
+  const orderedQuotes = ['XAU/USD', 'BTC/USD', 'EUR/USD']
+    .map((sym) => tickerQuotes.find((q) => q.symbol === sym))
+    .filter((q): q is NonNullable<typeof q> => Boolean(q));
+
+  const journeySteps = [
+    {
+      title: lang === 'id' ? 'Daftar via link IB' : 'Register via the IB link',
+      desc:
+        lang === 'id'
+          ? 'Buat akun Exness / HFM lewat link IB resmi Juragan FX.'
+          : 'Open an Exness / HFM account through the official Juragan FX IB link.',
+      done: stats.totalTradingAccounts > 0,
+    },
+    {
+      title: lang === 'id' ? 'Verifikasi akun broker' : 'Verify your broker account',
+      desc:
+        lang === 'id'
+          ? 'Kirim nomor akun MT4/MT5 untuk cek afiliasi IB.'
+          : 'Submit your MT4/MT5 account number for an IB affiliation check.',
+      done: ibVerified || stats.verifiedTradingAccounts > 0,
+    },
+    {
+      title: lang === 'id' ? 'Membership VIP aktif' : 'VIP membership active',
+      desc:
+        membershipStatus === 'expired'
+          ? lang === 'id'
+            ? 'Membership kedaluwarsa — verifikasi ulang akunmu.'
+            : 'Membership expired — re-verify your account.'
+          : lang === 'id'
+            ? 'Otomatis aktif setelah akun terverifikasi di bawah IB.'
+            : 'Activates automatically once your account is verified under the IB.',
+      done: hasMembershipAccess,
+    },
+  ];
+  const journeyDoneCount = journeySteps.filter((s) => s.done).length;
+  const journeyNextIndex = journeySteps.findIndex((s) => !s.done);
+  const journeyCtaTarget: MiniAppView =
+    membershipStatus === 'expired' || journeyNextIndex <= 1 ? 'onboarding' : 'vip';
 
   const quickItems: Array<{ id: MiniAppView; label: string; icon: React.ReactNode; badge?: number }> = [
     { id: 'vip', label: t.vipClub, icon: <Crown className="w-5 h-5 text-[#F3D97E]" /> },
@@ -230,56 +322,153 @@ export function HomeTab({
         </div>
       </div>
 
-      {/* Unverified / Inactive / Expired Membership Activation Callout */}
+      {/* Live proof strip: market prices, last settled signal, platform totals */}
+      {(orderedQuotes.length > 0 || teaser || data.platformTotals) && (
+        <div className="rounded-2xl jfx-glass p-4 space-y-3">
+          {orderedQuotes.length > 0 && (
+            <div className="grid grid-cols-3 gap-2">
+              {orderedQuotes.map((q) => {
+                const change = q.changePct24h == null ? null : Number(q.changePct24h);
+                const up = change != null && change >= 0;
+                return (
+                  <div key={q.symbol} className="rounded-xl bg-[#080D15]/70 border border-slate-800 px-2.5 py-2">
+                    <div className="text-[10px] font-bold text-[#94A3B8]">{q.symbol}</div>
+                    <div className="text-xs font-bold font-mono-num text-[#F8FAFC] mt-0.5 truncate tabular-nums">
+                      {q.price == null ? '—' : Number(q.price).toLocaleString('en-US', { maximumFractionDigits: 2 })}
+                    </div>
+                    <div
+                      className={`text-[10px] font-semibold font-mono-num flex items-center gap-0.5 tabular-nums ${
+                        change == null ? 'text-[#94A3B8]' : up ? 'text-[#10B981]' : 'text-[#EF4444]'
+                      }`}
+                    >
+                      {change == null ? (
+                        '—'
+                      ) : (
+                        <>
+                          {up ? <TrendingUp className="w-3 h-3" /> : <TrendingDown className="w-3 h-3" />}
+                          {up ? '+' : ''}
+                          {change.toFixed(2)}%
+                        </>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+          {teaser && teaserBadge && (
+            <div className="flex items-center gap-2 text-xs flex-wrap">
+              <CheckCircle2 className="w-4 h-4 text-[#10B981] shrink-0" />
+              <span className="text-[#94A3B8]">{lang === 'id' ? 'Sinyal terakhir:' : 'Latest signal:'}</span>
+              <span className="font-bold text-[#F8FAFC]">
+                {teaser.instrument} ·{' '}
+                <span className={teaser.direction === 'BUY' ? 'text-[#10B981]' : 'text-[#EF4444]'}>{teaser.direction}</span>{' '}
+                · {teaser.timeframe}
+              </span>
+              <span className={`px-1.5 py-0.5 rounded border text-[9px] font-bold ${teaserBadge.cls}`}>{teaserBadge.label}</span>
+              {teaserPips && <span className="font-mono-num font-semibold text-[#F3D97E] tabular-nums">{teaserPips}</span>}
+            </div>
+          )}
+          {data.platformTotals && data.platformTotals.totalLifetimeCashbackUsd > 0 && (
+            <div className="text-[11px] text-[#94A3B8] pt-3 border-t border-white/10">
+              {lang === 'id' ? 'Total cashback tercatat semua member: ' : 'Total cashback recorded across members: '}
+              <strong className="font-mono-num text-[#F3D97E] tabular-nums">
+                {formatMoney(String(data.platformTotals.totalLifetimeCashbackUsd), currency, usdToIdrRate, false)}
+              </strong>
+              {lang === 'id'
+                ? ` · ${data.platformTotals.totalMembers} member`
+                : ` · ${data.platformTotals.totalMembers} members`}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Activation journey: 3 steps to VIP via IB */}
       {!hasMembershipAccess && (
         <div className="rounded-2xl jfx-glass-gold border border-[#D4AF37]/40 p-4 space-y-3">
-          <div className="flex items-start justify-between gap-3">
-            <div className="space-y-1.5">
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="px-2 py-0.5 rounded-md border border-[#D4AF37]/35 bg-[#080D15]/70 text-[10px] font-semibold text-[#F3D97E]">
-                  Membership:{' '}
-                  {membershipStatus === 'expired'
-                    ? lang === 'id'
-                      ? 'Kedaluwarsa'
-                      : 'Expired'
-                    : lang === 'id'
-                    ? 'Belum Aktif'
-                    : 'Inactive'}
-                </span>
-                <span
-                  className={`px-2 py-0.5 rounded-md border text-[10px] font-semibold ${
-                    brokerConnected
-                      ? 'bg-sky-500/15 border-sky-400/40 text-sky-300'
-                      : 'bg-[#080D15]/70 border-slate-700 text-[#94A3B8]'
-                  }`}
-                >
-                  Broker:{' '}
-                  {brokerConnected
-                    ? lang === 'id'
-                      ? 'Terhubung'
-                      : 'Connected'
-                    : lang === 'id'
-                    ? 'Belum Terhubung'
-                    : 'Not Connected'}
-                </span>
-                <span className={`px-2 py-0.5 rounded-md border text-[10px] font-semibold ${ibBadge.cls}`}>
-                  {ibBadge.label}
-                </span>
-              </div>
-              <h2 className="font-display text-base font-bold text-[#F8FAFC]">
-                {membershipStatus === 'expired'
-                  ? lang === 'id'
-                    ? 'Perpanjang Membership VIP Juragan FX'
-                    : 'Renew Juragan FX VIP Membership'
-                  : lang === 'id'
-                  ? 'Aktifkan Membership VIP Juragan FX'
-                  : 'Activate Juragan FX VIP Membership'}
-              </h2>
-              <p className="text-xs text-[#CBD5E1] leading-relaxed">
-                {lang === 'id'
-                  ? 'Daftar lewat link IB dan hubungkan akun broker terverifikasi untuk membuka Sinyal VIP, AI Outlook, Misi & Reward Store, plus cashback & rebate lot.'
-                  : 'Register via the IB link and connect a verified broker account to unlock VIP Signals, AI Outlook, Missions & Reward Store, plus lot cashback & rebates.'}
-              </p>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="px-2 py-0.5 rounded-md border border-[#D4AF37]/35 bg-[#080D15]/70 text-[10px] font-semibold text-[#F3D97E]">
+              Membership:{' '}
+              {membershipStatus === 'expired'
+                ? lang === 'id'
+                  ? 'Kedaluwarsa'
+                  : 'Expired'
+                : lang === 'id'
+                ? 'Belum Aktif'
+                : 'Inactive'}
+            </span>
+            <span
+              className={`px-2 py-0.5 rounded-md border text-[10px] font-semibold ${
+                brokerConnected
+                  ? 'bg-sky-500/15 border-sky-400/40 text-sky-300'
+                  : 'bg-[#080D15]/70 border-slate-700 text-[#94A3B8]'
+              }`}
+            >
+              Broker:{' '}
+              {brokerConnected
+                ? lang === 'id'
+                  ? 'Terhubung'
+                  : 'Connected'
+                : lang === 'id'
+                ? 'Belum Terhubung'
+                : 'Not Connected'}
+            </span>
+            <span className={`px-2 py-0.5 rounded-md border text-[10px] font-semibold ${ibBadge.cls}`}>{ibBadge.label}</span>
+          </div>
+          <div>
+            <h2 className="font-display text-base font-bold text-[#F8FAFC]">
+              {membershipStatus === 'expired'
+                ? lang === 'id'
+                  ? 'Perpanjang Membership VIP Juragan FX'
+                  : 'Renew Juragan FX VIP Membership'
+                : lang === 'id'
+                ? 'Aktifkan Membership VIP Juragan FX'
+                : 'Activate Juragan FX VIP Membership'}
+            </h2>
+            <p className="text-xs text-[#CBD5E1] leading-relaxed mt-1">
+              {lang === 'id'
+                ? 'Tiga langkah menuju VIP — tanpa pembelian. Selesaikan langkah berikutnya di bawah ini.'
+                : 'Three steps to VIP — no purchase needed. Complete the next step below.'}
+            </p>
+          </div>
+
+          <div className="space-y-2.5">
+            {journeySteps.map((step, idx) => {
+              const isCurrent = idx === journeyNextIndex;
+              return (
+                <div key={step.title} className="flex items-start gap-2.5">
+                  {step.done ? (
+                    <CheckCircle2 className="w-5 h-5 text-[#10B981] shrink-0 mt-0.5" />
+                  ) : isCurrent ? (
+                    <Circle className="w-5 h-5 text-[#D4AF37] shrink-0 mt-0.5" />
+                  ) : (
+                    <Circle className="w-5 h-5 text-slate-600 shrink-0 mt-0.5" />
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <div className={`text-xs font-bold ${step.done || isCurrent ? 'text-[#F8FAFC]' : 'text-[#94A3B8]'}`}>
+                      {idx + 1}. {step.title}
+                    </div>
+                    <div className="text-[11px] text-[#94A3B8] leading-relaxed">{step.desc}</div>
+                  </div>
+                  {step.done && (
+                    <span className="px-2 py-0.5 rounded-full bg-[#10B981]/15 border border-[#10B981]/40 text-[#10B981] text-[10px] font-bold shrink-0">
+                      {lang === 'id' ? 'Selesai' : 'Done'}
+                    </span>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+
+          <div>
+            <div className="h-2 rounded-full bg-[#080D15]/80 overflow-hidden border border-white/5">
+              <div
+                className="h-full rounded-full bg-gradient-to-r from-[#B8891F] via-[#D4AF37] to-[#38BDF8] transition-all duration-500"
+                style={{ width: `${(journeyDoneCount / 3) * 100}%` }}
+              />
+            </div>
+            <div className="text-[11px] text-[#94A3B8] mt-1 tabular-nums">
+              {journeyDoneCount}/3 {lang === 'id' ? 'langkah selesai' : 'steps done'}
             </div>
           </div>
 
@@ -287,12 +476,24 @@ export function HomeTab({
             <button
               onClick={() => {
                 hapticTap('medium');
-                onNavigate('onboarding');
+                onNavigate(journeyCtaTarget);
               }}
               className="flex-1 min-w-[160px] h-10 px-4 rounded-xl bg-gradient-to-r from-[#D4AF37] to-[#B6891B] text-[#070B12] text-xs font-extrabold flex items-center justify-center gap-1.5"
             >
               <Crown className="w-4 h-4" />
-              <span>{lang === 'id' ? 'Daftar via Link IB' : 'Register via IB Link'}</span>
+              <span>
+                {membershipStatus === 'expired'
+                  ? lang === 'id'
+                    ? 'Verifikasi Ulang Akun'
+                    : 'Re-verify Account'
+                  : journeyNextIndex === 2
+                    ? lang === 'id'
+                      ? 'Lihat Syarat VIP'
+                      : 'View VIP Requirements'
+                    : lang === 'id'
+                      ? 'Lanjutkan Pendaftaran'
+                      : 'Continue Registration'}
+              </span>
             </button>
             <button
               onClick={() => {
@@ -307,7 +508,61 @@ export function HomeTab({
         </div>
       )}
 
-      {/* Metallic Dark-Gold Primary Balance Card */}
+      {/* Metallic Dark-Gold Primary Balance Card / Cashback Potential Teaser */}
+      {showPotentialTeaser ? (
+        <div className="rounded-2xl jfx-glass-gold p-5 space-y-4">
+          <div>
+            <div className="text-xs font-medium text-[#94A3B8]">
+              {lang === 'id' ? 'Potensi cashback bulananmu' : 'Your potential monthly cashback'}
+            </div>
+            <div className="text-3xl font-extrabold font-mono-num text-[#F8FAFC] mt-1 tracking-tight tabular-nums">
+              {formatMoney(potentialMonthlyUsd.toFixed(2), currency, usdToIdrRate, false)}
+            </div>
+            <p className="text-[11px] text-[#94A3B8] leading-relaxed mt-1">
+              {lang === 'id'
+                ? `Estimasi kasar: komisi mitra rata-rata $8/lot x rate Bronze ${bronzeRate}%. Rate naik hingga 70% di Diamond.`
+                : `Rough estimate: average partner commission $8/lot x Bronze rate ${bronzeRate}%. Rates rise to 70% at Diamond.`}
+            </p>
+          </div>
+          <div>
+            <input
+              type="range"
+              min={1}
+              max={50}
+              value={lotsPerWeek}
+              onChange={(e) => setLotsPerWeek(Number(e.target.value))}
+              aria-label={lang === 'id' ? 'Lot per minggu' : 'Lots per week'}
+              className="w-full accent-[#D4AF37]"
+            />
+            <div className="flex items-center justify-between text-[11px] text-[#94A3B8] tabular-nums">
+              <span>1 lot/{lang === 'id' ? 'mgg' : 'wk'}</span>
+              <span className="font-bold text-[#F3D97E]">
+                {lotsPerWeek} lot/{lang === 'id' ? 'minggu' : 'week'}
+              </span>
+              <span>50 lot/{lang === 'id' ? 'mgg' : 'wk'}</span>
+            </div>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <button
+              onClick={() => handleQuickItemClick('calculators')}
+              className="h-11 rounded-xl bg-[#080D15]/75 border border-slate-700/80 text-[#F8FAFC] text-xs font-semibold flex items-center justify-center gap-2 hover:border-[#D4AF37]/50 transition-colors"
+            >
+              <Calculator className="w-4 h-4 text-[#D4AF37]" />
+              <span>{lang === 'id' ? 'Hitung Lengkap' : 'Full Calculator'}</span>
+            </button>
+            <button
+              onClick={() => {
+                hapticTap('medium');
+                onNavigate('onboarding');
+              }}
+              className="h-11 rounded-xl bg-gradient-to-r from-[#C89F28] via-[#E5C76B] to-[#D4AF37] text-[#080D15] text-xs font-extrabold flex items-center justify-center gap-2 shadow-lg shadow-[#D4AF37]/20"
+            >
+              <Crown className="w-4 h-4" />
+              <span>{lang === 'id' ? 'Daftar via Link IB' : 'Register via IB Link'}</span>
+            </button>
+          </div>
+        </div>
+      ) : (
       <div className="rounded-2xl jfx-glass-gold p-5 space-y-4">
         <div className="flex items-start justify-between gap-4">
           <div>
@@ -370,6 +625,24 @@ export function HomeTab({
           </button>
         </div>
       </div>
+
+      )}
+
+      {/* Trust strip: not a broker, funds stay with the broker */}
+      {!hasMembershipAccess && (
+        <div className="rounded-2xl jfx-glass px-4 py-3 flex items-center gap-3">
+          <div className="flex items-center gap-2 shrink-0">
+            {data.brokers.slice(0, 2).map((b) => (
+              <BrokerLogo key={b.id} code={b.code} />
+            ))}
+          </div>
+          <p className="text-[11px] leading-relaxed text-[#94A3B8]">
+            {lang === 'id'
+              ? 'Juragan FX bukan broker eksekusi dan tidak menerima deposit. Dana trading tetap di akun broker kamu.'
+              : 'Juragan FX is not an execution broker and never accepts trading deposits. Your funds stay in your broker account.'}
+          </p>
+        </div>
+      )}
 
       {/* Interactive Metallic / Crystal VIP Membership Card (Visible when Membership Active or Super Admin) */}
       {vip && hasMembershipAccess && currentTier && (
@@ -659,14 +932,52 @@ export function HomeTab({
             </button>
           </div>
           {!hasMembershipAccess ? (
-            <div className="py-3 text-xs text-[#94A3B8] flex items-center gap-2">
-              <Lock className="w-3.5 h-3.5 text-[#B89B5E] shrink-0" />
-              <span>
-                {lang === 'id'
-                  ? 'Khusus Member · Daftar via link IB untuk membuka akses sinyal.'
-                  : 'Members Only · Register via the IB link to unlock signals.'}
-              </span>
-            </div>
+            teaser && teaserBadge ? (
+              <div className="py-1 space-y-2.5">
+                <div className="flex items-center gap-2 text-xs flex-wrap">
+                  <span className="font-bold text-[#F8FAFC]">
+                    {teaser.instrument} ·{' '}
+                    <span className={teaser.direction === 'BUY' ? 'text-[#10B981]' : 'text-[#EF4444]'}>{teaser.direction}</span>{' '}
+                    · {teaser.timeframe}
+                  </span>
+                  <span className={`px-1.5 py-0.5 rounded border text-[9px] font-bold ${teaserBadge.cls}`}>{teaserBadge.label}</span>
+                  {teaserPips && <span className="font-mono-num font-semibold text-[#F3D97E] tabular-nums">{teaserPips}</span>}
+                  {teaser.closedAt && (
+                    <span className="text-[#94A3B8]">
+                      {new Date(teaser.closedAt).toLocaleDateString(lang === 'id' ? 'id-ID' : 'en-US', {
+                        day: 'numeric',
+                        month: 'short',
+                        year: 'numeric',
+                      })}
+                    </span>
+                  )}
+                </div>
+                <p className="text-xs text-[#94A3B8] leading-relaxed">
+                  {lang === 'id'
+                    ? 'Hasil sinyal VIP terbaru. Detail entry & level hanya untuk member — daftar via link IB untuk membuka akses penuh.'
+                    : 'Latest VIP signal result. Entry details and levels are members-only — register via the IB link for full access.'}
+                </p>
+                <button
+                  onClick={() => {
+                    hapticTap('medium');
+                    onNavigate('onboarding');
+                  }}
+                  className="h-9 px-4 rounded-xl bg-gradient-to-r from-[#D4AF37] to-[#B6891B] text-[#070B12] text-xs font-extrabold inline-flex items-center gap-1.5"
+                >
+                  <Lock className="w-3.5 h-3.5" />
+                  <span>{lang === 'id' ? 'Buka Akses Sinyal' : 'Unlock Signals'}</span>
+                </button>
+              </div>
+            ) : (
+              <div className="py-3 text-xs text-[#94A3B8] flex items-center gap-2">
+                <Lock className="w-3.5 h-3.5 text-[#B89B5E] shrink-0" />
+                <span>
+                  {lang === 'id'
+                    ? 'Khusus Member · Daftar via link IB untuk membuka akses sinyal.'
+                    : 'Members Only · Register via the IB link to unlock signals.'}
+                </span>
+              </div>
+            )
           ) : data.latestSignals.length === 0 ? (
             <p className="text-xs text-[#94A3B8] py-3">
               {lang === 'id' ? 'Belum ada analisis trading diterbitkan.' : 'No trading analysis published yet.'}

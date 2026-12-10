@@ -1,3 +1,10 @@
+// dotenv MUST load before any other import: ESM evaluates imports
+// before this module's body runs, and src/db/index.ts binds the `db`
+// instance at import time. With dotenv.config() after the imports,
+// DATABASE_URL was still unset when `db` was created, so the server
+// silently used the PGlite fallback even though .env had DATABASE_URL
+// (and /api/health still reported "postgres" from the env label).
+import 'dotenv/config';
 import fs from 'node:fs';
 import path from 'node:path';
 import dotenv from 'dotenv';

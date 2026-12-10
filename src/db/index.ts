@@ -19,7 +19,13 @@ const isTestMemory =
   process.env.VITEST === 'true' ||
   process.env.NODE_ENV === 'test';
 
+// The engine actually bound by getDb(). Reading process.env here
+// would lie whenever dotenv loads after this module (the bug that
+// made /api/health report "postgres" while the server ran PGlite).
+let boundEngine: 'postgres' | 'pglite' | null = null;
+
 export function getDatabaseEngine(): 'postgres' | 'pglite' {
+  if (boundEngine) return boundEngine;
   return process.env.DATABASE_URL ? 'postgres' : 'pglite';
 }
 
@@ -39,6 +45,7 @@ export function getDb(): JuraganDb {
         console.error('PostgreSQL pool error:', err);
       });
     }
+    boundEngine = 'postgres';
     global._juraganDb = drizzlePg(global._juraganPgPool, { schema });
     return global._juraganDb;
   }
@@ -53,6 +60,7 @@ export function getDb(): JuraganDb {
       global._juraganPglite = new PGlite(dataDir);
     }
   }
+  boundEngine = 'pglite';
   global._juraganDb = drizzlePglite(global._juraganPglite, { schema });
   return global._juraganDb;
 }

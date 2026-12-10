@@ -1,10 +1,12 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowRight, CheckCircle2, TrendingDown, TrendingUp } from 'lucide-react';
+import { ArrowRight, CheckCircle2, ChevronDown, TrendingDown, TrendingUp } from 'lucide-react';
 import { apiRequest } from '../../lib/api.ts';
 import { EquityCurveChart } from '../EquityCurveChart.tsx';
+import { SignalReplayChart, ReplayCandle, ReplaySignalData } from '../SignalReplayChart.tsx';
 import { Lang } from '../../lib/i18n.ts';
 
 interface SignalResultItem {
+  id: number;
   instrument: string;
   direction: string;
   timeframe: string;
@@ -12,6 +14,12 @@ interface SignalResultItem {
   realizedPips: number | null;
   publishedAt: string | null;
   closedAt: string | null;
+}
+
+interface ReplayResponse {
+  signal: ReplaySignalData;
+  candles: ReplayCandle[];
+  source: string;
 }
 
 interface SignalResultsResponse {
@@ -56,6 +64,28 @@ export function SignalResultsSection({ lang, onLaunchWebApp }: { lang: Lang; onL
 
   const summary = payload?.summary;
   const results = payload?.results ?? [];
+  const [expandedId, setExpandedId] = useState<number | null>(null);
+  const [replays, setReplays] = useState<Record<number, ReplayResponse>>({});
+  const [replayLoadingId, setReplayLoadingId] = useState<number | null>(null);
+
+  const toggleReplay = async (id: number) => {
+    if (expandedId === id) {
+      setExpandedId(null);
+      return;
+    }
+    setExpandedId(id);
+    if (replays[id]) return;
+    setReplayLoadingId(id);
+    try {
+      const res = await apiRequest<ReplayResponse>(`/api/public/signal-results/${id}/replay`, { authMode: 'none' });
+      setReplays((prev) => ({ ...prev, [id]: res }));
+    } catch {
+      // Replay stays collapsed content with an error note below.
+      setReplays((prev) => ({ ...prev, [id]: { signal: null as unknown as ReplaySignalData, candles: [], source: '' } }));
+    } finally {
+      setReplayLoadingId(null);
+    }
+  };
 
   return (
     <section id="hasil-sinyal" className="bg-[#07080B] border-t border-white/[0.07] py-14 sm:py-20">
@@ -162,7 +192,13 @@ export function SignalResultsSection({ lang, onLaunchWebApp }: { lang: Lang; onL
               const badge = outcomeBadge(r.status);
               const pips = r.realizedPips;
               return (
-                <div key={`${r.closedAt || r.publishedAt || idx}-${idx}`} className="px-4 sm:px-5 py-3.5 flex items-center justify-between gap-3 text-sm">
+                <div key={`${r.closedAt || r.publishedAt || idx}-${idx}`}>
+                <button
+                  type="button"
+                  onClick={() => void toggleReplay(r.id)}
+                  aria-expanded={expandedId === r.id}
+                  className="w-full px-4 sm:px-5 py-3.5 flex items-center justify-between gap-3 text-sm text-left hover:bg-white/[0.02] transition-colors"
+                >
                   <div className="flex items-center gap-2.5 min-w-0 flex-wrap">
                     <span className="font-bold text-[#F8FAFC]">{r.instrument}</span>
                     <span className={r.direction === 'BUY' ? 'font-bold text-emerald-300' : 'font-bold text-red-300'}>{r.direction}</span>
@@ -186,7 +222,30 @@ export function SignalResultsSection({ lang, onLaunchWebApp }: { lang: Lang; onL
                           })
                         : ''}
                     </span>
+                    <ChevronDown className={`w-4 h-4 text-slate-400 transition-transform ${expandedId === r.id ? 'rotate-180' : ''}`} />
                   </div>
+                </button>
+                {expandedId === r.id && (
+                  <div className="px-4 sm:px-5 pb-4">
+                    {replayLoadingId === r.id ? (
+                      <div className="h-[120px] rounded-xl bg-[#0B111C] border border-slate-800 flex items-center justify-center gap-2 text-[11px] text-slate-400">
+                        <span className="w-4 h-4 rounded-full border-2 border-[#D4AF37]/30 border-t-[#D4AF37] animate-spin" />
+                        {isEn ? 'Loading replay…' : 'Memuat replay…'}
+                      </div>
+                    ) : replays[r.id]?.signal ? (
+                      <div className="rounded-xl bg-[#0B111C] border border-slate-800/70 p-3">
+                        <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-2">
+                          {isEn ? 'Signal replay' : 'Putar ulang sinyal'} · {r.instrument} {r.timeframe}
+                        </div>
+                        <SignalReplayChart signal={replays[r.id].signal} candles={replays[r.id].candles} decimals={2} />
+                      </div>
+                    ) : (
+                      <div className="rounded-xl bg-[#0B111C] border border-slate-800 px-3 py-4 text-center text-[11px] text-slate-400">
+                        {isEn ? 'Replay unavailable for this signal.' : 'Replay tidak tersedia untuk sinyal ini.'}
+                      </div>
+                    )}
+                  </div>
+                )}
                 </div>
               );
             })

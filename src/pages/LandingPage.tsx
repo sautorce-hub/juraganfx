@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { JfxLogo } from '../components/BrandAssets.tsx';
 import { HeroLedgerPreview, PublicTickerQuote } from '../components/landing/HeroLedgerPreview.tsx';
+import { TickerTape } from '../components/TickerTape.tsx';
 import {
   BrokerBentoSection,
   LandingBroker,
@@ -386,6 +387,7 @@ export function LandingPage({
       </header>
 
       {/* Hero Section: Obsidian Black, Gold Ambient Spotlight & Micro-Grid */}
+      <TickerTape quotes={tickerQuotes} />
       <section className="relative overflow-hidden bg-[#07080B] pt-10 pb-14 sm:pt-16 sm:pb-20">
         {/* Micro-grid overlay */}
         <div

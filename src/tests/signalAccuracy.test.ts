@@ -1198,7 +1198,7 @@ describe('Signal Accuracy Audit, Statistics Consistency & Premium UI', () => {
       );
       expect(modalSrc).toContain('createPortal');
       expect(modalSrc).toContain('z-[80]');
-      expect(modalSrc).toContain('key={sig.id}');
+      expect(modalSrc).toContain('key={sig.id + chartTf}');
       expect(modalSrc).toContain('formatSignalDateTimeWib');
       expect(modalSrc).not.toContain('backdrop-blur-sm');
 

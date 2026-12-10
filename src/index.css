@@ -436,3 +436,21 @@ input[type='range'].jfx-gold-slider::-moz-range-thumb {
 ::-webkit-scrollbar-thumb:hover {
   background: #E5B95C;
 }
+
+/* Ticker tape: seamless horizontal scroll, pauses on hover/focus */
+.jfx-ticker-track {
+  display: flex;
+  width: max-content;
+  animation: jfxTickerScroll 36s linear infinite;
+}
+.jfx-ticker-track:hover,
+.jfx-ticker-track:focus-within {
+  animation-play-state: paused;
+}
+@keyframes jfxTickerScroll {
+  from { transform: translateX(0); }
+  to { transform: translateX(-50%); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .jfx-ticker-track { animation: none; }
+}

@@ -1,7 +1,8 @@
-import React, { useEffect, useMemo, useRef } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Bot, Clock, ShieldCheck, X } from 'lucide-react';
+import { Bot, Clock, Maximize2, Minimize2, ShieldCheck, X } from 'lucide-react';
 import { Lang } from '../../../lib/i18n.ts';
+import { apiRequest } from '../../../lib/api.ts';
 import { LineSeriesOverlay, PriceLineOverlay, TradingChart } from '../../TradingChart.tsx';
 import { SignalAiMetadata } from '../types.ts';
 import {
@@ -44,11 +45,23 @@ export function SignalDetailModal({ detail, lang, onClose }: Props) {
   const isBuy = sig.direction === 'BUY';
   const isOpen = isSignalOpenState(sig);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const [chartTf, setChartTf] = useState<string>(sig.timeframe);
+  const [chartExpanded, setChartExpanded] = useState(false);
+  const [chartOverride, setChartOverride] = useState<null | {
+    candles: SignalDetailState['candles'];
+    overlays: SignalDetailState['overlays'];
+    source: string;
+    reason?: string;
+    loading: boolean;
+  }>(null);
 
   useEffect(() => {
     if (scrollContainerRef.current) {
       scrollContainerRef.current.scrollTop = 0;
     }
+    setChartTf(sig.timeframe);
+    setChartOverride(null);
+    setChartExpanded(false);
   }, [sig.id]);
 
   useEffect(() => {
@@ -64,9 +77,14 @@ export function SignalDetailModal({ detail, lang, onClose }: Props) {
     };
   }, [onClose]);
 
+  const activeOverlays = chartOverride ? chartOverride.overlays : detail.overlays;
+  const activeCandles = chartOverride ? chartOverride.candles : detail.candles;
+  const activeSource = chartOverride ? chartOverride.source : detail.source;
+  const activeReason = chartOverride ? chartOverride.reason : detail.reason;
+
   const detailLineOverlays = useMemo<LineSeriesOverlay[]>(() => {
-    if (!detail.overlays) return [];
-    const ov = detail.overlays;
+    if (!activeOverlays) return [];
+    const ov = activeOverlays;
     const out: LineSeriesOverlay[] = [];
     if (ov.ema20?.length) {
       out.push({ id: 'ema20', label: 'EMA 20', color: '#38BDF8', lineWidth: 2, data: ov.ema20 });
@@ -96,7 +114,35 @@ export function SignalDetailModal({ detail, lang, onClose }: Props) {
       });
     }
     return out;
-  }, [detail.overlays]);
+  }, [activeOverlays]);
+
+  const loadChartTf = async (tf: string) => {
+    setChartTf(tf);
+    if (tf === sig.timeframe) {
+      setChartOverride(null);
+      return;
+    }
+    setChartOverride({ candles: [], overlays: null, source: detail.source, loading: true });
+    try {
+      const res = await apiRequest<{
+        decimals?: number;
+        timeframe?: string;
+        source?: string;
+        reason?: string;
+        overlays?: SignalDetailState['overlays'];
+        candles: SignalDetailState['candles'];
+      }>(`/api/signals/${sig.id}/chart?timeframe=${tf}`);
+      setChartOverride({
+        candles: res.candles || [],
+        overlays: res.overlays || null,
+        source: res.source || detail.source,
+        reason: res.reason,
+        loading: false,
+      });
+    } catch {
+      setChartOverride(null);
+    }
+  };
 
   const detailPriceLines = useMemo<PriceLineOverlay[]>(() => {
     const lines: PriceLineOverlay[] = [];
@@ -288,7 +334,49 @@ export function SignalDetailModal({ detail, lang, onClose }: Props) {
           <SignalTimeline signal={sig} history={detail.history} lang={lang} />
 
           {/* Chart */}
-          {detail.loading ? (
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1" role="tablist" aria-label="Chart timeframe">
+              {['M5', 'M15', 'M30', 'H1'].map((tf) => (
+                <button
+                  key={tf}
+                  type="button"
+                  onClick={() => void loadChartTf(tf)}
+                  className={`px-2.5 py-1 rounded-md text-[11px] font-bold font-mono-num border transition-colors ${
+                    chartTf === tf
+                      ? 'bg-[#D4AF37]/15 border-[#D4AF37]/50 text-[#F3D97E]'
+                      : 'bg-[#0B111C] border-slate-800 text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  {tf}
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              onClick={() => setChartExpanded((v) => !v)}
+              aria-label={chartExpanded ? 'Tutup layar penuh' : 'Buka chart layar penuh'}
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-slate-800 bg-[#0B111C] text-[11px] font-semibold text-slate-300 hover:text-white"
+            >
+              {chartExpanded ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
+              {chartExpanded ? (lang === 'id' ? 'Kecilkan' : 'Minimize') : (lang === 'id' ? 'Layar penuh' : 'Fullscreen')}
+            </button>
+          </div>
+          <div className={chartExpanded ? 'fixed inset-0 z-[80] bg-[#070B12] p-3 overflow-y-auto space-y-3' : ''}>
+            {chartExpanded && (
+              <div className="flex items-center justify-between gap-2 sticky top-0 bg-[#070B12] py-1 z-10">
+                <span className="text-xs font-bold text-[#F8FAFC] font-mono-num">
+                  {sig.instrument} ({chartTf})
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setChartExpanded(false)}
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-slate-700 text-[11px] font-semibold text-slate-200"
+                >
+                  <X className="w-3.5 h-3.5" /> {lang === 'id' ? 'Tutup' : 'Close'}
+                </button>
+              </div>
+            )}
+          {detail.loading || chartOverride?.loading ? (
             <div className="h-[280px] rounded-xl bg-[#0B111C] border border-slate-800 flex flex-col items-center justify-center gap-2">
               <div className="w-7 h-7 rounded-full border-2 border-[#D4AF37]/30 border-t-[#D4AF37] animate-spin" />
               <span className="text-xs text-slate-400">
@@ -297,19 +385,20 @@ export function SignalDetailModal({ detail, lang, onClose }: Props) {
             </div>
           ) : (
             <TradingChart
-              key={sig.id}
-              symbol={`${sig.instrument} (${sig.timeframe})`}
+              key={sig.id + chartTf}
+              symbol={`${sig.instrument} (${chartTf})`}
               decimals={dec}
-              candles={detail.candles}
+              candles={activeCandles}
               lineOverlays={detailLineOverlays}
               showVolume={true}
-              available={detail.candles.length > 0}
-              source={detail.source}
-              reason={detail.reason}
-              height={280}
+              available={activeCandles.length > 0}
+              source={activeSource}
+              reason={activeReason}
+              height={chartExpanded ? 520 : 280}
               priceLines={detailPriceLines}
             />
           )}
+          </div>
 
           <SignalConfluenceBreakdown signal={sig} lang={lang} />
 

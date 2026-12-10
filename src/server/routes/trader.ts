@@ -210,11 +210,84 @@ traderRouter.get('/public/ticker', async (_req, res) => {
 
 // Public signal track record: settled-signal outcomes only. No entry, SL, or TP
 // levels are exposed, so the public page proves results without leaking VIP content.
+// Public replay: one settled signal drawn on its own candles. Live signals
+// never appear here (only settled rows qualify), so no active entry/SL/TP
+// is ever exposed.
+traderRouter.get('/public/signal-results/:id/replay', async (req, res) => {
+  try {
+    const signalId = Number(req.params.id);
+    if (!Number.isFinite(signalId)) return res.status(404).json({ error: 'Signal not found' });
+    const settledStatuses = ['tp1_reached', 'tp2_reached', 'tp3_reached', 'sl_reached', 'break_even', 'closed'];
+    const [sig] = await db
+      .select({
+        id: tradingSignals.id,
+        instrument: tradingSignals.instrument,
+        direction: tradingSignals.direction,
+        timeframe: tradingSignals.timeframe,
+        status: tradingSignals.status,
+        realizedPips: tradingSignals.realizedPips,
+        publishedAt: tradingSignals.publishedAt,
+        closedAt: tradingSignals.closedAt,
+        entryMin: tradingSignals.entryMin,
+        entryMax: tradingSignals.entryMax,
+        stopLossNum: tradingSignals.stopLossNum,
+        tp1Num: tradingSignals.tp1Num,
+        tp2Num: tradingSignals.tp2Num,
+        tp3Num: tradingSignals.tp3Num,
+        exitPrice: tradingSignals.exitPrice,
+      })
+      .from(tradingSignals)
+      .where(
+        and(
+          eq(tradingSignals.id, signalId),
+          eq(tradingSignals.approvalStatus, 'approved'),
+          inArray(tradingSignals.status, settledStatuses),
+          isNotNull(tradingSignals.closedAt)
+        )
+      )
+      .limit(1);
+    if (!sig || !sig.closedAt) return res.status(404).json({ error: 'Signal not found' });
+    const tfMs =
+      sig.timeframe === 'M5' ? 5 * 60_000 : sig.timeframe === 'M15' ? 15 * 60_000 : sig.timeframe === 'M30' ? 30 * 60_000 : 60 * 60_000;
+    const candleRes = await getStoredCandles(sig.instrument, sig.timeframe as SupportedTimeframe, 220);
+    const closedMs = sig.closedAt.getTime();
+    const windowBars = candleRes.bars.filter((b) => b.time * 1000 <= closedMs + tfMs).slice(-60);
+    const num = (v: unknown): number | null => {
+      const n = v === null || v === undefined ? NaN : Number(v);
+      return Number.isFinite(n) ? n : null;
+    };
+    return res.json({
+      signal: {
+        id: sig.id,
+        instrument: sig.instrument,
+        direction: sig.direction,
+        timeframe: sig.timeframe,
+        status: sig.status,
+        realizedPips: sig.realizedPips === null ? null : Number(sig.realizedPips),
+        publishedAt: sig.publishedAt.toISOString(),
+        closedAt: sig.closedAt.toISOString(),
+        entryMin: num(sig.entryMin),
+        entryMax: num(sig.entryMax),
+        stopLoss: num(sig.stopLossNum),
+        tp1: num(sig.tp1Num),
+        tp2: num(sig.tp2Num),
+        tp3: num(sig.tp3Num),
+        exitPrice: num(sig.exitPrice),
+      },
+      candles: windowBars.map((b) => ({ time: b.time, open: b.open, high: b.high, low: b.low, close: b.close })),
+      source: candleRes.source,
+    });
+  } catch {
+    return res.status(500).json({ error: 'Replay unavailable' });
+  }
+});
+
 traderRouter.get('/public/signal-results', async (_req, res) => {
   try {
     const settledStatuses = ['tp1_reached', 'tp2_reached', 'tp3_reached', 'sl_reached', 'break_even', 'closed'];
     const results = await db
       .select({
+        id: tradingSignals.id,
         instrument: tradingSignals.instrument,
         direction: tradingSignals.direction,
         timeframe: tradingSignals.timeframe,
@@ -1892,8 +1965,10 @@ traderRouter.get(
         .from(marketInstruments)
         .where(eq(marketInstruments.symbol, sig.instrument))
         .limit(1);
+      const requestedTf = typeof req.query.timeframe === 'string' ? req.query.timeframe.toUpperCase() : '';
+      const chartTf = (['M5', 'M15', 'M30', 'H1'].includes(requestedTf) ? requestedTf : sig.timeframe || 'H1') as SupportedTimeframe;
       const [candleRes, liveQuoteMap, riskRows] = await Promise.all([
-        getStoredCandles(sig.instrument, (sig.timeframe || 'H1') as SupportedTimeframe, 200),
+        getStoredCandles(sig.instrument, chartTf, 200),
         getRealTimeQuotesForSymbols([sig.instrument]),
         req.isDevPreview
           ? Promise.resolve([])
@@ -1934,6 +2009,7 @@ traderRouter.get(
           ...liveMetrics,
         },
         decimals: instRow?.decimals ?? 2,
+        timeframe: chartTf,
         source: candleRes.source,
         isStale: candleRes.validation.isStale,
         lastCandleAt: candleRes.validation.lastCandleAt,

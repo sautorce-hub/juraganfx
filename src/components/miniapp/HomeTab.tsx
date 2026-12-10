@@ -45,6 +45,10 @@ import { getIbStatusBadge } from './IbOnboardingView.tsx';
 import { FeatureLockBadge } from './MembershipGateUi.tsx';
 import { DashboardPayload, FeatureGateStatusDto, MiniAppView } from './types.ts';
 import { getVipBadgeStyle, getVipCardClass } from './VipClubView.tsx';
+import { AnimatedMoney } from '../AnimatedNumber.tsx';
+import { TickerTape } from '../TickerTape.tsx';
+import { MarketBriefingCard } from './MarketBriefingCard.tsx';
+import { TierProgressRing } from './TierProgressRing.tsx';
 
 export const VIEW_GATE_MAP: Partial<Record<MiniAppView, FeatureGateKey>> = {
   vip: 'vip_club',
@@ -322,6 +326,8 @@ export function HomeTab({
         </div>
       </div>
 
+      <TickerTape quotes={tickerQuotes} />
+
       {/* Live proof strip: market prices, last settled signal, platform totals */}
       {(orderedQuotes.length > 0 || teaser || data.platformTotals) && (
         <div className="rounded-2xl jfx-glass p-4 space-y-3">
@@ -382,6 +388,8 @@ export function HomeTab({
           )}
         </div>
       )}
+
+      <MarketBriefingCard lang={lang} onNavigate={onNavigate} />
 
       {/* Activation journey: 3 steps to VIP via IB */}
       {!hasMembershipAccess && (
@@ -568,7 +576,7 @@ export function HomeTab({
           <div>
             <div className="text-xs font-medium text-[#94A3B8]">{t.availableCashback}</div>
             <div className="text-3xl font-extrabold font-mono-num text-[#F8FAFC] mt-1 tracking-tight tabular-nums">
-              {formatMoney(wallet.availableBalance, currency, usdToIdrRate, hideBalances)}
+              <AnimatedMoney value={wallet.availableBalance} currency={currency} usdToIdrRate={usdToIdrRate} hideBalances={hideBalances} />
             </div>
           </div>
           <div className="text-right">
@@ -583,7 +591,7 @@ export function HomeTab({
           <div>
             <div className="text-[#94A3B8]">{t.lifetimeCashback}</div>
             <div className="font-mono-num font-semibold text-[#F8FAFC] mt-0.5">
-              {formatMoney(wallet.lifetimeCashback, currency, usdToIdrRate, hideBalances)}
+              <AnimatedMoney value={wallet.lifetimeCashback} currency={currency} usdToIdrRate={usdToIdrRate} hideBalances={hideBalances} />
             </div>
           </div>
           <div>
@@ -626,6 +634,16 @@ export function HomeTab({
         </div>
       </div>
 
+      )}
+
+      {hasMembershipAccess && (
+        <TierProgressRing
+          vip={vip}
+          verifiedVolumeLots={stats.verifiedVolumeLots}
+          lifetimeCashback={wallet.lifetimeCashback}
+          lang={lang}
+          onNavigate={onNavigate}
+        />
       )}
 
       {/* Trust strip: not a broker, funds stay with the broker */}

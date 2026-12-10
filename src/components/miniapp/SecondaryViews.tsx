@@ -16,10 +16,12 @@ import {
   X,
 } from 'lucide-react';
 import { apiRequest } from '../../lib/api.ts';
+import { formatSignalDateTimeWib, formatSignalPnlText } from '../../lib/signalMetrics.ts';
 import { DisplayCurrency, Lang } from '../../lib/i18n.ts';
 import { hapticResult, hapticTap } from '../../lib/telegram.ts';
 import { TradingChart } from '../TradingChart.tsx';
-import { DashboardPayload, MiniAppView, VipTierRecord } from './types.ts';
+import { DashboardPayload, MiniAppView, VipTierRecord,
+  SignalMilestoneEventDto,} from './types.ts';
 import { getIbStatusBadge } from './IbOnboardingView.tsx';
 import { getVipBadgeStyle } from './VipClubView.tsx';
 
@@ -862,6 +864,13 @@ export function SupportView({ lang }: { lang: Lang }) {
 export function NotificationsView({ lang, onRead }: { lang: Lang; onRead: () => void }) {
   const [list, setList] = useState<Array<{ id: number; title: string; body: string; category: string; isRead: boolean; createdAt: string }>>([]);
 
+  const [signalEvents, setSignalEvents] = useState<SignalMilestoneEventDto[]>([]);
+  useEffect(() => {
+    apiRequest<{ recentEvents?: SignalMilestoneEventDto[] }>('/api/signals?bucket=all')
+      .then((res) => setSignalEvents(res.recentEvents || []))
+      .catch(() => setSignalEvents([]));
+  }, []);
+
   const load = async () => {
     const res = await apiRequest<{ notifications: typeof list }>('/api/notifications');
     setList(res.notifications);
@@ -871,8 +880,74 @@ export function NotificationsView({ lang, onRead }: { lang: Lang; onRead: () => 
     load();
   }, []);
 
+  const eventLabel = (ev: SignalMilestoneEventDto): { title: string; body: string; cls: string } => {
+    const pnlTxt =
+      ev.pips !== null && ev.pips !== undefined
+        ? `${formatSignalPnlText(ev.pips, ev.instrument, 'pips')}${ev.pnlPct !== null && ev.pnlPct !== undefined ? ` (${ev.pnlPct >= 0 ? '+' : ''}${ev.pnlPct.toFixed(2)}%)` : ''}`
+        : null;
+    switch (ev.milestoneKey) {
+      case 'TP1_HIT':
+      case 'TP2_HIT':
+      case 'TP3_HIT': {
+        const tpTag = ev.milestoneKey.replace('_HIT', '');
+        return {
+          title: `${ev.instrument} ${ev.direction} · ${tpTag} HIT`,
+          body: [ev.levelPrice ? `Target ${ev.levelPrice}` : null, pnlTxt].filter(Boolean).join(' · '),
+          cls: 'text-[#10B981]',
+        };
+      }
+      case 'BE_ACTIVE':
+        return {
+          title: `${ev.instrument} ${ev.direction} · BE ACTIVE`,
+          body: ev.beLevel
+            ? `${lang === 'id' ? 'SL digeser ke entry' : 'SL moved to entry'} ${ev.beLevel}`
+            : lang === 'id'
+              ? 'Break Even aktif'
+              : 'Break Even protected',
+          cls: 'text-sky-300',
+        };
+      case 'BE_CLOSED':
+        return {
+          title: `${ev.instrument} ${ev.direction} · BE CLOSED`,
+          body: pnlTxt || formatSignalPnlText(0, ev.instrument, 'pips'),
+          cls: 'text-sky-300',
+        };
+      case 'SL_HIT':
+        return {
+          title: `${ev.instrument} ${ev.direction} · SL HIT`,
+          body: [ev.levelPrice ? `SL ${ev.levelPrice}` : null, pnlTxt].filter(Boolean).join(' · '),
+          cls: 'text-[#EF4444]',
+        };
+      default:
+        return {
+          title: `${ev.instrument} ${ev.direction} · EXPIRED`,
+          body: lang === 'id' ? 'Setup melewati batas waktu.' : 'Setup exceeded validity window.',
+          cls: 'text-slate-300',
+        };
+    }
+  };
+
   return (
     <div className="space-y-3">
+      {signalEvents.length > 0 && (
+        <div className="space-y-2">
+          <div className="text-[11px] font-bold uppercase tracking-wider text-[#94A3B8]">
+            {lang === 'id' ? 'Aktivitas Sinyal' : 'Signal Activity'}
+          </div>
+          {signalEvents.slice(0, 8).map((ev) => {
+            const label = eventLabel(ev);
+            return (
+              <div key={ev.id} className="rounded-2xl border border-slate-800 bg-[#17212F]/60 p-4 space-y-0.5 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <span className={`font-semibold ${label.cls}`}>{label.title}</span>
+                  <span className="text-[10px] text-[#94A3B8] shrink-0">{formatSignalDateTimeWib(ev.createdAt)}</span>
+                </div>
+                {label.body && <p className="text-[#94A3B8]">{label.body}</p>}
+              </div>
+            );
+          })}
+        </div>
+      )}
       {list.length === 0 ? (
         <div className="rounded-2xl bg-[#17212F] border border-slate-800 p-8 text-center text-xs text-[#94A3B8]">
           {lang === 'id' ? 'Tidak ada notifikasi.' : 'No notifications.'}

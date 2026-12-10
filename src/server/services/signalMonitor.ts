@@ -1521,8 +1521,20 @@ export async function evaluateSignalLifecycleTick(options?: {
     if (!isAlreadyTerminal && effectiveExpiresMs <= now.getTime()) {
       const prev = nextStatus;
       nextStatus = 'expired';
-      realizedR = 0;
-      evalNote = `Signal exceeded max duration (${Math.round(maxDurationMs / 3600000)}h) without completing target — marked EXPIRED (0R, not counted as WIN/LOSS).`;
+      // Preserve a TP milestone already recorded: wiping realizedR to 0
+      // erased the fact that TP1/TP2 was hit before expiry. The signal
+      // still counts as EXPIRED (excluded from WR/P&L), but the record
+      // keeps the milestone R it actually reached.
+      if (tp2Hit || tp1Hit) {
+        // Direction-aware milestone R, mirroring the TP-hit branches:
+        // BUY credits (tp - entry)/risk, SELL credits (entry - tp)/risk.
+        const level = tp2Hit && tp2 !== null ? tp2 : tp1;
+        const signed = sig.direction === 'BUY' ? level - entryMid : entryMid - level;
+        realizedR = Number((signed / risk).toFixed(2));
+      } else {
+        realizedR = 0;
+      }
+      evalNote = `Signal exceeded max duration (${Math.round(maxDurationMs / 3600000)}h) without completing target — marked EXPIRED (not counted as WIN/LOSS; milestone R preserved for record).`;
       queueMilestone('EXPIRED', prev, nextStatus, evalNote, entryMid, null);
     }
 
@@ -1961,7 +1973,7 @@ export async function getSignalPerformanceMetrics(filters?: {
   let peakPips = 0;
   let maxDrawdownPips = 0;
 
-  for (const s of filtered) {
+  for (const s of [...filtered].reverse()) {
     const won = isWinSignal(s);
     const lost = isLossSignal(s);
     const be = isBreakEvenSignal(s);
@@ -2236,7 +2248,22 @@ export async function getSignalPerformanceMetrics(filters?: {
       s.status === 'tp2_reached' ||
       (s.status === 'closed' && Boolean(s.evaluationNotes?.includes('TP2')))
   ).length;
-  const tp1Hits = wins.length;
+  // TP1 hits count decided signals with actual TP1 evidence (milestone
+  // flags, TP1/TP2/TP3 status, or a positive-R close noting TP1) —
+  // equating them with wins made the TP1 hit rate identical to win rate.
+  const hasTp1Evidence = (s: (typeof filtered)[number]) => {
+    const ind = (s.indicatorsJson || {}) as Record<string, unknown>;
+    return (
+      ['tp1_reached', 'tp2_reached', 'tp3_reached'].includes(s.status) ||
+      Boolean(ind.tp1Hit) ||
+      Boolean(ind.tp2Hit) ||
+      Boolean(ind.tp3Hit) ||
+      (s.status === 'closed' &&
+        (Boolean(s.evaluationNotes?.includes('TP1')) ||
+          (s.realizedR !== null && Number(s.realizedR) > 0)))
+    );
+  };
+  const tp1Hits = [...wins, ...losses].filter(hasTp1Evidence).length;
   const avgRealizedR = decidedCount > 0 ? Number((totalR / decidedCount).toFixed(2)) : 0;
   const expectancyPips = totalPipsCount > 0 ? normalizeZero(totalNetPips / totalPipsCount) : 0;
   const tp1HitRatePct = decidedCount > 0 ? Number(((tp1Hits / decidedCount) * 100).toFixed(2)) : 0;

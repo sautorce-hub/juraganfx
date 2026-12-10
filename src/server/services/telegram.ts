@@ -121,24 +121,39 @@ export async function upsertTelegramUser(verified: VerifiedTelegramUser, startPa
         }
       }
 
-      const [created] = await tx
-        .insert(users)
-        .values({
-          telegramId: verified.id,
-          username: verified.username ?? null,
-          firstName: verified.first_name,
-          lastName: verified.last_name ?? null,
-          photoUrl: verified.photo_url ?? null,
-          referralCode: generateReferralCode(verified.id),
-          referredByUserId,
-          membershipId: null,
-          membershipActivatedAt: null,
-          ibStatus: 'unverified',
-          ibStatusReason: 'Belum ada akun trading Exness atau HFM terverifikasi di bawah IB Admin.',
-          rewardPointsBalance: 0,
-          rewardPointsLifetime: 0,
-        })
-        .returning();
+      // Referral codes are unique: a (very unlikely) collision must
+      // regenerate the code, not fail user creation.
+      let created: typeof users.$inferSelect | undefined;
+      let lastInsertError: unknown = null;
+      for (let attempt = 0; attempt < 5 && !created; attempt++) {
+        try {
+          const [row] = await tx
+            .insert(users)
+            .values({
+              telegramId: verified.id,
+              username: verified.username ?? null,
+              firstName: verified.first_name,
+              lastName: verified.last_name ?? null,
+              photoUrl: verified.photo_url ?? null,
+              referralCode: generateReferralCode(verified.id),
+              referredByUserId,
+              membershipId: null,
+              membershipActivatedAt: null,
+              ibStatus: 'unverified',
+              ibStatusReason: 'Belum ada akun trading Exness atau HFM terverifikasi di bawah IB Admin.',
+              rewardPointsBalance: 0,
+              rewardPointsLifetime: 0,
+            })
+            .returning();
+          created = row;
+        } catch (err) {
+          lastInsertError = err;
+          const pgCode = (err as { code?: string })?.code;
+          const msg = err instanceof Error ? err.message : '';
+          if (pgCode !== '23505' && !msg.includes('referral_code')) break;
+        }
+      }
+      if (!created) throw lastInsertError;
 
       userRow = created;
 

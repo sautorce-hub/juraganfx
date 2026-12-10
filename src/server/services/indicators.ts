@@ -595,7 +595,9 @@ export function computeIndicatorSnapshot(rawBars: OhlcvBar[]): IndicatorSnapshot
     rangeLow,
   };
 
-  const vols = bars.slice(-20).map((b) => b.volume).filter((v): v is number => v !== null && v > 0);
+  // Average volume of the 20 bars BEFORE the current one: including the
+  // current bar in its own average understates genuine volume spikes.
+  const vols = bars.slice(-21, -1).map((b) => b.volume).filter((v): v is number => v !== null && v > 0);
   const volAvailable = vols.length >= 10 && bars[lastIdx].volume !== null && (bars[lastIdx].volume as number) >= 0;
   const avgVol = volAvailable ? vols.reduce((a, b) => a + b, 0) / vols.length : null;
   const curVol = volAvailable ? (bars[lastIdx].volume as number) : null;

@@ -138,7 +138,10 @@ export async function getMarketOverviewQuotes(): Promise<{
       const json = (await fxRes.json()) as { rates?: Record<string, number>; date?: string };
       if (json.rates) {
         fxRates = json.rates;
-        fxTimestamp = json.date ? `${json.date}T16:00:00Z` : nowIso;
+        // Timestamp = when WE fetched the rate. The response only
+        // carries a rate date; stamping 16:00:00Z on it fabricated a
+        // publication time we do not know.
+        fxTimestamp = nowIso;
         fxAvailable = true;
       }
     }

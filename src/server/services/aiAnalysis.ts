@@ -234,8 +234,12 @@ async function checkUserAiQuota(userId: number | null, dailyLimit: number): Prom
   limit: number;
 }> {
   if (!userId) return { allowed: true, used: 0, limit: dailyLimit };
-  const startOfDay = new Date();
-  startOfDay.setUTCHours(0, 0, 0, 0);
+  // Quota days run on WIB (UTC+7), the user's day, not UTC: a UTC
+  // boundary at 07:00 WIB otherwise splits one Jakarta day in two.
+  const wibNow = new Date(Date.now() + 7 * 3600 * 1000);
+  const startOfDay = new Date(
+    Date.UTC(wibNow.getUTCFullYear(), wibNow.getUTCMonth(), wibNow.getUTCDate()) - 7 * 3600 * 1000
+  );
   const logs = await db
     .select()
     .from(aiUsageLogs)
@@ -686,6 +690,7 @@ async function invokeUpstageStructuredFallback(params: {
   userPrompt: string;
   responseSchema?: Schema;
   configuredModel: string;
+  configuredProvider?: string;
   startMs: number;
   fallbackReason: string;
   originalAiStatus: 'rate_limited' | 'provider_error';
@@ -697,7 +702,7 @@ async function invokeUpstageStructuredFallback(params: {
       ok: false,
       provider: 'rule_based',
       model: 'deterministic',
-      configuredProvider: 'gemini',
+      configuredProvider: params.configuredProvider ?? 'gemini',
       configuredModel: params.configuredModel,
       keyPresent: true,
       aiStatus: params.originalAiStatus,
@@ -1317,6 +1322,22 @@ async function invokeStructuredLlm(params: {
         latencyMs,
         errorMessage: safeMsg,
       });
+      // OpenAI had no fallback: a single provider error dropped the
+      // request to deterministic rules even with a working Upstage key.
+      const upstageFallback = await invokeUpstageStructuredFallback({
+        userId: params.userId,
+        scope: params.scope,
+        systemPrompt: params.systemPrompt,
+        userPrompt: params.userPrompt,
+        responseSchema: params.responseSchema,
+        configuredModel: cfg.model,
+        configuredProvider: 'openai',
+        startMs,
+        fallbackReason: 'openai_provider_error',
+        originalAiStatus: 'provider_error',
+        originalError: safeMsg,
+      });
+      if (upstageFallback.ok) return upstageFallback;
       return {
         ok: false,
         provider: 'rule_based',

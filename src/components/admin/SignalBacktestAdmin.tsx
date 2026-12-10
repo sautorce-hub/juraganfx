@@ -551,7 +551,7 @@ export function SignalBacktestAdmin({ onNotify }: { onNotify: (msg: string) => v
               </div>
               <div>
                 <div className="text-[10px] text-[#94A3B8]">Profit Factor</div>
-                <div className="text-sm font-bold font-mono-num text-[#D4AF37]">{selectedRun.metricsJson.profitFactor ?? 0}</div>
+                <div className="text-sm font-bold font-mono-num text-[#D4AF37]">{(selectedRun.metricsJson.profitFactor ?? 0) >= 99 ? '∞' : (selectedRun.metricsJson.profitFactor ?? 0)}</div>
               </div>
               <div>
                 <div className="text-[10px] text-[#94A3B8]">Expectancy (R)</div>
@@ -572,13 +572,13 @@ export function SignalBacktestAdmin({ onNotify }: { onNotify: (msg: string) => v
                 <div className="rounded bg-[#111827] p-2.5">
                   <div className="font-bold text-[#F8FAFC] mb-1">Walk-Forward: In-Sample ({selectedRun.inSampleRatioPct}%)</div>
                   <div className="text-[#94A3B8] font-mono-num">
-                    Trades: {selectedRun.metricsJson.inSample.totalTrades} · Win Rate: {selectedRun.metricsJson.inSample.winRatePct}% · PF: {selectedRun.metricsJson.inSample.profitFactor} · Exp: {selectedRun.metricsJson.inSample.expectancyR}R
+                    Trades: {selectedRun.metricsJson.inSample.totalTrades} · Win Rate: {selectedRun.metricsJson.inSample.winRatePct}% · PF: {(selectedRun.metricsJson.inSample.profitFactor ?? 0) >= 99 ? '∞' : selectedRun.metricsJson.inSample.profitFactor} · Exp: {selectedRun.metricsJson.inSample.expectancyR}R
                   </div>
                 </div>
                 <div className="rounded bg-[#111827] p-2.5">
                   <div className="font-bold text-[#38BDF8] mb-1">Walk-Forward: Out-of-Sample ({100 - selectedRun.inSampleRatioPct}%)</div>
                   <div className="text-[#94A3B8] font-mono-num">
-                    Trades: {selectedRun.metricsJson.outOfSample.totalTrades} · Win Rate: {selectedRun.metricsJson.outOfSample.winRatePct}% · PF: {selectedRun.metricsJson.outOfSample.profitFactor} · Exp: {selectedRun.metricsJson.outOfSample.expectancyR}R
+                    Trades: {selectedRun.metricsJson.outOfSample.totalTrades} · Win Rate: {selectedRun.metricsJson.outOfSample.winRatePct}% · PF: {(selectedRun.metricsJson.outOfSample.profitFactor ?? 0) >= 99 ? '∞' : selectedRun.metricsJson.outOfSample.profitFactor} · Exp: {selectedRun.metricsJson.outOfSample.expectancyR}R
                   </div>
                 </div>
               </div>

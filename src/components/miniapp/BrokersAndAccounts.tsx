@@ -6,6 +6,7 @@ import {
   DEFAULT_REBATE_CONFIG,
   RebateSystemConfig,
   calculateRebateEstimate,
+  FALLBACK_USD_IDR_RATE,
   findSymbolSpec,
   getDefaultPartnerRateUsdPerLot,
   getDefaultSpreadPipsForRule,
@@ -479,7 +480,7 @@ export function BrokersTab({
                       partnerSpreadSharePct: rule.partnerSpreadSharePct,
                       baseMemberSharePct: config.baseMemberSharePct,
                       maxTotalPayoutPct: config.maxTotalPayoutPct,
-                      usdIdrRate: 16200,
+                      usdIdrRate: FALLBACK_USD_IDR_RATE,
                       isCentAccount: rule.isCentAccount,
                     });
                     return (

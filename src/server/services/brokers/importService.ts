@@ -7,7 +7,7 @@ import {
   importJobs,
   tradingAccounts,
 } from '../../../db/schema.ts';
-import { parseDec, formatDec } from '../../utils/decimal.ts';
+import { parseDec, formatDec, cmpDec } from '../../utils/decimal.ts';
 import { parseSpreadsheetBuffer } from '../../utils/spreadsheet.ts';
 import { processVerifiedBrokerCommission } from '../cashbackEngine.ts';
 
@@ -68,6 +68,7 @@ export async function commitPartnerReportImport(params: {
   let failedRows = 0;
   const errors: Array<{ row: number; error: string }> = [];
 
+  try {
   for (let idx = 0; idx < rows.length; idx++) {
     const rowNumber = idx + 2; // 1-based + header
     const row = rows[idx];
@@ -82,6 +83,8 @@ export async function commitPartnerReportImport(params: {
         ? (row[params.mapping.periodDate] || new Date().toISOString().slice(0, 10)).trim()
         : new Date().toISOString().slice(0, 10);
       const rawStatus = params.mapping.status ? (row[params.mapping.status] || 'confirmed').toLowerCase() : 'confirmed';
+      const status: 'pending' | 'confirmed' | 'reversed' =
+        rawStatus === 'reversed' ? 'reversed' : rawStatus === 'pending' ? 'pending' : 'confirmed';
 
       if (!accountNumber || !externalTxId || !rawComm) {
         failedRows++;
@@ -91,6 +94,23 @@ export async function commitPartnerReportImport(params: {
 
       const volumeLots = formatDec(parseDec(rawVol || '0'));
       const commissionUsd = formatDec(parseDec(rawComm));
+
+      // Negative or zero commissions and negative volumes are data
+      // errors, not tradeable rows: reject them instead of crediting
+      // negative cashback or dividing by a nonsense commission.
+      if (cmpDec(volumeLots, '0') < 0 || cmpDec(commissionUsd, '0') <= 0) {
+        failedRows++;
+        errors.push({ row: rowNumber, error: 'volumeLots must be >= 0 and commissionUsd must be > 0' });
+        continue;
+      }
+
+      // A mapped period-date column with an empty cell must fail the
+      // row: defaulting it to today would misattribute the period.
+      if (params.mapping.periodDate && !(row[params.mapping.periodDate] || '').trim()) {
+        failedRows++;
+        errors.push({ row: rowNumber, error: 'Missing periodDate value for mapped column' });
+        continue;
+      }
 
       // Duplicate detection
       const existingComm = await db
@@ -103,6 +123,22 @@ export async function commitPartnerReportImport(params: {
           )
         );
       if (existingComm.length > 0) {
+        // Corrections are NOT silently ignored: an already-imported
+        // txId with different values is reported so an admin can
+        // reconcile it with an adjustment (editing a credited
+        // commission in place would corrupt paid cashback).
+        const prev = existingComm[0];
+        const differs =
+          formatDec(parseDec(prev.volumeLots)) !== volumeLots ||
+          formatDec(parseDec(prev.commissionUsd)) !== commissionUsd ||
+          prev.symbol !== symbol ||
+          prev.status !== status;
+        if (differs) {
+          errors.push({
+            row: rowNumber,
+            error: `Duplicate externalTxId ${externalTxId} already imported with different values (volume/commission/symbol/status) — skipped; use an admin adjustment for corrections`,
+          });
+        }
         skippedRows++;
         continue;
       }
@@ -127,9 +163,6 @@ export async function commitPartnerReportImport(params: {
         continue;
       }
 
-      const status: 'pending' | 'confirmed' | 'reversed' =
-        rawStatus === 'reversed' ? 'reversed' : rawStatus === 'pending' ? 'pending' : 'confirmed';
-
       const [insertedComm] = await db
         .insert(brokerCommissions)
         .values({
@@ -145,7 +178,13 @@ export async function commitPartnerReportImport(params: {
           sourceType: 'csv_import',
           importJobId: job.id,
         })
+        .onConflictDoNothing()
         .returning();
+
+      if (!insertedComm) {
+        skippedRows++;
+        continue;
+      }
 
       await processVerifiedBrokerCommission(insertedComm.id);
       processedRows++;
@@ -156,6 +195,17 @@ export async function commitPartnerReportImport(params: {
         error: err instanceof Error ? err.message : 'Row processing error',
       });
     }
+  }
+
+  } catch (err) {
+    // An unexpected failure (e.g. DB outage) must not leave the job
+    // stuck at 'pending': mark it failed with the cause.
+    const fatalMsg = err instanceof Error ? err.message : 'Import crashed unexpectedly';
+    await db
+      .update(importJobs)
+      .set({ status: 'failed', failedRows, errorReportJson: [...errors.slice(0, 200), { row: 0, error: fatalMsg }], completedAt: new Date() })
+      .where(eq(importJobs.id, job.id));
+    throw err;
   }
 
   const finalStatus =

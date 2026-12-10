@@ -62,6 +62,10 @@ export function computeJournalAnalytics(
   const weekdays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
   for (const e of closed) {
+    // Sign convention (MT5-style, signed amounts): pnlUsd is the gross
+    // trade result; commissionUsd is ALWAYS a cost (<= 0, normalized at
+    // write time); swapUsd is signed (negative = charge, positive =
+    // overnight credit). Net = gross + commission + swap.
     const net = Number(e.pnlUsd || 0) + Number(e.commissionUsd || 0) + Number(e.swapUsd || 0);
     if (net > 0) {
       wins++;
@@ -213,7 +217,7 @@ export async function createJournalEntry(
       takeProfit: input.takeProfit ? input.takeProfit.toFixed(6) : null,
       openTime: input.openTime ? new Date(input.openTime) : new Date(),
       closeTime: input.closeTime ? new Date(input.closeTime) : new Date(),
-      commissionUsd: (input.commissionUsd ?? 0).toFixed(4),
+      commissionUsd: (-Math.abs(input.commissionUsd ?? 0)).toFixed(4), // commission is always a cost (<= 0)
       swapUsd: (input.swapUsd ?? 0).toFixed(4),
       pnlUsd: input.pnlUsd.toFixed(4),
       rMultiple: computedR !== null ? computedR.toFixed(4) : null,
@@ -368,7 +372,7 @@ export async function parseAndImportJournalFile(
       takeProfit: r.takeProfit ? r.takeProfit.toFixed(6) : null,
       openTime: Number.isNaN(r.openTime.getTime()) ? new Date() : r.openTime,
       closeTime: r.closeTime && !Number.isNaN(r.closeTime.getTime()) ? r.closeTime : new Date(),
-      commissionUsd: r.commissionUsd.toFixed(4),
+      commissionUsd: (-Math.abs(r.commissionUsd)).toFixed(4), // commission is always a cost (<= 0), same convention as manual entries
       swapUsd: r.swapUsd.toFixed(4),
       pnlUsd: r.pnlUsd.toFixed(4),
       strategyTag: 'MT4/MT5 Statement',

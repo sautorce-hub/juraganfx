@@ -590,8 +590,12 @@ export function analyzeMultiIndicatorSetup(params: {
   // 5. Candlestick, Stochastic & Volume confirmation (max 10 candlestick points)
   const patJoin = snap.candlestickPatterns.join(' ');
   const barRange = Math.max(lastBar.high - lastBar.low, 1e-9);
-  const bullishCandleClose = lastBar.close >= lastBar.open || (Math.min(lastBar.open, lastBar.close) - lastBar.low) / barRange >= 0.45;
-  const bearishCandleClose = lastBar.close <= lastBar.open || (lastBar.high - Math.max(lastBar.open, lastBar.close)) / barRange >= 0.45;
+  // Strict close comparisons: a doji (close === open) scored BOTH
+  // directions (+4 bull and +4 bear), inflating confidence for an
+  // indecisive candle. A doji earns a directional point only via a
+  // decisive one-sided rejection wick.
+  const bullishCandleClose = lastBar.close > lastBar.open || (Math.min(lastBar.open, lastBar.close) - lastBar.low) / barRange >= 0.45;
+  const bearishCandleClose = lastBar.close < lastBar.open || (lastBar.high - Math.max(lastBar.open, lastBar.close)) / barRange >= 0.45;
 
   if (bullishCandleClose) bullCandle += 4;
   if (bearishCandleClose) bearCandle += 4;

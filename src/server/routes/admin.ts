@@ -173,6 +173,26 @@ adminRouter.post('/auth/login', async (req, res, next) => {
       return res.status(401).json({ error: 'Invalid administrator credentials' });
     }
 
+    if (admin.mfaEnabled && !admin.mfaSecret) {
+      // Broken MFA state (flag on, no secret): silently skipping MFA
+      // would be a security hole, and blocking login would lock the
+      // admin out. Self-heal by disabling the flag, audit it, and
+      // require re-enrolment from the dashboard.
+      await db
+        .update(adminUsers)
+        .set({ mfaEnabled: false })
+        .where(eq(adminUsers.id, admin.id));
+      await db.insert(auditLogs).values({
+        actorType: 'admin',
+        actorId: String(admin.id),
+        action: 'admin_mfa_state_repaired',
+        resourceType: 'admin_user',
+        resourceId: String(admin.id),
+        detailsJson: { reason: 'mfaEnabled without mfaSecret; flag cleared, re-enrolment required' },
+      });
+      admin.mfaEnabled = false;
+    }
+
     if (admin.mfaEnabled && admin.mfaSecret) {
       if (!input.mfaCode) {
         return res.status(200).json({ mfaRequired: true });

@@ -273,13 +273,28 @@ export async function revokeUserCommunityAccess(userId: number, reason: string) 
     const reqRank = getTierRank(comm.minMembershipTier);
     if (userRank >= reqRank && !user?.isBanned) continue;
 
-    if (bot && comm.chatId && user?.telegramId && /^\d+$/.test(user.telegramId)) {
+    // A failed Telegram kick must NOT mark the record revoked: the
+    // user would keep channel access while the DB says otherwise, and
+    // the next sync would never retry. Leave it active for retry and
+    // count it as failed. Only when there is no bot mechanism at all
+    // (no bot / no chatId) is the DB-only revocation authoritative.
+    let kickFailed = false;
+    const canKick = Boolean(bot && comm.chatId && user?.telegramId && /^\d+$/.test(user.telegramId));
+    if (canKick) {
       try {
-        await bot.api.banChatMember(comm.chatId, Number(user.telegramId));
-        await bot.api.unbanChatMember(comm.chatId, Number(user.telegramId));
+        await bot!.api.banChatMember(comm.chatId, Number(user!.telegramId));
+        await bot!.api.unbanChatMember(comm.chatId, Number(user!.telegramId));
       } catch (err) {
-        console.error(`Failed kicking Telegram user ${user.telegramId} from ${comm.chatId}:`, err);
+        kickFailed = true;
+        console.error(`Failed kicking Telegram user ${user!.telegramId} from ${comm.chatId}:`, err);
       }
+    }
+    if (kickFailed) {
+      await db
+        .update(communityAccessRecords)
+        .set({ lastCheckedAt: new Date(), notes: `${reason} (Telegram kick failed — will retry)` })
+        .where(eq(communityAccessRecords.id, rec.id));
+      continue;
     }
 
     await db

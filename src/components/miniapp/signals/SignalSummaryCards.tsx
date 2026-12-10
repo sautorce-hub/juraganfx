@@ -115,7 +115,7 @@ export function SignalSummaryCards({
       <div className="rounded-2xl bg-[#111927] border border-slate-800/80 p-3.5 sm:p-4 flex flex-col justify-between min-w-0">
         <div className="flex items-center justify-between gap-2">
           <span className="text-[11px] font-medium tracking-wide text-slate-400 truncate">
-            Win Rate
+            Win Rate <span className="normal-case text-[9px] text-slate-500">(BE tidak dihitung)</span>
           </span>
           <Award className="w-3.5 h-3.5 text-[#10B981] shrink-0" />
         </div>

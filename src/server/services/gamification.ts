@@ -48,6 +48,8 @@ export const VIP_SUPER_ADMIN_ALL_FEATURES: Record<string, boolean> = {
 
 export const DAILY_CHECKIN_SCHEDULE = [15, 20, 25, 35, 50, 75, 200] as const;
 
+// Keep in sync with TIER_RANK_MAP in src/lib/featureGates.ts: both must
+// rank bronze=1 .. diamond=5 and unknown=0, or tier gates disagree.
 export const TIER_RANK_ORDER: Record<string, number> = {
   bronze: 1,
   silver: 2,

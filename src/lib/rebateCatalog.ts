@@ -335,6 +335,12 @@ export const DEFAULT_ACCOUNT_COMMISSION_RULES: BrokerAccountCommissionRule[] = [
   },
 ];
 
+// Last-resort USD/IDR estimate used ONLY when no live rate reaches the
+// calculator (live rate: 18,365 on 10 Dec 2026, stored in exchange_rates
+// and refreshed by the exchange_rate_refresh job). Estimates shown with
+// this fallback are approximate; the server-side rate governs payouts.
+export const FALLBACK_USD_IDR_RATE = 18365;
+
 export const DEFAULT_REBATE_CONFIG: RebateSystemConfig = {
   baseMemberSharePct: 50,
   maxTotalPayoutPct: 90,
@@ -517,7 +523,7 @@ export function calculateRebateEstimate(input: RebateEstimateInput): RebateEstim
     partnerCommissionTotalUsd,
     memberCashbackPerLotUsd * lots
   );
-  const usdIdrRate = Math.max(0, Number.isFinite(input.usdIdrRate) ? input.usdIdrRate : 16200);
+  const usdIdrRate = Math.max(0, Number.isFinite(input.usdIdrRate) ? input.usdIdrRate : FALLBACK_USD_IDR_RATE);
   const memberCashbackTotalIdr = Math.round(memberCashbackTotalUsd * usdIdrRate);
   const yearlyCashbackUsd = memberCashbackTotalUsd * 12;
 

@@ -283,6 +283,8 @@ export async function fetchCandlesFromProvider(
       if (res.ok) {
         const rows = (await res.json()) as Array<[number, number, number, number, number]>;
         if (Array.isArray(rows) && rows.length > 0) {
+          const cgNowMs = Date.now();
+          const cgTfMs = TIMEFRAME_MS[timeframe];
           const rawBars: OhlcvBar[] = rows.map(([ts, o, h, l, c]) => ({
             time: Math.floor(ts / 1000),
             open: o,
@@ -290,7 +292,9 @@ export async function fetchCandlesFromProvider(
             low: l,
             close: c,
             volume: null,
-            isClosed: true,
+            // CoinGecko also returns the forming bar: closed only once
+            // its full interval has elapsed, like every other provider.
+            isClosed: Math.floor(ts / 1000) * 1000 + cgTfMs <= cgNowMs,
           }));
           const validated = validateOhlcvBars(rawBars, timeframe);
           if (validated.validBars.length > 0) {

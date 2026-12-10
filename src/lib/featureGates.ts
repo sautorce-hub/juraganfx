@@ -4,6 +4,7 @@ export type MembershipTierSlug = (typeof MEMBERSHIP_TIER_ORDER)[number];
 export type IbVerificationStatus = 'unverified' | 'pending' | 'verified' | 'rejected' | 'revoked';
 export type MembershipStatus = 'active' | 'inactive' | 'expired';
 
+// Keep in sync with TIER_RANK_ORDER in src/server/services/gamification.ts.
 export const TIER_RANK_MAP: Record<MembershipTierSlug, number> = {
   bronze: 1,
   silver: 2,

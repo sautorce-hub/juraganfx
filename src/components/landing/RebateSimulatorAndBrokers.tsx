@@ -17,6 +17,7 @@ import {
   RebateSystemConfig,
   VipTierKey,
   calculateRebateEstimate,
+  FALLBACK_USD_IDR_RATE,
   findSymbolSpec,
   getDefaultPartnerRateUsdPerLot,
   getDefaultSpreadPipsForRule,
@@ -951,7 +952,7 @@ export function BrokerBentoSection({
                               partnerSpreadSharePct: activeRule.partnerSpreadSharePct,
                               baseMemberSharePct: config.baseMemberSharePct,
                               maxTotalPayoutPct: config.maxTotalPayoutPct,
-                              usdIdrRate: 16200,
+                              usdIdrRate: FALLBACK_USD_IDR_RATE,
                               isCentAccount: activeRule.isCentAccount,
                             });
 

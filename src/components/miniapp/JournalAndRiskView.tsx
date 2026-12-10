@@ -460,12 +460,12 @@ export function SmartJournalView({
           <div className="text-base font-bold font-mono-num text-[#F8FAFC] tabular-nums">{analytics.totalTrades}</div>
         </div>
         <div className="rounded-xl jfx-glass p-3">
-          <div className="text-[10px] text-[#94A3B8]">Win Rate</div>
+          <div className="text-[10px] text-[#94A3B8]">Win Rate (jurnal, BE = bukan win)</div>
           <div className="text-base font-bold font-mono-num text-[#10B981] tabular-nums">{analytics.winRatePct}%</div>
         </div>
         <div className="rounded-xl jfx-glass p-3">
           <div className="text-[10px] text-[#94A3B8]">Profit Factor</div>
-          <div className="text-base font-bold font-mono-num text-[#D4AF37] tabular-nums">{analytics.profitFactor}</div>
+          <div className="text-base font-bold font-mono-num text-[#D4AF37] tabular-nums">{analytics.profitFactor >= 99 ? '∞' : analytics.profitFactor}</div>
         </div>
         <div className="rounded-xl jfx-glass p-3">
           <div className="text-[10px] text-[#94A3B8]">Net P&amp;L</div>

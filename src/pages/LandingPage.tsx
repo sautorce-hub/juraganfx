@@ -409,8 +409,16 @@ export function LandingPage({
             {/* Editorial Copy & CTAs */}
             <div className="lg:col-span-6 space-y-6">
               <div className="space-y-4">
-                <p className="text-xs font-medium tracking-wide text-[#E5B95C]">
-                  Exness · HFM Official Partner Desk
+                <p className="text-xs font-medium tracking-wide text-[#E5B95C] flex items-center gap-2 flex-wrap">
+                  <span>Exness · HFM Official Partner Desk</span>
+                  <span className="px-1.5 py-0.5 rounded-md bg-[#D4AF37]/15 border border-[#D4AF37]/50 text-[10px] font-extrabold tracking-widest text-[#F3D97E]">
+                    BETA
+                  </span>
+                </p>
+                <p className="text-xs leading-relaxed text-slate-400 max-w-xl">
+                  {isEn
+                    ? 'Beta version — the platform is still in trial phase. Features may change and you may encounter bugs.'
+                    : 'Versi beta — platform ini masih tahap uji coba. Fitur bisa berubah dan mungkin ada bug.'}
                 </p>
 
                 <h1

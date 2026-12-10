@@ -636,6 +636,9 @@ export function MiniApp({ onExitToLanding }: { onExitToLanding: () => void }) {
             <span className="text-sm font-bold text-[#F8FAFC] truncate whitespace-nowrap">
               {viewTitleMap[view]}
             </span>
+            <span className="shrink-0 px-1.5 py-0.5 rounded-md bg-[#D4AF37]/15 border border-[#D4AF37]/50 text-[10px] font-extrabold tracking-widest text-[#F3D97E]">
+              BETA
+            </span>
           </div>
 
           <div className="flex items-center gap-1.5 sm:gap-2 text-xs shrink-0">

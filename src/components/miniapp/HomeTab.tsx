@@ -145,6 +145,14 @@ export function HomeTab({
 
   return (
     <div className="space-y-5">
+      {/* Beta notice: the platform is still in trial phase */}
+      <div className="rounded-xl bg-[#D4AF37]/10 border border-[#D4AF37]/40 px-3.5 py-2.5 text-xs leading-relaxed text-[#F3D97E]">
+        <span className="font-extrabold tracking-widest">BETA</span>
+        <span className="text-[#E7E5E4]"> — </span>
+        {lang === 'id'
+          ? 'Aplikasi ini masih tahap uji coba. Fitur bisa berubah dan mungkin ada bug; laporkan kendala apa pun ke support.'
+          : 'This app is still in beta testing. Features may change and bugs may occur; please report any issue to support.'}
+      </div>
       {/* Greeting Header */}
       <div className="flex items-center justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">

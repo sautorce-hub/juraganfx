@@ -1,8 +1,9 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowRight,
   CheckCircle2,
+  ChevronRight,
   Clock,
   Copy,
   ExternalLink,
@@ -18,7 +19,7 @@ import {
 import { apiRequest, ApiError } from '../../lib/api.ts';
 import type { IbVerificationStatus } from '../../lib/featureGates.ts';
 import type { Lang } from '../../lib/i18n.ts';
-import { hapticTap } from '../../lib/telegram.ts';
+import { hapticTap, openExternalUrl } from '../../lib/telegram.ts';
 import type { FeatureAccessSnapshot, MiniAppView } from './types.ts';
 
 interface OnboardingBroker {
@@ -163,6 +164,19 @@ export function IbOnboardingView({
   const [payload, setPayload] = useState<OnboardingPayload | null>(null);
   const [loading, setLoading] = useState(true);
   const [activeChoice, setActiveChoice] = useState<OnboardingChoice>('overview');
+  const detailRef = useRef<HTMLDivElement>(null);
+  const isFirstChoiceRender = useRef(true);
+  useEffect(() => {
+    if (isFirstChoiceRender.current) {
+      isFirstChoiceRender.current = false;
+      return;
+    }
+    if (activeChoice === 'overview') return;
+    const timer = window.setTimeout(() => {
+      detailRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 60);
+    return () => window.clearTimeout(timer);
+  }, [activeChoice]);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   // Verification form state
@@ -401,19 +415,31 @@ export function IbOnboardingView({
         <div className="text-xs font-semibold uppercase tracking-wider text-[#94A3B8]">
           {lang === 'id' ? 'Pilih Jalur Aktivasi IB' : 'Choose IB Activation Path'}
         </div>
+        <p className="-mt-1 text-[11px] text-[#94A3B8]">
+          {lang === 'id'
+            ? 'Ketuk salah satu kartu di bawah — panduan dan link-nya akan tampil di bawah.'
+            : 'Tap a card below — its guide and link panel appears underneath.'}
+        </p>
         <div className="grid grid-cols-2 gap-2.5">
           <button
             onClick={() => {
               hapticTap();
               setActiveChoice('daftar_exness');
             }}
-            className={`text-left rounded-2xl p-3.5 border transition-all min-h-[76px] ${
+            className={`text-left rounded-2xl p-3.5 border transition-all min-h-[76px] active:scale-[0.97] cursor-pointer ${
               activeChoice === 'daftar_exness'
                 ? 'bg-[#D4AF37]/15 border-[#D4AF37] text-[#F8FAFC]'
                 : 'bg-[#111827] border-slate-800 hover:border-[#D4AF37]/40 text-[#F8FAFC]'
             }`}
           >
-            <div className="text-[10px] font-bold uppercase tracking-wider text-[#D4AF37]">BROKER 01</div>
+            <div className="flex items-center justify-between gap-2">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-[#D4AF37]">BROKER 01</div>
+              {activeChoice === 'daftar_exness' ? (
+                <CheckCircle2 className="w-4 h-4 text-[#D4AF37] shrink-0" />
+              ) : (
+                <ChevronRight className="w-4 h-4 text-[#94A3B8] shrink-0" />
+              )}
+            </div>
             <div className="text-xs font-bold mt-0.5">Daftar Exness</div>
             <div className="text-[10px] text-[#94A3B8] mt-0.5">Akun baru via link IB resmi</div>
           </button>
@@ -423,26 +449,43 @@ export function IbOnboardingView({
               hapticTap();
               setActiveChoice('daftar_hfm');
             }}
-            className={`text-left rounded-2xl p-3.5 border transition-all min-h-[76px] ${
+            className={`text-left rounded-2xl p-3.5 border transition-all min-h-[76px] active:scale-[0.97] cursor-pointer ${
               activeChoice === 'daftar_hfm'
                 ? 'bg-[#D4AF37]/15 border-[#D4AF37] text-[#F8FAFC]'
                 : 'bg-[#111827] border-slate-800 hover:border-[#D4AF37]/40 text-[#F8FAFC]'
             }`}
           >
-            <div className="text-[10px] font-bold uppercase tracking-wider text-[#D4AF37]">BROKER 02</div>
+            <div className="flex items-center justify-between gap-2">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-[#D4AF37]">BROKER 02</div>
+              {activeChoice === 'daftar_hfm' ? (
+                <CheckCircle2 className="w-4 h-4 text-[#D4AF37] shrink-0" />
+              ) : (
+                <ChevronRight className="w-4 h-4 text-[#94A3B8] shrink-0" />
+              )}
+            </div>
             <div className="text-xs font-bold mt-0.5">Daftar HFM</div>
             <div className="text-[10px] text-[#94A3B8] mt-0.5">Akun baru via partner IB</div>
           </button>
 
           <button
-            onClick={() => openVerificationForBroker(selectedBroker?.id)}
-            className={`text-left rounded-2xl p-3.5 border transition-all min-h-[76px] ${
+            onClick={() => {
+              openVerificationForBroker(selectedBroker?.id);
+              setActiveChoice('sudah_punya');
+            }}
+            className={`text-left rounded-2xl p-3.5 border transition-all min-h-[76px] active:scale-[0.97] cursor-pointer ${
               activeChoice === 'sudah_punya'
                 ? 'bg-[#D4AF37]/15 border-[#D4AF37] text-[#F8FAFC]'
                 : 'bg-[#111827] border-slate-800 hover:border-[#D4AF37]/40 text-[#F8FAFC]'
             }`}
           >
-            <div className="text-[10px] font-bold uppercase tracking-wider text-emerald-400">EXISTING</div>
+            <div className="flex items-center justify-between gap-2">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-emerald-400">EXISTING</div>
+              {activeChoice === 'sudah_punya' ? (
+                <CheckCircle2 className="w-4 h-4 text-[#D4AF37] shrink-0" />
+              ) : (
+                <ChevronRight className="w-4 h-4 text-[#94A3B8] shrink-0" />
+              )}
+            </div>
             <div className="text-xs font-bold mt-0.5">Sudah memiliki akun trading</div>
             <div className="text-[10px] text-[#94A3B8] mt-0.5">Klaim & cek afiliasi IB</div>
           </button>
@@ -452,26 +495,40 @@ export function IbOnboardingView({
               hapticTap();
               setActiveChoice('pindah_ib');
             }}
-            className={`text-left rounded-2xl p-3.5 border transition-all min-h-[76px] ${
+            className={`text-left rounded-2xl p-3.5 border transition-all min-h-[76px] active:scale-[0.97] cursor-pointer ${
               activeChoice === 'pindah_ib'
                 ? 'bg-[#D4AF37]/15 border-[#D4AF37] text-[#F8FAFC]'
                 : 'bg-[#111827] border-slate-800 hover:border-[#D4AF37]/40 text-[#F8FAFC]'
             }`}
           >
-            <div className="text-[10px] font-bold uppercase tracking-wider text-amber-300">TRANSFER</div>
+            <div className="flex items-center justify-between gap-2">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-amber-300">TRANSFER</div>
+              {activeChoice === 'pindah_ib' ? (
+                <CheckCircle2 className="w-4 h-4 text-[#D4AF37] shrink-0" />
+              ) : (
+                <ChevronRight className="w-4 h-4 text-[#94A3B8] shrink-0" />
+              )}
+            </div>
             <div className="text-xs font-bold mt-0.5">Pindah IB</div>
             <div className="text-[10px] text-[#94A3B8] mt-0.5">Panduan pindah ke IB Admin</div>
           </button>
 
           <button
             onClick={() => openVerificationForBroker(selectedBroker?.id)}
-            className={`text-left rounded-2xl p-3.5 border transition-all min-h-[76px] ${
+            className={`text-left rounded-2xl p-3.5 border transition-all min-h-[76px] active:scale-[0.97] cursor-pointer ${
               activeChoice === 'verifikasi_akun'
                 ? 'bg-[#D4AF37]/15 border-[#D4AF37] text-[#F8FAFC]'
                 : 'bg-[#111827] border-slate-800 hover:border-[#D4AF37]/40 text-[#F8FAFC]'
             }`}
           >
-            <div className="text-[10px] font-bold uppercase tracking-wider text-[#F3D97E]">VERIFY</div>
+            <div className="flex items-center justify-between gap-2">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-[#F3D97E]">VERIFY</div>
+              {activeChoice === 'verifikasi_akun' ? (
+                <CheckCircle2 className="w-4 h-4 text-[#D4AF37] shrink-0" />
+              ) : (
+                <ChevronRight className="w-4 h-4 text-[#94A3B8] shrink-0" />
+              )}
+            </div>
             <div className="text-xs font-bold mt-0.5">Verifikasi akun trading</div>
             <div className="text-[10px] text-[#94A3B8] mt-0.5">Kirim nomor akun MT4/MT5</div>
           </button>
@@ -481,9 +538,12 @@ export function IbOnboardingView({
               hapticTap();
               onNavigate('support');
             }}
-            className="text-left rounded-2xl p-3.5 border bg-[#111827] border-slate-800 hover:border-[#D4AF37]/40 text-[#F8FAFC] min-h-[76px]"
+            className="text-left rounded-2xl p-3.5 border bg-[#111827] border-slate-800 hover:border-[#D4AF37]/40 text-[#F8FAFC] min-h-[76px] transition-all active:scale-[0.97] cursor-pointer"
           >
-            <div className="text-[10px] font-bold uppercase tracking-wider text-sky-400">HELP DESK</div>
+            <div className="flex items-center justify-between gap-2">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-sky-400">HELP DESK</div>
+              <ChevronRight className="w-4 h-4 text-[#94A3B8] shrink-0" />
+            </div>
             <div className="text-xs font-bold mt-0.5">Hubungi Admin</div>
             <div className="text-[10px] text-[#94A3B8] mt-0.5">
               {payload?.telegramSupportHandle || '@JuraganFXSupport'}
@@ -493,6 +553,7 @@ export function IbOnboardingView({
       </div>
 
       {/* Dynamic Detail Panels for Daftar Exness / HFM / Pindah IB */}
+      <div ref={detailRef} className="scroll-mt-24">
       {(activeChoice === 'daftar_exness' || activeChoice === 'daftar_hfm') && (() => {
         const broker = activeChoice === 'daftar_exness' ? exnessBroker : hfmBroker;
         if (!broker) return null;
@@ -506,15 +567,17 @@ export function IbOnboardingView({
                 </h2>
                 <p className="text-[11px] text-[#94A3B8] mt-0.5">{broker.licensingInfo}</p>
               </div>
-              <a
-                href={broker.ibLink}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="px-3 py-2 rounded-xl bg-gradient-to-r from-[#D4AF37] to-[#B6891B] text-[#070B12] font-bold text-[11px] inline-flex items-center gap-1 shrink-0"
+              <button
+                type="button"
+                onClick={() => {
+                  hapticTap();
+                  openExternalUrl(broker.ibLink);
+                }}
+                className="px-3 py-2 rounded-xl bg-gradient-to-r from-[#D4AF37] to-[#B6891B] text-[#070B12] font-bold text-[11px] inline-flex items-center gap-1 shrink-0 cursor-pointer active:scale-[0.97] transition-all"
               >
                 <span>Buka Link IB</span>
                 <ExternalLink className="w-3.5 h-3.5" />
-              </a>
+              </button>
             </div>
 
             <div className="rounded-xl bg-[#080D15] border border-slate-800 p-2.5 flex items-center justify-between gap-2">
@@ -721,6 +784,7 @@ export function IbOnboardingView({
           </button>
         </form>
       )}
+      </div>
 
       {/* User's Trading Accounts & Audit Status */}
       <div className="space-y-2">

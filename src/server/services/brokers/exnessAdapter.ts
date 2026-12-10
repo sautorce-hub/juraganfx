@@ -158,35 +158,44 @@ export class ExnessPartnerAdapter implements IBrokerAdapter {
     const baseUrl = validateExnessUrl(cfg.baseUrl)!;
 
     try {
-      // Read-only Exness Partner synchronization, paginated: the clients
-      // report is page-limited, so a single request can silently miss
-      // accounts on later pages. Each page is signed with its exact
-      // path+query, as the signature covers the query string.
-      const allRows: Array<Record<string, unknown>> = [];
-      let response: Response | null = null;
-      for (let page = 0; page < 50; page++) {
-        const offset = page * 100;
-        const path = `/v1/partnership/reports/clients?limit=100&offset=${offset}`;
-        const url = new URL(path, baseUrl.origin).toString();
-        const headers = this.buildSignedHeaders('GET', path);
-        response = await fetchWithRetry(url, { method: 'GET', headers });
-        if (!response.ok) break;
-        const pagePayload = (await response.json()) as {
-          data?: Array<Record<string, unknown>>;
-          clients?: Array<Record<string, unknown>>;
-        };
-        const pageRows = Array.isArray(pagePayload.data)
-          ? pagePayload.data
-          : Array.isArray(pagePayload.clients)
-          ? pagePayload.clients
-          : [];
-        allRows.push(...pageRows);
-        if (pageRows.length < 100) break;
-      }
-      response = response!;
+      // The clients report has NO trading-account numbers: its rows are
+      // per client_uid and partner_account is the partner's OWN account,
+      // so reading account_id/trading_account from it synced zero rows
+      // forever (masked as "success"). The client ACCOUNTS report
+      // carries client_account + client_uid + volume + reward. Sync
+      // both, paginated, and join on client_uid: an account counts as
+      // affiliated unless its client has LEFT the partner network.
+      const fetchReport = async (reportPath: string) => {
+        const rows: Array<Record<string, unknown>> = [];
+        let lastStatus = 0;
+        for (let page = 0; page < 50; page++) {
+          const offset = page * 100;
+          const path = `${reportPath}?limit=100&offset=${offset}`;
+          const url = new URL(path, baseUrl.origin).toString();
+          const headers = this.buildSignedHeaders('GET', path);
+          const resp = await fetchWithRetry(url, { method: 'GET', headers });
+          lastStatus = resp.status;
+          if (!resp.ok) break;
+          const pagePayload = (await resp.json()) as {
+            data?: Array<Record<string, unknown>>;
+            clients?: Array<Record<string, unknown>>;
+          };
+          const pageRows = Array.isArray(pagePayload.data)
+            ? pagePayload.data
+            : Array.isArray(pagePayload.clients)
+            ? pagePayload.clients
+            : [];
+          rows.push(...pageRows);
+          if (pageRows.length < 100) break;
+        }
+        return { rows, lastStatus };
+      };
+      const accountsReport = await fetchReport('/v1/partnership/reports/clients/accounts');
+      const clientsReport = await fetchReport('/v1/partnership/reports/clients');
+      const failedStatus = accountsReport.lastStatus >= 400 ? accountsReport.lastStatus : 0;
 
-      if (response.status === 401 || response.status === 403) {
-        const msg = `Exness authentication failed (HTTP ${response.status}). Verify EXNESS_API_KEY, EXNESS_SECRET_KEY, and official partner endpoint schema.`;
+      if (failedStatus === 401 || failedStatus === 403) {
+        const msg = `Exness authentication failed (HTTP ${failedStatus}). Verify EXNESS_API_KEY, EXNESS_SECRET_KEY, and official partner endpoint schema.`;
         await db
           .update(brokerIntegrations)
           .set({ status: 'authentication_failed', lastError: msg, updatedAt: new Date() })
@@ -210,8 +219,8 @@ export class ExnessPartnerAdapter implements IBrokerAdapter {
         };
       }
 
-      if (!response.ok) {
-        const msg = `Exness API returned HTTP ${response.status}. Check endpoint path and partner permissions.`;
+      if (failedStatus !== 0) {
+        const msg = `Exness API returned HTTP ${failedStatus}. Check endpoint path and partner permissions.`;
         await db
           .update(brokerIntegrations)
           .set({ status: 'api_unavailable', lastError: msg, updatedAt: new Date() })
@@ -235,7 +244,12 @@ export class ExnessPartnerAdapter implements IBrokerAdapter {
         };
       }
 
-      const rows = allRows;
+      const accountRows = accountsReport.rows;
+      const clientStatusByUid = new Map<string, string>();
+      for (const item of clientsReport.rows) {
+        const uid = String(item.client_uid || item.id || '');
+        if (uid) clientStatusByUid.set(uid, String(item.client_status || item.status || item.ib_status || '').toLowerCase());
+      }
 
       const [exnessBroker] = await db.select().from(brokers).where(eq(brokers.code, 'exness'));
       let clientsSynced = 0;
@@ -244,35 +258,40 @@ export class ExnessPartnerAdapter implements IBrokerAdapter {
 
       if (exnessBroker) {
         const syncedAtNow = new Date();
-        for (const item of rows) {
+        const leftAccountNumbers: string[] = [];
+        for (const item of accountRows) {
           const extId = String(item.client_uid || item.id || '');
-          const acctNum = String(item.account_id || item.trading_account || '').trim();
+          const acctNum = String(item.client_account || item.account_id || item.trading_account || '').trim();
           if (!extId || !acctNum) continue;
+          const clientStatus = clientStatusByUid.get(extId) ?? '';
+          const isLeft = clientStatus === 'left' || clientStatus === 'detached' || clientStatus === 'revoked';
+          if (isLeft) leftAccountNumbers.push(acctNum);
+          const payload = { ...item, client_status: clientStatus || null };
           await db
             .insert(brokerClients)
             .values({
               brokerId: exnessBroker.id,
               externalClientId: extId,
               accountNumber: acctNum,
-              country: item.country ? String(item.country) : null,
-              rawPayload: item,
+              country: item.client_country ? String(item.client_country) : null,
+              rawPayload: payload,
               syncedAt: syncedAtNow,
             })
             .onConflictDoUpdate({
               target: [brokerClients.brokerId, brokerClients.externalClientId, brokerClients.accountNumber],
               set: {
-                country: item.country ? String(item.country) : null,
-                rawPayload: item,
+                country: item.client_country ? String(item.client_country) : null,
+                rawPayload: payload,
                 syncedAt: syncedAtNow,
               },
             });
-          // Mark matching trading account affiliate check timestamp.
           // Scoped to this broker and to accounts that are not rejected /
           // revoked: an Exness record must never verify an HFM account
           // with the same number, nor resurrect a rejected account.
+          // Accounts whose client LEFT are explicitly unverified.
           await db
             .update(tradingAccounts)
-            .set({ partnerNetworkVerified: true, lastAffiliateCheckAt: syncedAtNow, updatedAt: syncedAtNow })
+            .set({ partnerNetworkVerified: !isLeft, lastAffiliateCheckAt: syncedAtNow, updatedAt: syncedAtNow })
             .where(
               and(
                 eq(tradingAccounts.accountNumber, acctNum),
@@ -283,9 +302,9 @@ export class ExnessPartnerAdapter implements IBrokerAdapter {
           clientsSynced++;
         }
 
-        if (rows.length > 0) {
-          // Prune stale partner-client rows: any Exness row not seen in
-          // this sync no longer represents the partner network, so it
+        if (accountRows.length > 0) {
+          // Prune stale partner-client rows: any Exness account not seen
+          // in this sync no longer represents the partner network, so it
           // must not keep an account verified after detachment.
           await db
             .delete(brokerClients)
@@ -324,7 +343,7 @@ export class ExnessPartnerAdapter implements IBrokerAdapter {
         clientsSynced,
         commissionsSynced,
         cashbackProcessed,
-        message: `Synchronized ${clientsSynced} Exness partner records.`,
+        message: `Synchronized ${clientsSynced} Exness client accounts (${clientStatusByUid.size} clients). Reward/volume figures in the report are aggregates; commissions still flow via CSV import.`,
       };
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Exness API unreachable';

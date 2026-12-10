@@ -391,7 +391,8 @@ export async function checkAccountUnderAdminIb(params: {
       raw.affiliated === false ||
       rawStatus === 'detached' ||
       rawStatus === 'not_under_ib' ||
-      rawStatus === 'revoked'
+      rawStatus === 'revoked' ||
+      rawStatus === 'left'
     ) {
       return {
         affiliationStatus: 'not_under_ib',
@@ -418,54 +419,72 @@ export async function checkAccountUnderAdminIb(params: {
       try {
         const parsedUrl = new URL(baseUrl);
         if (parsedUrl.protocol === 'https:') {
-          // Paginate until the account is found or pages are exhausted:
-          // concluding "not under IB" from a single page can reject a
-          // legitimate account sitting on a later page.
-          let matched: Record<string, unknown> | null = null;
-          let sawRows = false;
-          for (let page = 0; page < 50 && !matched; page++) {
-            const offset = page * 100;
-            const path = `/v1/partnership/reports/clients?limit=100&offset=${offset}`;
+          // Query the client ACCOUNTS report filtered to this exact
+          // account number (the clients report has no account numbers
+          // at all), then the clients report filtered to its client_uid
+          // for the affiliation status. Never conclude from an
+          // unfiltered page scan of the wrong report.
+          const fetchJson = async (path: string) => {
             const res = await fetch(new URL(path, parsedUrl.origin).toString(), {
               method: 'GET',
               headers: buildExnessSignedHeaders(apiKey, secretKey, 'GET', path),
               signal: AbortSignal.timeout(8000),
             });
-            if (!res.ok) break;
-            const payload = (await res.json()) as {
-              data?: Array<Record<string, unknown>>;
-              clients?: Array<Record<string, unknown>>;
-            };
-            const rows = Array.isArray(payload.data)
-              ? payload.data
-              : Array.isArray(payload.clients)
-              ? payload.clients
-              : [];
-            if (rows.length > 0) sawRows = true;
-
-            for (const item of rows) {
-              const extId = String(item.client_uid || item.id || '');
-              const acctNum = String(item.account_id || item.trading_account || '').trim();
-              if (!extId || !acctNum) continue;
-              await db
-                .insert(brokerClients)
-                .values({
-                  brokerId: params.brokerId,
-                  externalClientId: extId,
-                  accountNumber: acctNum,
-                  country: item.country ? String(item.country) : null,
-                  rawPayload: item,
-                })
-                .onConflictDoUpdate({
-                  target: [brokerClients.brokerId, brokerClients.externalClientId, brokerClients.accountNumber],
-                  set: { rawPayload: item, syncedAt: new Date() },
-                });
-              if (acctNum === cleanAcct) matched = item;
-            }
-            if (rows.length < 100) break;
-          }
+            if (!res.ok) return null;
+            return (await res.json()) as { data?: Array<Record<string, unknown>>; clients?: Array<Record<string, unknown>> };
+          };
+          const acctPayload = await fetchJson(
+            `/v1/partnership/reports/clients/accounts?client_account=${encodeURIComponent(cleanAcct)}&limit=100`
+          );
+          const acctRows = acctPayload
+            ? Array.isArray(acctPayload.data)
+              ? acctPayload.data
+              : Array.isArray(acctPayload.clients)
+              ? acctPayload.clients
+              : []
+            : [];
+          const matched = acctRows.find(
+            (item) => String(item.client_account || '').trim() === cleanAcct
+          );
           if (matched) {
             const extId = String(matched.client_uid || matched.id || 'exness_api');
+            let clientStatus = '';
+            const clientPayload = extId
+              ? await fetchJson(
+                  `/v1/partnership/reports/clients?client_uid=${encodeURIComponent(extId)}&limit=100`
+                )
+              : null;
+            const clientRows = clientPayload
+              ? Array.isArray(clientPayload.data)
+                ? clientPayload.data
+                : Array.isArray(clientPayload.clients)
+                ? clientPayload.clients
+                : []
+              : [];
+            const clientRow = clientRows.find((item) => String(item.client_uid || item.id || '') === extId);
+            if (clientRow) clientStatus = String(clientRow.client_status || clientRow.status || '').toLowerCase();
+            const payload = { ...matched, client_status: clientStatus || null };
+            await db
+              .insert(brokerClients)
+              .values({
+                brokerId: params.brokerId,
+                externalClientId: extId,
+                accountNumber: cleanAcct,
+                country: matched.client_country ? String(matched.client_country) : null,
+                rawPayload: payload,
+              })
+              .onConflictDoUpdate({
+                target: [brokerClients.brokerId, brokerClients.externalClientId, brokerClients.accountNumber],
+                set: { rawPayload: payload, syncedAt: new Date() },
+              });
+            if (clientStatus === 'left' || clientStatus === 'detached' || clientStatus === 'revoked') {
+              return {
+                affiliationStatus: 'not_under_ib',
+                source: 'api',
+                externalClientId: extId,
+                reason: 'Klien akun ini sudah tidak berada di bawah jaringan IB Admin (status LEFT).',
+              };
+            }
             return {
               affiliationStatus: 'under_ib',
               source: 'api',
@@ -473,11 +492,11 @@ export async function checkAccountUnderAdminIb(params: {
               reason: `Terverifikasi langsung melalui Exness Partner API (${extId}).`,
             };
           }
-          if (sawRows) {
+          if (acctPayload) {
             return {
               affiliationStatus: 'not_under_ib',
               source: 'api',
-              reason: 'Akun Exness tidak ditemukan pada daftar klien aktif di bawah IB Admin.',
+              reason: 'Akun Exness tidak ditemukan pada daftar akun klien di bawah IB Admin.',
             };
           }
         }
@@ -1018,7 +1037,8 @@ export async function runPeriodicIbAffiliationAudit(): Promise<{
         raw.affiliated === false ||
         rawStatus === 'detached' ||
         rawStatus === 'not_under_ib' ||
-        rawStatus === 'revoked'
+        rawStatus === 'revoked' ||
+        rawStatus === 'left'
       ) {
         shouldRevoke = true;
         revokeReason = 'Data broker partner terbaru menunjukkan akun tidak lagi berada di bawah IB Admin.';

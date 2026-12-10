@@ -6,3 +6,7 @@ coverage/
 *.log
 .env*
 !.env.example
+
+.data/
+setup-webhook.sh
+.env.bak-*

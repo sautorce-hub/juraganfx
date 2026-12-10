@@ -1,9 +1,11 @@
 import React from 'react';
-import { ArrowDownRight, ArrowUpRight, ChevronRight, Lock, ShieldCheck } from 'lucide-react';
+import { ArrowDownRight, ArrowUpRight, Bot, ChevronRight, Lock, ShieldCheck } from 'lucide-react';
 import { Lang } from '../../../lib/i18n.ts';
 import { TradingSignalItem } from '../types.ts';
 import { formatSignalDateTimeWib, formatStrategyName } from './signalTypes.ts';
+import { getDefaultSymbolMarketSpec } from '../../../lib/signalMetrics.ts';
 import { SignalPnlDisplay } from './SignalPnlDisplay.tsx';
+import { SignalSparkline } from './SignalSparkline.tsx';
 import { SignalStatusBadge } from './SignalStatusBadge.tsx';
 
 interface Props {
@@ -18,6 +20,50 @@ export function ActiveSignalCard({ signal, lang, onSelect, onUnlockRequest }: Pr
   const isLocked = Boolean(signal.locked);
   const isVip = Boolean(signal.vipOnly) || (signal.minMembershipTier && signal.minMembershipTier !== 'bronze');
   const dec = signal.decimals ?? 2;
+  const aiMeta = signal.aiMeta || null;
+
+  // Price ladder geometry (price axis ascending left -> right for both directions)
+  const entryMidNum =
+    signal.entryPriceUsed ??
+    (signal.entryMin && signal.entryMax ? (Number(signal.entryMin) + Number(signal.entryMax)) / 2 : NaN);
+  const slLadderNum =
+    signal.beActive && signal.effectiveStopLoss !== null && signal.effectiveStopLoss !== undefined
+      ? signal.effectiveStopLoss
+      : signal.stopLossNum
+        ? Number(signal.stopLossNum)
+        : NaN;
+  const tp3LadderNum = signal.tp3Num ? Number(signal.tp3Num) : NaN;
+  const spotLadderNum = signal.currentPrice ? Number(signal.currentPrice) : NaN;
+  const ladder = (() => {
+    if (![slLadderNum, tp3LadderNum, entryMidNum].every(Number.isFinite)) return null;
+    const lo = Math.min(slLadderNum, tp3LadderNum, entryMidNum);
+    const hi = Math.max(slLadderNum, tp3LadderNum, entryMidNum);
+    const span = hi - lo || 1;
+    const pad = span * 0.08;
+    const loP = lo - pad;
+    const hiP = hi + pad;
+    const pct = (v: number) => Math.max(0, Math.min(100, ((v - loP) / (hiP - loP)) * 100));
+    const entryLo = signal.entryMin ? Number(signal.entryMin) : entryMidNum;
+    const entryHi = signal.entryMax ? Number(signal.entryMax) : entryMidNum;
+    return {
+      loPct: pct(lo),
+      hiPct: pct(hi),
+      entryLoPct: pct(Math.min(entryLo, entryHi)),
+      entryHiPct: pct(Math.max(entryLo, entryHi)),
+      spotPct: Number.isFinite(spotLadderNum) ? pct(spotLadderNum) : null,
+    };
+  })();
+
+  // Running R: running pips divided by the risk distance in pips (same entry/SL basis)
+  const pipSize = signal.pipSize ?? getDefaultSymbolMarketSpec(signal.instrument).pipSize;
+  const riskPips =
+    Number.isFinite(entryMidNum) && Number.isFinite(slLadderNum) && pipSize > 0
+      ? Math.abs(entryMidNum - slLadderNum) / pipSize
+      : NaN;
+  const runningR =
+    signal.runningPips !== null && signal.runningPips !== undefined && Number.isFinite(riskPips) && riskPips > 0
+      ? signal.runningPips / riskPips
+      : null;
 
   const formatLvl = (raw?: string | null, numStr?: string | null) => {
     if (isLocked) return '••••';
@@ -66,6 +112,12 @@ export function ActiveSignalCard({ signal, lang, onSelect, onUnlockRequest }: Pr
               {isVip && (
                 <span className="text-[10px] font-bold uppercase tracking-wider text-[#D4AF37]">
                   VIP
+                </span>
+              )}
+              {aiMeta && aiMeta.aiValidation === 'APPROVED' && (
+                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border border-[#10B981]/40 bg-[#10B981]/10 text-[10px] font-bold text-[#10B981]">
+                  <Bot className="w-3 h-3" />
+                  <span>AI{aiMeta.aiConfidenceScore !== null ? ` ${aiMeta.aiConfidenceScore}` : ''}</span>
                 </span>
               )}
             </div>
@@ -138,6 +190,12 @@ export function ActiveSignalCard({ signal, lang, onSelect, onUnlockRequest }: Pr
                     size="md"
                     unavailableLabel="Unavailable"
                   />
+                  {runningR !== null && (
+                    <div className="text-[11px] font-mono-num tabular-nums text-slate-400 mt-0.5">
+                      {runningR >= 0 ? '+' : ''}
+                      {runningR.toFixed(2)}R
+                    </div>
+                  )}
                 </div>
               </div>
             </div>
@@ -180,6 +238,45 @@ export function ActiveSignalCard({ signal, lang, onSelect, onUnlockRequest }: Pr
                 </div>
               </div>
             </div>
+
+            {/* Price Ladder */}
+            {ladder && (
+              <div className="pt-2.5 border-t border-slate-800/70 space-y-1.5">
+                <div className="relative h-2 rounded-full bg-slate-800">
+                  <div
+                    className="absolute inset-y-0 rounded-full bg-gradient-to-r from-[#EF4444]/50 via-[#D4AF37]/40 to-[#10B981]/50"
+                    style={{ left: `${ladder.loPct}%`, right: `${100 - ladder.hiPct}%` }}
+                  />
+                  <div
+                    className="absolute inset-y-0 bg-[#F3D97E]/60"
+                    style={{ left: `${ladder.entryLoPct}%`, width: `${Math.max(1.5, ladder.entryHiPct - ladder.entryLoPct)}%` }}
+                  />
+                  {ladder.spotPct !== null && (
+                    <span
+                      className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-3 h-3 rounded-full bg-white border-2 border-[#D4AF37] shadow"
+                      style={{ left: `${ladder.spotPct}%` }}
+                    />
+                  )}
+                </div>
+                <div className="flex justify-between text-[10px] font-mono-num tabular-nums text-slate-500">
+                  <span>SL {Number(slLadderNum).toFixed(dec)}</span>
+                  <span className="text-slate-300">
+                    Spot {Number.isFinite(spotLadderNum) ? Number(spotLadderNum).toFixed(dec) : '—'}
+                  </span>
+                  <span>TP3 {Number(tp3LadderNum).toFixed(dec)}</span>
+                </div>
+              </div>
+            )}
+
+            <SignalSparkline
+              signalId={signal.id}
+              entry={Number.isFinite(entryMidNum) ? entryMidNum : null}
+              stopLoss={Number.isFinite(slLadderNum) ? slLadderNum : null}
+              tp1={signal.tp1Num ? Number(signal.tp1Num) : null}
+              tp2={signal.tp2Num ? Number(signal.tp2Num) : null}
+              tp3={Number.isFinite(tp3LadderNum) ? tp3LadderNum : null}
+              decimals={dec}
+            />
 
             {/* Footer Cue */}
             <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-800/60 text-[11px] text-slate-400">

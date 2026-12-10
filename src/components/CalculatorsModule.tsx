@@ -46,6 +46,7 @@ const INSTRUMENTS: InstrumentSpec[] = [
   { symbol: 'XAU/USD', contractSize: 100, pipSize: 0.1, defaultPrice: 3781.0, label: 'Gold Spot (100 oz/lot)' },
   { symbol: 'XAG/USD', contractSize: 5000, pipSize: 0.01, defaultPrice: 31.0, label: 'Silver Spot (5,000 oz/lot)' },
   { symbol: 'BTC/USD', contractSize: 1, pipSize: 1.0, defaultPrice: 90000.0, label: 'Bitcoin CFD (1 BTC/lot)' },
+  { symbol: 'ETH/USD', contractSize: 10, pipSize: 0.1, defaultPrice: 1463.0, label: 'Ethereum CFD (10 ETH/lot)' },
 ];
 
 type CalcTab = 'position' | 'pip' | 'margin' | 'pnl' | 'rr' | 'exposure' | 'rebate' | 'converter' | 'compounding';

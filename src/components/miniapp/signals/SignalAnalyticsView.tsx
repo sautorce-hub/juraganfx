@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { AlertTriangle, Bot, Download, RefreshCw, ShieldAlert, Sparkles } from 'lucide-react';
 import { Lang } from '../../../lib/i18n.ts';
 import { formatSignalPnlText } from '../../../lib/signalMetrics.ts';
@@ -11,6 +11,7 @@ import {
   WaitSetupItem,
 } from './signalTypes.ts';
 import { getPnlSemanticColor } from './SignalPnlDisplay.tsx';
+import { EquityCurveChart } from '../../EquityCurveChart.tsx';
 
 interface Props {
   perf: PerformanceStatsPayload | null;
@@ -47,6 +48,22 @@ export function SignalAnalyticsView({
   const canonicalTimeframes = sortSignalTimeframes(perf?.byTimeframe || []);
   const sortedWaitSetups = sortSignalTimeframes(waitSetups);
   const canonicalRejectedSetups = sortSignalTimeframes(aiRejectedSetups);
+
+  const equityPoints = useMemo(() => {
+    const settled = (perf?.signals || []).filter(
+      (sig) =>
+        sig.closedAt &&
+        sig.realizedPips !== null &&
+        sig.realizedPips !== undefined &&
+        ['tp1_reached', 'tp2_reached', 'tp3_reached', 'sl_reached', 'break_even', 'closed'].includes(sig.status)
+    );
+    const sorted = [...settled].sort((a, b) => new Date(a.closedAt as string).getTime() - new Date(b.closedAt as string).getTime());
+    let cum = 0;
+    return sorted.map((sig) => {
+      cum += Number(sig.realizedPips);
+      return { at: sig.closedAt as string, value: Number(cum.toFixed(1)) };
+    });
+  }, [perf?.signals]);
 
   const expectancyPips = s?.expectancyPips ?? perf?.expectancyPips ?? 0;
   const maxDrawdownPips = s?.maxDrawdownPips ?? perf?.maxDrawdownPips ?? 0;
@@ -112,6 +129,20 @@ export function SignalAnalyticsView({
                 </div>
               </div>
             </div>
+
+            {equityPoints.length >= 2 && (
+              <div className="rounded-2xl bg-[#0B111C] border border-slate-800/70 p-4 space-y-2">
+                <div className="flex items-baseline justify-between gap-3">
+                  <div className="text-xs font-semibold text-[#F8FAFC]">
+                    {lang === 'id' ? 'Kurva Pips Kumulatif' : 'Cumulative Pips Curve'}
+                  </div>
+                  <div className="text-[11px] text-slate-400">
+                    {lang === 'id' ? 'Sinyal selesai, urut waktu tutup' : 'Settled signals, by close time'}
+                  </div>
+                </div>
+                <EquityCurveChart points={equityPoints} height={110} />
+              </div>
+            )}
 
             {/* Per-Pair Breakdown */}
             {perf?.byPair && perf.byPair.length > 0 && (

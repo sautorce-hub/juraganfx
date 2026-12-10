@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AlertTriangle, BellRing, Clock, RefreshCw, Sparkles, Wifi, WifiOff, X } from 'lucide-react';
 import { apiRequest, getUserSessionToken } from '../../lib/api.ts';
 import { Lang } from '../../lib/i18n.ts';
-import { formatSignalPnlText } from '../../lib/signalMetrics.ts';
+import { formatSignalPnlText, formatSignalTimeWib } from '../../lib/signalMetrics.ts';
 import {
   AiRejectedSetupItem,
   IndicatorOverlaySeriesDto,
@@ -131,6 +131,10 @@ export function SignalsIntelligenceView({ lang, onNavigate }: Props) {
   ]);
   const [marketHealth, setMarketHealth] = useState<MarketFeedHealth | null>(null);
   const [scannerTelemetry, setScannerTelemetry] = useState<ScannerTelemetryDto | null>(null);
+  const [sessionStatus, setSessionStatus] = useState<Record<string, { open: boolean; rule: string }> | null>(null);
+  const [calendarEvents, setCalendarEvents] = useState<
+    Array<{ title: string; currency: string; impact: string; eventTime: string }>
+  >([]);
   const [waitSetups, setWaitSetups] = useState<WaitSetupItem[]>([]);
   const [aiRejectedSetups, setAiRejectedSetups] = useState<AiRejectedSetupItem[]>([]);
 
@@ -151,6 +155,23 @@ export function SignalsIntelligenceView({ lang, onNavigate }: Props) {
   const eventBaselineInitializedRef = useRef(false);
   const detailRequestIdRef = useRef(0);
 
+  const nextNews = useMemo(() => {
+    const now = Date.now();
+    const upcoming = calendarEvents
+      .filter((e) => e.impact === 'high' && Number.isFinite(new Date(e.eventTime).getTime()) && new Date(e.eventTime).getTime() > now)
+      .sort((a, b) => new Date(a.eventTime).getTime() - new Date(b.eventTime).getTime());
+    return upcoming[0] ?? null;
+  }, [calendarEvents]);
+
+  const newsCountdown = nextNews
+    ? (() => {
+        const mins = Math.max(0, Math.round((new Date(nextNews.eventTime).getTime() - Date.now()) / 60000));
+        if (mins < 60) return `${lang === 'id' ? 'dalam' : 'in'} ${mins}m`;
+        if (mins < 1440) return `${lang === 'id' ? 'dalam' : 'in'} ${Math.floor(mins / 60)}j ${mins % 60}m`;
+        return formatSignalDateTimeWib(nextNews.eventTime);
+      })()
+    : null;
+
   const loadSignalsAndStats = useCallback(
     async (isManualRefresh = false) => {
       if (isManualRefresh) setRefreshing(true);
@@ -164,11 +185,12 @@ export function SignalsIntelligenceView({ lang, onNavigate }: Props) {
         if (instrumentFilter) perfParams.set('instrument', instrumentFilter);
         if (timeframeFilter) perfParams.set('timeframe', timeframeFilter);
 
-        const [sigRes, perfRes] = await Promise.all([
+        const [sigRes, perfRes, calRes] = await Promise.all([
           apiRequest<{
             signals: TradingSignalItem[];
             marketHealth?: MarketFeedHealth;
             scannerTelemetry?: ScannerTelemetryDto;
+            sessionStatus?: Record<string, { open: boolean; rule: string }>;
             availableInstruments?: string[];
             waitSetups?: WaitSetupItem[];
             aiRejectedSetups?: AiRejectedSetupItem[];
@@ -177,6 +199,9 @@ export function SignalsIntelligenceView({ lang, onNavigate }: Props) {
           apiRequest<PerformanceStatsPayload>(
             `/api/signals/performance${perfParams.toString() ? `?${perfParams.toString()}` : ''}`
           ),
+          apiRequest<{
+            events: Array<{ title: string; currency: string; impact: string; eventTime: string }>;
+          }>('/api/economic-calendar').catch(() => null),
         ]);
 
         setSignals(sigRes.signals || []);
@@ -184,6 +209,8 @@ export function SignalsIntelligenceView({ lang, onNavigate }: Props) {
         else if (perfRes.marketHealth) setMarketHealth(perfRes.marketHealth);
         if (sigRes.scannerTelemetry) setScannerTelemetry(sigRes.scannerTelemetry);
         else if (perfRes.scannerTelemetry) setScannerTelemetry(perfRes.scannerTelemetry);
+        if (sigRes.sessionStatus) setSessionStatus(sigRes.sessionStatus);
+        if (calRes?.events) setCalendarEvents(calRes.events);
         if (sigRes.availableInstruments?.length) {
           setAvailableInstruments(sigRes.availableInstruments);
         }
@@ -556,6 +583,62 @@ export function SignalsIntelligenceView({ lang, onNavigate }: Props) {
         loading={perfLoading}
         lang={lang}
       />
+
+      {/* B2. Market Regime Strip */}
+      <div className="rounded-2xl bg-[#0D1017] border border-white/[0.07] px-3.5 py-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-[11px]">
+        <span className="inline-flex items-center gap-1.5 text-slate-300">
+          {marketHealth?.connectionStatus === 'connected' ? (
+            <Wifi className="w-3.5 h-3.5 text-[#10B981]" />
+          ) : (
+            <WifiOff className="w-3.5 h-3.5 text-amber-400" />
+          )}
+          <span>
+            {lang === 'id' ? 'Feed' : 'Feed'}{' '}
+            {marketHealth?.connectionStatus === 'connected'
+              ? lang === 'id'
+                ? 'terhubung'
+                : 'connected'
+              : marketHealth?.connectionStatus === 'degraded'
+                ? lang === 'id'
+                  ? 'terlambat'
+                  : 'degraded'
+                : lang === 'id'
+                  ? 'tidak tersedia'
+                  : 'unavailable'}
+          </span>
+        </span>
+        {scannerTelemetry?.lastScanAt && (
+          <span className="inline-flex items-center gap-1.5 text-slate-300">
+            <Clock className="w-3.5 h-3.5 text-[#D4AF37]" />
+            <span>
+              {lang === 'id' ? 'Scan' : 'Scan'} {formatSignalTimeWib(scannerTelemetry.lastScanAt)} ·{' '}
+              {scannerTelemetry.pairsChecked?.length ?? 0} pair · {scannerTelemetry.setupsEvaluated ?? 0}{' '}
+              {lang === 'id' ? 'setup diperiksa' : 'setups checked'}
+            </span>
+          </span>
+        )}
+        {sessionStatus &&
+          ['XAU/USD', 'BTC/USD', 'ETH/USD'].map((sym) => {
+            const st = sessionStatus[sym];
+            if (!st) return null;
+            return (
+              <span key={sym} className="inline-flex items-center gap-1.5 text-slate-300 font-mono-num">
+                <span className={`w-1.5 h-1.5 rounded-full ${st.open ? 'bg-[#10B981]' : 'bg-[#EF4444]'}`} />
+                <span>
+                  {sym} {st.open ? (lang === 'id' ? 'Buka' : 'Open') : lang === 'id' ? 'Tutup' : 'Closed'}
+                </span>
+              </span>
+            );
+          })}
+        {nextNews && (
+          <span className="inline-flex items-center gap-1.5 text-slate-300 min-w-0">
+            <BellRing className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+            <span className="truncate">
+              {nextNews.title} ({nextNews.currency}) · {newsCountdown}
+            </span>
+          </span>
+        )}
+      </div>
 
       {viewMode === 'analytics' ? (
         <SignalAnalyticsView

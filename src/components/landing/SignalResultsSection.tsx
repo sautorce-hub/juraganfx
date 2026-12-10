@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { ArrowRight, CheckCircle2, TrendingDown, TrendingUp } from 'lucide-react';
 import { apiRequest } from '../../lib/api.ts';
+import { EquityCurveChart } from '../EquityCurveChart.tsx';
 import { Lang } from '../../lib/i18n.ts';
 
 interface SignalResultItem {
@@ -15,6 +16,7 @@ interface SignalResultItem {
 
 interface SignalResultsResponse {
   results: SignalResultItem[];
+  equityCurve?: Array<{ closedAt: string; cumulativePips: number }>;
   summary: {
     total: number;
     wins: number;
@@ -122,6 +124,23 @@ export function SignalResultsSection({ lang, onLaunchWebApp }: { lang: Lang; onL
             </div>
           </div>
         </div>
+
+        {(payload?.equityCurve?.length ?? 0) >= 2 && (
+          <div className="rounded-2xl bg-[#0D1017] border border-white/[0.07] p-4 space-y-2">
+            <div className="flex items-baseline justify-between gap-3">
+              <div className="text-xs font-semibold text-[#F8FAFC]">
+                {isEn ? 'Cumulative Pips Curve' : 'Kurva Pips Kumulatif'}
+              </div>
+              <div className="text-[11px] text-slate-400">
+                {isEn ? 'Settled signals, by close time' : 'Sinyal selesai, urut waktu tutup'}
+              </div>
+            </div>
+            <EquityCurveChart
+              points={(payload?.equityCurve || []).map((pt) => ({ at: pt.closedAt, value: pt.cumulativePips }))}
+              height={110}
+            />
+          </div>
+        )}
 
         <div className="rounded-2xl bg-[#0D1017] border border-white/[0.07] divide-y divide-white/[0.06]">
           {payload == null ? (

@@ -12,6 +12,8 @@ import {
   SignalDetailState,
 } from './signalTypes.ts';
 import { SignalPnlDisplay } from './SignalPnlDisplay.tsx';
+import { SignalConfluenceBreakdown } from './SignalConfluenceBreakdown.tsx';
+import { SignalTimeline } from './SignalTimeline.tsx';
 import { SignalStatusBadge } from './SignalStatusBadge.tsx';
 
 interface Props {
@@ -283,6 +285,8 @@ export function SignalDetailModal({ detail, lang, onClose }: Props) {
             </div>
           </div>
 
+          <SignalTimeline signal={sig} history={detail.history} lang={lang} />
+
           {/* Chart */}
           {detail.loading ? (
             <div className="h-[280px] rounded-xl bg-[#0B111C] border border-slate-800 flex flex-col items-center justify-center gap-2">
@@ -306,6 +310,8 @@ export function SignalDetailModal({ detail, lang, onClose }: Props) {
               priceLines={detailPriceLines}
             />
           )}
+
+          <SignalConfluenceBreakdown signal={sig} lang={lang} />
 
           {/* Key Levels Grid */}
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 text-xs font-mono-num tabular-nums">

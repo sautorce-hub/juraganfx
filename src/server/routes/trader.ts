@@ -74,6 +74,7 @@ import {
   fetchCandlesFromProvider,
   getMarketFeedHealth,
   getStoredCandles,
+  isMarketSessionOpen,
   SupportedTimeframe,
 } from '../services/ohlcvProvider.ts';
 import {
@@ -232,6 +233,27 @@ traderRouter.get('/public/signal-results', async (_req, res) => {
       )
       .orderBy(desc(tradingSignals.closedAt))
       .limit(30);
+    const curveRows = await db
+      .select({
+        realizedPips: tradingSignals.realizedPips,
+        closedAt: tradingSignals.closedAt,
+      })
+      .from(tradingSignals)
+      .where(
+        and(
+          eq(tradingSignals.approvalStatus, 'approved'),
+          inArray(tradingSignals.status, settledStatuses),
+          isNotNull(tradingSignals.closedAt)
+        )
+      )
+      .orderBy(tradingSignals.closedAt);
+    let runningTotal = 0;
+    const equityCurve = curveRows
+      .filter((r) => r.closedAt !== null)
+      .map((r) => {
+        runningTotal += r.realizedPips === null ? 0 : Number(r.realizedPips);
+        return { closedAt: (r.closedAt as Date).toISOString(), cumulativePips: Number(runningTotal.toFixed(1)) };
+      });
     const [countsRow] = await db
       .select({
         wins: sql<number>`COUNT(*) FILTER (WHERE ${tradingSignals.status} IN ('tp1_reached', 'tp2_reached', 'tp3_reached'))::int`,
@@ -261,6 +283,7 @@ traderRouter.get('/public/signal-results', async (_req, res) => {
         publishedAt: r.publishedAt ? r.publishedAt.toISOString() : null,
         closedAt: r.closedAt ? r.closedAt.toISOString() : null,
       })),
+      equityCurve,
       summary: {
         total,
         wins,
@@ -273,6 +296,7 @@ traderRouter.get('/public/signal-results', async (_req, res) => {
   } catch {
     return res.json({
       results: [],
+      equityCurve: [],
       summary: { total: 0, wins: 0, losses: 0, breakEvens: 0, winRate: null, totalPips: 0 },
     });
   }
@@ -1660,6 +1684,7 @@ traderRouter.get(
             tickSize: marketInstruments.tickSize,
             pipSize: marketInstruments.pipSize,
             contractSize: marketInstruments.contractSize,
+            sessionRule: marketInstruments.sessionRule,
           })
           .from(marketInstruments),
         req.isDevPreview
@@ -1729,11 +1754,18 @@ traderRouter.get(
         };
       });
 
+      const sessionStatus: Record<string, { open: boolean; rule: string }> = {};
+      for (const row of instSpecs) {
+        const rule = row.sessionRule || '24_7';
+        sessionStatus[row.symbol.toUpperCase()] = { open: isMarketSessionOpen(rule), rule };
+      }
+
       res.json({
         ...stats,
         aiEvaluation,
         scannerTelemetry,
         marketHealth,
+        sessionStatus,
         signals: enrichedSignals,
       });
     } catch (err) {

@@ -5,7 +5,6 @@ import {
   Copy,
   Download,
   Lock,
-  QrCode,
   Search,
   Share2,
   Trash2,
@@ -743,7 +742,6 @@ export function ReferralTab({ lang }: { lang: Lang }) {
     rewards: Array<{ id: number; rewardUsd: string; status: string; createdAt: string }>;
   } | null>(null);
   const [copied, setCopied] = useState(false);
-  const [showQr, setShowQr] = useState(false);
   const [refError, setRefError] = useState('');
 
   useEffect(() => {
@@ -779,24 +777,28 @@ export function ReferralTab({ lang }: { lang: Lang }) {
 
   return (
     <div className="space-y-4">
-      <div className="rounded-2xl bg-[#17212F] border border-[#D4AF37]/35 p-5 space-y-4">
-        <div className="flex items-center justify-between">
-          <div>
-            <div className="text-xs text-[#94A3B8]">
+      <div className="rounded-2xl overflow-hidden border border-[#D4AF37]/40 bg-gradient-to-br from-[#221B0B] via-[#17212F] to-[#080D15] p-5 space-y-4">
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <div className="font-display text-lg font-extrabold tracking-wide text-[#F3D97E]">JURAGAN FX</div>
+            <div className="text-[11px] text-[#94A3B8]">Trade Smart. Earn More.</div>
+            <div className="text-xs text-[#94A3B8] mt-3">
               {lang === 'id' ? 'Kode Referral Anda' : 'Your Referral Code'}
             </div>
-            <div className="text-xl font-bold font-mono-num text-[#D4AF37] mt-0.5">
-              {data.referralCode}
-            </div>
+            <div className="text-2xl font-bold font-mono-num text-[#F8FAFC] mt-0.5 break-all">{data.referralCode}</div>
           </div>
-          <button
-            onClick={() => setShowQr(true)}
-            className="p-2.5 rounded-xl bg-[#080D15] border border-slate-700 text-[#D4AF37]"
-            aria-label="Show QR Code"
-          >
-            <QrCode className="w-5 h-5" />
-          </button>
+          <img
+            src={data.qrDataUrl}
+            alt={lang === 'id' ? 'Kode QR referral' : 'Referral QR code'}
+            className="w-24 h-24 rounded-xl border border-[#D4AF37]/40 bg-white p-1 shrink-0"
+          />
         </div>
+
+        <p className="text-xs text-[#CBD5E1] leading-relaxed">
+          {lang === 'id'
+            ? 'Undang teman daftar lewat link IB dan hubungkan akun broker terverifikasi. Mereka mendapat cashback sampai 70%, kamu mendapat reward referral dari pendapatan platform.'
+            : 'Invite friends to register via the IB link and connect a verified broker account. They earn up to 70% cashback, and you earn a referral reward from platform revenue.'}
+        </p>
 
         <div className="rounded-xl bg-[#080D15] border border-slate-800 px-3 py-2.5 text-xs font-mono-num text-[#F8FAFC] break-all">
           {referralUrl}
@@ -825,6 +827,12 @@ export function ReferralTab({ lang }: { lang: Lang }) {
             <span>{lang === 'id' ? 'Bagikan Telegram' : 'Share Telegram'}</span>
           </button>
         </div>
+
+        <p className="text-[11px] text-[#94A3B8] text-center">
+          {lang === 'id'
+            ? 'Screenshot kartu ini lalu bagikan ke grup atau status — QR-nya langsung membuka Mini App dengan kodemu.'
+            : 'Screenshot this card and share it to groups or your status — the QR opens the Mini App with your code.'}
+        </p>
       </div>
 
       <div className="grid grid-cols-3 gap-3">
@@ -859,21 +867,7 @@ export function ReferralTab({ lang }: { lang: Lang }) {
         </p>
       </div>
 
-      {showQr && (
-        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="w-full max-w-xs rounded-2xl bg-[#17212F] border border-slate-700 p-5 text-center space-y-4">
-            <div className="flex items-center justify-between">
-              <span className="text-sm font-bold text-[#F8FAFC]">QR Referral</span>
-              <button onClick={() => setShowQr(false)} className="text-[#94A3B8]">
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <img src={data.qrDataUrl} alt="Referral QR" className="mx-auto rounded-xl border border-slate-800" />
-            <div className="text-xs font-mono-num text-[#D4AF37]">{data.referralCode}</div>
-            <div className="text-[10px] font-mono-num text-[#94A3B8] break-all">{referralUrl}</div>
-          </div>
-        </div>
-      )}
+
     </div>
   );
 }

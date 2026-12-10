@@ -18,6 +18,7 @@ import {
   RebateSimulatorSection,
 } from '../components/landing/RebateSimulatorAndBrokers.tsx';
 import { XauRealtimeChartSection } from '../components/landing/XauRealtimeChartSection.tsx';
+import { SignalResultsSection } from '../components/landing/SignalResultsSection.tsx';
 import { PublicAiChatbot } from '../components/landing/PublicAiChatbot.tsx';
 import { apiRequest } from '../lib/api.ts';
 import { Lang } from '../lib/i18n.ts';
@@ -309,6 +310,9 @@ export function LandingPage({
             </a>
             <a href="#cashback" className="hover:text-[#F9ECC4] transition-colors whitespace-nowrap shrink-0">
               {isEn ? 'Architecture' : 'Arsitektur'}
+            </a>
+            <a href="#hasil-sinyal" className="hover:text-[#F9ECC4] transition-colors whitespace-nowrap shrink-0">
+              {isEn ? 'Results' : 'Hasil Sinyal'}
             </a>
             <a href="#faq" className="hover:text-[#F9ECC4] transition-colors whitespace-nowrap shrink-0">
               FAQ
@@ -738,6 +742,8 @@ export function LandingPage({
           </div>
         </div>
       </section>
+
+      <SignalResultsSection lang={lang} onLaunchWebApp={onLaunchWebApp} />
 
       {/* Section 5: Academy Preview */}
       {data && data.articles.length > 0 && (

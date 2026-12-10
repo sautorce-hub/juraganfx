@@ -207,6 +207,77 @@ traderRouter.get('/public/ticker', async (_req, res) => {
   }
 });
 
+// Public signal track record: settled-signal outcomes only. No entry, SL, or TP
+// levels are exposed, so the public page proves results without leaking VIP content.
+traderRouter.get('/public/signal-results', async (_req, res) => {
+  try {
+    const settledStatuses = ['tp1_reached', 'tp2_reached', 'tp3_reached', 'sl_reached', 'break_even', 'closed'];
+    const results = await db
+      .select({
+        instrument: tradingSignals.instrument,
+        direction: tradingSignals.direction,
+        timeframe: tradingSignals.timeframe,
+        status: tradingSignals.status,
+        realizedPips: tradingSignals.realizedPips,
+        publishedAt: tradingSignals.publishedAt,
+        closedAt: tradingSignals.closedAt,
+      })
+      .from(tradingSignals)
+      .where(
+        and(
+          eq(tradingSignals.approvalStatus, 'approved'),
+          inArray(tradingSignals.status, settledStatuses),
+          isNotNull(tradingSignals.closedAt)
+        )
+      )
+      .orderBy(desc(tradingSignals.closedAt))
+      .limit(30);
+    const [countsRow] = await db
+      .select({
+        wins: sql<number>`COUNT(*) FILTER (WHERE ${tradingSignals.status} IN ('tp1_reached', 'tp2_reached', 'tp3_reached'))::int`,
+        losses: sql<number>`COUNT(*) FILTER (WHERE ${tradingSignals.status} = 'sl_reached')::int`,
+        breakEvens: sql<number>`COUNT(*) FILTER (WHERE ${tradingSignals.status} IN ('break_even', 'closed'))::int`,
+        totalPips: sql<string>`COALESCE(SUM(${tradingSignals.realizedPips}), 0)`,
+      })
+      .from(tradingSignals)
+      .where(
+        and(
+          eq(tradingSignals.approvalStatus, 'approved'),
+          inArray(tradingSignals.status, settledStatuses),
+          isNotNull(tradingSignals.closedAt)
+        )
+      );
+    const wins = countsRow?.wins ?? 0;
+    const losses = countsRow?.losses ?? 0;
+    const breakEvens = countsRow?.breakEvens ?? 0;
+    const total = wins + losses + breakEvens;
+    return res.json({
+      results: results.map((r) => ({
+        instrument: r.instrument,
+        direction: r.direction,
+        timeframe: r.timeframe,
+        status: r.status,
+        realizedPips: r.realizedPips === null ? null : Number(r.realizedPips),
+        publishedAt: r.publishedAt ? r.publishedAt.toISOString() : null,
+        closedAt: r.closedAt ? r.closedAt.toISOString() : null,
+      })),
+      summary: {
+        total,
+        wins,
+        losses,
+        breakEvens,
+        winRate: wins + losses > 0 ? Number(((wins / (wins + losses)) * 100).toFixed(1)) : null,
+        totalPips: Number(countsRow?.totalPips ?? 0),
+      },
+    });
+  } catch {
+    return res.json({
+      results: [],
+      summary: { total: 0, wins: 0, losses: 0, breakEvens: 0, winRate: null, totalPips: 0 },
+    });
+  }
+});
+
 const ALLOWED_TIMEFRAMES: SupportedTimeframe[] = ['M5', 'M15', 'M30', 'H1', 'H4', 'D1'];
 
 traderRouter.get('/public/xau-chart', async (req, res) => {

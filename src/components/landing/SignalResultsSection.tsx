@@ -1,0 +1,185 @@
+import React, { useEffect, useState } from 'react';
+import { ArrowRight, CheckCircle2, TrendingDown, TrendingUp } from 'lucide-react';
+import { apiRequest } from '../../lib/api.ts';
+import { Lang } from '../../lib/i18n.ts';
+
+interface SignalResultItem {
+  instrument: string;
+  direction: string;
+  timeframe: string;
+  status: string;
+  realizedPips: number | null;
+  publishedAt: string | null;
+  closedAt: string | null;
+}
+
+interface SignalResultsResponse {
+  results: SignalResultItem[];
+  summary: {
+    total: number;
+    wins: number;
+    losses: number;
+    breakEvens: number;
+    winRate: number | null;
+    totalPips: number;
+  };
+}
+
+function outcomeBadge(status: string): { label: string; cls: string } {
+  switch (status) {
+    case 'tp3_reached':
+      return { label: 'TP3 HIT', cls: 'bg-emerald-500/15 border-emerald-400/40 text-emerald-300' };
+    case 'tp2_reached':
+      return { label: 'TP2 HIT', cls: 'bg-emerald-500/15 border-emerald-400/40 text-emerald-300' };
+    case 'tp1_reached':
+      return { label: 'TP1 HIT', cls: 'bg-emerald-500/15 border-emerald-400/40 text-emerald-300' };
+    case 'sl_reached':
+      return { label: 'SL', cls: 'bg-red-500/15 border-red-400/40 text-red-300' };
+    case 'break_even':
+      return { label: 'BE', cls: 'bg-sky-500/15 border-sky-400/40 text-sky-300' };
+    default:
+      return { label: 'CLOSED', cls: 'bg-slate-500/15 border-slate-400/40 text-slate-300' };
+  }
+}
+
+export function SignalResultsSection({ lang, onLaunchWebApp }: { lang: Lang; onLaunchWebApp: () => void }) {
+  const isEn = lang === 'en';
+  const [payload, setPayload] = useState<SignalResultsResponse | null>(null);
+
+  useEffect(() => {
+    apiRequest<SignalResultsResponse>('/api/public/signal-results', { authMode: 'none' })
+      .then(setPayload)
+      .catch(() => {});
+  }, []);
+
+  const summary = payload?.summary;
+  const results = payload?.results ?? [];
+
+  return (
+    <section id="hasil-sinyal" className="bg-[#07080B] border-t border-white/[0.07] py-14 sm:py-20">
+      <div className="max-w-6xl mx-auto px-4 sm:px-6 space-y-8">
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+          <div className="space-y-1.5">
+            <span className="text-xs font-medium text-[#E5B95C]">
+              {isEn ? 'Verified Track Record' : 'Rekam Jejak Terverifikasi'}
+            </span>
+            <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-[#F8FAFC]">
+              {isEn ? 'Signal Results, Out in the Open' : 'Hasil Sinyal, Terbuka untuk Dicek'}
+            </h2>
+            <p className="text-xs sm:text-sm text-slate-400 max-w-2xl">
+              {isEn
+                ? 'Every settled signal, with its outcome only — no entry or exit levels are published here. Full details stay inside the Mini App for members.'
+                : 'Setiap sinyal yang sudah selesai, ditampilkan hasilnya saja — tanpa level entry atau exit. Detail lengkapnya tetap di dalam Mini App untuk member.'}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onLaunchWebApp}
+            className="shrink-0 inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg bg-[#E5B95C] text-[#07080B] text-xs font-bold hover:bg-[#F3D283] transition-colors"
+          >
+            {isEn ? 'Open Mini App' : 'Buka Mini App'}
+            <ArrowRight className="w-3.5 h-3.5" />
+          </button>
+        </div>
+
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          <div className="rounded-2xl bg-[#0D1017] border border-white/[0.07] p-4">
+            <div className="text-[11px] text-slate-400">{isEn ? 'Win Rate' : 'Win Rate'}</div>
+            <div className="text-2xl font-bold text-[#F8FAFC] mt-1 tabular-nums">
+              {summary == null ? '—' : summary.winRate == null ? '—' : `${summary.winRate}%`}
+            </div>
+            <div className="text-[11px] text-slate-500 mt-0.5">
+              {isEn ? 'Break-even excluded, same as in-app' : 'Break-even tidak dihitung, sama seperti di aplikasi'}
+            </div>
+          </div>
+          <div className="rounded-2xl bg-[#0D1017] border border-white/[0.07] p-4">
+            <div className="text-[11px] text-slate-400">{isEn ? 'Settled Signals' : 'Sinyal Selesai'}</div>
+            <div className="text-2xl font-bold text-[#F8FAFC] mt-1 tabular-nums">{summary == null ? '—' : summary.total}</div>
+            <div className="text-[11px] text-slate-500 mt-0.5 tabular-nums">
+              {summary == null ? '' : `${summary.wins}W · ${summary.losses}L · ${summary.breakEvens} BE`}
+            </div>
+          </div>
+          <div className="rounded-2xl bg-[#0D1017] border border-white/[0.07] p-4">
+            <div className="text-[11px] text-slate-400">{isEn ? 'Total Pips' : 'Total Pips'}</div>
+            <div
+              className={`text-2xl font-bold mt-1 tabular-nums ${
+                summary != null && summary.totalPips < 0 ? 'text-red-300' : 'text-emerald-300'
+              }`}
+            >
+              {summary == null ? '—' : `${summary.totalPips > 0 ? '+' : ''}${summary.totalPips.toFixed(0)}`}
+            </div>
+            <div className="text-[11px] text-slate-500 mt-0.5">
+              {isEn ? 'Realized pips, all settled signals' : 'Pips terealisasi, semua sinyal selesai'}
+            </div>
+          </div>
+          <div className="rounded-2xl bg-[#0D1017] border border-white/[0.07] p-4">
+            <div className="text-[11px] text-slate-400">{isEn ? 'How Signals Are Made' : 'Cara Sinyal Dibuat'}</div>
+            <div className="text-sm font-bold text-[#F8FAFC] mt-1 leading-snug">
+              {isEn ? 'Multi-indicator + AI validation' : 'Multi-indikator + validasi AI'}
+            </div>
+            <div className="text-[11px] text-slate-500 mt-0.5">
+              {isEn ? 'No signal is published without passing both gates.' : 'Tidak ada sinyal terbit tanpa lolos kedua gerbang.'}
+            </div>
+          </div>
+        </div>
+
+        <div className="rounded-2xl bg-[#0D1017] border border-white/[0.07] divide-y divide-white/[0.06]">
+          {payload == null ? (
+            <div className="p-6 text-sm text-slate-400">{isEn ? 'Loading results…' : 'Memuat hasil…'}</div>
+          ) : results.length === 0 ? (
+            <div className="p-6 space-y-2">
+              <div className="flex items-center gap-2 text-sm font-semibold text-[#F8FAFC]">
+                <CheckCircle2 className="w-4 h-4 text-[#E5B95C]" />
+                {isEn ? 'No settled signal yet' : 'Belum ada sinyal yang selesai'}
+              </div>
+              <p className="text-xs sm:text-sm text-slate-400 leading-relaxed">
+                {isEn
+                  ? 'Results appear here automatically as soon as the first signal settles. The history was reset to zero so the record you see is built only from live, validated signals.'
+                  : 'Hasil akan muncul otomatis begitu sinyal pertama selesai. Riwayat di-reset ke nol agar rekam jejak ini dibangun hanya dari sinyal live yang tervalidasi.'}
+              </p>
+            </div>
+          ) : (
+            results.map((r, idx) => {
+              const badge = outcomeBadge(r.status);
+              const pips = r.realizedPips;
+              return (
+                <div key={`${r.closedAt || r.publishedAt || idx}-${idx}`} className="px-4 sm:px-5 py-3.5 flex items-center justify-between gap-3 text-sm">
+                  <div className="flex items-center gap-2.5 min-w-0 flex-wrap">
+                    <span className="font-bold text-[#F8FAFC]">{r.instrument}</span>
+                    <span className={r.direction === 'BUY' ? 'font-bold text-emerald-300' : 'font-bold text-red-300'}>{r.direction}</span>
+                    <span className="font-mono-num text-[11px] text-sky-300">{r.timeframe}</span>
+                    <span className={`px-1.5 py-0.5 rounded border text-[10px] font-bold ${badge.cls}`}>{badge.label}</span>
+                  </div>
+                  <div className="flex items-center gap-3 shrink-0 tabular-nums">
+                    {pips != null && (
+                      <span className={`text-xs font-bold font-mono-num flex items-center gap-0.5 ${pips >= 0 ? 'text-emerald-300' : 'text-red-300'}`}>
+                        {pips >= 0 ? <TrendingUp className="w-3.5 h-3.5" /> : <TrendingDown className="w-3.5 h-3.5" />}
+                        {pips > 0 ? '+' : ''}
+                        {pips.toFixed(0)} pips
+                      </span>
+                    )}
+                    <span className="text-[11px] text-slate-500">
+                      {r.closedAt
+                        ? new Date(r.closedAt).toLocaleDateString(isEn ? 'en-US' : 'id-ID', {
+                            day: 'numeric',
+                            month: 'short',
+                            year: 'numeric',
+                          })
+                        : ''}
+                    </span>
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
+
+        <p className="text-[11px] text-slate-500 leading-relaxed">
+          {isEn
+            ? 'Past results do not guarantee future performance. Signals are market analysis, not financial advice; always manage your own risk.'
+            : 'Hasil masa lalu tidak menjamin hasil di masa depan. Sinyal adalah analisis pasar, bukan saran keuangan; selalu kelola risikomu sendiri.'}
+        </p>
+      </div>
+    </section>
+  );
+}

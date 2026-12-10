@@ -1,6 +1,6 @@
-import { desc, eq } from 'drizzle-orm';
+import { and, desc, eq } from 'drizzle-orm';
 import { db } from '../../db/index.ts';
-import { exchangeRates } from '../../db/schema.ts';
+import { exchangeRates, marketCandles } from '../../db/schema.ts';
 
 export interface MarketQuote {
   symbol: string;
@@ -124,17 +124,27 @@ export async function getMarketOverviewQuotes(): Promise<{
   const nowIso = new Date().toISOString();
   const providerKey = process.env.MARKET_DATA_API_KEY?.trim();
 
-  // Fetch public ECB delayed FX rates (Frankfurter) & CoinGecko spot where reachable
+  // Fetch public ECB delayed FX rates (Frankfurter) & CoinGecko spot where reachable.
+  // A 10-day series is fetched alongside /latest so each forex quote can also
+  // carry a 24h change computed from the previous business day's ECB rate.
   let fxRates: Record<string, number> = {};
+  let fxPrevRates: Record<string, number> = {};
   let fxTimestamp = nowIso;
   let fxAvailable = false;
 
   try {
-    const fxRes = await fetch(
-      'https://api.frankfurter.dev/v1/latest?base=USD&symbols=EUR,GBP,JPY,AUD,CAD,CHF,NZD',
-      { signal: AbortSignal.timeout(7000) }
-    );
-    if (fxRes.ok) {
+    const endDate = new Date().toISOString().slice(0, 10);
+    const startDate = new Date(Date.now() - 10 * 24 * 3600 * 1000).toISOString().slice(0, 10);
+    const [fxRes, fxSeriesRes] = await Promise.all([
+      fetch('https://api.frankfurter.dev/v1/latest?base=USD&symbols=EUR,GBP,JPY,AUD,CAD,CHF,NZD', {
+        signal: AbortSignal.timeout(7000),
+      }).catch(() => null),
+      fetch(
+        `https://api.frankfurter.dev/v1/${startDate}..${endDate}?base=USD&symbols=EUR,GBP,JPY,AUD,CAD,CHF,NZD`,
+        { signal: AbortSignal.timeout(7000) }
+      ).catch(() => null),
+    ]);
+    if (fxRes?.ok) {
       const json = (await fxRes.json()) as { rates?: Record<string, number>; date?: string };
       if (json.rates) {
         fxRates = json.rates;
@@ -145,9 +155,28 @@ export async function getMarketOverviewQuotes(): Promise<{
         fxAvailable = true;
       }
     }
+    if (fxSeriesRes?.ok) {
+      const series = (await fxSeriesRes.json()) as { rates?: Record<string, Record<string, number>> };
+      const dates = Object.keys(series.rates || {}).sort();
+      // Previous business day = second-most-recent date in the series.
+      if (dates.length >= 2) {
+        fxPrevRates = series.rates?.[dates[dates.length - 2]] || {};
+      }
+    }
   } catch {
     fxAvailable = false;
   }
+
+  // ECB rates are quoted as foreign currency per 1 USD. For XXX/USD pairs the
+  // displayed price is 1/rate, so the 24h move inverts; USD/XXX pairs move
+  // with the rate itself.
+  const forexChangePct = (currency: string, inverted: boolean): string | null => {
+    const latest = fxRates[currency];
+    const prev = fxPrevRates[currency];
+    if (!latest || !prev || latest <= 0 || prev <= 0) return null;
+    const pct = inverted ? (prev / latest - 1) * 100 : (latest / prev - 1) * 100;
+    return Number.isFinite(pct) ? pct.toFixed(2) : null;
+  };
 
   let cryptoRates: Record<string, { usd?: number; usd_24h_change?: number }> = {};
   let cryptoAvailable = false;
@@ -208,6 +237,37 @@ export async function getMarketOverviewQuotes(): Promise<{
       }
     }
 
+    if (livePrice && livePrice > 0 && changePct === null) {
+      // Gold-API publishes no history, so derive the 24h move from the stored
+      // H1 candles (Binance/PAXG feed, same series the XAU chart draws from).
+      // Only the percentage comes from candles; the displayed price stays Gold-API.
+      try {
+        const h1 = await db
+          .select({ close: marketCandles.close, openTime: marketCandles.openTime })
+          .from(marketCandles)
+          .where(
+            and(eq(marketCandles.symbol, 'XAU/USD'), eq(marketCandles.timeframe, 'H1'))
+          )
+          .orderBy(desc(marketCandles.openTime))
+          .limit(30);
+        const newest = h1[0];
+        if (newest) {
+          const newestAgeMs = Date.now() - new Date(newest.openTime).getTime();
+          const ref =
+            h1.find((b) => Date.now() - new Date(b.openTime).getTime() >= 23 * 3600 * 1000) ||
+            h1[h1.length - 1];
+          const lastClose = Number(newest.close);
+          const refClose = Number(ref.close);
+          if (newestAgeMs < 3 * 3600 * 1000 && lastClose > 0 && refClose > 0) {
+            const pct = ((lastClose - refClose) / refClose) * 100;
+            if (Number.isFinite(pct)) changePct = pct.toFixed(2);
+          }
+        }
+      } catch {
+        // Keep changePct null; the strip shows a dash rather than a stale number.
+      }
+    }
+
     if (livePrice && livePrice > 0) {
       xauSpot = {
         price: livePrice.toFixed(2),
@@ -240,7 +300,7 @@ export async function getMarketOverviewQuotes(): Promise<{
         return {
           ...item,
           price: (1 / fxRates.EUR).toFixed(5),
-          changePct24h: null,
+          changePct24h: forexChangePct('EUR', true),
           high24h: null,
           low24h: null,
           status: 'delayed',
@@ -252,7 +312,7 @@ export async function getMarketOverviewQuotes(): Promise<{
         return {
           ...item,
           price: (1 / fxRates.GBP).toFixed(5),
-          changePct24h: null,
+          changePct24h: forexChangePct('GBP', true),
           high24h: null,
           low24h: null,
           status: 'delayed',
@@ -264,7 +324,7 @@ export async function getMarketOverviewQuotes(): Promise<{
         return {
           ...item,
           price: (1 / fxRates.AUD).toFixed(5),
-          changePct24h: null,
+          changePct24h: forexChangePct('AUD', true),
           high24h: null,
           low24h: null,
           status: 'delayed',
@@ -276,7 +336,7 @@ export async function getMarketOverviewQuotes(): Promise<{
         return {
           ...item,
           price: (1 / fxRates.NZD).toFixed(5),
-          changePct24h: null,
+          changePct24h: forexChangePct('NZD', true),
           high24h: null,
           low24h: null,
           status: 'delayed',
@@ -288,7 +348,7 @@ export async function getMarketOverviewQuotes(): Promise<{
         return {
           ...item,
           price: fxRates.JPY.toFixed(3),
-          changePct24h: null,
+          changePct24h: forexChangePct('JPY', false),
           high24h: null,
           low24h: null,
           status: 'delayed',
@@ -300,7 +360,7 @@ export async function getMarketOverviewQuotes(): Promise<{
         return {
           ...item,
           price: fxRates.CAD.toFixed(5),
-          changePct24h: null,
+          changePct24h: forexChangePct('CAD', false),
           high24h: null,
           low24h: null,
           status: 'delayed',
@@ -312,7 +372,7 @@ export async function getMarketOverviewQuotes(): Promise<{
         return {
           ...item,
           price: fxRates.CHF.toFixed(5),
-          changePct24h: null,
+          changePct24h: forexChangePct('CHF', false),
           high24h: null,
           low24h: null,
           status: 'delayed',

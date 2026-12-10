@@ -287,21 +287,21 @@ export function HomeTab({
             <button
               onClick={() => {
                 hapticTap('medium');
-                onNavigate('vip');
+                onNavigate('onboarding');
               }}
               className="flex-1 min-w-[160px] h-10 px-4 rounded-xl bg-gradient-to-r from-[#D4AF37] to-[#B6891B] text-[#070B12] text-xs font-extrabold flex items-center justify-center gap-1.5"
             >
               <Crown className="w-4 h-4" />
-              <span>{lang === 'id' ? 'Beli Membership VIP' : 'Buy VIP Membership'}</span>
+              <span>{lang === 'id' ? 'Daftar via Link IB' : 'Register via IB Link'}</span>
             </button>
             <button
               onClick={() => {
                 hapticTap();
-                onNavigate('onboarding');
+                onNavigate('vip');
               }}
               className="h-10 px-3.5 rounded-xl bg-[#080D15]/80 border border-slate-700 text-xs font-semibold text-[#F8FAFC]"
             >
-              {lang === 'id' ? 'Hubungkan Broker (Opsional)' : 'Connect Broker (Optional)'}
+              {lang === 'id' ? 'Lihat Benefit VIP' : 'View VIP Benefits'}
             </button>
           </div>
         </div>
@@ -505,8 +505,8 @@ export function HomeTab({
                 ) : (
                   <span>
                     {lang === 'id'
-                      ? 'Khusus Member · Beli membership VIP untuk mulai kumpulkan JFX Points'
-                      : 'Members Only · Buy VIP membership to earn JFX Points'}
+                      ? 'Khusus Member · Daftar via link IB untuk mulai kumpulkan JFX Points'
+                      : 'Members Only · Register via the IB link to earn JFX Points'}
                   </span>
                 )}
               </div>
@@ -517,8 +517,8 @@ export function HomeTab({
             <span>
               {!hasMembershipAccess
                 ? lang === 'id'
-                  ? 'Beli VIP'
-                  : 'Buy VIP'
+                  ? 'Jadi VIP'
+                  : 'Become VIP'
                 : claimableCount > 0
                 ? lang === 'id'
                   ? 'Klaim'
@@ -663,8 +663,8 @@ export function HomeTab({
               <Lock className="w-3.5 h-3.5 text-[#B89B5E] shrink-0" />
               <span>
                 {lang === 'id'
-                  ? 'Khusus Member · Beli membership VIP untuk membuka akses sinyal.'
-                  : 'Members Only · Buy VIP membership to unlock signals.'}
+                  ? 'Khusus Member · Daftar via link IB untuk membuka akses sinyal.'
+                  : 'Members Only · Register via the IB link to unlock signals.'}
               </span>
             </div>
           ) : data.latestSignals.length === 0 ? (

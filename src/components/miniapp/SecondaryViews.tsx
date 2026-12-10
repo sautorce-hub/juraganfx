@@ -1050,8 +1050,8 @@ export function ProfileTab({
               )
                 ? 'VIP Club'
                 : lang === 'id'
-                ? 'Beli VIP'
-                : 'Buy VIP'}
+                ? 'Jadi VIP via IB'
+                : 'Become VIP via IB'}
             </button>
           )}
         </div>
@@ -1095,8 +1095,8 @@ export function ProfileTab({
               )
                 ? 'VIP Club'
                 : lang === 'id'
-                ? 'Beli Membership'
-                : 'Buy Membership'}
+                ? 'Jadi VIP via IB'
+                : 'Become VIP via IB'}
             </button>
           )}
         </div>

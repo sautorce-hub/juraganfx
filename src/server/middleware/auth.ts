@@ -272,7 +272,7 @@ export function requireMembershipTier(minTier: 'bronze' | 'silver' | 'gold' | 'p
         return res.status(403).json({
           error: isExpired
             ? 'Membership VIP Anda telah kedaluwarsa.'
-            : 'Membership Juragan FX belum aktif. Beli membership VIP atau hubungkan akun broker IB.',
+            : 'Membership Juragan FX belum aktif. Daftar via link IB dan hubungkan akun broker terverifikasi.',
           code: isExpired ? 'MEMBERSHIP_EXPIRED' : 'MEMBERSHIP_REQUIRED',
           ibStatus: eff.ibStatus,
           membershipStatus: eff.membershipStatus,
@@ -308,7 +308,7 @@ export function requireMembershipFeature(featureKey: string) {
         return res.status(403).json({
           error: isExpired
             ? 'Membership VIP Anda telah kedaluwarsa.'
-            : 'Membership Juragan FX belum aktif. Beli membership VIP atau hubungkan akun broker IB.',
+            : 'Membership Juragan FX belum aktif. Daftar via link IB dan hubungkan akun broker terverifikasi.',
           code: isExpired ? 'MEMBERSHIP_EXPIRED' : 'MEMBERSHIP_REQUIRED',
           ibStatus: eff.ibStatus,
           membershipStatus: eff.membershipStatus,

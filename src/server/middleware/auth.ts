@@ -204,8 +204,8 @@ export function requireFeatureGate(
         const isExpired = snapshot.membershipStatus === 'expired';
         return res.status(403).json({
           error: isExpired
-            ? 'Membership VIP Anda telah kedaluwarsa. Perpanjang melalui QRIS atau hubungkan akun broker IB.'
-            : 'Membership Juragan FX belum aktif. Beli membership VIP via QRIS atau hubungkan akun broker IB.',
+            ? 'Membership VIP Anda telah kedaluwarsa. Hubungkan akun broker IB dan capai volume lot yang disyaratkan.'
+            : 'Membership Juragan FX belum aktif. Daftar lewat link IB dan hubungkan akun broker.',
           code: isExpired ? 'MEMBERSHIP_EXPIRED' : 'MEMBERSHIP_REQUIRED',
           ibStatus: snapshot.ibStatus,
           ibStatusReason: snapshot.ibStatusReason,

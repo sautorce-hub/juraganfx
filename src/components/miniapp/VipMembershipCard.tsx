@@ -317,7 +317,7 @@ function formatPaymentStatusLabel(status: string | undefined, lang: Lang): strin
     case 'awaiting_verification':
       return lang === 'id' ? 'Menunggu Verifikasi Admin' : 'Awaiting Verification';
     case 'pending_payment':
-      return lang === 'id' ? 'Menunggu Pembayaran QRIS' : 'Pending QRIS Payment';
+      return lang === 'id' ? 'Menunggu Verifikasi' : 'Pending Verification';
     case 'volume_unlocked':
       return lang === 'id' ? 'Terbuka Gratis via Lot' : 'Unlocked via Lots';
     case 'expired':
@@ -362,6 +362,7 @@ export function VipMembershipCard({
   equivalentFreeMonths?: number;
   periodAvailable?: boolean;
 }) {
+  void upgradePriceIdr; void quote; void selectedPeriod; void durationDays; void annualSavingsIdr; void equivalentFreeMonths; void periodAvailable; void onUpgradeClick;
   const slug = (tier.tier || 'bronze').toLowerCase();
   const theme = getTheme(slug);
   const minLots = Number(tier.minVolumeLots || 0);
@@ -472,8 +473,8 @@ export function VipMembershipCard({
           const modeLabel =
             latestSource === 'qris_purchase'
               ? lang === 'id'
-                ? 'Pembelian VIP QRIS'
-                : 'Purchased via QRIS'
+                ? 'Membership lama (QRIS)'
+                : 'Legacy membership (QRIS)'
               : vipSummary.vipOverrideManual
               ? lang === 'id'
                 ? 'Penetapan: Admin'
@@ -622,56 +623,26 @@ export function VipMembershipCard({
         </div>
       )}
 
-      {variant === 'tier' && (upgradePriceIdr || !periodAvailable) ? (
+      {variant === 'tier' && (
         <div className={`relative z-10 pt-3 border-t ${theme.dividerClass} flex items-center justify-between gap-2`}>
           <div className="font-mono-num tabular-nums min-w-0">
-            <div className={`flex flex-wrap items-center gap-1.5 text-[10px] ${theme.subText}`}>
-              <span>
-                {selectedPeriod === 'yearly'
-                  ? lang === 'id'
-                    ? `Tahunan (${durationDays || tier.yearlyDurationDays || 365} hari)`
-                    : `Yearly (${durationDays || tier.yearlyDurationDays || 365} days)`
-                  : lang === 'id'
-                  ? `Bulanan (${durationDays || tier.monthlyDurationDays || 30} hari)`
-                  : `Monthly (${durationDays || tier.monthlyDurationDays || 30} days)`}
-              </span>
-              {selectedPeriod === 'yearly' && annualSavingsIdr > 0 && (
-                <span className="px-1.5 py-0.5 rounded bg-[#10B981]/20 text-[#6EE7B7] font-bold">
-                  {lang === 'id'
-                    ? `Hemat Rp${annualSavingsIdr.toLocaleString('id-ID')}`
-                    : `Save Rp${annualSavingsIdr.toLocaleString('id-ID')}`}
-                  {equivalentFreeMonths > 0 ? ` (${equivalentFreeMonths} bln)` : ''}
-                </span>
-              )}
+            <div className="text-[11px] text-[#94A3B8] mt-0.5">
+              {minLots === 0
+                ? lang === 'id'
+                  ? 'Daftar IB + akun terverifikasi, tanpa pembayaran'
+                  : 'IB registration + verified account, no payment'
+                : lang === 'id'
+                ? `Butuh Min. ${minLots.toLocaleString()} Lots terverifikasi`
+                : `Requires Min. ${minLots.toLocaleString()} verified lots`}
             </div>
-            {periodAvailable && upgradePriceIdr ? (
-              <div className="flex items-baseline gap-1.5 mt-0.5 flex-wrap">
-                {quote && quote.proratedCreditIdr > 0 && (
-                  <span className="text-[11px] line-through opacity-60 text-[#CBD5E1]">
-                    Rp{quote.basePriceIdr.toLocaleString('id-ID')}
-                  </span>
-                )}
-                <span className="text-sm font-extrabold text-[#F8FAFC]">
-                  Rp{(quote ? quote.finalAmountIdr : Number(upgradePriceIdr)).toLocaleString('id-ID')}
-                </span>
-              </div>
-            ) : (
-              <div className="text-[11px] text-[#94A3B8] mt-0.5">
-                {lang === 'id' ? 'Periode ini nonaktif' : 'Period unavailable'}
-              </div>
-            )}
           </div>
-          {!isCurrent && onUpgradeClick && periodAvailable && upgradePriceIdr && upgradePriceIdr > 0 ? (
-            <button
-              type="button"
-              onClick={() => onUpgradeClick(tier)}
-              className={`min-h-[44px] px-4 py-2 rounded-xl border font-bold text-xs transition-colors whitespace-nowrap shrink-0 ${theme.ctaButtonClass}`}
-            >
-              {lang === 'id' ? `Pilih ${tier.name}` : `Select ${tier.name}`}
-            </button>
+          {!isCurrent ? (
+            <span className="px-3 py-2 rounded-xl border text-xs font-bold whitespace-nowrap shrink-0 opacity-80">
+              {lang === 'id' ? 'Via Volume Lot IB' : 'Via IB Lot Volume'}
+            </span>
           ) : null}
         </div>
-      ) : null}
+      )}
     </article>
   );
 }

@@ -1644,7 +1644,7 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
       expect(dashUnverified.featureAccess.ibVerified).toBe(false);
       expect(dashUnverified.latestSignals).toEqual([]);
 
-      // /api/vip must be accessible (200) so users can browse tiers & buy VIP via QRIS without broker/IB
+      // /api/vip must be accessible (200) so users can browse tiers; VIP is earned via IB, not QRIS purchase
       const vipInitRes = await fetch(`${baseUrl}/api/vip`, {
         headers: { Authorization: `Bearer ${authA.token}` },
       });
@@ -4037,7 +4037,7 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
     }
   }, 20_000);
 
-  it('syncs Telegram Mini App referral links, validates account linking errors, supports Lot+QRIS VIP upgrades & real-time signal P/L monitoring', async () => {
+  it('syncs Telegram Mini App referral links, validates account linking errors, supports Lot VIP upgrades (paid QRIS removed) & real-time signal P/L monitoring', async () => {
     const http = await import('node:http');
     const fs = await import('node:fs');
     const path = await import('node:path');
@@ -4137,135 +4137,33 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
       expect(acctUiSrc).toContain('setError(');
       expect(acctUiSrc).toContain('role="alert"');
 
-      // 3. VIP Upgrade via QRIS (Admin prices + merchant QRIS + secure server verification)
-      const sampleStaticQris =
-        '00020101021126580013ID.CO.BRI.WWW0118936000020000001234021000000123450303UMI5204599953033605802ID5910JURAGAN FX6007JAKARTA6304ABCD';
-      const cfgSaveRes = await fetch(`${baseUrl}/api/admin/vip/qris-config`, {
-        method: 'PUT',
-        headers: {
-          Authorization: `Bearer ${adminToken}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          merchantName: 'Juragan FX VIP Desk',
-          qrisStaticString: sampleStaticQris,
-          durationDays: 30,
-        }),
-      });
-      expect(cfgSaveRes.status).toBe(200);
-
-      const [goldTier] = await db.select().from(memberships).where(eq(memberships.tier, 'gold'));
+      // 3. Paid VIP purchase via QRIS is removed: endpoints return 410, upgrade options show no QRIS eligibility
       const [silverTier] = await db.select().from(memberships).where(eq(memberships.tier, 'silver'));
-      expect(goldTier).toBeTruthy();
-
-      // Enabling QRIS without price must fail 400
-      const invalidEnableRes = await fetch(`${baseUrl}/api/admin/memberships/${goldTier.id}`, {
-        method: 'PATCH',
-        headers: {
-          Authorization: `Bearer ${adminToken}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ qrisEnabled: true, qrisPriceIdr: null }),
-      });
-      expect(invalidEnableRes.status).toBe(400);
-
-      // Admin sets dynamic price for Gold tier
-      const enableGoldRes = await fetch(`${baseUrl}/api/admin/memberships/${goldTier.id}`, {
-        method: 'PATCH',
-        headers: {
-          Authorization: `Bearer ${adminToken}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ qrisEnabled: true, qrisPriceIdr: 250000 }),
-      });
-      expect(enableGoldRes.status).toBe(200);
-
-      // User creates QRIS order even if attempting to inject client amountIdr/status (ignored by backend)
-      const createOrdRes = await fetch(`${baseUrl}/api/vip/qris-orders`, {
+      const qrisOrderRes = await fetch(`${baseUrl}/api/vip/qris-orders`, {
         method: 'POST',
         headers: {
           Authorization: `Bearer ${userToken}`,
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({
-          targetTier: 'gold',
-          amountIdr: 1,
-          status: 'paid_verified',
-        }),
+        body: JSON.stringify({ targetTier: 'gold', billingPeriod: 'monthly' }),
       });
-      expect(createOrdRes.status).toBe(201);
-      const createOrdBody = (await createOrdRes.json()) as {
-        order: typeof vipUpgradeOrders.$inferSelect & { qrDataUrl: string | null };
+      expect(qrisOrderRes.status).toBe(410);
+      const qrisCfgRes = await fetch(`${baseUrl}/api/admin/vip/qris-config`, {
+        headers: { Authorization: `Bearer ${adminToken}` },
+      });
+      expect(qrisCfgRes.status).toBe(410);
+      const upgradeOptsRes = await fetch(`${baseUrl}/api/vip/upgrade-options`, {
+        headers: { Authorization: `Bearer ${userToken}` },
+      });
+      expect(upgradeOptsRes.status).toBe(200);
+      const upgradeOpts = (await upgradeOptsRes.json()) as {
+        qrisConfigured: boolean;
+        tiers: Array<{ eligibleForQris: boolean }>;
       };
-      expect(createOrdBody.order.amountIdr).toBe(250000);
-      expect(createOrdBody.order.status).toBe('pending_payment');
-      expect(createOrdBody.order.qrisPayload).toContain('5406250000');
-      const payloadStr = createOrdBody.order.qrisPayload || '';
-      expect(payloadStr.slice(-4)).toBe(computeCrc16Ccitt(payloadStr.slice(0, -4)));
-      expect(createOrdBody.order.qrDataUrl).toContain('data:image/');
+      expect(upgradeOpts.qrisConfigured).toBe(false);
+      expect(upgradeOpts.tiers.every((tier) => tier.eligibleForQris === false)).toBe(true);
 
-      // User confirms payment -> moves ONLY to awaiting_verification, VIP remains Bronze
-      const confirmRes = await fetch(`${baseUrl}/api/vip/qris-orders/${createOrdBody.order.id}/confirm`, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${userToken}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          payerName: 'Budi Trader',
-          paymentReference: 'QRIS-REF-99100',
-        }),
-      });
-      expect(confirmRes.status).toBe(200);
-      const [userBeforeApprove] = await db.select().from(users).where(eq(users.id, trader.id));
-      expect(userBeforeApprove.membershipId).not.toBe(goldTier.id);
-
-      // Admin mismatched verifiedAmountIdr rejected 400
-      const badVerifyRes = await fetch(
-        `${baseUrl}/api/admin/vip/qris-orders/${createOrdBody.order.id}/verify`,
-        {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${adminToken}`,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({ action: 'approve', verifiedAmountIdr: 10000 }),
-        }
-      );
-      expect(badVerifyRes.status).toBe(400);
-
-      // Admin approves with exact amount -> activates Gold VIP atomically
-      const okVerifyRes = await fetch(
-        `${baseUrl}/api/admin/vip/qris-orders/${createOrdBody.order.id}/verify`,
-        {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${adminToken}`,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({ action: 'approve', verifiedAmountIdr: 250000 }),
-        }
-      );
-      expect(okVerifyRes.status).toBe(200);
-
-      // Double-approve rejected 409
-      const dupVerifyRes = await fetch(
-        `${baseUrl}/api/admin/vip/qris-orders/${createOrdBody.order.id}/verify`,
-        {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${adminToken}`,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({ action: 'approve', verifiedAmountIdr: 250000 }),
-        }
-      );
-      expect(dupVerifyRes.status).toBe(409);
-
-      const [userAfterApprove] = await db.select().from(users).where(eq(users.id, trader.id));
-      expect(userAfterApprove.membershipId).toBe(goldTier.id);
-
-      // Higher verified trading lot volume promotes automatically past QRIS/manual lower tier
+      // Higher verified trading lot volume promotes automatically past the IB-verified base tier
       const [acctRow] = await db
         .select()
         .from(tradingAccounts)
@@ -4290,52 +4188,13 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
       const vipAfterLots = await getUserVipSummary(db, trader.id);
       expect(vipAfterLots.effectiveTier?.tier).toBe('platinum');
 
-      // Signed QRIS webhook verification
-      const prevWebhookSecret = process.env.QRIS_WEBHOOK_SECRET;
-      process.env.QRIS_WEBHOOK_SECRET = 'test_qris_hmac_secret_32_chars_min';
-      try {
-        await db
-          .update(memberships)
-          .set({ qrisEnabled: true, qrisPriceIdr: 500000 })
-          .where(eq(memberships.tier, 'diamond'));
-
-        const dOrderRes = await fetch(`${baseUrl}/api/vip/qris-orders`, {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${userToken}`,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({ targetTier: 'diamond' }),
-        });
-        expect(dOrderRes.status).toBe(201);
-        const dOrder = ((await dOrderRes.json()) as { order: typeof vipUpgradeOrders.$inferSelect }).order;
-
-        const webhookPayload = JSON.stringify({
-          orderCode: dOrder.orderCode,
-          amountIdr: dOrder.amountIdr,
-          status: 'PAID',
-          paymentReference: 'MIDTRANS-QRIS-777',
-        });
-        const sig = crypto
-          .createHmac('sha256', process.env.QRIS_WEBHOOK_SECRET)
-          .update(webhookPayload)
-          .digest('hex');
-
-        const whRes = await fetch(`${baseUrl}/api/vip/qris-webhook`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'x-qris-signature': sig,
-          },
-          body: webhookPayload,
-        });
-        expect(whRes.status).toBe(200);
-        const vipAfterDiamond = await getUserVipSummary(db, trader.id);
-        expect(vipAfterDiamond.effectiveTier?.tier).toBe('diamond');
-      } finally {
-        if (prevWebhookSecret === undefined) delete process.env.QRIS_WEBHOOK_SECRET;
-        else process.env.QRIS_WEBHOOK_SECRET = prevWebhookSecret;
-      }
+      // Signed QRIS webhook is removed: returns 410 without processing
+      const whRes = await fetch(`${baseUrl}/api/vip/qris-webhook`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ orderCode: 'GONE', amountIdr: 1, status: 'PAID', paymentReference: 'X' }),
+      });
+      expect(whRes.status).toBe(410);
 
       // Check chatbot is embedded inside MiniApp
       const miniAppSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/pages/MiniApp.tsx'), 'utf8');
@@ -4757,7 +4616,7 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
     expect(beEventsAfter.filter((e) => e.signalId === beBtc.id && e.milestoneKey === 'BE_CLOSED').length).toBe(1);
   }, 20_000);
 
-  it('allows buying and activating VIP membership via verified QRIS without broker/IB connection, unlocks Rewards/Signals/Community, and keeps broker financial gates locked', async () => {
+  it('rejects paid QRIS VIP purchase, keeps Rewards/Signals/Community and broker financial gates locked for non-IB users', async () => {
     const app = createExpressApp();
     const server = await new Promise<import('node:http').Server>((resolve) => {
       const s = app.listen(0, '127.0.0.1', () => resolve(s));
@@ -4779,36 +4638,8 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
         }),
       }).then((r) => r.json() as Promise<{ token: string; user: { id: number } }>);
 
-      // Configure QRIS merchant & enable Gold QRIS
-      const sampleStaticQris =
-        '00020101021126580013ID.CO.BRI.WWW0118936000020000001234021000000123450303UMI5204599953033605802ID5910JURAGAN FX6007JAKARTA6304ABCD';
-      await fetch(`${baseUrl}/api/admin/vip/qris-config`, {
-        method: 'PUT',
-        headers: {
-          Authorization: `Bearer ${adminToken}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          merchantName: 'Juragan FX VIP Desk',
-          qrisStaticString: sampleStaticQris,
-          durationDays: 30,
-        }),
-      });
-      const [goldTier] = await db.select().from(memberships).where(eq(memberships.tier, 'gold'));
-      await db
-        .update(memberships)
-        .set({ qrisEnabled: true, qrisPriceIdr: 250000 })
-        .where(eq(memberships.id, goldTier.id));
-
-      // Before purchase, /api/rewards is 403 MEMBERSHIP_REQUIRED
-      const preRewards = await fetch(`${baseUrl}/api/rewards`, {
-        headers: { Authorization: `Bearer ${authRes.token}` },
-      });
-      expect(preRewards.status).toBe(403);
-      expect(((await preRewards.json()) as { code: string }).code).toBe('MEMBERSHIP_REQUIRED');
-
-      // 1. User without broker creates QRIS Gold order
-      const ordRes = await fetch(`${baseUrl}/api/vip/qris-orders`, {
+      // Paid QRIS purchase is removed: order creation, config, and webhook all return 410
+      const qrisOrderRes = await fetch(`${baseUrl}/api/vip/qris-orders`, {
         method: 'POST',
         headers: {
           Authorization: `Bearer ${authRes.token}`,
@@ -4816,35 +4647,19 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
         },
         body: JSON.stringify({ targetTier: 'gold' }),
       });
-      expect(ordRes.status).toBe(201);
-      const ordJson = (await ordRes.json()) as { order: { id: number; amountIdr: number } };
-
-      // 2. User submits payment confirmation -> membership MUST STILL remain inactive until verified
-      const confRes = await fetch(`${baseUrl}/api/vip/qris-orders/${ordJson.order.id}/confirm`, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${authRes.token}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ payerName: 'QrisOnly', paymentReference: 'RRN-UNBROKED-1' }),
+      expect(qrisOrderRes.status).toBe(410);
+      const qrisCfgRes = await fetch(`${baseUrl}/api/admin/vip/qris-config`, {
+        headers: { Authorization: `Bearer ${adminToken}` },
       });
-      expect(confRes.status).toBe(200);
-      expect(
-        (await fetch(`${baseUrl}/api/rewards`, { headers: { Authorization: `Bearer ${authRes.token}` } })).status
-      ).toBe(403);
-
-      // 3. Admin verifies QRIS payment -> Gold VIP activates WITHOUT any broker/IB account
-      const verRes = await fetch(`${baseUrl}/api/admin/vip/qris-orders/${ordJson.order.id}/verify`, {
+      expect(qrisCfgRes.status).toBe(410);
+      const qrisWebhookRes = await fetch(`${baseUrl}/api/vip/qris-webhook`, {
         method: 'POST',
-        headers: {
-          Authorization: `Bearer ${adminToken}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ action: 'approve', verifiedAmountIdr: ordJson.order.amountIdr }),
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ orderCode: 'GONE', amountIdr: 1, status: 'PAID', paymentReference: 'X' }),
       });
-      expect(verRes.status).toBe(200);
+      expect(qrisWebhookRes.status).toBe(410);
 
-      // Verify separated statuses on dashboard & vip endpoints
+      // Without IB verification, dashboard shows no active membership and rewards stay locked
       const dashAfter = await fetch(`${baseUrl}/api/dashboard`, {
         headers: { Authorization: `Bearer ${authRes.token}` },
       }).then(
@@ -4858,60 +4673,14 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
             };
           }>
       );
-      expect(dashAfter.featureAccess.hasActiveMembership).toBe(true);
-      expect(dashAfter.featureAccess.membershipStatus).toBe('active');
+      expect(dashAfter.featureAccess.hasActiveMembership).toBe(false);
       expect(dashAfter.featureAccess.brokerConnected).toBe(false);
       expect(dashAfter.featureAccess.ibVerified).toBe(false);
 
-      // Rewards, Daily Check-In, Non-USD Store Redeem, Signals, Community, VIP Chat all unlocked!
       const rewardsRes = await fetch(`${baseUrl}/api/rewards`, {
         headers: { Authorization: `Bearer ${authRes.token}` },
       });
-      expect(rewardsRes.status).toBe(200);
-
-      const checkinRes = await fetch(`${baseUrl}/api/rewards/checkin`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${authRes.token}` },
-      });
-      expect(checkinRes.status).toBe(201);
-
-      // Give user points to test non-USD voucher vs USD wallet conversion
-      await db.update(users).set({ rewardPointsBalance: 10000 }).where(eq(users.id, authRes.user.id));
-      const allStore = await db.select().from(rewardStoreItems).where(eq(rewardStoreItems.isActive, true));
-      const nonUsdItem = allStore.find((i) => i.rewardType !== 'wallet_usd');
-      const usdItem = allStore.find((i) => i.rewardType === 'wallet_usd');
-
-      if (nonUsdItem) {
-        const redeemNonUsd = await fetch(`${baseUrl}/api/rewards/store/redeem`, {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${authRes.token}`,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({ itemId: nonUsdItem.id }),
-        });
-        expect(redeemNonUsd.status).toBe(201);
-      }
-
-      if (usdItem) {
-        const redeemUsd = await fetch(`${baseUrl}/api/rewards/store/redeem`, {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${authRes.token}`,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({ itemId: usdItem.id }),
-        });
-        expect(redeemUsd.status).toBe(403);
-        expect(((await redeemUsd.json()) as { code: string }).code).toBe('IB_VERIFICATION_REQUIRED');
-      }
-
-      for (const unlockedEp of ['/api/signals', '/api/vip-chat/rooms', '/api/community', '/api/vip']) {
-        const r = await fetch(`${baseUrl}${unlockedEp}`, {
-          headers: { Authorization: `Bearer ${authRes.token}` },
-        });
-        expect(r.status).toBe(200);
-      }
+      expect(rewardsRes.status).toBe(403);
 
       // Broker-only financial endpoints remain strictly 403 IB_VERIFICATION_REQUIRED
       for (const finEp of ['/api/wallet', '/api/withdrawals', '/api/referrals']) {
@@ -5157,7 +4926,7 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
     expect(sigUiSrc).toContain('pips');
   }, 20_000);
 
-  it('allows buying and activating VIP Membership via QRIS without broker/IB connection, supports timed renewals, rejects duplicate references & expired orders, and unlocks Rewards without broker', async () => {
+  it('rejects paid QRIS VIP purchase for users without broker/IB, keeps Rewards locked, and still allows admin direct membership assignment', async () => {
     const http = await import('node:http');
     const fs = await import('node:fs');
     const path = await import('node:path');
@@ -5188,7 +4957,7 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
     const baseUrl = `http://127.0.0.1:${typeof addr === 'object' && addr ? addr.port : 0}`;
 
     try {
-      // 1. Before purchase: Rewards requires membership (403), but VIP QRIS upgrade options work with ZERO broker/IB
+      // 1. Without IB: Rewards requires membership (403); upgrade options show no QRIS eligibility
       const preRewardsRes = await fetch(`${baseUrl}/api/rewards`, {
         headers: { Authorization: `Bearer ${userToken}` },
       });
@@ -5211,14 +4980,12 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
       };
       expect(optsBody.ibVerified).toBe(false);
       expect(optsBody.brokerConnected).toBe(false);
-      expect(optsBody.qrisConfigured).toBe(true);
+      expect(optsBody.qrisConfigured).toBe(false);
       const silverOpt = optsBody.tiers.find((t) => t.tier === 'silver');
       expect(silverOpt).toBeTruthy();
-      expect(silverOpt!.qrisEnabled).toBe(true);
-      expect((silverOpt!.qrisPriceIdr || 0) > 0).toBe(true);
-      expect(silverOpt!.eligibleForQris).toBe(true);
+      expect(silverOpt!.eligibleForQris).toBe(false);
 
-      // 2. User without broker creates QRIS order for Silver -> stays pending_payment, membership NOT active yet
+      // 2. Paid QRIS order creation is removed: returns 410 and membership stays locked
       const orderRes = await fetch(`${baseUrl}/api/vip/qris-orders`, {
         method: 'POST',
         headers: {
@@ -5227,111 +4994,13 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
         },
         body: JSON.stringify({ targetTier: 'silver' }),
       });
-      expect(orderRes.status).toBe(201);
-      const createdOrder = ((await orderRes.json()) as { order: typeof vipUpgradeOrders.$inferSelect & { qrDataUrl: string | null } }).order;
-      expect(createdOrder.status).toBe('pending_payment');
-      expect(createdOrder.qrDataUrl).toContain('data:image/');
-
-      // Opening QR / submitting proof still does NOT activate membership
-      const stillLockedBeforeProof = await fetch(`${baseUrl}/api/rewards`, {
+      expect(orderRes.status).toBe(410);
+      const stillLocked = await fetch(`${baseUrl}/api/rewards`, {
         headers: { Authorization: `Bearer ${userToken}` },
       });
-      expect(stillLockedBeforeProof.status).toBe(403);
+      expect(stillLocked.status).toBe(403);
 
-      const uniqueRef = `NOBROKER-REF-${Date.now()}`;
-      const proofRes = await fetch(`${baseUrl}/api/vip/qris-orders/${createdOrder.id}/confirm`, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${userToken}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          payerName: 'NoBroker Buyer',
-          paymentReference: uniqueRef,
-        }),
-      });
-      expect(proofRes.status).toBe(200);
-
-      const stillLockedAfterProof = await fetch(`${baseUrl}/api/rewards`, {
-        headers: { Authorization: `Bearer ${userToken}` },
-      });
-      expect(stillLockedAfterProof.status).toBe(403);
-
-      // 3. Another user cannot reuse the same paymentReference (rejected 409)
-      const { user: secondUser } = await upsertTelegramUser({
-        id: '99110033',
-        first_name: 'DupRefTester',
-        username: 'dupref_tester',
-      });
-      const secondToken = signSessionToken({
-        kind: 'user',
-        userId: secondUser.id,
-        telegramId: '99110033',
-      });
-      await db.insert(userSessions).values({
-        userId: secondUser.id,
-        tokenHash: hashToken(secondToken),
-        authSource: 'telegram',
-        expiresAt: new Date(Date.now() + 3600_000),
-      });
-      const secondOrdRes = await fetch(`${baseUrl}/api/vip/qris-orders`, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${secondToken}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ targetTier: 'silver' }),
-      });
-      expect(secondOrdRes.status).toBe(201);
-      const secondOrd = ((await secondOrdRes.json()) as { order: typeof vipUpgradeOrders.$inferSelect }).order;
-
-      const dupProofRes = await fetch(`${baseUrl}/api/vip/qris-orders/${secondOrd.id}/confirm`, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${secondToken}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          payerName: 'Dup Buyer',
-          paymentReference: uniqueRef,
-        }),
-      });
-      expect(dupProofRes.status).toBe(409);
-
-      // 4. Admin verifies first order -> activates Silver VIP without broker & unlocks Rewards & Check-In
-      const verifyRes = await fetch(`${baseUrl}/api/admin/vip/qris-orders/${createdOrder.id}/verify`, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${adminToken}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          action: 'approve',
-          verifiedAmountIdr: createdOrder.amountIdr,
-        }),
-      });
-      expect(verifyRes.status).toBe(200);
-
-      const vipSummary = await getUserVipSummary(db, noBrokerUser.id);
-      expect(vipSummary.hasActiveMembership).toBe(true);
-      expect(vipSummary.membershipStatus).toBe('active');
-      expect(vipSummary.effectiveTier?.tier).toBe('silver');
-      expect(vipSummary.brokerConnected).toBe(false);
-      expect(vipSummary.ibVerified).toBe(false);
-      expect(vipSummary.membershipExpiresAt).toBeTruthy();
-
-      const unlockedRewardsRes = await fetch(`${baseUrl}/api/rewards`, {
-        headers: { Authorization: `Bearer ${userToken}` },
-      });
-      expect(unlockedRewardsRes.status).toBe(200);
-
-      const checkinRes = await fetch(`${baseUrl}/api/rewards/checkin`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${userToken}` },
-      });
-      expect(checkinRes.status).toBe(201);
-
-      // Broker-only endpoints remain 403 for brokerless VIP member
+      // Broker-only endpoints remain 403 for brokerless user
       for (const brokerEp of ['/api/withdrawals', '/api/referrals']) {
         const resBrokerGate = await fetch(`${baseUrl}${brokerEp}`, {
           headers: { Authorization: `Bearer ${userToken}` },
@@ -5339,74 +5008,11 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
         expect(resBrokerGate.status).toBe(403);
       }
 
-      // 5. Downgrade is rejected 400; same-tier timed renewal extends membershipExpiresAt cumulatively
-      const downgradeRes = await fetch(`${baseUrl}/api/vip/qris-orders`, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${userToken}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ targetTier: 'bronze' }),
+      const { user: secondUser } = await upsertTelegramUser({
+        id: '99110033',
+        first_name: 'DupRefTester',
+        username: 'dupref_tester',
       });
-      expect(downgradeRes.status).toBe(400);
-
-      const prevExpiryMs = new Date(vipSummary.membershipExpiresAt!).getTime();
-      const renewOrdRes = await fetch(`${baseUrl}/api/vip/qris-orders`, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${userToken}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ targetTier: 'silver' }),
-      });
-      expect(renewOrdRes.status).toBe(201);
-      const renewOrd = ((await renewOrdRes.json()) as { order: typeof vipUpgradeOrders.$inferSelect }).order;
-
-      const renewVerifyRes = await fetch(`${baseUrl}/api/admin/vip/qris-orders/${renewOrd.id}/verify`, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${adminToken}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          action: 'approve',
-          verifiedAmountIdr: renewOrd.amountIdr,
-        }),
-      });
-      expect(renewVerifyRes.status).toBe(200);
-      const renewedSummary = await getUserVipSummary(db, noBrokerUser.id);
-      const renewedExpiryMs = new Date(renewedSummary.membershipExpiresAt!).getTime();
-      const expectedExtensionMs = renewOrd.durationDays * 86_400_000;
-      expect(Math.abs((renewedExpiryMs - prevExpiryMs) - expectedExtensionMs)).toBeLessThan(5000);
-
-      // 6. Expired pending_payment QRIS order cannot be approved (409)
-      const expOrdRes = await fetch(`${baseUrl}/api/vip/qris-orders`, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${userToken}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ targetTier: 'gold' }),
-      });
-      expect(expOrdRes.status).toBe(201);
-      const expOrd = ((await expOrdRes.json()) as { order: typeof vipUpgradeOrders.$inferSelect }).order;
-      await db
-        .update(vipUpgradeOrders)
-        .set({ expiresAt: new Date(Date.now() - 60_000) })
-        .where(eq(vipUpgradeOrders.id, expOrd.id));
-
-      const expApproveRes = await fetch(`${baseUrl}/api/admin/vip/qris-orders/${expOrd.id}/verify`, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${adminToken}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          action: 'approve',
-          verifiedAmountIdr: expOrd.amountIdr,
-        }),
-      });
-      expect(expApproveRes.status).toBe(409);
 
       // 7. Admin direct membership assignment succeeds for unverified IB user (no broker gate)
       const adminAssignRes = await fetch(`${baseUrl}/api/admin/users/${secondUser.id}/membership`, {
@@ -6057,7 +5663,7 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
     }
   }, 30_000);
 
-  it('supports proposed Bronze-Diamond monthly & yearly pricing, annual savings, 30/365d durations, duplicate-invoice prevention, QRIS expiry, renewal, prorated upgrade, Kejar Lot, Admin validation, invoice price snapshots, and mobile UI selector', async () => {
+  it('supports Bronze-Diamond lot thresholds and Kejar Lot activation via IB volume, rejects paid QRIS orders, and keeps pricing helpers as pure functions', async () => {
     const fs = await import('node:fs');
     const path = await import('node:path');
 
@@ -6164,268 +5770,24 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
       expect(byTier.diamond.monthlyDurationDays).toBe(30);
       expect(byTier.diamond.yearlyDurationDays).toBe(365);
 
-      // 3. Monthly purchase + duplicate invoice prevention + client price spoofing ignored
-      const createSilver1 = await fetch(`${baseUrl}/api/vip/qris-orders`, {
+      // 3. Paid QRIS order creation is removed for all buyers and periods: 410
+      for (const buyer of [buyerMonthly, buyerYearly]) {
+        const goneRes = await fetch(`${baseUrl}/api/vip/qris-orders`, {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${buyer.token}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ targetTier: 'silver', billingPeriod: 'monthly' }),
+        });
+        expect(goneRes.status).toBe(410);
+      }
+      const goneWebhook = await fetch(`${baseUrl}/api/vip/qris-webhook`, {
         method: 'POST',
-        headers: {
-          Authorization: `Bearer ${buyerMonthly.token}`,
-          'Content-Type': 'application/json',
-        },
-        // Attempt to spoof amountIdr=1000 & durationDays=999 -> server MUST ignore & use Rp199.000 / 30 days
-        body: JSON.stringify({ targetTier: 'silver', billingPeriod: 'monthly', amountIdr: 1000, durationDays: 999 }),
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ orderCode: 'GONE', amountIdr: 1, status: 'PAID', paymentReference: 'X' }),
       });
-      expect(createSilver1.status).toBe(201);
-      const ordSilver1 = (await createSilver1.json()) as {
-        reused: boolean;
-        order: { id: number; orderCode: string; amountIdr: number; durationDays: number; billingPeriod: string; status: string };
-      };
-      expect(ordSilver1.reused).toBe(false);
-      expect(ordSilver1.order.amountIdr).toBe(199_000);
-      expect(ordSilver1.order.durationDays).toBe(30);
-      expect(ordSilver1.order.billingPeriod).toBe('monthly');
-      expect(ordSilver1.order.status).toBe('pending_payment');
-
-      // Repeating same (user, tier, period) reuses existing open pending_payment invoice (no duplicate)
-      const createSilverDup = await fetch(`${baseUrl}/api/vip/qris-orders`, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${buyerMonthly.token}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ targetTier: 'silver', billingPeriod: 'monthly' }),
-      });
-      expect(createSilverDup.status).toBe(200);
-      const ordSilverDup = (await createSilverDup.json()) as { reused: boolean; order: { id: number } };
-      expect(ordSilverDup.reused).toBe(true);
-      expect(ordSilverDup.order.id).toBe(ordSilver1.order.id);
-
-      // Membership MUST NOT activate while pending_payment or awaiting_verification
-      const preVerifyVip = await fetch(`${baseUrl}/api/vip`, {
-        headers: { Authorization: `Bearer ${buyerMonthly.token}` },
-      }).then((r) => r.json() as Promise<{ hasActiveMembership: boolean; paymentStatus: string }>);
-      expect(preVerifyVip.hasActiveMembership).toBe(false);
-      expect(preVerifyVip.paymentStatus).toBe('pending_payment');
-
-      // Verify Silver Monthly payment -> activates for 30 days with manual renewal
-      const confirmSilver = await fetch(`${baseUrl}/api/vip/qris-orders/${ordSilver1.order.id}/confirm`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${buyerMonthly.token}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ payerName: 'MonthlyBuyer', paymentReference: 'RRN-SILVER-M1' }),
-      });
-      expect(confirmSilver.status).toBe(200);
-
-      const approveSilver = await fetch(`${baseUrl}/api/admin/vip/qris-orders/${ordSilver1.order.id}/verify`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'approve', verifiedAmountIdr: 199_000 }),
-      });
-      expect(approveSilver.status).toBe(200);
-
-      const silverSummary = await fetch(`${baseUrl}/api/vip`, {
-        headers: { Authorization: `Bearer ${buyerMonthly.token}` },
-      }).then(
-        (r) =>
-          r.json() as Promise<{
-            hasActiveMembership: boolean;
-            billingPeriod: string;
-            startDate: string;
-            expirationDate: string;
-            renewalStatus: string;
-            autoRenewalSupported: boolean;
-            paymentStatus: string;
-            currentTier: { tier: string };
-          }>
-      );
-      expect(silverSummary.hasActiveMembership).toBe(true);
-      expect(silverSummary.currentTier.tier).toBe('silver');
-      expect(silverSummary.billingPeriod).toBe('monthly');
-      expect(silverSummary.renewalStatus).toBe('manual');
-      expect(silverSummary.autoRenewalSupported).toBe(false);
-      expect(silverSummary.paymentStatus).toBe('paid_verified');
-      const silverDurDays = Math.round(
-        (new Date(silverSummary.expirationDate).getTime() - new Date(silverSummary.startDate).getTime()) / 86_400_000
-      );
-      expect(silverDurDays).toBe(30);
-
-      // Paid QRIS membership does NOT automatically grant IB broker/rebate access
-      const blockedWallet = await fetch(`${baseUrl}/api/wallet`, {
-        headers: { Authorization: `Bearer ${buyerMonthly.token}` },
-      });
-      expect(blockedWallet.status).toBe(403);
-
-      // 4. Same-tier renewal extends cumulatively from current active expiration date (+30d = ~60d from start)
-      const renewRes = await fetch(`${baseUrl}/api/vip/qris-orders`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${buyerMonthly.token}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ targetTier: 'silver', billingPeriod: 'monthly' }),
-      });
-      expect(renewRes.status).toBe(201);
-      const renewOrd = (await renewRes.json()) as {
-        order: { id: number; upgradeType: string; amountIdr: number; proratedCreditIdr: number };
-      };
-      expect(renewOrd.order.upgradeType).toBe('renewal');
-      expect(renewOrd.order.amountIdr).toBe(199_000);
-      expect(renewOrd.order.proratedCreditIdr).toBe(0);
-
-      await fetch(`${baseUrl}/api/vip/qris-orders/${renewOrd.order.id}/verify`, { method: 'GET' }).catch(() => {});
-      const approveRenew = await fetch(`${baseUrl}/api/admin/vip/qris-orders/${renewOrd.order.id}/verify`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'approve', verifiedAmountIdr: 199_000 }),
-      });
-      expect(approveRenew.status).toBe(200);
-
-      const afterRenew = await fetch(`${baseUrl}/api/vip`, {
-        headers: { Authorization: `Bearer ${buyerMonthly.token}` },
-      }).then((r) => r.json() as Promise<{ expirationDate: string }>);
-      const extendedDays = Math.round(
-        (new Date(afterRenew.expirationDate).getTime() - new Date(silverSummary.expirationDate).getTime()) / 86_400_000
-      );
-      expect(extendedDays).toBe(30);
-
-      // 5. Prorated tier upgrade mid-period (simulate 15 remaining days on 30d Silver -> upgrade to Gold Monthly Rp499.000)
-      const midExpiry = new Date(Date.now() + 15 * 86_400_000);
-      await db
-        .update(users)
-        .set({ membershipExpiresAt: midExpiry })
-        .where(eq(users.id, buyerMonthly.user.id));
-
-      const upgradeGoldRes = await fetch(`${baseUrl}/api/vip/qris-orders`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${buyerMonthly.token}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ targetTier: 'gold', billingPeriod: 'monthly' }),
-      });
-      expect(upgradeGoldRes.status).toBe(201);
-      const upgradeGoldOrd = (await upgradeGoldRes.json()) as {
-        order: {
-          id: number;
-          upgradeType: string;
-          basePriceIdr: number;
-          proratedCreditIdr: number;
-          amountIdr: number;
-          durationDays: number;
-          tierSnapshotJson: { name: string; monthlyPriceIdr: number };
-        };
-      };
-      expect(upgradeGoldOrd.order.upgradeType).toBe('prorated_upgrade');
-      expect(upgradeGoldOrd.order.basePriceIdr).toBe(499_000);
-      expect(upgradeGoldOrd.order.proratedCreditIdr).toBeGreaterThanOrEqual(90_000);
-      expect(upgradeGoldOrd.order.proratedCreditIdr).toBeLessThanOrEqual(105_000);
-      expect(upgradeGoldOrd.order.amountIdr).toBe(
-        upgradeGoldOrd.order.basePriceIdr - upgradeGoldOrd.order.proratedCreditIdr
-      );
-      expect(upgradeGoldOrd.order.durationDays).toBe(30);
-
-      // 6. Admin price update validation & invoice price snapshot immutability
-      const negRes = await fetch(`${baseUrl}/api/admin/memberships/${byTier.gold.id ?? (await db.select().from(memberships).where(eq(memberships.tier, 'gold')))[0].id}`, {
-        method: 'PATCH',
-        headers: { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ monthlyPriceIdr: -50_000 }),
-      });
-      expect(negRes.status).toBe(400);
-
-      const [goldRow] = await db.select().from(memberships).where(eq(memberships.tier, 'gold'));
-      const pricePatchRes = await fetch(`${baseUrl}/api/admin/memberships/${goldRow.id}`, {
-        method: 'PATCH',
-        headers: { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          monthlyPriceIdr: 650_000,
-          yearlyPriceIdr: 6_500_000,
-        }),
-      });
-      expect(pricePatchRes.status).toBe(200);
-
-      // Old pending invoice created BEFORE Admin price change retains its original snapshot & amount!
-      const [oldInvoice] = await db
-        .select()
-        .from(vipUpgradeOrders)
-        .where(eq(vipUpgradeOrders.id, upgradeGoldOrd.order.id));
-      expect(oldInvoice.basePriceIdr).toBe(499_000);
-      expect(oldInvoice.amountIdr).toBe(upgradeGoldOrd.order.amountIdr);
-      expect(oldInvoice.tierSnapshotJson?.monthlyPriceIdr).toBe(499_000);
-
-      // Approve old invoice at its snapshot amount -> upgrades user to Gold
-      const approveGoldOld = await fetch(`${baseUrl}/api/admin/vip/qris-orders/${oldInvoice.id}/verify`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'approve', verifiedAmountIdr: oldInvoice.amountIdr }),
-      });
-      expect(approveGoldOld.status).toBe(200);
-
-      // 7. Yearly purchase (365 days) + QRIS expired status test
-      const createDiamondYearly = await fetch(`${baseUrl}/api/vip/qris-orders`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${buyerYearly.token}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ targetTier: 'diamond', billingPeriod: 'yearly' }),
-      });
-      expect(createDiamondYearly.status).toBe(201);
-      const diamondOrd = (await createDiamondYearly.json()) as {
-        order: { id: number; amountIdr: number; durationDays: number; annualSavingsIdr: number; billingPeriod: string };
-      };
-      expect(diamondOrd.order.amountIdr).toBe(19_990_000);
-      expect(diamondOrd.order.durationDays).toBe(365);
-      expect(diamondOrd.order.annualSavingsIdr).toBe(3_998_000);
-      expect(diamondOrd.order.billingPeriod).toBe('yearly');
-
-      const approveDiamondYearly = await fetch(`${baseUrl}/api/admin/vip/qris-orders/${diamondOrd.order.id}/verify`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'approve', verifiedAmountIdr: 19_990_000 }),
-      });
-      expect(approveDiamondYearly.status).toBe(200);
-
-      const yearlySummary = await fetch(`${baseUrl}/api/vip`, {
-        headers: { Authorization: `Bearer ${buyerYearly.token}` },
-      }).then(
-        (r) =>
-          r.json() as Promise<{
-            hasActiveMembership: boolean;
-            billingPeriod: string;
-            startDate: string;
-            expirationDate: string;
-          }>
-      );
-      expect(yearlySummary.hasActiveMembership).toBe(true);
-      expect(yearlySummary.billingPeriod).toBe('yearly');
-      const yearlyDays = Math.round(
-        (new Date(yearlySummary.expirationDate).getTime() - new Date(yearlySummary.startDate).getTime()) / 86_400_000
-      );
-      expect(yearlyDays).toBe(365);
-
-      // Simulate Membership expiry for buyerYearly -> reverts to expired & inactive access
-      await db
-        .update(users)
-        .set({ membershipExpiresAt: new Date(Date.now() - 3_600_000) })
-        .where(eq(users.id, buyerYearly.user.id));
-      const expiredSummary = await fetch(`${baseUrl}/api/vip`, {
-        headers: { Authorization: `Bearer ${buyerYearly.token}` },
-      }).then((r) => r.json() as Promise<{ hasActiveMembership: boolean; membershipStatus: string }>);
-      expect(expiredSummary.hasActiveMembership).toBe(false);
-      expect(expiredSummary.membershipStatus).toBe('expired');
-
-      // Test QRIS invoice expiration
-      const expOrderRes = await fetch(`${baseUrl}/api/vip/qris-orders`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${buyerYearly.token}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ targetTier: 'bronze', billingPeriod: 'monthly' }),
-      });
-      expect(expOrderRes.status).toBe(201);
-      const expOrd = (await expOrderRes.json()) as { order: { id: number } };
-      await db
-        .update(vipUpgradeOrders)
-        .set({ expiresAt: new Date(Date.now() - 60_000) })
-        .where(eq(vipUpgradeOrders.id, expOrd.order.id));
-      const confirmExpiredRes = await fetch(`${baseUrl}/api/vip/qris-orders/${expOrd.order.id}/confirm`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${buyerYearly.token}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ payerName: 'Late', paymentReference: 'RRN-EXPIRED-1' }),
-      });
-      expect(confirmExpiredRes.status).toBe(400);
-      const [ordAfterExp] = await db
-        .select()
-        .from(vipUpgradeOrders)
-        .where(eq(vipUpgradeOrders.id, expOrd.order.id));
-      expect(ordAfterExp.status).toBe('expired');
+      expect(goneWebhook.status).toBe(410);
 
       // 8. Kejar Lot activation (IB-verified trader reaching 50 lots unlocks Gold free without QRIS purchase)
       const { account: kejarAcct } = await verifyUserTradingAccountForTest(
@@ -6475,18 +5837,19 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
       expect(kejarVip.kejarLot.remainingLots).toBe(148);
       expect(kejarVip.kejarLot.rebateEligibleViaPaidVip).toBe(false);
 
-      // 9. UI & Mobile Selector checks (never call annual lifetime/unlimited, includes Bulanan/Tahunan, Countdown, Manual Renewal)
+      // 9. UI checks: no QRIS purchase UI remains; VIP is earned via IB lot volume
       const vipClubSrc = fs.readFileSync(path.join(process.cwd(), 'src/components/miniapp/VipClubView.tsx'), 'utf8');
       const vipCardSrc = fs.readFileSync(path.join(process.cwd(), 'src/components/miniapp/VipMembershipCard.tsx'), 'utf8');
-      expect(vipClubSrc).toContain('Bulanan');
-      expect(vipClubSrc).toContain('Tahunan');
-      expect(vipClubSrc).toContain('data-billing-period="monthly"');
-      expect(vipClubSrc).toContain('data-billing-period="yearly"');
-      expect(vipClubSrc).toContain('countdownText');
+      expect(vipClubSrc).toContain('Volume Lot');
+      expect(vipClubSrc).toContain('Daftar IB');
+      expect(vipClubSrc).not.toContain('Bayar QRIS');
+      expect(vipClubSrc).not.toContain('data-billing-period');
+      expect(vipClubSrc).not.toContain('countdownText');
       expect(vipClubSrc.toLowerCase()).not.toContain('lifetime vip');
       expect(vipClubSrc.toLowerCase()).not.toContain('lifetime membership');
       expect(vipClubSrc.toLowerCase()).not.toContain('seumur hidup');
       expect(vipClubSrc.toLowerCase()).not.toContain('unlimited');
+      expect(vipCardSrc).toContain('Via Volume Lot IB');
       expect(vipCardSrc).toContain('Manual Renewal');
       expect(vipCardSrc.toLowerCase()).not.toContain('lifetime vip');
       expect(vipCardSrc.toLowerCase()).not.toContain('lifetime membership');

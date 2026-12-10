@@ -373,7 +373,7 @@ export async function getUserVipUpgradeState(userId: number) {
 
   const currentRank = effTier.rank || 0;
   const hasMerchantQr = Boolean(merchantConfig.qrisStaticString || merchantConfig.qrisImageUrl);
-  const qrisConfigured = true;
+  const qrisConfigured = false;
   const tierNameMap = new Map(allTiers.map((t) => [t.tier, t.name]));
   const hasTimedCurrentMembership = Boolean(
     summary.membershipExpiresAt && currentRank > 0 && !effTier.isVipSuperAdmin
@@ -385,17 +385,10 @@ export async function getUserVipUpgradeState(userId: number) {
     const isRenewable = t.rank === currentRank && hasTimedCurrentMembership;
     const canPurchaseTier = !effTier.isVipSuperAdmin && (isHigherThanCurrent || isRenewable) && Boolean(t.qrisEnabled);
 
-    const monthlyEligible =
-      canPurchaseTier &&
-      spec.availableBillingPeriods.includes('monthly') &&
-      spec.monthlyPriceIdr !== null &&
-      spec.monthlyPriceIdr > 0;
-    const yearlyEligible =
-      canPurchaseTier &&
-      spec.availableBillingPeriods.includes('yearly') &&
-      spec.yearlyPriceIdr !== null &&
-      spec.yearlyPriceIdr > 0;
-    const eligibleForQris = (monthlyEligible || yearlyEligible) && qrisConfigured;
+    const monthlyEligible = false;
+    const yearlyEligible = false;
+    void canPurchaseTier;
+    const eligibleForQris = false;
 
     const monthlyQuoteRaw =
       spec.monthlyPriceIdr && spec.monthlyPriceIdr > 0

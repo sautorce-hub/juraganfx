@@ -269,8 +269,8 @@ export function HomeTab({
               </h2>
               <p className="text-xs text-[#CBD5E1] leading-relaxed">
                 {lang === 'id'
-                  ? 'Beli membership VIP langsung via QRIS untuk membuka Sinyal VIP, AI Outlook, Misi & Reward Store tanpa wajib menghubungkan broker. Hubungkan broker tetap opsional untuk cashback & rebate lot.'
-                  : 'Buy VIP membership directly via QRIS to unlock VIP Signals, AI Outlook, Missions & Reward Store without connecting a broker. Broker linking remains optional for cashback & rebates.'}
+                  ? 'Daftar lewat link IB dan hubungkan akun broker terverifikasi untuk membuka Sinyal VIP, AI Outlook, Misi & Reward Store, plus cashback & rebate lot.'
+                  : 'Register via the IB link and connect a verified broker account to unlock VIP Signals, AI Outlook, Missions & Reward Store, plus lot cashback & rebates.'}
               </p>
             </div>
           </div>

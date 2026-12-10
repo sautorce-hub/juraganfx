@@ -463,7 +463,7 @@ export function MiniApp({ onExitToLanding }: { onExitToLanding: () => void }) {
               Masuk Otomatis melalui Telegram Mini App
             </h2>
             <p className="text-xs text-[#94A3B8] leading-relaxed">
-              Juragan FX menggunakan autentikasi kriptografis native Telegram tanpa form pendaftaran atau kata sandi manual. Beli Membership VIP via QRIS untuk akses penuh fitur VIP, atau hubungkan akun broker Exness/HFM untuk menikmati rebate dan cashback komisi.
+              Juragan FX menggunakan autentikasi kriptografis native Telegram tanpa form pendaftaran atau kata sandi manual. Daftar lewat link IB dan hubungkan akun broker Exness/HFM yang terverifikasi untuk membuka akses VIP, rebate, dan cashback komisi. Tidak ada pembelian VIP berbayar.
             </p>
           </div>
 
@@ -608,8 +608,8 @@ export function MiniApp({ onExitToLanding }: { onExitToLanding: () => void }) {
       ? 'VIP Kedaluwarsa'
       : 'VIP Expired'
     : lang === 'id'
-    ? 'Beli VIP'
-    : 'Buy VIP';
+    ? 'Jadi VIP via IB'
+    : 'Become VIP via IB';
 
   return (
     <div className="min-h-tg-stable flex flex-col text-[#F8FAFC]">

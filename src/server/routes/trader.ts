@@ -101,13 +101,7 @@ import {
 import { dispatchTelegramNotification } from '../services/telegram.ts';
 import { parseDec, formatDec } from '../utils/decimal.ts';
 import { getRebateSystemConfig } from '../services/rebateConfig.ts';
-import {
-  cancelVipQrisOrder,
-  createVipQrisUpgradeOrder,
-  getUserVipUpgradeState,
-  processSignedQrisWebhook,
-  submitVipQrisPaymentProof,
-} from '../services/vipQris.ts';
+import { getUserVipUpgradeState } from '../services/vipQris.ts';
 import { vipIntelligenceRouter } from './vipIntelligence.ts';
 
 export const traderRouter = Router();
@@ -2204,7 +2198,7 @@ traderRouter.post('/profile/deletion-request', requireUserAuth, async (req: Auth
   }
 });
 
-// VIP Membership & Gamification Rewards Center (purchasable via QRIS without broker/IB connection)
+// VIP Membership & Gamification Rewards Center (IB verification only; paid QRIS purchase removed)
 traderRouter.get('/vip', requireUserAuth, async (req: AuthenticatedRequest, res, next) => {
   try {
     const featureAccess = await resolveFeatureAccess(req);
@@ -2229,90 +2223,19 @@ traderRouter.get(
   }
 );
 
-traderRouter.post(
-  '/vip/qris-orders',
-  requireUserAuth,
-  async (req: AuthenticatedRequest, res, next) => {
-    try {
-      if (req.isDevPreview) {
-        return res.status(403).json({ error: 'Mode preview tidak dapat membuat tagihan QRIS.' });
-      }
-      const input = z
-        .object({
-          targetTier: z.enum(['bronze', 'silver', 'gold', 'platinum', 'diamond']),
-          billingPeriod: z.enum(['monthly', 'yearly']).default('monthly'),
-        })
-        .parse(req.body);
-      const result = await createVipQrisUpgradeOrder(
-        req.user!.id,
-        input.targetTier,
-        input.billingPeriod
-      );
-      res.status(result.reused ? 200 : 201).json(result);
-    } catch (err) {
-      next(err);
-    }
-  }
-);
-
-traderRouter.post(
-  '/vip/qris-orders/:id/confirm',
-  requireUserAuth,
-  async (req: AuthenticatedRequest, res, next) => {
-    try {
-      if (req.isDevPreview) {
-        return res.status(403).json({ error: 'Mode preview tidak dapat mengirim bukti pembayaran.' });
-      }
-      const orderId = Number(req.params.id);
-      if (!Number.isInteger(orderId) || orderId <= 0) {
-        return res.status(400).json({ error: 'ID order QRIS tidak valid' });
-      }
-      const input = z
-        .object({
-          payerName: z.string().trim().min(2, 'Nama pengirim minimal 2 karakter').max(100),
-          paymentReference: z.string().trim().min(3, 'Referensi pembayaran minimal 3 karakter').max(120),
-          proofNote: z.string().trim().max(400).optional(),
-        })
-        .parse(req.body);
-
-      const result = await submitVipQrisPaymentProof(req.user!.id, orderId, input);
-      res.json(result);
-    } catch (err) {
-      next(err);
-    }
-  }
-);
-
-traderRouter.post(
-  '/vip/qris-orders/:id/cancel',
-  requireUserAuth,
-  async (req: AuthenticatedRequest, res, next) => {
-    try {
-      if (req.isDevPreview) {
-        return res.status(403).json({ error: 'Mode preview tidak dapat membatalkan order QRIS.' });
-      }
-      const orderId = Number(req.params.id);
-      if (!Number.isInteger(orderId) || orderId <= 0) {
-        return res.status(400).json({ error: 'ID order QRIS tidak valid' });
-      }
-      const result = await cancelVipQrisOrder(req.user!.id, orderId);
-      res.json(result);
-    } catch (err) {
-      next(err);
-    }
-  }
-);
-
-traderRouter.post('/vip/qris-webhook', async (req, res, next) => {
-  try {
-    const rawBody =
-      (req as Request & { rawBody?: string }).rawBody ?? JSON.stringify(req.body ?? {});
-    const signature = String(req.headers['x-qris-signature'] || '');
-    const result = await processSignedQrisWebhook(rawBody, signature);
-    res.json(result);
-  } catch (err) {
-    next(err);
-  }
+const PAID_VIP_REMOVED =
+  'Pembelian VIP berbayar sudah dihapus. VIP didapat lewat pendaftaran IB dan verifikasi akun broker.';
+traderRouter.post('/vip/qris-orders', requireUserAuth, (_req, res) => {
+  res.status(410).json({ error: PAID_VIP_REMOVED });
+});
+traderRouter.post('/vip/qris-orders/:id/confirm', requireUserAuth, (_req, res) => {
+  res.status(410).json({ error: PAID_VIP_REMOVED });
+});
+traderRouter.post('/vip/qris-orders/:id/cancel', requireUserAuth, (_req, res) => {
+  res.status(410).json({ error: PAID_VIP_REMOVED });
+});
+traderRouter.post('/vip/qris-webhook', (_req, res) => {
+  res.status(410).json({ error: PAID_VIP_REMOVED });
 });
 
 traderRouter.get(

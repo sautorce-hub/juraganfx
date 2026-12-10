@@ -1508,10 +1508,6 @@ adminRouter.patch(
           aiDailyQuota: z.number().int().min(1).max(2000).optional(),
           birthdayBonusPoints: z.number().int().min(0).optional(),
           monthlyBonusPoints: z.number().int().min(0).optional(),
-          qrisPriceIdr: z.number().int().min(0, 'Harga tidak boleh negatif').max(500_000_000).nullable().optional(),
-          monthlyPriceIdr: z.number().int().min(0, 'Harga bulanan tidak boleh negatif').max(500_000_000).nullable().optional(),
-          yearlyPriceIdr: z.number().int().min(0, 'Harga tahunan tidak boleh negatif').max(5_000_000_000).nullable().optional(),
-          qrisEnabled: z.boolean().optional(),
           featuresJson: z.record(z.string(), z.unknown()).optional(),
           eligibilityRulesJson: z.record(z.string(), z.unknown()).optional(),
           benefitsJson: z.array(z.string()).optional(),
@@ -1521,56 +1517,12 @@ adminRouter.patch(
       const [existing] = await db.select().from(memberships).where(eq(memberships.id, id));
       if (!existing) return res.status(404).json({ error: 'VIP tier not found' });
 
-      const normalizeNullablePrice = (val: number | null | undefined) =>
-        val === undefined ? undefined : val === 0 || val === null ? null : Math.round(val);
-
-      const normalizedQris = normalizeNullablePrice(input.qrisPriceIdr);
-      const normalizedMonthlyInput = normalizeNullablePrice(input.monthlyPriceIdr);
-      const normalizedYearlyInput = normalizeNullablePrice(input.yearlyPriceIdr);
-
-      // Keep monthlyPriceIdr and qrisPriceIdr synchronized regardless of which field caller sent
-      const nextMonthlyPrice =
-        normalizedMonthlyInput !== undefined
-          ? normalizedMonthlyInput
-          : normalizedQris !== undefined
-          ? normalizedQris
-          : undefined;
-      const nextQrisPrice =
-        normalizedQris !== undefined
-          ? normalizedQris
-          : normalizedMonthlyInput !== undefined
-          ? normalizedMonthlyInput
-          : undefined;
-
-      const nextYearlyPrice = normalizedYearlyInput;
-
-      const finalQrisEnabled = input.qrisEnabled !== undefined ? input.qrisEnabled : existing.qrisEnabled;
-      const finalMonthlyPrice =
-        nextMonthlyPrice !== undefined ? nextMonthlyPrice : existing.monthlyPriceIdr;
-      const finalYearlyPrice =
-        nextYearlyPrice !== undefined ? nextYearlyPrice : existing.yearlyPriceIdr;
       const finalBillingPeriods = input.availableBillingPeriodsJson
         ? sanitizeBillingPeriods(input.availableBillingPeriodsJson)
         : sanitizeBillingPeriods(existing.availableBillingPeriodsJson);
 
-      if (finalQrisEnabled) {
-        if (finalBillingPeriods.includes('monthly') && (!finalMonthlyPrice || finalMonthlyPrice <= 0)) {
-          return res.status(400).json({
-            error: 'Harga QRIS bulanan harus lebih dari Rp 0 sebelum mengaktifkan upgrade QRIS untuk tier ini.',
-          });
-        }
-        if (finalBillingPeriods.includes('yearly') && (!finalYearlyPrice || finalYearlyPrice <= 0)) {
-          return res.status(400).json({
-            error: 'Harga QRIS tahunan harus lebih dari Rp 0 sebelum mengaktifkan periode tahunan untuk tier ini.',
-          });
-        }
-      }
-
       const updatePayload: Partial<typeof memberships.$inferInsert> = {
         ...input,
-        ...(nextQrisPrice !== undefined ? { qrisPriceIdr: nextQrisPrice } : {}),
-        ...(nextMonthlyPrice !== undefined ? { monthlyPriceIdr: nextMonthlyPrice } : {}),
-        ...(nextYearlyPrice !== undefined ? { yearlyPriceIdr: nextYearlyPrice } : {}),
         ...(input.availableBillingPeriodsJson ? { availableBillingPeriodsJson: finalBillingPeriods } : {}),
       };
 

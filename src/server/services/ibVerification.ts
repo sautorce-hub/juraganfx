@@ -562,32 +562,25 @@ export async function syncUserIbAndMembershipStatus(
     };
   }
 
-  // Non-verified IB states revoke IB-only memberships, while preserving unexpired paid QRIS/standalone memberships.
+  // Non-verified IB states revoke IB-only memberships, while preserving unexpired admin manual grants.
   let hasActivePaidMembership = Boolean(
     user.vipOverrideManual &&
       user.membershipId &&
       (!user.membershipExpiresAt || user.membershipExpiresAt > now)
   );
   if (hasActivePaidMembership && nextStatus === 'revoked') {
-    const [paidQrisRows, latestHist] = await Promise.all([
-      tx
-        .select({ id: vipUpgradeOrders.id })
-        .from(vipUpgradeOrders)
-        .where(and(eq(vipUpgradeOrders.userId, userId), eq(vipUpgradeOrders.status, 'paid_verified')))
-        .limit(1),
-      tx
-        .select({ id: membershipHistory.id, source: membershipHistory.source })
-        .from(membershipHistory)
-        .where(eq(membershipHistory.userId, userId))
-        .orderBy(desc(membershipHistory.createdAt))
-        .limit(1),
-    ]);
-    const latestIsStandaloneGrant =
-      latestHist[0]?.source === 'qris_purchase' || latestHist[0]?.source === 'admin_manual';
-    if (paidQrisRows.length === 0 && !latestIsStandaloneGrant) {
+    const [latestHist] = await tx
+      .select({ id: membershipHistory.id, source: membershipHistory.source })
+      .from(membershipHistory)
+      .where(eq(membershipHistory.userId, userId))
+      .orderBy(desc(membershipHistory.createdAt))
+      .limit(1);
+    const latestIsStandaloneGrant = latestHist?.source === 'admin_manual';
+    if (!latestIsStandaloneGrant) {
       hasActivePaidMembership = false;
     }
   }
+
   let prevTierRow: typeof memberships.$inferSelect | undefined;
   if (user.membershipId) {
     const rows = await tx.select().from(memberships).where(eq(memberships.id, user.membershipId));

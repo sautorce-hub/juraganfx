@@ -92,8 +92,8 @@ export async function assertVipOrIbAccessTx(tx: DbOrTx, userId: number) {
   }
   throw new LedgerError(
     eff.membershipStatus === 'expired'
-      ? 'Membership VIP Anda telah kedaluwarsa. Perpanjang melalui QRIS atau hubungkan akun broker IB Juragan FX.'
-      : 'Membership Juragan FX belum aktif. Beli membership VIP via QRIS atau hubungkan akun broker IB untuk mengakses fitur ini.',
+      ? 'Membership VIP Anda telah kedaluwarsa. Hubungkan akun broker IB Juragan FX dan capai volume lot yang disyaratkan.'
+      : 'Membership Juragan FX belum aktif. Daftar lewat link IB dan hubungkan akun broker untuk mengakses fitur ini.',
     403
   );
 }
@@ -208,7 +208,7 @@ export async function syncUserVipTier(tx: DbOrTx, userId: number) {
     };
   }
 
-  // Evaluate paid / manual VIP membership independently of IB connection
+  // Evaluate admin manual VIP grant (no paid purchase path) independently of IB connection
   const hasPaidManualEntry = Boolean(user.vipOverrideManual && user.membershipId);
   const paidManualActive = Boolean(
     hasPaidManualEntry && (!user.membershipExpiresAt || user.membershipExpiresAt > now)
@@ -270,7 +270,7 @@ export async function syncUserVipTier(tx: DbOrTx, userId: number) {
           previousTier: prevTier.tier,
           newTier: 'expired',
           reason: `Masa aktif membership ${prevTier.name} telah kedaluwarsa.`,
-          source: 'qris_expired',
+          source: 'manual_expired',
           expiresAt: user.membershipExpiresAt,
         });
       }
@@ -377,8 +377,8 @@ export async function syncUserVipTier(tx: DbOrTx, userId: number) {
     }
   }
 
-  // Check manual/QRIS override or unexpired assignment.
-  // Preserve manual/QRIS tier when it is >= lot-qualified tier; if verified lots surpass it, auto-upgrade via lot rules.
+  // Check admin manual override or unexpired assignment.
+  // Preserve admin-granted tier when it is >= lot-qualified tier; if verified lots surpass it, auto-upgrade via lot rules.
   let manualOverrideExpiredOrSuperseded = false;
   if (user.vipOverrideManual && user.membershipId) {
     if (!user.membershipExpiresAt || user.membershipExpiresAt > now) {
@@ -574,6 +574,8 @@ export async function getUserVipSummary(tx: DbOrTx, userId: number) {
     (freshUser?.vipOverrideManual ?? user.vipOverrideManual) &&
       (freshUser?.membershipExpiresAt !== null || latestOrder?.status === 'paid_verified')
   );
+
+
 
   const billingPeriod: 'monthly' | 'yearly' | 'volume_lots' | 'admin_grant' | null =
     isVipSuperAdmin

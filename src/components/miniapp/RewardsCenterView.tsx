@@ -166,7 +166,7 @@ export function RewardsCenterView({
       setGateError(
         err instanceof Error
           ? err.message
-          : 'Pilih & beli paket Membership VIP melalui QRIS untuk membuka Misi, Daily Check-In, dan Reward Store.'
+          : 'Daftar lewat link IB dan hubungkan akun broker terverifikasi untuk membuka Misi, Daily Check-In, dan Reward Store.'
       );
       try {
         const upg = await apiRequest<VipUpgradeOptionsPayload>('/api/vip/upgrade-options');
@@ -342,27 +342,6 @@ export function RewardsCenterView({
     const isExpired = membershipStatus === 'expired' || upgradeOptions?.membershipStatus === 'expired';
     const brokerOk = Boolean(brokerConnected ?? upgradeOptions?.brokerConnected);
     const ibOk = Boolean(upgradeOptions?.ibVerified);
-    const qrisTiers = (upgradeOptions?.tiers || []).filter((t) => t.qrisEnabled && (t.qrisPriceIdr ?? 0) > 0);
-
-    const handleQuickBuyQris = async (tierSlug: string) => {
-      if (creatingTierOrder) return;
-      setCreatingTierOrder(tierSlug);
-      hapticTap('medium');
-      try {
-        await apiRequest('/api/vip/qris-orders', {
-          method: 'POST',
-          body: JSON.stringify({ targetTier: tierSlug }),
-        });
-        hapticResult('success');
-        onNavigate('vip');
-      } catch (err) {
-        hapticResult('error');
-        showToast('err', err instanceof Error ? err.message : 'Gagal membuat tagihan QRIS');
-      } finally {
-        setCreatingTierOrder(null);
-      }
-    };
-
     return (
       <div className="space-y-4">
         {toast && (
@@ -387,16 +366,16 @@ export function RewardsCenterView({
           <h3 className="text-base font-bold text-[#F8FAFC]">
             {isExpired
               ? lang === 'id'
-                ? 'Perpanjang Membership VIP untuk Membuka Misi, Check-In & Reward Store'
-                : 'Renew VIP Membership to Unlock Missions, Check-In & Reward Store'
+                ? 'Aktifkan Membership VIP via IB untuk Membuka Misi, Check-In & Reward Store'
+                : 'Activate VIP Membership via IB to Unlock Missions, Check-In & Reward Store'
               : lang === 'id'
-              ? 'Beli Membership VIP Tanpa Wajib Hubungkan Broker'
-              : 'Buy VIP Membership Without Broker Connection'}
+              ? 'Aktifkan Membership VIP via Pendaftaran IB'
+              : 'Activate VIP Membership via IB Registration'}
           </h3>
           <p className="text-[#CBD5E1] leading-relaxed">
             {lang === 'id'
-              ? 'Setelah pembayaran QRIS Anda terverifikasi, Daily Check-In 30 hari, Misi Harian & Mingguan, Kuis Akademi, dan penukaran booster/voucher di Reward Store langsung aktif tanpa memerlukan akun broker.'
-              : 'Once your QRIS payment is verified, 30-day Daily Check-In, Daily/Weekly Missions, Academy Quizzes, and Reward Store boosters/vouchers unlock immediately with no broker required.'}
+              ? 'Setelah akun broker IB Anda terverifikasi, Daily Check-In, Misi Harian & Mingguan, Kuis Akademi, dan penukaran booster/voucher di Reward Store langsung aktif sesuai tier volume lot Anda.'
+              : 'Once your IB broker account is verified, Daily Check-In, Daily/Weekly Missions, Academy Quizzes, and Reward Store boosters/vouchers unlock according to your lot-volume tier.'}
           </p>
 
           <div className="grid grid-cols-3 gap-2 pt-1 text-[11px]">
@@ -417,61 +396,18 @@ export function RewardsCenterView({
             </div>
           </div>
 
-          {qrisTiers.length > 0 && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2">
-              {qrisTiers.map((t) => (
-                <div
-                  key={t.id}
-                  className="rounded-xl bg-[#080D15]/90 border border-slate-800 hover:border-[#D4AF37]/50 p-3 flex flex-col justify-between gap-2.5"
-                >
-                  <div className="space-y-1">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-bold text-sm text-[#F8FAFC]">{t.name}</span>
-                      <span className="font-mono-num font-extrabold text-[#10B981]">
-                        Rp {Number(t.qrisPriceIdr).toLocaleString('id-ID')}
-                      </span>
-                    </div>
-                    <p className="text-[11px] text-[#94A3B8]">
-                      {lang === 'id' ? t.descriptionId : t.descriptionEn}
-                    </p>
-                    <ul className="space-y-0.5 text-[10px] text-[#CBD5E1]">
-                      {(t.benefitsJson || []).slice(0, 2).map((b, i) => (
-                        <li key={i} className="flex items-start gap-1">
-                          <CheckCircle2 className="w-3 h-3 text-[#10B981] shrink-0 mt-0.5" />
-                          <span>{b}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                  <button
-                    type="button"
-                    disabled={creatingTierOrder !== null}
-                    onClick={() => handleQuickBuyQris(t.tier)}
-                    className="w-full h-9 rounded-lg bg-gradient-to-r from-[#D4AF37] to-[#B6891B] text-[#070B12] font-bold text-xs disabled:opacity-50"
-                  >
-                    {creatingTierOrder === t.tier
-                      ? '...'
-                      : isExpired
-                      ? `Perpanjang ${t.name} (QRIS)`
-                      : `Beli ${t.name} via QRIS`}
-                  </button>
-                </div>
-              ))}
-            </div>
-          )}
-
           <div className="flex flex-wrap gap-2 pt-1">
             <button
-              onClick={() => onNavigate('vip')}
+              onClick={() => onNavigate('onboarding')}
               className="px-4 py-2 rounded-xl bg-gradient-to-r from-[#D4AF37] to-[#B6891B] text-[#070B12] font-bold"
             >
               {isExpired
                 ? lang === 'id'
-                  ? 'Buka Halaman Pembayaran VIP'
-                  : 'Open VIP Payment Page'
+                  ? 'Daftar IB / Hubungkan Broker'
+                  : 'Register IB / Connect Broker'
                 : lang === 'id'
-                ? 'Lihat Semua Tier & Bayar QRIS'
-                : 'View All Tiers & Pay QRIS'}
+                ? 'Lihat Semua Tier VIP'
+                : 'View All VIP Tiers'}
             </button>
             <button
               onClick={() => onNavigate('onboarding')}

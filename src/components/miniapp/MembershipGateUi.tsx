@@ -155,8 +155,8 @@ export function LockedFeatureView({
             </div>
             <div className="text-[11px] text-[#E5C76B]">
               {lang === 'id'
-                ? `Upgrade instan tersedia via QRIS di VIP Club, atau capai ${gate.requiredLots.toFixed(2)} Lots broker.`
-                : `Instant upgrade available via QRIS in VIP Club, or reach ${gate.requiredLots.toFixed(2)} verified lots.`}
+                ? `Capai ${gate.requiredLots.toFixed(2)} Lots broker.`
+                : `Reach ${gate.requiredLots.toFixed(2)} verified lots.`}
             </div>
           </div>
         )}
@@ -180,7 +180,7 @@ export function LockedFeatureView({
                     ? 'Perpanjang Membership VIP'
                     : 'Renew VIP Membership'
                   : lang === 'id'
-                  ? 'Beli Membership VIP'
+                  ? 'Daftar IB / Hubungkan Broker'
                   : 'Buy VIP Membership'}
               </button>
               <button
@@ -306,8 +306,8 @@ export function UpgradeMembershipModal({
             </div>
             <p className="text-[11px] leading-relaxed text-[#94A3B8]">
               {lang === 'id'
-                ? `Beli membership VIP (${formatMinTierLabel(gate.minTier)}) langsung melalui QRIS tanpa harus menghubungkan akun broker terlebih dahulu, atau hubungkan broker untuk tier gratis.`
-                : `Purchase a VIP membership (${formatMinTierLabel(gate.minTier)}) directly via QRIS without linking a broker account first, or link a broker account for free tier access.`}
+                ? `Membership VIP (${formatMinTierLabel(gate.minTier)}) didapat lewat pendaftaran IB dan akun broker terverifikasi, bukan lewat pembayaran.`
+                : `A VIP membership (${formatMinTierLabel(gate.minTier)}) is earned via IB registration and a verified broker account, not via payment.`}
             </p>
           </div>
         ) : (
@@ -385,26 +385,15 @@ export function UpgradeMembershipModal({
               {lang === 'id' ? 'Hubungkan Broker' : 'Connect Broker'}
             </button>
           ) : isMembershipInactive ? (
-            <>
-              <button
-                onClick={() => {
-                  onClose();
-                  onNavigate('vip');
-                }}
-                className="flex-1 h-11 rounded-xl bg-gradient-to-r from-[#D4AF37] to-[#B6891B] text-[#070B12] font-bold text-xs"
-              >
-                {lang === 'id' ? 'Beli Membership VIP' : 'Buy VIP Membership'}
-              </button>
-              <button
-                onClick={() => {
-                  onClose();
-                  onNavigate('onboarding');
-                }}
-                className="px-3.5 h-11 rounded-xl bg-[#080D15] border border-[#D4AF37]/35 text-[#F3D97E] font-semibold text-xs"
-              >
-                {lang === 'id' ? 'Hubungkan Broker' : 'Connect Broker'}
-              </button>
-            </>
+            <button
+              onClick={() => {
+                onClose();
+                onNavigate('onboarding');
+              }}
+              className="flex-1 h-11 rounded-xl bg-gradient-to-r from-[#D4AF37] to-[#B6891B] text-[#070B12] font-bold text-xs"
+            >
+              {lang === 'id' ? 'Daftar IB / Hubungkan Broker' : 'Register IB / Connect Broker'}
+            </button>
           ) : (
             <button
               onClick={() => {

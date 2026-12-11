@@ -108,6 +108,10 @@ import {
   validateSignalCandidate,
 } from '../server/services/signalEngine.ts';
 import {
+  calculateSignalPriceMovement,
+  getDefaultSymbolMarketSpec,
+} from '../lib/signalMetrics.ts';
+import {
   computeConservativePositionLot,
   computeSignalLiveMetrics,
   evaluateSignalLifecycleTick,
@@ -4374,7 +4378,7 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
       const tracked = sigFeedJson.signals.find((s) => s.id === liveXauSig.id);
       expect(tracked).toBeTruthy();
       expect(tracked?.status).toBe('tp1_reached');
-      expect(tracked?.currentPrice).toBe('2662.00');
+      expect(tracked?.currentPrice).toBe('2662.000');
       expect(tracked?.pipUnit).toBe('pips');
       expect(tracked?.runningPips).toBe(120);
       expect(tracked?.realizedTargetLabel).toBe('TP1');
@@ -4414,6 +4418,17 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
   }, 25_000);
+
+  it('quotes XAU/USD with three decimals like Exness without changing pip size', async () => {
+    const spec = getDefaultSymbolMarketSpec('XAU/USD');
+    expect(spec.decimals).toBe(3);
+    expect(spec.pipSize).toBe(0.1);
+    expect(spec.pointSize).toBe(0.01);
+    // The TP3 signal: $34.96 move must still be 349.6 pips / 3496 points.
+    const mv = calculateSignalPriceMovement({ direction: 'SELL', entryPrice: 3721.17, exitPrice: 3686.21, spec });
+    expect(mv?.pips).toBe(349.6);
+    expect(mv?.points).toBe(3496);
+  });
 
   it('reserves TwelveData quota: free-feed symbols skip TwelveData quotes and sync less often', async () => {
     expect(hasFreeRealtimeQuoteFeed('XAU/USD')).toBe(true);

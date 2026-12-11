@@ -31,7 +31,7 @@ export interface PriceMovementResult {
 
 const SYMBOL_SPECS: Record<string, Omit<SymbolMarketSpec, 'symbol'>> = {
   'XAU/USD': {
-    decimals: 2,
+    decimals: 3,
     pointSize: 0.01,
     tickSize: 0.01,
     pipSize: 0.1,

@@ -139,7 +139,7 @@ describe('Signal Accuracy Audit, Statistics Consistency & Premium UI', () => {
       expect(spec.pointSize).toBe(0.01);
       expect(spec.tickSize).toBe(0.01);
       expect(spec.pipSize).toBe(0.1);
-      expect(spec.decimals).toBe(2);
+      expect(spec.decimals).toBe(3);
 
       // Mandatory validation: XAU/USD 3665.16 -> 3667.72 => priceDiff +2.56, +25.6 pips (NOT 256 points or 2778 pips)
       const mandatoryMv = calculateSignalPriceMovement({

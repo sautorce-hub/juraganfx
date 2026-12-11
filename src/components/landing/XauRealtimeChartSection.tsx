@@ -111,7 +111,7 @@ export function XauRealtimeChartSection({
                 <div className="text-[11px] text-slate-400">XAU/USD Spot</div>
                 <div className="flex items-baseline gap-2.5 mt-0.5">
                   <span className="font-mono-num text-2xl sm:text-3xl font-extrabold text-[#F9ECC4]">
-                    {chartData?.price ? `$${Number(chartData.price).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : '--'}
+                    {chartData?.price ? `$${Number(chartData.price).toLocaleString('en-US', { minimumFractionDigits: 3, maximumFractionDigits: 3 })}` : '--'}
                   </span>
                   {changeNum !== null && (
                     <span
@@ -135,13 +135,13 @@ export function XauRealtimeChartSection({
                 <div>
                   <div className="text-slate-400">24h High</div>
                   <div className="font-mono-num font-semibold text-[#F8FAFC] mt-0.5">
-                    {chartData?.high24h ? `$${Number(chartData.high24h).toFixed(2)}` : '--'}
+                    {chartData?.high24h ? `$${Number(chartData.high24h).toFixed(3)}` : '--'}
                   </div>
                 </div>
                 <div>
                   <div className="text-slate-400">24h Low</div>
                   <div className="font-mono-num font-semibold text-[#F8FAFC] mt-0.5">
-                    {chartData?.low24h ? `$${Number(chartData.low24h).toFixed(2)}` : '--'}
+                    {chartData?.low24h ? `$${Number(chartData.low24h).toFixed(3)}` : '--'}
                   </div>
                 </div>
               </div>

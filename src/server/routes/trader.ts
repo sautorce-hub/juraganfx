@@ -401,9 +401,9 @@ traderRouter.get('/public/xau-chart', async (req, res) => {
     const bars = candleRes.bars || [];
     const lastBar = bars[bars.length - 1];
     const price = spotRes?.lastPrice
-      ? Number(spotRes.lastPrice).toFixed(2)
+      ? Number(spotRes.lastPrice).toFixed(3)
       : lastBar
-      ? lastBar.close.toFixed(2)
+      ? lastBar.close.toFixed(3)
       : null;
 
     const payload = {
@@ -414,8 +414,8 @@ traderRouter.get('/public/xau-chart', async (req, res) => {
       reason: candleRes.reason,
       price,
       changePct24h: spotRes?.priceChangePercent ? Number(spotRes.priceChangePercent).toFixed(2) : null,
-      high24h: spotRes?.highPrice ? Number(spotRes.highPrice).toFixed(2) : null,
-      low24h: spotRes?.lowPrice ? Number(spotRes.lowPrice).toFixed(2) : null,
+      high24h: spotRes?.highPrice ? Number(spotRes.highPrice).toFixed(3) : null,
+      low24h: spotRes?.lowPrice ? Number(spotRes.lowPrice).toFixed(3) : null,
       updatedAt: new Date().toISOString(),
       candles: bars.map((b) => ({
         time: b.time,

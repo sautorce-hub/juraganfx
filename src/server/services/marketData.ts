@@ -232,8 +232,8 @@ export async function getMarketOverviewQuotes(): Promise<{
       // a Gold-API spot price with PAXG stats would mix two instruments.
       if (sourceLabel.startsWith('PAXG')) {
         if (pJson.priceChangePercent) changePct = Number(pJson.priceChangePercent).toFixed(2);
-        if (pJson.highPrice) high24 = Number(pJson.highPrice).toFixed(2);
-        if (pJson.lowPrice) low24 = Number(pJson.lowPrice).toFixed(2);
+        if (pJson.highPrice) high24 = Number(pJson.highPrice).toFixed(3);
+        if (pJson.lowPrice) low24 = Number(pJson.lowPrice).toFixed(3);
       }
     }
 
@@ -270,7 +270,7 @@ export async function getMarketOverviewQuotes(): Promise<{
 
     if (livePrice && livePrice > 0) {
       xauSpot = {
-        price: livePrice.toFixed(2),
+        price: livePrice.toFixed(3),
         changePct24h: changePct,
         high24h: high24,
         low24h: low24,
@@ -441,7 +441,7 @@ export async function getMarketChartHistory(symbol: string): Promise<{
         if (Array.isArray(rows) && rows.length > 0) {
           const series = rows.map((r) => ({
             time: new Date(r[0]).toISOString().slice(0, 10),
-            value: Number(Number(r[4]).toFixed(2)),
+            value: Number(Number(r[4]).toFixed(3)),
           }));
           return {
             symbol,

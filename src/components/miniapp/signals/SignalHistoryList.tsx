@@ -79,7 +79,7 @@ export function SignalHistoryList({ signals, lang, onSelect, onUnlockRequest }: 
                   </span>
                 ) : (
                   <>
-                    <div className="truncate text-slate-300">
+                    <div className="text-slate-300 break-words">
                       {sig.entryRange}
                       {exitTxt}
                     </div>

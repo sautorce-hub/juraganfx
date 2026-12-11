@@ -3456,7 +3456,7 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
     expect(activeTp1Sig.id).toBeGreaterThan(0);
   }, 20_000);
 
-  it('enforces 4h/6h expiry (excluded from WIN/LOSS), +0.5R Break Even -> 0R close, TP1/TP2/TP3 (+1R/+1.5R/+2R), SL, wide-SL rejection, conservative lot, and 5-tier VIP card styling', async () => {
+  it('enforces 4h/6h expiry (excluded from WIN/LOSS), TP1-armed Break Even -> 0R close, TP1/TP2/TP3 (+1R/+1.5R/+2R), SL, wide-SL rejection, conservative lot, and 5-tier VIP card styling', async () => {
     const fs = await import('node:fs');
     const path = await import('node:path');
 
@@ -3507,13 +3507,13 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
     });
     expect(wideReject.valid).toBe(false);
 
-    // 2. Verify Break Even (+0.5R -> be_active, effectiveSL == entry -> return to entry -> break_even 0R), TP3, SL, and Expiry
+    // 2. Verify Break Even (arms only at TP1, effectiveSL == entry after TP1 -> return to entry -> break_even 0R), TP3, SL, and Expiry
     await db.delete(tradingSignals);
     await db.delete(marketCandles);
     await db.update(marketInstruments).set({ lastPrice: null, lastFetchedAt: null });
 
     const tStart = Math.floor(Date.now() / 1000) - 2 * 3600;
-    // (a) XAU/USD BUY Break Even scenario: Entry 2650, SL 2640 (risk=10), +0.5R=2655, TP1=2660, TP2=2665, TP3=2670
+    // (a) XAU/USD BUY Break Even scenario: Entry 2650, SL 2640 (risk=10), TP1=2660, TP2=2665, TP3=2670
     const [beSignal] = await db
       .insert(tradingSignals)
       .values({
@@ -3539,11 +3539,11 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
         approvalStatus: 'approved',
         publishedAt: new Date(tStart * 1000),
         expiresAt: new Date((tStart + 4 * 3600) * 1000),
-        analysis: 'BE +0.5R lifecycle test',
+        analysis: 'BE TP1-armed lifecycle test',
       })
       .returning();
 
-    // Candle hits +0.5R (2656 >= 2655) without hitting TP1 (2660) -> activates BE!
+    // Candle drifts +0.6R (high 2656) without hitting TP1 (2660) -> BE must NOT arm; SL stays at 2640.
     await persistMarketCandles(
       'XAU/USD',
       'M15',
@@ -3551,19 +3551,34 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
       'test_ohlcv'
     );
     await evaluateSignalLifecycleTick();
+    const [preTp1Row] = await db.select().from(tradingSignals).where(eq(tradingSignals.id, beSignal.id));
+    expect(preTp1Row.status).toBe('active');
+    expect(preTp1Row.closedAt).toBeNull();
+    const preTp1Metrics = computeSignalLiveMetrics(preTp1Row, null);
+    expect(preTp1Metrics.beActive).toBe(false);
+    expect(preTp1Metrics.effectiveStopLoss).toBe(2640);
+    expect(preTp1Metrics.displayStatus).toBe('RUNNING');
+
+    // Candle hits TP1 (high 2661) -> BE arms, tracked SL moves to entry.
+    await persistMarketCandles(
+      'XAU/USD',
+      'M15',
+      [{ time: tStart + 1800, open: 2655, high: 2661, low: 2651, close: 2658, volume: 500, isClosed: true }],
+      'test_ohlcv'
+    );
+    await evaluateSignalLifecycleTick();
     const [beActiveRow] = await db.select().from(tradingSignals).where(eq(tradingSignals.id, beSignal.id));
-    expect(beActiveRow.status).toBe('be_active');
+    expect(beActiveRow.status).toBe('tp1_reached');
     expect(beActiveRow.closedAt).toBeNull();
     const beMetrics = computeSignalLiveMetrics(beActiveRow, null);
     expect(beMetrics.beActive).toBe(true);
     expect(beMetrics.effectiveStopLoss).toBe(2650);
-    expect(beMetrics.displayStatus).toBe('BE ACTIVE');
 
     // Subsequent candle returns to entry (low 2649 <= 2650) -> closes as break_even (0R), NOT SL and NOT WIN/LOSS
     await persistMarketCandles(
       'XAU/USD',
       'M15',
-      [{ time: tStart + 1800, open: 2653, high: 2654, low: 2649, close: 2649.5, volume: 500, isClosed: true }],
+      [{ time: tStart + 2700, open: 2658, high: 2659, low: 2649, close: 2649.5, volume: 500, isClosed: true }],
       'test_ohlcv'
     );
     await evaluateSignalLifecycleTick();
@@ -4630,7 +4645,7 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
         'BTC/USD',
         {
           symbol: 'BTC/USD',
-          price: 90600,
+          price: 91050,
           source: 'Binance Spot Live',
           fetchedAt: now.toISOString(),
           status: 'live' as const,
@@ -4645,11 +4660,12 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
     expect(legacyAfter.status).toBe('cancelled');
     expect(legacyAfter.closedAt).toBeTruthy();
 
+    // TP1 hit arms Break Even: exactly one TP1_HIT milestone, carrying the entry level as beLevel.
     const beEvents = await getRecentSignalMilestoneEvents({ limit: 30, sinceHours: 24 });
-    const btcBeActivations = beEvents.filter((e) => e.signalId === beBtc.id && e.milestoneKey === 'BE_ACTIVE');
-    expect(btcBeActivations.length).toBe(1);
-    expect(btcBeActivations[0].beLevel).toBe('90000.00');
-    expect(btcBeActivations[0].pipUnit).toBe('pips');
+    const btcTp1Events = beEvents.filter((e) => e.signalId === beBtc.id && e.milestoneKey === 'TP1_HIT');
+    expect(btcTp1Events.length).toBe(1);
+    expect(btcTp1Events[0].beLevel).toBe('90000.00');
+    expect(btcTp1Events[0].pipUnit).toBe('pips');
 
     // Return price back to entry -> triggers BE_CLOSED strictly with 0R / 0 pts once
     const quoteMapBeClose = new Map([

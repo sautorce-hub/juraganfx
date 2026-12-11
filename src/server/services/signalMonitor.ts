@@ -556,10 +556,11 @@ export function computeSignalLiveMetrics(
     : null;
 
   const mfeVal = sig.mfeR !== null ? Number(sig.mfeR) : 0;
+  // Break Even arms only when TP1 (1R) is reached — a +0.5R drift must not arm it.
   const beActive =
     Boolean(ind.beActive) ||
     ['be_active', 'tp1_reached', 'tp2_reached', 'break_even'].includes(sig.status) ||
-    mfeVal >= 0.5;
+    mfeVal >= 1;
   const tp3Hit = sig.status === 'tp3_reached' || Boolean(ind.tp3Hit);
   const tp2Hit =
     tp3Hit ||
@@ -1155,13 +1156,6 @@ export async function evaluateSignalLifecycleTick(options?: {
           realizedR = Number(((tp1 - entryMid) / risk).toFixed(2));
           evalNote = `TP1 reached at candle ${candleIso}`;
           queueMilestone('TP1_HIT', prev, nextStatus, evalNote, tp1, entryMid);
-        } else if (fav >= 0.5 && !beActive && nextStatus === 'active') {
-          const prev = nextStatus;
-          beActive = true;
-          beActivatedAt = candleIso;
-          nextStatus = 'be_active';
-          evalNote = `Break Even active at +0.5R; tracked SL shifted to entry (${entryMid.toFixed(decimals)}).`;
-          queueMilestone('BE_ACTIVE', prev, nextStatus, evalNote, entryMid, entryMid);
         }
       } else {
         const fav = (entryMid - low) / risk;
@@ -1274,13 +1268,6 @@ export async function evaluateSignalLifecycleTick(options?: {
           realizedR = Number(((entryMid - tp1) / risk).toFixed(2));
           evalNote = `TP1 reached at candle ${candleIso}`;
           queueMilestone('TP1_HIT', prev, nextStatus, evalNote, tp1, entryMid);
-        } else if (fav >= 0.5 && !beActive && nextStatus === 'active') {
-          const prev = nextStatus;
-          beActive = true;
-          beActivatedAt = candleIso;
-          nextStatus = 'be_active';
-          evalNote = `Break Even active at +0.5R; tracked SL shifted to entry (${entryMid.toFixed(decimals)}).`;
-          queueMilestone('BE_ACTIVE', prev, nextStatus, evalNote, entryMid, entryMid);
         }
       }
     }
@@ -1400,13 +1387,6 @@ export async function evaluateSignalLifecycleTick(options?: {
             realizedR = Number(((tp1 - entryMid) / risk).toFixed(2));
             evalNote = `TP1 hit on live spot (${spot}) from ${quote.source}`;
             queueMilestone('TP1_HIT', prev, nextStatus, evalNote, tp1, entryMid);
-          } else if (fav >= 0.5 && !beActive && nextStatus === 'active') {
-            const prev = nextStatus;
-            beActive = true;
-            beActivatedAt = nowIso;
-            nextStatus = 'be_active';
-            evalNote = `Break Even activated on live spot (${spot}) at +0.5R; monitored SL moved to entry.`;
-            queueMilestone('BE_ACTIVE', prev, nextStatus, evalNote, entryMid, entryMid);
           }
         } else {
           const fav = (entryMid - spot) / risk;
@@ -1494,13 +1474,6 @@ export async function evaluateSignalLifecycleTick(options?: {
             realizedR = Number(((entryMid - tp1) / risk).toFixed(2));
             evalNote = `TP1 hit on live spot (${spot}) from ${quote.source}`;
             queueMilestone('TP1_HIT', prev, nextStatus, evalNote, tp1, entryMid);
-          } else if (fav >= 0.5 && !beActive && nextStatus === 'active') {
-            const prev = nextStatus;
-            beActive = true;
-            beActivatedAt = nowIso;
-            nextStatus = 'be_active';
-            evalNote = `Break Even activated on live spot (${spot}) at +0.5R; monitored SL moved to entry.`;
-            queueMilestone('BE_ACTIVE', prev, nextStatus, evalNote, entryMid, entryMid);
           }
         }
       }
@@ -1641,6 +1614,21 @@ export async function evaluateSignalLifecycleTick(options?: {
           updatedAt: now,
         })
         .where(eq(tradingSignals.id, sig.id));
+
+      // Every break-even exit is a Break Even protection close: guarantee the
+      // BE_CLOSED milestone is recorded exactly once, including exits from
+      // tp1/tp2_reached states (BE armed at TP1), whose branches do not queue
+      // it themselves. queueMilestone dedupes via notifiedSet.
+      if (nextStatus === 'break_even' && beActive) {
+        queueMilestone(
+          'BE_CLOSED',
+          sig.status,
+          'break_even',
+          evalNote || 'Break Even exit at entry (0R). No partial profit is credited.',
+          entryMid,
+          entryMid
+        );
+      }
 
       if (pendingMilestones.length > 0) {
         for (const ev of pendingMilestones) {

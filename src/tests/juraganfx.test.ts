@@ -2159,6 +2159,28 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
         accountCurrency: 'USD',
       });
       expect(rejectedAcct.status).toBe('rejected');
+      expect(rejectedAcct.rejectedReason).toContain('LEFT');
+      expect(rejectedAcct.rejectedReason).toContain('ganti IB kembali');
+
+      // An account that was never under the IB keeps the generic reason.
+      await db.insert(brokerClients).values({
+        brokerId: broker.id,
+        externalClientId: 'ext_EXN-OVERRIDE-4010',
+        accountNumber: 'EXN-OVERRIDE-4010',
+        country: 'ID',
+        rawPayload: { under_ib: false, status: 'active' },
+      });
+      const { account: neverUnderAcct } = await submitUserTradingAccount({
+        userId: authOv.user.id,
+        brokerId: broker.id,
+        accountNumber: 'EXN-OVERRIDE-4010',
+        platform: 'MT5',
+        accountTypeName: 'Standard',
+        accountCurrency: 'USD',
+      });
+      expect(neverUnderAcct.status).toBe('rejected');
+      expect(neverUnderAcct.rejectedReason).toContain('tidak berada di bawah jaringan IB');
+      expect(neverUnderAcct.rejectedReason).not.toContain('LEFT');
 
       const baseParams = {
         accountId: rejectedAcct.id,

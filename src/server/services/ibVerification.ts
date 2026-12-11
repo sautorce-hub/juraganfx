@@ -386,19 +386,24 @@ export async function checkAccountUnderAdminIb(params: {
     const rawStatus = String(
       raw.status || raw.ib_status || raw.client_status || raw.partner_status || ''
     ).toLowerCase();
+    // A LEFT/detached/revoked status means the client changed IB: the
+    // trader must switch IB back via the Juragan FX IB link and resubmit.
+    // Anything else (never under the IB) keeps the generic reason.
+    const isLeftStatus =
+      rawStatus === 'detached' || rawStatus === 'revoked' || rawStatus === 'left';
     if (
       raw.under_ib === false ||
       raw.affiliated === false ||
-      rawStatus === 'detached' ||
-      rawStatus === 'not_under_ib' ||
-      rawStatus === 'revoked' ||
-      rawStatus === 'left'
+      isLeftStatus ||
+      rawStatus === 'not_under_ib'
     ) {
       return {
         affiliationStatus: 'not_under_ib',
         source: 'api',
         externalClientId: clientRecord.externalClientId,
-        reason: 'Data mitra broker menyatakan akun trading ini tidak berada di bawah jaringan IB Admin Juragan FX.',
+        reason: isLeftStatus
+          ? 'Akun ini terdeteksi sudah keluar (LEFT) dari jaringan IB Admin Juragan FX — kemungkinan IB-nya sudah diganti. Silakan ganti IB kembali melalui link IB Juragan FX, lalu ajukan ulang akun ini.'
+          : 'Data mitra broker menyatakan akun trading ini tidak berada di bawah jaringan IB Admin Juragan FX.',
       };
     }
 
@@ -482,7 +487,7 @@ export async function checkAccountUnderAdminIb(params: {
                 affiliationStatus: 'not_under_ib',
                 source: 'api',
                 externalClientId: extId,
-                reason: 'Klien akun ini sudah tidak berada di bawah jaringan IB Admin (status LEFT).',
+                reason: 'Klien akun ini sudah tidak berada di bawah jaringan IB Admin (status LEFT) — kemungkinan IB-nya sudah diganti. Silakan ganti IB kembali melalui link IB Juragan FX, lalu ajukan ulang akun ini.',
               };
             }
             return {

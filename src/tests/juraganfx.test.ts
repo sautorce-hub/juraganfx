@@ -97,7 +97,7 @@ import {
 import { computeIndicatorSeries, computeIndicatorSnapshot, OhlcvBar } from '../server/services/indicators.ts';
 import { submitWithdrawalRequest, transitionWithdrawalStatus } from '../server/services/ledger.ts';
 import { getLatestScannerOverview, runMarketScannerPass } from '../server/services/marketScanner.ts';
-import { persistMarketCandles, validateOhlcvBars } from '../server/services/ohlcvProvider.ts';
+import { closedSessionMillis, persistMarketCandles, validateOhlcvBars } from '../server/services/ohlcvProvider.ts';
 import {
   analyzeMultiIndicatorSetup,
   computeStructuredSlAndRTargets,
@@ -4412,6 +4412,92 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
   }, 25_000);
+
+  it('freezes XAU lifecycle evaluation while the 24_5 session is closed and resumes on Monday', async () => {
+    // Pure helper boundaries: 24_5 closes Saturday 00:00 UTC to Sunday
+    // 22:00 UTC; 24_7 never closes.
+    const h = 3600_000;
+    expect(closedSessionMillis('24_7', Date.UTC(2026, 11, 12, 1), Date.UTC(2026, 11, 13, 1))).toBe(0);
+    expect(closedSessionMillis('24_5', Date.UTC(2026, 11, 14, 10), Date.UTC(2026, 11, 15, 10))).toBe(0);
+    expect(closedSessionMillis('24_5', Date.UTC(2026, 11, 12, 1), Date.UTC(2026, 11, 13, 22))).toBe(45 * h);
+    expect(closedSessionMillis('24_5', Date.UTC(2026, 11, 11, 21), Date.UTC(2026, 11, 14, 1))).toBe(48 * h);
+    expect(closedSessionMillis('24_5', Date.UTC(2026, 11, 12, 6), Date.UTC(2026, 11, 12, 6))).toBe(0);
+
+    // The live XAU row must carry the 24_5 rule for the freeze to apply.
+    await db.update(marketInstruments).set({ sessionRule: '24_5' }).where(eq(marketInstruments.symbol, 'XAU/USD'));
+    const [xauRow] = await db.select().from(marketInstruments).where(eq(marketInstruments.symbol, 'XAU/USD'));
+    expect(xauRow.sessionRule).toBe('24_5');
+
+    // Close any leftover open signals so this test's ticks only see its own.
+    await db.update(tradingSignals).set({ status: 'closed', closedAt: new Date() }).where(isNull(tradingSignals.closedAt));
+
+    const saturday = new Date('2026-12-12T01:00:00.000Z');
+    const [frozen] = await db
+      .insert(tradingSignals)
+      .values({
+        instrument: 'XAU/USD',
+        direction: 'SELL',
+        entryRange: '3700.00 - 3700.00',
+        entryMin: '3700.00',
+        entryMax: '3700.00',
+        stopLoss: '3710.00',
+        stopLossNum: '3710.00',
+        tp1: '3690.00',
+        tp1Num: '3690.00',
+        tp2: '3685.00',
+        tp2Num: '3685.00',
+        tp3: '3680.00',
+        tp3Num: '3680.00',
+        riskReward: '1:2.0',
+        timeframe: 'M5',
+        strategyCode: 'trend_pullback',
+        confluenceScore: 85,
+        approvalStatus: 'approved',
+        status: 'active',
+        minMembershipTier: 'bronze',
+        analysis: 'Weekend freeze check',
+        publishedAt: saturday,
+        expiresAt: new Date(saturday.getTime() + 4 * 3600_000),
+      })
+      .returning();
+
+    // Saturday 06:00 UTC: session closed. A quote through TP3 must NOT move it.
+    const saturdayQuotes = new Map([
+      [
+        'XAU/USD',
+        {
+          symbol: 'XAU/USD',
+          price: 3679,
+          source: 'Binance Spot Live',
+          fetchedAt: new Date('2026-12-12T06:00:00.000Z').toISOString(),
+          status: 'live' as const,
+        },
+      ],
+    ]);
+    await evaluateSignalLifecycleTick({ liveQuotes: saturdayQuotes, now: new Date('2026-12-12T06:00:00.000Z') });
+    const [frozenAfter] = await db.select().from(tradingSignals).where(eq(tradingSignals.id, frozen.id));
+    expect(frozenAfter.status).toBe('active');
+    const frozenHistory = await db.select().from(signalHistory).where(eq(signalHistory.signalId, frozen.id));
+    expect(frozenHistory.length).toBe(0);
+
+    // Monday 01:00 UTC: session open again. The same quote now evaluates,
+    // and the paused duration clock keeps the signal inside its window.
+    const mondayQuotes = new Map([
+      [
+        'XAU/USD',
+        {
+          symbol: 'XAU/USD',
+          price: 3679,
+          source: 'Binance Spot Live',
+          fetchedAt: new Date('2026-12-14T01:00:00.000Z').toISOString(),
+          status: 'live' as const,
+        },
+      ],
+    ]);
+    await evaluateSignalLifecycleTick({ liveQuotes: mondayQuotes, now: new Date('2026-12-14T01:00:00.000Z') });
+    const [resumedAfter] = await db.select().from(tradingSignals).where(eq(tradingSignals.id, frozen.id));
+    expect(resumedAfter.status).toBe('tp3_reached');
+  }, 20_000);
 
   it('computes realistic pips/points, configurable XAU pipSize, handles invalid quotes gracefully, auto-closes legacy H4 active signals, and emits milestones strictly once', async () => {
     const now = new Date();

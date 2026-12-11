@@ -132,6 +132,42 @@ export function isMarketSessionOpen(sessionRule: string, now = new Date()): bool
   return true;
 }
 
+// Total milliseconds inside [fromMs, toMs) when the given session rule is
+// CLOSED. Used to freeze signal deadlines over weekends: a signal's
+// max-duration clock pauses while its market is closed, so a Friday-night
+// XAU signal is still evaluable when the market reopens on Monday instead
+// of expiring unseen. 24_7 and unknown rules never close (0).
+export function closedSessionMillis(sessionRule: string, fromMs: number, toMs: number): number {
+  if (!Number.isFinite(fromMs) || !Number.isFinite(toMs) || toMs <= fromMs) return 0;
+  if (sessionRule === '24_7') return 0;
+  // Closed windows are anchored weekly in UTC. 24_5: Friday 22:00 UTC to
+  // Sunday 22:00 UTC (48h, matching isMarketSessionOpen: Friday from 22:00,
+  // all Saturday, Sunday before 22:00). us_indices: Friday 22:00 UTC to
+  // Sunday 23:00 UTC (49h).
+  let windowStart: number;
+  let windowLenMs: number;
+  if (sessionRule === '24_5') {
+    const d = new Date(fromMs);
+    const daysSinceFri = (d.getUTCDay() + 2) % 7;
+    windowStart = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() - daysSinceFri, 22, 0, 0, 0);
+    windowLenMs = 48 * 3600 * 1000;
+  } else if (sessionRule === 'us_indices') {
+    const d = new Date(fromMs);
+    const daysSinceFri = (d.getUTCDay() + 2) % 7;
+    windowStart = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() - daysSinceFri, 22, 0, 0, 0);
+    windowLenMs = 49 * 3600 * 1000;
+  } else {
+    return 0;
+  }
+  const weekMs = 7 * 24 * 3600 * 1000;
+  let total = 0;
+  for (let start = windowStart; start < toMs; start += weekMs) {
+    const end = start + windowLenMs;
+    total += Math.max(0, Math.min(toMs, end) - Math.max(fromMs, start));
+  }
+  return total;
+}
+
 function mapTwelveDataInterval(tf: SupportedTimeframe): string {
   switch (tf) {
     case 'M5':

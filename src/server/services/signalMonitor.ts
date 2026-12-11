@@ -13,6 +13,7 @@ import {
   SignalDisplayUnit,
   SymbolMarketSpec,
 } from '../../lib/signalMetrics.ts';
+import { closedSessionMillis, isMarketSessionOpen } from './ohlcvProvider.ts';
 
 export interface RealTimeQuoteInfo {
   symbol: string;
@@ -783,6 +784,7 @@ function parseRiskRewardNumber(rrStr?: string | null): number | null {
 
 export async function evaluateSignalLifecycleTick(options?: {
   liveQuotes?: Map<string, RealTimeQuoteInfo>;
+  now?: Date;
 }): Promise<{
   evaluated: number;
   updated: number;
@@ -807,6 +809,7 @@ export async function evaluateSignalLifecycleTick(options?: {
             pointSize: marketInstruments.pointSize,
             tickSize: marketInstruments.tickSize,
             pipSize: marketInstruments.pipSize,
+            sessionRule: marketInstruments.sessionRule,
             contractSize: marketInstruments.contractSize,
           })
           .from(marketInstruments)
@@ -818,11 +821,19 @@ export async function evaluateSignalLifecycleTick(options?: {
 
   let evaluated = 0;
   let updated = 0;
-  const now = new Date();
+  const now = options?.now ?? new Date();
   const ALLOWED_TFS = new Set(['M5', 'M15', 'M30', 'H1']);
 
   for (const sig of openSignals) {
     if (sig.closedAt) continue;
+    // Weekend/session freeze (Option A): while the instrument's session is
+    // closed, leave the signal completely untouched — no candle/live
+    // evaluation, no expiry, no milestones — until the session reopens.
+    // The max-duration clock is paused separately via closedSessionMillis.
+    const freezeRule = specMap.get(sig.instrument.toUpperCase())?.sessionRule;
+    if (freezeRule && !isMarketSessionOpen(freezeRule, now)) {
+      continue;
+    }
     evaluated++;
 
     const upperSym = sig.instrument.toUpperCase();
@@ -900,8 +911,17 @@ export async function evaluateSignalLifecycleTick(options?: {
     let effectiveExpiresMs = sig.expiresAt
       ? Math.min(sig.expiresAt.getTime(), hardMaxExpiryMs)
       : hardMaxExpiryMs;
+    // Pause the max-duration clock while the session is closed: the
+    // evaluation deadline is extended by the closed time inside
+    // [entryAnchor, now], so a Friday-night signal is still evaluable on
+    // Monday instead of expiring unseen. Recomputed every tick and never
+    // stored, so it cannot ratchet.
+    const sessionRuleForSignal = specMap.get(upperSym)?.sessionRule ?? '';
+    const frozenMs = (anchorMs: number) =>
+      closedSessionMillis(sessionRuleForSignal, anchorMs, now.getTime());
+    let evalExpiresMs = effectiveExpiresMs + frozenMs(entryAnchorMs);
 
-    if (effectiveExpiresMs <= now.getTime() && sig.status === 'pending_entry') {
+    if (evalExpiresMs <= now.getTime() && sig.status === 'pending_entry') {
       const emitExpired = !notifiedSet.has('EXPIRED');
       if (emitExpired) notifiedSet.add('EXPIRED');
       await db
@@ -1029,7 +1049,7 @@ export async function evaluateSignalLifecycleTick(options?: {
 
     for (const c of candles) {
       const openMs = new Date(c.openTime).getTime();
-      if (openMs > effectiveExpiresMs) {
+      if (openMs > evalExpiresMs) {
         break;
       }
       const high = Number(c.high);
@@ -1042,6 +1062,7 @@ export async function evaluateSignalLifecycleTick(options?: {
         nextStatus = 'active';
         entryTriggeredAt = candleIso;
         effectiveExpiresMs = new Date(c.openTime).getTime() + maxDurationMs;
+        evalExpiresMs = effectiveExpiresMs + frozenMs(new Date(c.openTime).getTime());
         evalNote = `Entry zone triggered at ${candleIso}`;
       }
 
@@ -1286,7 +1307,7 @@ export async function evaluateSignalLifecycleTick(options?: {
       'tp1_reached',
       'tp2_reached',
     ].includes(nextStatus);
-    const notExpiredYet = effectiveExpiresMs > now.getTime();
+    const notExpiredYet = evalExpiresMs > now.getTime();
 
     if (quoteIsLiveEligible && stillOpenBeforeTerminal && quote && notExpiredYet) {
       const spot = quote.price;
@@ -1296,6 +1317,7 @@ export async function evaluateSignalLifecycleTick(options?: {
           nextStatus = 'active';
           entryTriggeredAt = nowIso;
           effectiveExpiresMs = now.getTime() + maxDurationMs;
+          evalExpiresMs = effectiveExpiresMs + frozenMs(now.getTime());
           evalNote = `Entry zone triggered by live spot (${spot}) from ${quote.source}`;
         }
       }
@@ -1491,7 +1513,7 @@ export async function evaluateSignalLifecycleTick(options?: {
       'closed',
     ].includes(nextStatus);
 
-    if (!isAlreadyTerminal && effectiveExpiresMs <= now.getTime()) {
+    if (!isAlreadyTerminal && evalExpiresMs <= now.getTime()) {
       const prev = nextStatus;
       nextStatus = 'expired';
       // Preserve a TP milestone already recorded: wiping realizedR to 0

@@ -1526,7 +1526,9 @@ traderRouter.get(
 
       const signalSymbols = Array.from(new Set(list.map((s) => s.instrument)));
       const liveQuotes =
-        signalSymbols.length > 0 ? await getRealTimeQuotesForSymbols(signalSymbols) : new Map();
+        signalSymbols.length > 0
+          ? await getRealTimeQuotesForSymbols(signalSymbols, { maxCacheAgeMs: 5_000 })
+          : new Map();
 
       const tfSortRank = new Map<string, number>(SIGNAL_TIMEFRAME_ORDER.map((tf, i) => [tf, i]));
       const waitSetups = scannerRows
@@ -1798,7 +1800,9 @@ traderRouter.get(
         : null;
       const syms = Array.from(new Set(stats.signals.map((s) => s.instrument)));
       const [quotes, scannerTelemetry, marketHealth] = await Promise.all([
-        syms.length > 0 ? getRealTimeQuotesForSymbols(syms) : Promise.resolve(new Map()),
+        syms.length > 0
+          ? getRealTimeQuotesForSymbols(syms, { maxCacheAgeMs: 5_000 })
+          : Promise.resolve(new Map()),
         getLastSignalScannerTelemetry(),
         getMarketFeedHealth(),
       ]);
@@ -1969,7 +1973,7 @@ traderRouter.get(
       const chartTf = (['M5', 'M15', 'M30', 'H1'].includes(requestedTf) ? requestedTf : sig.timeframe || 'H1') as SupportedTimeframe;
       const [candleRes, liveQuoteMap, riskRows] = await Promise.all([
         getStoredCandles(sig.instrument, chartTf, 200),
-        getRealTimeQuotesForSymbols([sig.instrument]),
+        getRealTimeQuotesForSymbols([sig.instrument], { maxCacheAgeMs: 5_000 }),
         req.isDevPreview
           ? Promise.resolve([])
           : db

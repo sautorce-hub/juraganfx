@@ -4483,6 +4483,45 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
     }
   }, 20_000);
 
+  it('honours a short display cache TTL so live views refresh without burning TwelveData', async () => {
+    let fetchCalls = 0;
+    const stubFetch = async (url: unknown) => {
+      const u = String(url);
+      fetchCalls += 1;
+      const okJson = (body: unknown) => ({ ok: true, status: 200, json: async () => body });
+      if (u.includes('PAXGUSDT')) return okJson({ price: '3760.00' });
+      if (u.includes('BTCUSDT')) return okJson({ price: '47500' });
+      return { ok: false, status: 404, json: async () => ({}) };
+    };
+    const prevLiveFeeds = process.env.ENABLE_LIVE_FEEDS_IN_TEST;
+    process.env.ENABLE_LIVE_FEEDS_IN_TEST = 'true';
+    const prevApiKey = process.env.MARKET_DATA_API_KEY;
+    process.env.MARKET_DATA_API_KEY = 'test-twelve-data-key';
+    vi.stubGlobal('fetch', stubFetch);
+    try {
+      await getRealTimeQuotesForSymbols(['XAU/USD', 'BTC/USD'], { forceRefresh: true });
+      const afterFirst = fetchCalls;
+      expect(afterFirst).toBeGreaterThan(0);
+      // Default 60s TTL: cache hit, no new fetch.
+      await getRealTimeQuotesForSymbols(['XAU/USD', 'BTC/USD']);
+      expect(fetchCalls).toBe(afterFirst);
+      // 1ms display TTL, older than the 10ms sleep: must refetch.
+      await new Promise((r) => setTimeout(r, 10));
+      await getRealTimeQuotesForSymbols(['XAU/USD', 'BTC/USD'], { maxCacheAgeMs: 1 });
+      expect(fetchCalls).toBeGreaterThan(afterFirst);
+      // A generous TTL serves the fresh cache again.
+      const afterRefetch = fetchCalls;
+      await getRealTimeQuotesForSymbols(['XAU/USD', 'BTC/USD'], { maxCacheAgeMs: 60_000 });
+      expect(fetchCalls).toBe(afterRefetch);
+    } finally {
+      vi.unstubAllGlobals();
+      if (prevLiveFeeds === undefined) delete process.env.ENABLE_LIVE_FEEDS_IN_TEST;
+      else process.env.ENABLE_LIVE_FEEDS_IN_TEST = prevLiveFeeds;
+      if (prevApiKey === undefined) delete process.env.MARKET_DATA_API_KEY;
+      else process.env.MARKET_DATA_API_KEY = prevApiKey;
+    }
+  }, 20_000);
+
   it('freezes XAU lifecycle evaluation while the 24_5 session is closed and resumes on Monday', async () => {
     // Pure helper boundaries: 24_5 closes Saturday 00:00 UTC to Sunday
     // 22:00 UTC; 24_7 never closes.

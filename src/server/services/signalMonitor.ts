@@ -60,9 +60,12 @@ export function hasFreeRealtimeQuoteFeed(symbol: string): boolean {
   return FREE_REALTIME_QUOTE_SYMBOLS.has(symbol.trim().toUpperCase());
 }
 
+// Display callers (the signals list/detail views) pass maxCacheAgeMs: 5_000
+// so prices keep moving without a manual refresh. Evaluation callers use
+// the 60s default: the quote cache also shields the TwelveData quota.
 export async function getRealTimeQuotesForSymbols(
   symbols: string[],
-  options?: { forceRefresh?: boolean }
+  options?: { forceRefresh?: boolean; maxCacheAgeMs?: number }
 ): Promise<Map<string, RealTimeQuoteInfo>> {
   const uniqueSymbols = Array.from(
     new Set(symbols.map((s) => s.trim().toUpperCase()).filter(Boolean))
@@ -101,10 +104,16 @@ export async function getRealTimeQuotesForSymbols(
   }
 
   const nowMs = Date.now();
+  const cacheTtlMs =
+    options?.maxCacheAgeMs !== undefined &&
+    Number.isFinite(options.maxCacheAgeMs) &&
+    options.maxCacheAgeMs > 0
+      ? options.maxCacheAgeMs
+      : QUOTE_CACHE_TTL_MS;
   const missing: string[] = [];
   for (const sym of uniqueSymbols) {
     const cached = quoteMemoryCache.get(sym);
-    if (!options?.forceRefresh && cached && nowMs - cached.cachedAt < QUOTE_CACHE_TTL_MS) {
+    if (!options?.forceRefresh && cached && nowMs - cached.cachedAt < cacheTtlMs) {
       result.set(sym, cached.quote);
     } else {
       missing.push(sym);

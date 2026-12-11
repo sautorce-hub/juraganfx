@@ -152,6 +152,7 @@ export function SignalsIntelligenceView({ lang, onNavigate }: Props) {
   const [toastEvents, setToastEvents] = useState<SignalMilestoneEventDto[]>([]);
 
   const seenEventsRef = useRef<Set<number>>(loadSeenEventIds());
+  const pollInFlightRef = useRef(false);
   const eventBaselineInitializedRef = useRef(false);
   const detailRequestIdRef = useRef(0);
 
@@ -278,11 +279,27 @@ export function SignalsIntelligenceView({ lang, onNavigate }: Props) {
     loadSignalsAndStats(false);
   }, [loadSignalsAndStats]);
 
+  // Live view: re-fetch every 5s so spot price, running P/L and TP
+  // progress keep moving without a manual refresh. Polls pause while the
+  // tab is hidden and fire once immediately when it becomes visible again;
+  // a slow request never stacks overlapping polls.
   useEffect(() => {
-    const timer = window.setInterval(() => {
-      loadSignalsAndStats(false);
-    }, 15_000);
-    return () => window.clearInterval(timer);
+    const tick = () => {
+      if (document.hidden || pollInFlightRef.current) return;
+      pollInFlightRef.current = true;
+      loadSignalsAndStats(false).finally(() => {
+        pollInFlightRef.current = false;
+      });
+    };
+    const timer = window.setInterval(tick, 5_000);
+    const onVisibility = () => {
+      if (!document.hidden) tick();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
   }, [loadSignalsAndStats]);
 
   useEffect(() => {

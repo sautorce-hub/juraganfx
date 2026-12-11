@@ -2120,6 +2120,98 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
     }
   });
 
+  it('admin override verifies an account the broker reports as LEFT, requires proof and note, and survives the periodic audit', async () => {
+    const app = createExpressApp();
+    const server = await new Promise<import('node:http').Server>((resolve) => {
+      const s = app.listen(0, '127.0.0.1', () => resolve(s));
+    });
+    try {
+      const addr = server.address() as { port: number };
+      const baseUrl = `http://127.0.0.1:${addr.port}`;
+      const { admin } = await createTestSuperAdminToken();
+
+      const authOv = await fetch(`${baseUrl}/api/auth/telegram`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          initData: buildSignedInitData(
+            { id: 400009, first_name: 'OverrideTrader', username: 'override_trader' },
+            process.env.TELEGRAM_BOT_TOKEN!
+          ),
+        }),
+      }).then((r) => r.json() as Promise<{ token: string; user: { id: number } }>);
+
+      const [broker] = await db.select().from(brokers).where(eq(brokers.code, 'exness'));
+      await db.insert(brokerClients).values({
+        brokerId: broker.id,
+        externalClientId: 'ext_EXN-OVERRIDE-4009',
+        accountNumber: 'EXN-OVERRIDE-4009',
+        country: 'ID',
+        rawPayload: { under_ib: false, status: 'left', client_status: 'left' },
+      });
+
+      const { account: rejectedAcct } = await submitUserTradingAccount({
+        userId: authOv.user.id,
+        brokerId: broker.id,
+        accountNumber: 'EXN-OVERRIDE-4009',
+        platform: 'MT5',
+        accountTypeName: 'Standard',
+        accountCurrency: 'USD',
+      });
+      expect(rejectedAcct.status).toBe('rejected');
+
+      const baseParams = {
+        accountId: rejectedAcct.id,
+        adminId: admin.id,
+        status: 'verified' as const,
+        verificationSource: 'admin_manual' as const,
+        verificationProof: 'Exness Partner Portal #client_id 56f754f7',
+        note: 'Klien terkonfirmasi di Partner Portal sebagai klien aktif IB.',
+      };
+
+      await expect(adminReviewTradingAccount({ ...baseParams })).rejects.toThrow(
+        'Tidak dapat memverifikasi akun'
+      );
+      await expect(
+        adminReviewTradingAccount({ ...baseParams, overrideBrokerCheck: true, note: '' })
+      ).rejects.toThrow('Override verifikasi IB wajib');
+      await expect(
+        adminReviewTradingAccount({ ...baseParams, overrideBrokerCheck: true, verificationProof: '' })
+      ).rejects.toThrow('Override verifikasi IB wajib');
+
+      const outcome = await adminReviewTradingAccount({ ...baseParams, overrideBrokerCheck: true });
+      expect(outcome.account.status).toBe('verified');
+      expect(outcome.account.partnerNetworkVerified).toBe(true);
+      expect(outcome.account.brokerCheckOverridden).toBe(true);
+      expect(outcome.account.verificationSource).toBe('admin_manual');
+      expect(outcome.ibSync.ibStatus).toBe('verified');
+
+      const auditRows = await db
+        .select()
+        .from(auditLogs)
+        .where(eq(auditLogs.resourceId, String(rejectedAcct.id)));
+      const verifyLog = auditRows.find((r) => r.action === 'trading_account_ib_verified');
+      expect(verifyLog).toBeDefined();
+      expect((verifyLog!.detailsJson as Record<string, unknown>).brokerCheckOverridden).toBe(true);
+
+      await db
+        .update(brokerClients)
+        .set({ rawPayload: { under_ib: false, status: 'detached', client_status: 'left' } })
+        .where(eq(brokerClients.accountNumber, 'EXN-OVERRIDE-4009'));
+
+      await runPeriodicIbAffiliationAudit();
+      const [afterAudit] = await db
+        .select()
+        .from(tradingAccounts)
+        .where(eq(tradingAccounts.id, rejectedAcct.id));
+      expect(afterAudit.status).toBe('verified');
+      expect(afterAudit.partnerNetworkVerified).toBe(true);
+      expect(afterAudit.brokerCheckOverridden).toBe(true);
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+
   it('revokes detached IB accounts during periodic audit, preserves earned balances for withdrawal & admin settlement, and protects withdrawals on tier downgrade', async () => {
     const app = createExpressApp();
     const server = await new Promise<import('node:http').Server>((resolve) => {

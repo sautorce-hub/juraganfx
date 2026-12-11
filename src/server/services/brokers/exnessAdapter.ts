@@ -288,7 +288,9 @@ export class ExnessPartnerAdapter implements IBrokerAdapter {
           // Scoped to this broker and to accounts that are not rejected /
           // revoked: an Exness record must never verify an HFM account
           // with the same number, nor resurrect a rejected account.
-          // Accounts whose client LEFT are explicitly unverified.
+          // Accounts whose client LEFT are explicitly unverified, unless
+          // an admin recorded a broker-check override for the account:
+          // the override is a human decision, not sync data.
           await db
             .update(tradingAccounts)
             .set({ partnerNetworkVerified: !isLeft, lastAffiliateCheckAt: syncedAtNow, updatedAt: syncedAtNow })
@@ -296,6 +298,7 @@ export class ExnessPartnerAdapter implements IBrokerAdapter {
               and(
                 eq(tradingAccounts.accountNumber, acctNum),
                 eq(tradingAccounts.brokerId, exnessBroker.id),
+                eq(tradingAccounts.brokerCheckOverridden, false),
                 inArray(tradingAccounts.status, ['verified', 'pending'])
               )
             );

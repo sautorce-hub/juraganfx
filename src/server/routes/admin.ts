@@ -662,6 +662,7 @@ adminRouter.patch(
           verificationSource: z.enum(['api', 'admin_manual', 'csv_import']).optional(),
           verificationProof: z.string().max(500).optional(),
           verificationNote: z.string().max(400).optional(),
+          overrideBrokerCheck: z.boolean().optional(),
         })
         .parse(req.body);
 
@@ -692,6 +693,7 @@ adminRouter.patch(
         verificationProof: input.verificationProof,
         note: input.verificationNote,
         partnerNetworkVerified: input.partnerNetworkVerified,
+        overrideBrokerCheck: input.overrideBrokerCheck,
       });
 
       res.json({ account: outcome.account, ibStatus: outcome.ibSync.ibStatus });
@@ -725,6 +727,7 @@ adminRouter.post(
           verificationProof: z.string().max(500).optional(),
           note: z.string().max(500).optional(),
           partnerNetworkVerified: z.boolean().optional(),
+          overrideBrokerCheck: z.boolean().optional(),
         })
         .parse(req.body);
 
@@ -736,6 +739,7 @@ adminRouter.post(
         verificationProof: input.verificationProof,
         note: input.note,
         partnerNetworkVerified: input.partnerNetworkVerified,
+        overrideBrokerCheck: input.overrideBrokerCheck,
       });
 
       res.json({ account: outcome.account, ibStatus: outcome.ibSync.ibStatus });

@@ -787,6 +787,7 @@ ALTER TABLE trading_accounts ADD COLUMN IF NOT EXISTS rejected_reason TEXT;
 ALTER TABLE trading_accounts ADD COLUMN IF NOT EXISTS revoked_at TIMESTAMPTZ;
 ALTER TABLE trading_accounts ADD COLUMN IF NOT EXISTS revoked_reason TEXT;
 ALTER TABLE trading_accounts ADD COLUMN IF NOT EXISTS last_affiliate_check_at TIMESTAMPTZ;
+ALTER TABLE trading_accounts ADD COLUMN IF NOT EXISTS broker_check_overridden BOOLEAN NOT NULL DEFAULT false;
 
 CREATE TABLE IF NOT EXISTS membership_history (
   id SERIAL PRIMARY KEY,

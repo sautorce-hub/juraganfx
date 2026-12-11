@@ -239,6 +239,7 @@ export function AdminDashboard({ onExitToLanding }: { onExitToLanding: () => voi
       status: string;
       partnerNetworkVerified: boolean;
       verificationSource: string | null;
+      brokerCheckOverridden: boolean;
       verificationProof: string | null;
       verificationNote: string | null;
       rejectedReason: string | null;
@@ -265,6 +266,7 @@ export function AdminDashboard({ onExitToLanding }: { onExitToLanding: () => voi
   const [ibSearch, setIbSearch] = useState('');
   const [ibProofMap, setIbProofMap] = useState<Record<number, string>>({});
   const [ibNoteMap, setIbNoteMap] = useState<Record<number, string>>({});
+  const [ibOverrideMap, setIbOverrideMap] = useState<Record<number, boolean>>({});
   const [settleFormMap, setSettleFormMap] = useState<Record<number, { method: string; txRef: string; note: string; amount: string }>>({});
   const [runningIbAudit, setRunningIbAudit] = useState(false);
   const [integrationsData, setIntegrationsData] = useState<{
@@ -838,6 +840,7 @@ export function AdminDashboard({ onExitToLanding }: { onExitToLanding: () => voi
                   .map((a) => {
                     const proofVal = ibProofMap[a.id] ?? a.verificationProof ?? '';
                     const noteVal = ibNoteMap[a.id] ?? a.verificationNote ?? '';
+                    const overrideVal = ibOverrideMap[a.id] ?? false;
                     return (
                       <div key={a.id} className="rounded-xl bg-[#17212F] border border-slate-800 p-4 space-y-3">
                         <div className="flex flex-wrap items-start justify-between gap-3">
@@ -877,6 +880,7 @@ export function AdminDashboard({ onExitToLanding }: { onExitToLanding: () => voi
                               <div className="text-[11px] text-[#94A3B8] mt-1">
                                 Source: <span className="text-[#F8FAFC]">{a.verificationSource || '—'}</span>
                                 {a.rejectedReason ? ` · Ditolak: ${a.rejectedReason}` : ''}
+                                {a.brokerCheckOverridden ? ' · Override broker oleh admin' : ''}
                                 {a.revokedReason ? ` · Dicabut: ${a.revokedReason}` : ''}
                               </div>
                             )}
@@ -898,9 +902,35 @@ export function AdminDashboard({ onExitToLanding }: { onExitToLanding: () => voi
                           />
                         </div>
 
+                        {a.status === 'rejected' && (
+                          <label className="flex items-start gap-2 text-[12px] leading-snug text-[#F59E0B] cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={overrideVal}
+                              onChange={(e) => setIbOverrideMap((p) => ({ ...p, [a.id]: e.target.checked }))}
+                              className="mt-0.5 shrink-0"
+                            />
+                            <span>
+                              Override cek broker: data broker menyatakan akun tidak di bawah IB, tapi saya mengesahkan berdasarkan bukti manual. Wajib isi Bukti Valid dan Catatan, dan keputusan ini tercatat di audit log.
+                            </span>
+                          </label>
+                        )}
+
                         <div className="flex flex-wrap gap-2">
                           <button
                             onClick={async () => {
+                              if (overrideVal && (!proofVal.trim() || !noteVal.trim())) {
+                                setActionMsg('Override verifikasi IB wajib diisi Bukti Valid DAN Catatan Admin.');
+                                return;
+                              }
+                              if (
+                                overrideVal &&
+                                !window.confirm(
+                                  `Override cek broker untuk akun #${a.accountNumber}? Data broker menyatakan akun ini tidak berada di bawah jaringan IB. Verifikasi ini tercatat sebagai keputusan admin berdasarkan bukti manual yang diisi. Lanjutkan?`
+                                )
+                              ) {
+                                return;
+                              }
                               if (!proofVal.trim() && !noteVal.trim()) {
                                 setActionMsg('Isi Bukti Valid atau Catatan Admin terlebih dahulu sebelum memverifikasi IB.');
                                 return;
@@ -915,9 +945,11 @@ export function AdminDashboard({ onExitToLanding }: { onExitToLanding: () => voi
                                     partnerNetworkVerified: true,
                                     verificationProof: proofVal.trim() || undefined,
                                     note: noteVal.trim() || undefined,
+                                    overrideBrokerCheck: overrideVal || undefined,
                                   }),
                                 });
                                 setActionMsg(`Akun #${a.accountNumber} terverifikasi di bawah IB Admin.`);
+                                setIbOverrideMap((p) => ({ ...p, [a.id]: false }));
                                 await loadSectionData('ib_verification');
                               } catch (err) {
                                 setActionMsg(err instanceof Error ? err.message : 'Gagal memverifikasi akun');

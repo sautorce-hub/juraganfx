@@ -846,6 +846,7 @@ export async function adminReviewTradingAccount(params: {
   verificationProof?: string;
   note?: string;
   partnerNetworkVerified?: boolean;
+  overrideBrokerCheck?: boolean;
 }) {
   const [existing] = await db
     .select()
@@ -866,6 +867,14 @@ export async function adminReviewTradingAccount(params: {
   let revokedReason: string | null = null;
   let verifiedAt: Date | null = existing.verifiedAt;
 
+  // An explicit admin override lets a recorded human decision stand even
+  // when the broker reports the account as not under the IB network. It
+  // requires BOTH valid proof and an admin note, is written to the audit
+  // log, and is honoured by the periodic audit and the broker sync (see
+  // brokerCheckOverridden). Without the override flag the broker result
+  // still blocks verification, exactly as before.
+  let overrideApplied = false;
+  let overriddenBrokerReason: string | null = null;
   if (params.status === 'verified') {
     const partnerClientCheck = broker
       ? await checkAccountUnderAdminIb({
@@ -876,13 +885,27 @@ export async function adminReviewTradingAccount(params: {
       : { affiliationStatus: 'api_unavailable' as const, source: 'none' as const, reason: '' };
 
     if (partnerClientCheck.affiliationStatus === 'not_under_ib') {
-      throw new LedgerError(
-        `Tidak dapat memverifikasi akun: ${partnerClientCheck.reason}`,
-        400
-      );
+      if (params.overrideBrokerCheck) {
+        if (!cleanProof || !cleanNote) {
+          throw new LedgerError(
+            'Override verifikasi IB wajib menyertakan bukti valid DAN catatan pemeriksaan admin.',
+            400
+          );
+        }
+        overrideApplied = true;
+        overriddenBrokerReason = partnerClientCheck.reason;
+      } else {
+        throw new LedgerError(
+          `Tidak dapat memverifikasi akun: ${partnerClientCheck.reason}`,
+          400
+        );
+      }
     }
 
-    if (partnerClientCheck.affiliationStatus === 'under_ib') {
+    if (overrideApplied) {
+      nextSource = 'admin_manual';
+      nextProof = cleanProof;
+    } else if (partnerClientCheck.affiliationStatus === 'under_ib') {
       nextSource = 'api';
       nextProof = nextProof || `broker_client:${partnerClientCheck.externalClientId || existing.accountNumber}`;
     } else {
@@ -926,6 +949,7 @@ export async function adminReviewTradingAccount(params: {
         revokedAt,
         revokedReason,
         verifiedByAdminId: params.status === 'verified' ? params.adminId : existing.verifiedByAdminId,
+        brokerCheckOverridden: params.status === 'verified' && overrideApplied,
         verifiedAt,
         lastAffiliateCheckAt: now,
         updatedAt: now,
@@ -951,6 +975,8 @@ export async function adminReviewTradingAccount(params: {
         verificationSource: nextSource,
         verificationProof: nextProof,
         note: cleanNote,
+        brokerCheckOverridden: params.status === 'verified' && overrideApplied,
+        overriddenBrokerReason,
         resultingIbStatus: ibSync.ibStatus,
       },
     });
@@ -1023,6 +1049,11 @@ export async function runPeriodicIbAffiliationAudit(): Promise<{
   }
 
   for (const acct of verifiedAccounts) {
+    // An admin override is a recorded human decision that stands over
+    // broker data until an admin changes it: never auto-revoke it here.
+    if (acct.brokerCheckOverridden) {
+      continue;
+    }
     const brokerClientMap = clientsByBroker.get(acct.brokerId);
     const clientMatch = brokerClientMap?.get(acct.accountNumber.trim());
 
@@ -1248,6 +1279,7 @@ export async function getAdminIbVerificationQueue() {
         status: row.account.status,
         partnerNetworkVerified: row.account.partnerNetworkVerified,
         verificationSource: row.account.verificationSource,
+        brokerCheckOverridden: row.account.brokerCheckOverridden,
         verificationProof: row.account.verificationProof,
         verificationNote: row.account.verificationNote,
         rejectedReason: row.account.rejectedReason,

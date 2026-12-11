@@ -327,6 +327,7 @@ export const tradingAccounts = pgTable(
     revokedReason: text('revoked_reason'),
     lastAffiliateCheckAt: timestamp('last_affiliate_check_at', { withTimezone: true }),
     verifiedByAdminId: integer('verified_by_admin_id'),
+    brokerCheckOverridden: boolean('broker_check_overridden').notNull().default(false),
     verificationNote: text('verification_note'),
     registeredAt: timestamp('registered_at', { withTimezone: true }).notNull().defaultNow(),
     verifiedAt: timestamp('verified_at', { withTimezone: true }),

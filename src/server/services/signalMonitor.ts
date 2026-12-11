@@ -38,6 +38,28 @@ export function getDefaultInstrumentSpec(symbol: string): InstrumentSpecInfo {
   return getDefaultSymbolMarketSpec(symbol, process.env.SIGNAL_XAU_PIP_SIZE);
 }
 
+// Symbols with a free realtime quote feed (Binance/PAXG for gold and crypto,
+// Frankfurter/ECB for FX) must never burn TwelveData quota: the free quotes
+// below serve them, and a TwelveData price for XAU would even be the wrong
+// instrument versus the PAXG candle feed. TwelveData /price is reserved for
+// symbols with no free feed (e.g. XAG/USD).
+export const FREE_REALTIME_QUOTE_SYMBOLS = new Set([
+  'XAU/USD',
+  'BTC/USD',
+  'ETH/USD',
+  'EUR/USD',
+  'GBP/USD',
+  'AUD/USD',
+  'NZD/USD',
+  'USD/JPY',
+  'USD/CAD',
+  'USD/CHF',
+]);
+
+export function hasFreeRealtimeQuoteFeed(symbol: string): boolean {
+  return FREE_REALTIME_QUOTE_SYMBOLS.has(symbol.trim().toUpperCase());
+}
+
 export async function getRealTimeQuotesForSymbols(
   symbols: string[],
   options?: { forceRefresh?: boolean }
@@ -98,6 +120,7 @@ export async function getRealTimeQuotesForSymbols(
 
     if (apiKey && provider === 'twelvedata') {
       for (const sym of missing) {
+        if (hasFreeRealtimeQuoteFeed(sym)) continue;
         const provSym = instMap.get(sym)?.providerSymbol || sym;
         fetchTasks.push(
           fetch(

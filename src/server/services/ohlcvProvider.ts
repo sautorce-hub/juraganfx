@@ -475,6 +475,16 @@ export async function getStoredCandles(
   };
 }
 
+// Minimum age of the newest stored candle before a (symbol, timeframe)
+// pair is re-fetched. Binance-mapped symbols use the free feed and refresh
+// every timeframe period; TwelveData-backed symbols refresh at 3x the
+// period so the free-plan quota (800 credits/day) is not burned syncing
+// pairs the scanner never evaluates (no signals; the ticker uses quotes).
+export function candleSyncMinAgeMs(symbol: string, timeframe: SupportedTimeframe): number {
+  const base = TIMEFRAME_MS[timeframe];
+  return BINANCE_SYMBOL_MAP[symbol] ? base : 3 * base;
+}
+
 export async function syncSupportedInstrumentsCandles(): Promise<{
   instrumentsSynced: number;
   candlesStored: number;
@@ -491,8 +501,9 @@ export async function syncSupportedInstrumentsCandles(): Promise<{
   const hasApiKey = Boolean(process.env.MARKET_DATA_API_KEY?.trim());
 
   // Freshness map: skip (symbol, timeframe) pairs whose newest stored
-  // candle is younger than one timeframe period, so repeat sync runs
-  // (every 5 min) do not re-fetch the full 6-timeframe matrix from
+  // candle is younger than the sync minimum age (one timeframe period for
+  // free Binance feeds, 3x for TwelveData-backed symbols), so repeat sync
+  // runs (every 5 min) do not re-fetch the full 6-timeframe matrix from
   // TwelveData on the free plan.
   const fresh = new Map<string, number>();
   try {
@@ -525,7 +536,7 @@ export async function syncSupportedInstrumentsCandles(): Promise<{
     let instHadSuccess = false;
     for (const tf of tfs) {
       const newest = fresh.get(`${inst.symbol}|${tf}`);
-      if (newest && Date.now() - newest < TIMEFRAME_MS[tf]) continue;
+      if (newest && Date.now() - newest < candleSyncMinAgeMs(inst.symbol, tf)) continue;
       if (twelveDataPaused && !isBuiltInRealtime) {
         // Quota already exhausted this pass: don't burn more calls.
         // Binance symbols above still sync because they never touch

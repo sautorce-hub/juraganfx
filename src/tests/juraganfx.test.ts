@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import ExcelJS from 'exceljs';
 import { WebSocket } from 'ws';
 
@@ -97,7 +97,7 @@ import {
 import { computeIndicatorSeries, computeIndicatorSnapshot, OhlcvBar } from '../server/services/indicators.ts';
 import { submitWithdrawalRequest, transitionWithdrawalStatus } from '../server/services/ledger.ts';
 import { getLatestScannerOverview, runMarketScannerPass } from '../server/services/marketScanner.ts';
-import { closedSessionMillis, persistMarketCandles, validateOhlcvBars } from '../server/services/ohlcvProvider.ts';
+import { candleSyncMinAgeMs, closedSessionMillis, persistMarketCandles, validateOhlcvBars } from '../server/services/ohlcvProvider.ts';
 import {
   analyzeMultiIndicatorSetup,
   computeStructuredSlAndRTargets,
@@ -111,8 +111,10 @@ import {
   computeConservativePositionLot,
   computeSignalLiveMetrics,
   evaluateSignalLifecycleTick,
+  getRealTimeQuotesForSymbols,
   getRecentSignalMilestoneEvents,
   getSignalPerformanceMetrics,
+  hasFreeRealtimeQuoteFeed,
 } from '../server/services/signalMonitor.ts';
 import { enqueueNotification, processNotificationQueue, upsertTelegramUser, verifyTelegramInitData } from '../server/services/telegram.ts';
 import {
@@ -4412,6 +4414,59 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
   }, 25_000);
+
+  it('reserves TwelveData quota: free-feed symbols skip TwelveData quotes and sync less often', async () => {
+    expect(hasFreeRealtimeQuoteFeed('XAU/USD')).toBe(true);
+    expect(hasFreeRealtimeQuoteFeed('btc/usd')).toBe(true);
+    expect(hasFreeRealtimeQuoteFeed('EUR/USD')).toBe(true);
+    expect(hasFreeRealtimeQuoteFeed('XAG/USD')).toBe(false);
+    expect(candleSyncMinAgeMs('XAU/USD', 'M5')).toBe(5 * 60 * 1000);
+    expect(candleSyncMinAgeMs('BTC/USD', 'H1')).toBe(60 * 60 * 1000);
+    expect(candleSyncMinAgeMs('XAG/USD', 'M5')).toBe(15 * 60 * 1000);
+    expect(candleSyncMinAgeMs('EUR/USD', 'M15')).toBe(45 * 60 * 1000);
+  });
+
+  it('serves XAU/BTC quotes from Binance/PAXG without calling TwelveData', async () => {
+    const calls: string[] = [];
+    const stubFetch = async (url: unknown) => {
+      const u = String(url);
+      calls.push(u);
+      const okJson = (body: unknown) => ({ ok: true, status: 200, json: async () => body });
+      if (u.includes('PAXGUSDT')) return okJson({ price: '3760.00' });
+      if (u.includes('BTCUSDT')) return okJson({ price: '47500' });
+      if (u.includes('twelvedata.com/price')) {
+        const sym = new URL(u).searchParams.get('symbol') || '';
+        return okJson({ price: sym.includes('XAG') ? '45.25' : '99999' });
+      }
+      return { ok: false, status: 404, json: async () => ({}) };
+    };
+    // The test file forces TEST_USE_MEMORY_DB=true, which makes the quote
+    // function return DB snapshots. Opt into live feeds for this test only
+    // so the stubbed fetch path is exercised, then restore the flag.
+    const prevLiveFeeds = process.env.ENABLE_LIVE_FEEDS_IN_TEST;
+    process.env.ENABLE_LIVE_FEEDS_IN_TEST = 'true';
+    // The test env does not load the VPS .env key, so the TwelveData branch
+    // would be skipped entirely. A dummy key is enough: fetch is stubbed.
+    const prevApiKey = process.env.MARKET_DATA_API_KEY;
+    process.env.MARKET_DATA_API_KEY = 'test-twelve-data-key';
+    vi.stubGlobal('fetch', stubFetch);
+    try {
+      const quotes = await getRealTimeQuotesForSymbols(['XAU/USD', 'BTC/USD', 'XAG/USD'], { forceRefresh: true });
+      expect(quotes.get('XAU/USD')?.price).toBe(3760);
+      expect(quotes.get('XAU/USD')?.source).toContain('PAXG');
+      expect(quotes.get('BTC/USD')?.price).toBe(47500);
+      expect(quotes.get('XAG/USD')?.price).toBe(45.25);
+      const tdCalls = calls.filter((u) => u.includes('twelvedata.com/price'));
+      expect(tdCalls.length).toBe(1);
+      expect(tdCalls[0]).toContain('XAG');
+    } finally {
+      vi.unstubAllGlobals();
+      if (prevLiveFeeds === undefined) delete process.env.ENABLE_LIVE_FEEDS_IN_TEST;
+      else process.env.ENABLE_LIVE_FEEDS_IN_TEST = prevLiveFeeds;
+      if (prevApiKey === undefined) delete process.env.MARKET_DATA_API_KEY;
+      else process.env.MARKET_DATA_API_KEY = prevApiKey;
+    }
+  }, 20_000);
 
   it('freezes XAU lifecycle evaluation while the 24_5 session is closed and resumes on Monday', async () => {
     // Pure helper boundaries: 24_5 closes Saturday 00:00 UTC to Sunday

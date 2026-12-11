@@ -75,7 +75,24 @@ export function resolveSignalBadgeMeta(props: Props): {
     }
   }
 
-  if (label === 'TP HIT' || label === 'WIN' || label === 'TP1' || label === 'TP2') {
+  // Name the exact target that was hit: a closed tp3_reached signal closed
+  // at TP3, not "TP" in general, so the history row states which level the
+  // exit price belongs to. Server displayStatus stays 'TP HIT'.
+  if (label === 'TP HIT') {
+    if (status === 'tp3_reached') label = 'TP3 HIT';
+    else if (status === 'tp2_reached') label = 'TP2 HIT';
+    else if (status === 'tp1_reached') label = 'TP1 HIT';
+  }
+
+  if (
+    label === 'TP HIT' ||
+    label === 'TP1 HIT' ||
+    label === 'TP2 HIT' ||
+    label === 'TP3 HIT' ||
+    label === 'WIN' ||
+    label === 'TP1' ||
+    label === 'TP2'
+  ) {
     return {
       label,
       cls: 'text-[#10B981] bg-[#10B981]/10 border-[#10B981]/25',

@@ -34,6 +34,14 @@ export function SignalHistoryList({ signals, lang, onSelect, onUnlockRequest }: 
           !isLocked && sig.exitPriceUsed !== null && sig.exitPriceUsed !== undefined
             ? ` → ${Number(sig.exitPriceUsed).toFixed(dec)}`
             : '';
+        const levelTxt = [
+          sig.tp1 ? `TP1 ${sig.tp1}` : null,
+          sig.tp2 ? `TP2 ${sig.tp2}` : null,
+          sig.tp3 ? `TP3 ${sig.tp3}` : null,
+          sig.stopLoss ? `SL ${sig.stopLoss}` : null,
+        ]
+          .filter(Boolean)
+          .join(' · ');
         const timestampIso = sig.closedAt || sig.publishedAt;
         const durTxt =
           sig.durationMinutes !== null && sig.durationMinutes !== undefined
@@ -83,6 +91,9 @@ export function SignalHistoryList({ signals, lang, onSelect, onUnlockRequest }: 
                       {sig.entryRange}
                       {exitTxt}
                     </div>
+                    {levelTxt ? (
+                      <div className="text-slate-400 break-words">{levelTxt}</div>
+                    ) : null}
                     <div className="truncate text-slate-400">
                       {formatSignalDateTimeWib(timestampIso)}
                       {durTxt ? ` · ${durTxt}` : ''}

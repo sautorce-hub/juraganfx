@@ -355,6 +355,20 @@ export async function getUserFeatureAccessSnapshot(
   };
 }
 
+// Brokers whose IB verification is paused until a Partner API is
+// connected. HFM has no Partner API integration yet (CSV import only), so
+// no affiliation claim can be checked; verification stays blocked rather
+// than approved on manual say-so alone. Remove 'hfm' here once the HFM
+// Partner API is found and connected.
+const IB_VERIFICATION_BLOCKED_BROKER_CODES = new Set(['hfm']);
+
+function getIbVerificationBlockedReason(brokerCode?: string | null): string | null {
+  if (brokerCode && IB_VERIFICATION_BLOCKED_BROKER_CODES.has(brokerCode.toLowerCase())) {
+    return 'Verifikasi IB HFM ditutup sementara karena API broker belum terhubung. Akun HFM belum dapat diverifikasi sampai API HFM ditemukan dan dihubungkan.';
+  }
+  return null;
+}
+
 export async function checkAccountUnderAdminIb(params: {
   brokerId: number;
   brokerCode: string;
@@ -719,12 +733,21 @@ export async function submitUserTradingAccount(params: {
     throw new LedgerError('Akun trading ini sudah terdaftar di profil Anda.', 409);
   }
 
-  // Server-side IB affiliation check (never trust user input alone)
-  const check = await checkAccountUnderAdminIb({
-    brokerId: broker.id,
-    brokerCode: broker.code,
-    accountNumber: cleanNumber,
-  });
+  // Server-side IB affiliation check (never trust user input alone).
+  // Brokers whose verification is paused (HFM: no Partner API yet) are
+  // rejected here with the paused reason instead of reaching the check.
+  const blockedReason = getIbVerificationBlockedReason(broker.code);
+  const check = blockedReason
+    ? {
+        affiliationStatus: 'not_under_ib' as const,
+        source: 'none' as const,
+        reason: blockedReason,
+      }
+    : await checkAccountUnderAdminIb({
+        brokerId: broker.id,
+        brokerCode: broker.code,
+        accountNumber: cleanNumber,
+      });
 
   const now = new Date();
   let status: 'verified' | 'rejected' | 'pending' = 'pending';
@@ -745,7 +768,7 @@ export async function submitUserTradingAccount(params: {
   } else if (check.affiliationStatus === 'not_under_ib') {
     status = 'rejected';
     partnerNetworkVerified = false;
-    verificationSource = 'api';
+    verificationSource = check.source;
     rejectedReason = check.reason;
   }
 
@@ -881,6 +904,13 @@ export async function adminReviewTradingAccount(params: {
   let overrideApplied = false;
   let overriddenBrokerReason: string | null = null;
   if (params.status === 'verified') {
+    // HFM verification is paused entirely until its Partner API is
+    // connected: neither the broker check nor an admin override can
+    // verify an HFM account while the block is in place.
+    const reviewBlockedReason = getIbVerificationBlockedReason(broker?.code);
+    if (reviewBlockedReason) {
+      throw new LedgerError(reviewBlockedReason, 400);
+    }
     const partnerClientCheck = broker
       ? await checkAccountUnderAdminIb({
           brokerId: broker.id,

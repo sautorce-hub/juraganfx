@@ -725,10 +725,12 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
       first_name: 'RewardGamer',
       username: 'reward_gamer',
     });
-    const { broker: hfm, account: gamerAcct } = await verifyUserTradingAccountForTest(
+    // HFM IB verification is paused (no Partner API yet), so gamification
+    // fixtures use Exness; the broker itself is incidental to this test.
+    const { broker, account: gamerAcct } = await verifyUserTradingAccountForTest(
       gamer.id,
-      'hfm',
-      'HFM77009911'
+      'exness',
+      'EXN77009911'
     );
 
     // 1. Daily check-in Day 1 awards 15 pts and blocks duplicate check-in same day
@@ -810,7 +812,7 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
     const [commBoost] = await db
       .insert(brokerCommissions)
       .values({
-        brokerId: hfm.id,
+        brokerId: broker.id,
         externalTxId: 'BOOST-TX-1',
         accountNumber: gamerAcct.accountNumber,
         tradingAccountId: gamerAcct.id,
@@ -2232,6 +2234,44 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
+  });
+
+  it('blocks HFM IB verification until the broker API is connected', async () => {
+    const { admin } = await createTestSuperAdminToken();
+    const [hfmUser] = await db
+      .insert(users)
+      .values({
+        telegramId: '400010',
+        firstName: 'HfmTrader',
+        username: 'hfm_trader',
+        referralCode: 'HFM40010',
+      })
+      .returning();
+    const [hfm] = await db.select().from(brokers).where(eq(brokers.code, 'hfm'));
+
+    const { account } = await submitUserTradingAccount({
+      userId: hfmUser.id,
+      brokerId: hfm.id,
+      accountNumber: 'HFM-BLOCKED-1',
+      platform: 'MT5',
+      accountTypeName: 'Standard',
+      accountCurrency: 'USD',
+    });
+    expect(account.status).toBe('rejected');
+    expect(account.rejectedReason).toContain('HFM');
+    expect(account.rejectedReason).toContain('API broker belum terhubung');
+
+    await expect(
+      adminReviewTradingAccount({
+        accountId: account.id,
+        adminId: admin.id,
+        status: 'verified',
+        verificationSource: 'admin_manual',
+        verificationProof: 'Partner Portal screenshot',
+        note: 'Manual check',
+        overrideBrokerCheck: true,
+      })
+    ).rejects.toThrow('API broker belum terhubung');
   });
 
   it('revokes detached IB accounts during periodic audit, preserves earned balances for withdrawal & admin settlement, and protects withdrawals on tier downgrade', async () => {

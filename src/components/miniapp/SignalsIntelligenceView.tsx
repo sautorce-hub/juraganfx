@@ -80,7 +80,7 @@ function formatMilestoneToast(ev: SignalMilestoneEventDto, lang: Lang): {
     case 'TP1_HIT': {
       const tpTag = ev.milestoneKey.replace('_HIT', '');
       return {
-        title: `${ev.instrument} ${ev.direction} · ${tpTag} HIT`,
+        title: `${ev.instrument} ${ev.direction} · ${ev.partialTp1 && ev.milestoneKey === 'TP1_HIT' ? 'TP1 PARSIAL' : `${tpTag} HIT`}`,
         body: [ev.levelPrice ? `Target ${ev.levelPrice}` : null, pnlTxt].filter(Boolean).join(' · '),
         cls: 'border-[#10B981]/50 bg-[#0E1522]/95 text-[#10B981]',
       };
@@ -97,7 +97,7 @@ function formatMilestoneToast(ev: SignalMilestoneEventDto, lang: Lang): {
       };
     case 'BE_CLOSED':
       return {
-        title: `${ev.instrument} ${ev.direction} · BE CLOSED`,
+        title: `${ev.instrument} ${ev.direction} · ${ev.partialTp1 ? 'TP1 PARSIAL · BE' : 'BE CLOSED'}`,
         body: pnlTxt || formatSignalPnlText(0, ev.instrument, 'pips'),
         cls: 'border-sky-400/50 bg-[#0E1522]/95 text-sky-300',
       };

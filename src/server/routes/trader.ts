@@ -226,6 +226,8 @@ traderRouter.get('/public/signal-results/:id/replay', async (req, res) => {
         timeframe: tradingSignals.timeframe,
         status: tradingSignals.status,
         realizedPips: tradingSignals.realizedPips,
+        realizedR: tradingSignals.realizedR,
+        indicatorsJson: tradingSignals.indicatorsJson,
         publishedAt: tradingSignals.publishedAt,
         closedAt: tradingSignals.closedAt,
         entryMin: tradingSignals.entryMin,
@@ -293,6 +295,8 @@ traderRouter.get('/public/signal-results', async (_req, res) => {
         timeframe: tradingSignals.timeframe,
         status: tradingSignals.status,
         realizedPips: tradingSignals.realizedPips,
+        realizedR: tradingSignals.realizedR,
+        indicatorsJson: tradingSignals.indicatorsJson,
         publishedAt: tradingSignals.publishedAt,
         closedAt: tradingSignals.closedAt,
       })
@@ -329,9 +333,9 @@ traderRouter.get('/public/signal-results', async (_req, res) => {
       });
     const [countsRow] = await db
       .select({
-        wins: sql<number>`COUNT(*) FILTER (WHERE ${tradingSignals.status} IN ('tp1_reached', 'tp2_reached', 'tp3_reached'))::int`,
-        losses: sql<number>`COUNT(*) FILTER (WHERE ${tradingSignals.status} = 'sl_reached')::int`,
-        breakEvens: sql<number>`COUNT(*) FILTER (WHERE ${tradingSignals.status} IN ('break_even', 'closed'))::int`,
+        wins: sql<number>`COUNT(*) FILTER (WHERE ${tradingSignals.status} IN ('tp1_reached', 'tp2_reached', 'tp3_reached') OR (${tradingSignals.status} = 'closed' AND ${tradingSignals.realizedR} > 0))::int`,
+        losses: sql<number>`COUNT(*) FILTER (WHERE ${tradingSignals.status} = 'sl_reached' OR (${tradingSignals.status} = 'closed' AND ${tradingSignals.realizedR} < 0))::int`,
+        breakEvens: sql<number>`COUNT(*) FILTER (WHERE ${tradingSignals.status} = 'break_even' OR (${tradingSignals.status} = 'closed' AND COALESCE(${tradingSignals.realizedR}, 0) = 0))::int`,
         totalPips: sql<string>`COALESCE(SUM(${tradingSignals.realizedPips}), 0)`,
       })
       .from(tradingSignals)
@@ -353,6 +357,8 @@ traderRouter.get('/public/signal-results', async (_req, res) => {
         timeframe: r.timeframe,
         status: r.status,
         realizedPips: r.realizedPips === null ? null : Number(r.realizedPips),
+        realizedR: r.realizedR === null ? null : Number(r.realizedR),
+        partialTp1: Boolean(((r.indicatorsJson || {}) as Record<string, unknown>).exitPolicy),
         publishedAt: r.publishedAt ? r.publishedAt.toISOString() : null,
         closedAt: r.closedAt ? r.closedAt.toISOString() : null,
       })),

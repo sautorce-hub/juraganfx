@@ -362,6 +362,8 @@ export interface SignalMilestoneEventDto {
   pips: number | null;
   pipUnit: 'points' | 'pips';
   pnlPct: number | null;
+  partialTp1?: boolean;
+  realizedR?: number | null;
   createdAt: string;
 }
 
@@ -580,6 +582,9 @@ export interface TradingSignalItem {
   realizedPipsEquivalent?: number | null;
   realizedPnlPct?: number | null;
   realizedTargetLabel?: 'TP1' | 'TP2' | 'TP3' | 'SL' | 'BE' | 'EXPIRED' | 'CLOSED' | null;
+  exitPolicy?: string | null;
+  partialTp1RealizedR?: number | null;
+  partialTp1Pips?: number | null;
   tp1Hit?: boolean;
   tp2Hit?: boolean;
   tp3Hit?: boolean;

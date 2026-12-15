@@ -2,6 +2,13 @@ import { and, desc, eq, gte, inArray, lte, sql } from 'drizzle-orm';
 import { db } from '../../db/index.ts';
 import { resolveSymbolMarketSpec } from '../../lib/signalMetrics.ts';
 import {
+  isSignalGenerationLondonPause,
+  SIGNAL_EXIT_POLICY,
+  SIGNAL_GENERATION_DISABLED_STRATEGIES,
+  SIGNAL_GENERATION_DISABLED_TIMEFRAMES,
+  SIGNAL_TP1_PARTIAL_FRACTION,
+} from '../../lib/signalPolicy.ts';
+import {
   appSettings,
   economicEvents,
   marketInstruments,
@@ -75,7 +82,7 @@ export async function getLastSignalScannerTelemetry(): Promise<SignalScannerTele
     lastScanAt: null,
     lastPriceUpdateAt: null,
     pairsChecked: [],
-    timeframesChecked: ['M5', 'M15', 'M30', 'H1'],
+    timeframesChecked: ['M5', 'M15', 'H1'],
     setupsEvaluated: 0,
     signalsGenerated: 0,
     signalsUpdated: 0,
@@ -1403,10 +1410,26 @@ function buildDetailedSignalIndicatorsJson(
       };
 
   const resolvedAiMeta = aiMeta !== undefined ? aiMeta : (existingIndicators?.aiMeta ?? null);
+  const exitPolicyFields = existingIndicators
+    ? existingIndicators.exitPolicy
+      ? {
+          exitPolicy: existingIndicators.exitPolicy,
+          partialTp1Fraction: existingIndicators.partialTp1Fraction ?? SIGNAL_TP1_PARTIAL_FRACTION,
+          partialTp1RealizedR: existingIndicators.partialTp1RealizedR ?? null,
+          finalTarget: existingIndicators.finalTarget ?? 'TP2',
+        }
+      : {}
+    : {
+        exitPolicy: SIGNAL_EXIT_POLICY,
+        partialTp1Fraction: SIGNAL_TP1_PARTIAL_FRACTION,
+        partialTp1RealizedR: null,
+        finalTarget: 'TP2',
+      };
 
   return {
     decimals,
     ...preservedBe,
+    ...exitPolicyFields,
     tp1R: 1.0,
     tp2R: 1.5,
     tp3R: 2.0,
@@ -1610,6 +1633,7 @@ export async function runAutomatedSignalScan(options?: {
   timeframe?: SupportedTimeframe;
   timeframes?: SupportedTimeframe[];
   symbols?: string[];
+  now?: Date;
 }): Promise<{
   scannedInstruments: number;
   signalsGenerated: number;
@@ -1636,12 +1660,19 @@ export async function runAutomatedSignalScan(options?: {
       ? options.timeframes
       : options?.timeframe
       ? [options.timeframe]
-      : ['H1', 'M30', 'M15', 'M5'];
+      : ['H1', 'M15', 'M5'];
 
     const rejectedReasons: Array<{ symbol: string; timeframe: string; strategy: string; reasons: string[] }> = [];
     const allowedTimeframes: SupportedTimeframe[] = [];
     for (const tf of requestedTimeframes) {
-      if (isSignalTimeframeAllowed(tf)) {
+      if (SIGNAL_GENERATION_DISABLED_TIMEFRAMES.has(tf.toUpperCase())) {
+        rejectedReasons.push({
+          symbol: options?.symbols?.[0] || 'ALL',
+          timeframe: tf,
+          strategy: 'timeframe_policy',
+          reasons: [`Timeframe ${tf} dinonaktifkan sementara untuk pembentukan sinyal baru berdasarkan diagnosis 15 Des 2026.`],
+        });
+      } else if (isSignalTimeframeAllowed(tf)) {
         if (!allowedTimeframes.includes(tf)) allowedTimeframes.push(tf);
       } else {
         rejectedReasons.push({
@@ -1688,10 +1719,12 @@ export async function runAutomatedSignalScan(options?: {
       };
     }
 
-    const strategies = await db
+    const strategies = (await db
       .select()
       .from(signalStrategies)
-      .where(eq(signalStrategies.isEnabled, true));
+      .where(eq(signalStrategies.isEnabled, true))).filter(
+      (s) => !SIGNAL_GENERATION_DISABLED_STRATEGIES.has(s.code)
+    );
 
     const [pubModeSetting] = await db
       .select()
@@ -1699,7 +1732,10 @@ export async function runAutomatedSignalScan(options?: {
       .where(eq(appSettings.key, 'signal_publication_mode'));
     const publicationMode = pubModeSetting?.value || 'auto_approval';
 
-    const now = new Date();
+    const now = options?.now ?? new Date();
+    const londonPause =
+      (options?.now !== undefined || process.env.TEST_USE_MEMORY_DB !== 'true') &&
+      isSignalGenerationLondonPause(now);
     const windowStart = new Date(now.getTime() - 45 * 60 * 1000);
     const windowEnd = new Date(now.getTime() + 90 * 60 * 1000);
     const highImpactEvents = await db
@@ -1750,6 +1786,16 @@ export async function runAutomatedSignalScan(options?: {
             reasons: [
               `Active ${existingActive.direction} (${existingActive.timeframe}) signal already open for ${inst.symbol}; skipping new entry.`,
             ],
+          });
+          continue;
+        }
+
+        if (londonPause && !existingActive) {
+          rejectedReasons.push({
+            symbol: inst.symbol,
+            timeframe: allowedTimeframes[0] || 'M5',
+            strategy: 'session_policy',
+            reasons: ['Pembentukan sinyal baru dijeda pada sesi London 14:00-20:00 WIB berdasarkan diagnosis 15 Des 2026; lifecycle sinyal aktif tetap berjalan.'],
           });
           continue;
         }
@@ -2128,14 +2174,14 @@ export async function runAutomatedSignalScan(options?: {
       .map((i) => (i.lastFetchedAt ? new Date(i.lastFetchedAt).getTime() : 0))
       .reduce((max, ts) => Math.max(max, ts), 0);
 
-    const tfOrderList = ['M5', 'M15', 'M30', 'H1'].filter((tf) =>
+    const tfOrderList = ['M5', 'M15', 'H1'].filter((tf) =>
       allowedTimeframes.includes(tf as SupportedTimeframe)
     );
     const telemetrySnapshot: Omit<SignalScannerTelemetry, 'aiRateLimit'> = {
       lastScanAt: new Date().toISOString(),
       lastPriceUpdateAt: latestPriceTs > 0 ? new Date(latestPriceTs).toISOString() : null,
       pairsChecked: filteredInsts.map((i) => i.symbol),
-      timeframesChecked: tfOrderList.length > 0 ? tfOrderList : ['M5', 'M15', 'M30', 'H1'],
+      timeframesChecked: tfOrderList.length > 0 ? tfOrderList : ['M5', 'M15', 'H1'],
       setupsEvaluated,
       signalsGenerated,
       signalsUpdated,
@@ -2194,7 +2240,7 @@ export async function replayRecentHistoricalSignalsIfEmpty(): Promise<number> {
   const allowedInstruments = instruments.filter((i) => isSignalPairAllowed(i.symbol));
 
   let inserted = 0;
-  const replayTfs: SupportedTimeframe[] = ['H1', 'M30', 'M15'];
+  const replayTfs: SupportedTimeframe[] = ['H1', 'M15'];
 
   for (const inst of allowedInstruments) {
     const maxDurationMs = getSignalMaxDurationMs(inst.symbol);
@@ -2282,15 +2328,14 @@ export async function replayRecentHistoricalSignalsIfEmpty(): Promise<number> {
           if (fav > mfeR) mfeR = fav;
           if (adv > maeR) maeR = adv;
 
-          if (!beActive && fav >= 0.5) {
-            beActive = true;
-          }
-
           const hitInitialSl = setup.decision === 'BUY' ? bar.low <= setup.stopLoss : bar.high >= setup.stopLoss;
           const hitEntryBe = setup.decision === 'BUY' ? bar.low <= entryMid : bar.high >= entryMid;
           const hitTp1 = setup.decision === 'BUY' ? bar.high >= setup.tp1 : bar.low <= setup.tp1;
           const hitTp2 = setup.decision === 'BUY' ? bar.high >= setup.tp2 : bar.low <= setup.tp2;
           const hitTp3 = setup.decision === 'BUY' ? bar.high >= setup.tp3 : bar.low <= setup.tp3;
+          if (!beActive && hitTp1) {
+            beActive = true;
+          }
 
           if (hitInitialSl && (hitTp1 || hitTp2 || hitTp3) && finalStatus === 'active') {
             finalStatus = 'outcome_uncertain';
@@ -2311,13 +2356,13 @@ export async function replayRecentHistoricalSignalsIfEmpty(): Promise<number> {
 
           if (hitInitialSl) {
             if (finalStatus === 'tp2_reached') {
-              realizedR = Number((Math.abs(setup.tp2 - entryMid) / risk).toFixed(2));
-              finalStatus = 'closed';
-              evalNote = `TP2 banked before trailing SL (+${realizedR}R)`;
+              realizedR = Number((0.5 * (Math.abs(setup.tp1 - entryMid) / risk) + 0.5 * (Math.abs(setup.tp2 - entryMid) / risk)).toFixed(2));
+              finalStatus = 'tp2_reached';
+              evalNote = `TP1 partial 50% + TP2 final (+${realizedR}R)`;
             } else if (finalStatus === 'tp1_reached') {
-              realizedR = 0.5;
+              realizedR = Number((0.5 * (Math.abs(setup.tp1 - entryMid) / risk)).toFixed(2));
               finalStatus = 'closed';
-              evalNote = 'TP1 banked before trailing SL (+0.50R)';
+              evalNote = `TP1 partial 50% realized; remainder break-even (+${realizedR}R)`;
             } else if (beActive) {
               realizedR = 0;
               finalStatus = 'break_even';
@@ -2332,19 +2377,16 @@ export async function replayRecentHistoricalSignalsIfEmpty(): Promise<number> {
             break;
           }
 
-          if (hitTp3) {
-            finalStatus = 'tp3_reached';
-            realizedR = Number((Math.abs(setup.tp3 - entryMid) / risk).toFixed(2));
-            evalNote = `TP3 reached (+${realizedR}R)`;
+          if (hitTp2 || hitTp3) {
+            finalStatus = 'tp2_reached';
+            realizedR = Number((0.5 * (Math.abs(setup.tp1 - entryMid) / risk) + 0.5 * (Math.abs(setup.tp2 - entryMid) / risk)).toFixed(2));
+            evalNote = `TP1 partial 50% + TP2 final (+${realizedR}R)`;
             closedAt = barDate;
             openLockUntilIdx = k;
             break;
-          } else if (hitTp2 && finalStatus !== 'tp2_reached') {
-            finalStatus = 'tp2_reached';
-            realizedR = Number((Math.abs(setup.tp2 - entryMid) / risk).toFixed(2));
           } else if (hitTp1 && (finalStatus === 'active' || finalStatus === 'be_active')) {
             finalStatus = 'tp1_reached';
-            realizedR = Number((Math.abs(setup.tp1 - entryMid) / risk).toFixed(2));
+            realizedR = Number((0.5 * (Math.abs(setup.tp1 - entryMid) / risk)).toFixed(2));
           } else if (beActive && finalStatus === 'active') {
             finalStatus = 'be_active';
           }
@@ -2401,6 +2443,13 @@ export async function replayRecentHistoricalSignalsIfEmpty(): Promise<number> {
             marketTrend: setup.trendDirection,
             indicatorsJson: {
               decimals: dec,
+              exitPolicy: SIGNAL_EXIT_POLICY,
+              partialTp1Fraction: SIGNAL_TP1_PARTIAL_FRACTION,
+              partialTp1RealizedR: mfeR >= 1 ? 0.5 : null,
+              finalTarget: 'TP2',
+              tp1Hit: mfeR >= 1,
+              tp2Hit: finalStatus === 'tp2_reached',
+              tp3Hit: false,
               beActive,
               bePrice: entryMid,
               initialStopLoss: setup.stopLoss,

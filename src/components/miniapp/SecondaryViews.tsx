@@ -891,7 +891,7 @@ export function NotificationsView({ lang, onRead }: { lang: Lang; onRead: () => 
       case 'TP3_HIT': {
         const tpTag = ev.milestoneKey.replace('_HIT', '');
         return {
-          title: `${ev.instrument} ${ev.direction} · ${tpTag} HIT`,
+          title: `${ev.instrument} ${ev.direction} · ${ev.partialTp1 && ev.milestoneKey === 'TP1_HIT' ? 'TP1 PARSIAL' : `${tpTag} HIT`}`,
           body: [ev.levelPrice ? `Target ${ev.levelPrice}` : null, pnlTxt].filter(Boolean).join(' · '),
           cls: 'text-[#10B981]',
         };
@@ -908,7 +908,7 @@ export function NotificationsView({ lang, onRead }: { lang: Lang; onRead: () => 
         };
       case 'BE_CLOSED':
         return {
-          title: `${ev.instrument} ${ev.direction} · BE CLOSED`,
+          title: `${ev.instrument} ${ev.direction} · ${ev.partialTp1 ? 'TP1 PARSIAL · BE' : 'BE CLOSED'}`,
           body: pnlTxt || formatSignalPnlText(0, ev.instrument, 'pips'),
           cls: 'text-sky-300',
         };

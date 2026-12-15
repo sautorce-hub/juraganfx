@@ -14,6 +14,7 @@ import {
   SymbolMarketSpec,
 } from '../../lib/signalMetrics.ts';
 import { closedSessionMillis, isMarketSessionOpen } from './ohlcvProvider.ts';
+import { SIGNAL_EXIT_POLICY, SIGNAL_TP1_PARTIAL_FRACTION } from '../../lib/signalPolicy.ts';
 
 export interface RealTimeQuoteInfo {
   symbol: string;
@@ -331,6 +332,8 @@ export interface SignalMilestoneEvent {
   pips: number | null;
   pipUnit: SignalDisplayUnit;
   pnlPct: number | null;
+  partialTp1?: boolean;
+  realizedR?: number | null;
   minMembershipTier?: string;
   vipOnly?: boolean;
   createdAt: string;
@@ -354,6 +357,9 @@ export interface ComputedSignalLiveMetrics {
   realizedPipsEquivalent: number | null;
   realizedPnlPct: number | null;
   realizedTargetLabel: 'TP1' | 'TP2' | 'TP3' | 'SL' | 'BE' | 'EXPIRED' | 'CLOSED' | null;
+  exitPolicy: string | null;
+  partialTp1RealizedR: number | null;
+  partialTp1Pips: number | null;
   tp1Hit: boolean;
   tp2Hit: boolean;
   tp3Hit: boolean;
@@ -469,10 +475,18 @@ export function computeConservativePositionLot(params: {
 }
 
 export function formatSignalDisplayStatus(
-  sig: Pick<typeof tradingSignals.$inferSelect, 'status' | 'closedAt' | 'realizedR'>,
+  sig: Pick<typeof tradingSignals.$inferSelect, 'status' | 'closedAt' | 'realizedR'> & {
+    indicatorsJson?: unknown;
+  },
   beActive: boolean
 ): string {
+  const ind = (sig.indicatorsJson || {}) as Record<string, unknown>;
+  const partialPolicy = ind.exitPolicy === SIGNAL_EXIT_POLICY;
   if (sig.closedAt) {
+    if (partialPolicy && sig.status === 'closed' && sig.realizedR !== null && Number(sig.realizedR) > 0) {
+      return 'TP1 PARSIAL';
+    }
+    if (partialPolicy && sig.status === 'tp2_reached') return 'TP2 HIT';
     switch (sig.status) {
       case 'tp3_reached':
         return 'TP HIT';
@@ -501,7 +515,7 @@ export function formatSignalDisplayStatus(
     case 'be_active':
       return 'BE ACTIVE';
     case 'tp1_reached':
-      return 'TP1';
+      return partialPolicy ? 'TP1 PARSIAL' : 'TP1';
     case 'tp2_reached':
       return 'TP2';
     case 'tp3_reached':
@@ -544,6 +558,9 @@ export function computeSignalLiveMetrics(
       ? entryMin
       : null;
 
+  const ind = (sig.indicatorsJson || {}) as Record<string, unknown>;
+  const exitPolicy = typeof ind.exitPolicy === 'string' ? ind.exitPolicy : null;
+  const partialPolicy = exitPolicy === SIGNAL_EXIT_POLICY;
   const isLiveRunning =
     !sig.closedAt && ['active', 'be_active', 'tp1_reached', 'tp2_reached'].includes(sig.status);
 
@@ -564,6 +581,44 @@ export function computeSignalLiveMetrics(
     }
   }
 
+  const tp1NumForPartial = Number(sig.tp1Num ?? sig.tp1);
+  const partialTp1Movement =
+    partialPolicy && entryPriceUsed !== null && Number.isFinite(tp1NumForPartial) && tp1NumForPartial > 0
+      ? calculateSignalPriceMovement({
+          direction: sig.direction,
+          entryPrice: entryPriceUsed,
+          exitPrice: tp1NumForPartial,
+          spec,
+        })
+      : null;
+  const partialTp1Pips = partialTp1Movement
+    ? Number((SIGNAL_TP1_PARTIAL_FRACTION * partialTp1Movement.primaryValue).toFixed(1))
+    : null;
+  const partialTp1RealizedR =
+    typeof ind.partialTp1RealizedR === 'number' && Number.isFinite(ind.partialTp1RealizedR)
+      ? ind.partialTp1RealizedR
+      : null;
+  if (
+    partialPolicy &&
+    (sig.status === 'tp1_reached' || sig.status === 'tp2_reached' || Boolean(ind.tp1Hit)) &&
+    runningPips !== null &&
+    partialTp1Pips !== null
+  ) {
+    runningPips = Number((partialTp1Pips + (1 - SIGNAL_TP1_PARTIAL_FRACTION) * runningPips).toFixed(1));
+    if (runningPipsEquivalent !== null && partialTp1Movement) {
+      runningPipsEquivalent = Number(
+        (SIGNAL_TP1_PARTIAL_FRACTION * (partialTp1Movement.pipEquivalent ?? 0) +
+          (1 - SIGNAL_TP1_PARTIAL_FRACTION) * runningPipsEquivalent).toFixed(1)
+      );
+    }
+    if (runningPnlPct !== null && partialTp1Movement) {
+      runningPnlPct = Number(
+        (SIGNAL_TP1_PARTIAL_FRACTION * partialTp1Movement.pnlPct +
+          (1 - SIGNAL_TP1_PARTIAL_FRACTION) * runningPnlPct).toFixed(2)
+      );
+    }
+  }
+
   let realizedTargetLabel: ComputedSignalLiveMetrics['realizedTargetLabel'] = null;
   let realizedPips: number | null = null;
   let realizedPoints: number | null =
@@ -578,7 +633,6 @@ export function computeSignalLiveMetrics(
   const tp3Num = sig.tp3Num || sig.tp3 ? Number(sig.tp3Num ?? sig.tp3) : null;
   const slNum = Number(sig.stopLossNum ?? sig.stopLoss);
 
-  const ind = (sig.indicatorsJson || {}) as Record<string, unknown>;
   const rawDbRealizedPips =
     sig.realizedPips !== null && sig.realizedPips !== undefined ? Number(sig.realizedPips) : NaN;
   const rawIndRealizedPips = typeof ind.realizedPips === 'number' ? ind.realizedPips : NaN;
@@ -752,6 +806,58 @@ export function computeSignalLiveMetrics(
     }
   }
 
+  if (partialPolicy && tp1Hit && partialTp1Movement && partialTp1Pips !== null) {
+    if (isLiveRunning) {
+      realizedTargetLabel = 'TP1';
+      realizedPips = partialTp1Pips;
+      realizedPoints = Number((SIGNAL_TP1_PARTIAL_FRACTION * partialTp1Movement.points).toFixed(1));
+      realizedPipsEquivalent =
+        resolvedUnit === 'points'
+          ? Number((SIGNAL_TP1_PARTIAL_FRACTION * (partialTp1Movement.pipEquivalent ?? 0)).toFixed(1))
+          : null;
+      realizedPnlPct = Number((SIGNAL_TP1_PARTIAL_FRACTION * partialTp1Movement.pnlPct).toFixed(2));
+    } else if (sig.closedAt && (sig.status === 'closed' || sig.status === 'tp2_reached')) {
+      // Stored realized values are the blended partial+remainder result
+      // written by the lifecycle monitor; do not recompute them as a
+      // full-position move to TP2/entry.
+      if (storedSignedPips !== null) realizedPips = storedSignedPips;
+      if (sig.realizedPoints !== null && sig.realizedPoints !== undefined) {
+        realizedPoints = Number(Number(sig.realizedPoints).toFixed(1));
+      }
+      const remainderExit =
+        sig.status === 'tp2_reached' && tp2Num !== null && Number.isFinite(tp2Num)
+          ? tp2Num
+          : hitPrice !== null && Number.isFinite(tp1Num)
+          ? (hitPrice - SIGNAL_TP1_PARTIAL_FRACTION * tp1Num) / (1 - SIGNAL_TP1_PARTIAL_FRACTION)
+          : entryPriceUsed;
+      const remainderMovement =
+        entryPriceUsed !== null && remainderExit !== null && Number.isFinite(remainderExit)
+          ? calculateSignalPriceMovement({
+              direction: sig.direction,
+              entryPrice: entryPriceUsed,
+              exitPrice: remainderExit,
+              spec,
+            })
+          : null;
+      if (remainderMovement) {
+        realizedPnlPct = Number(
+          (SIGNAL_TP1_PARTIAL_FRACTION * partialTp1Movement.pnlPct +
+            (1 - SIGNAL_TP1_PARTIAL_FRACTION) * remainderMovement.pnlPct).toFixed(2)
+        );
+        if (storedSignedPips === null) {
+          realizedPips = Number(
+            (partialTp1Pips + (1 - SIGNAL_TP1_PARTIAL_FRACTION) * remainderMovement.primaryValue).toFixed(1)
+          );
+          realizedPoints = Number(
+            (SIGNAL_TP1_PARTIAL_FRACTION * partialTp1Movement.points +
+              (1 - SIGNAL_TP1_PARTIAL_FRACTION) * remainderMovement.points).toFixed(1)
+          );
+        }
+      }
+      if (sig.status === 'closed') realizedTargetLabel = 'TP1';
+    }
+  }
+
   const lotCalc = computeConservativePositionLot({
     instrument: sig.instrument,
     entryPrice: entryPriceUsed,
@@ -789,6 +895,9 @@ export function computeSignalLiveMetrics(
     realizedPipsEquivalent,
     realizedPnlPct,
     realizedTargetLabel,
+    exitPolicy,
+    partialTp1RealizedR: partialPolicy && tp1Hit ? partialTp1RealizedR ?? 0.5 : null,
+    partialTp1Pips: partialPolicy && tp1Hit ? partialTp1Pips : null,
     tp1Hit,
     tp2Hit,
     tp3Hit,
@@ -874,6 +983,7 @@ export async function evaluateSignalLifecycleTick(options?: {
     const pipUnit = spec.primaryUnit;
 
     const existingInd = ((sig.indicatorsJson || {}) as Record<string, unknown>);
+    const partialPolicy = existingInd.exitPolicy === SIGNAL_EXIT_POLICY;
     const existingNotified = Array.isArray(existingInd.notifiedMilestones)
       ? existingInd.notifiedMilestones.map(String)
       : [];
@@ -1030,6 +1140,11 @@ export async function evaluateSignalLifecycleTick(options?: {
 
     const risk = Math.abs(entryMid - sl);
     if (risk <= 0) continue;
+    const tp1R = Math.abs(tp1 - entryMid) / risk;
+    const tp2R = tp2 !== null ? Math.abs(tp2 - entryMid) / risk : null;
+    const partialTp1CreditR = SIGNAL_TP1_PARTIAL_FRACTION * tp1R;
+    let lastEvaluatedPrice: number | null = null;
+    let remainderBeClosed = false;
 
     let beActive =
       Boolean(existingInd.beActive) ||
@@ -1055,10 +1170,10 @@ export async function evaluateSignalLifecycleTick(options?: {
       beLevel: number | null;
     }> = [];
 
-    // EXIT POLICY (explicit): an exit at the entry price after a TP
-    // milestone is a break-even exit (0R). No partial profit is ever
-    // credited, because no partial close is executed or recorded —
-    // crediting 0.5R/TP2-R for such exits inflated the Win Rate.
+    // EXIT POLICY: legacy signals keep the old no-partial rule. Signals
+    // created under SIGNAL_EXIT_POLICY realize 50% at TP1, move the
+    // remainder stop to break-even, and close the remainder at TP2.
+    // Their realized R/pips are therefore blended, never full-position.
     const queueMilestone = (
       milestoneKey: SignalMilestoneKey,
       previousStatus: string,
@@ -1086,6 +1201,7 @@ export async function evaluateSignalLifecycleTick(options?: {
       }
       const high = Number(c.high);
       const low = Number(c.low);
+      lastEvaluatedPrice = Number(c.close);
       const candleIso = new Date(c.openTime).toISOString();
 
       if (nextStatus === 'pending_entry') {
@@ -1163,7 +1279,7 @@ export async function evaluateSignalLifecycleTick(options?: {
           break;
         }
 
-        if (hitTp3 && tp3 !== null && !tp3Hit) {
+        if (hitTp3 && tp3 !== null && !tp3Hit && !partialPolicy) {
           const prev = nextStatus;
           if (!beActive) {
             beActive = true;
@@ -1183,7 +1299,7 @@ export async function evaluateSignalLifecycleTick(options?: {
           evalNote = `TP3 reached at candle ${candleIso}`;
           queueMilestone('TP3_HIT', prev, nextStatus, evalNote, tp3, entryMid);
           break;
-        } else if (hitTp2 && tp2 !== null && !tp2Hit && nextStatus !== 'tp2_reached') {
+        } else if ((hitTp2 || (partialPolicy && hitTp3)) && tp2 !== null && !tp2Hit && nextStatus !== 'tp2_reached') {
           const prev = nextStatus;
           if (!beActive) {
             beActive = true;
@@ -1275,7 +1391,7 @@ export async function evaluateSignalLifecycleTick(options?: {
           break;
         }
 
-        if (hitTp3 && tp3 !== null && !tp3Hit) {
+        if (hitTp3 && tp3 !== null && !tp3Hit && !partialPolicy) {
           const prev = nextStatus;
           if (!beActive) {
             beActive = true;
@@ -1295,7 +1411,7 @@ export async function evaluateSignalLifecycleTick(options?: {
           evalNote = `TP3 reached at candle ${candleIso}`;
           queueMilestone('TP3_HIT', prev, nextStatus, evalNote, tp3, entryMid);
           break;
-        } else if (hitTp2 && tp2 !== null && !tp2Hit && nextStatus !== 'tp2_reached') {
+        } else if ((hitTp2 || (partialPolicy && hitTp3)) && tp2 !== null && !tp2Hit && nextStatus !== 'tp2_reached') {
           const prev = nextStatus;
           if (!beActive) {
             beActive = true;
@@ -1343,6 +1459,7 @@ export async function evaluateSignalLifecycleTick(options?: {
 
     if (quoteIsLiveEligible && stillOpenBeforeTerminal && quote && notExpiredYet) {
       const spot = quote.price;
+      lastEvaluatedPrice = spot;
       const nowIso = now.toISOString();
       if (nextStatus === 'pending_entry') {
         if (spot >= Math.min(entryMin, entryMax) && spot <= Math.max(entryMin, entryMax)) {
@@ -1396,7 +1513,7 @@ export async function evaluateSignalLifecycleTick(options?: {
               evalNote = `Stop Loss hit on live spot (${spot}) from ${quote.source}`;
               queueMilestone('SL_HIT', prev, nextStatus, evalNote, sl, null);
             }
-          } else if (tp3 !== null && spot >= tp3 && !tp3Hit) {
+          } else if (tp3 !== null && spot >= tp3 && !tp3Hit && !partialPolicy) {
             const prev = nextStatus;
             if (!beActive) {
               beActive = true;
@@ -1415,7 +1532,7 @@ export async function evaluateSignalLifecycleTick(options?: {
             realizedR = Number(((tp3 - entryMid) / risk).toFixed(2));
             evalNote = `TP3 hit on live spot (${spot}) from ${quote.source}`;
             queueMilestone('TP3_HIT', prev, nextStatus, evalNote, tp3, entryMid);
-          } else if (tp2 !== null && spot >= tp2 && !tp2Hit && nextStatus !== 'tp2_reached') {
+          } else if (tp2 !== null && ((spot >= tp2) || (partialPolicy && tp3 !== null && spot >= tp3)) && !tp2Hit && nextStatus !== 'tp2_reached') {
             const prev = nextStatus;
             if (!beActive) {
               beActive = true;
@@ -1483,7 +1600,7 @@ export async function evaluateSignalLifecycleTick(options?: {
               evalNote = `Stop Loss hit on live spot (${spot}) from ${quote.source}`;
               queueMilestone('SL_HIT', prev, nextStatus, evalNote, sl, null);
             }
-          } else if (tp3 !== null && spot <= tp3 && !tp3Hit) {
+          } else if (tp3 !== null && spot <= tp3 && !tp3Hit && !partialPolicy) {
             const prev = nextStatus;
             if (!beActive) {
               beActive = true;
@@ -1502,7 +1619,7 @@ export async function evaluateSignalLifecycleTick(options?: {
             realizedR = Number(((entryMid - tp3) / risk).toFixed(2));
             evalNote = `TP3 hit on live spot (${spot}) from ${quote.source}`;
             queueMilestone('TP3_HIT', prev, nextStatus, evalNote, tp3, entryMid);
-          } else if (tp2 !== null && spot <= tp2 && !tp2Hit && nextStatus !== 'tp2_reached') {
+          } else if (tp2 !== null && ((spot <= tp2) || (partialPolicy && tp3 !== null && spot <= tp3)) && !tp2Hit && nextStatus !== 'tp2_reached') {
             const prev = nextStatus;
             if (!beActive) {
               beActive = true;
@@ -1533,8 +1650,20 @@ export async function evaluateSignalLifecycleTick(options?: {
       }
     }
 
+    if (partialPolicy && tp1Hit && nextStatus === 'break_even') {
+      nextStatus = 'closed';
+      realizedR = Number(partialTp1CreditR.toFixed(4));
+      remainderBeClosed = true;
+      evalNote = `TP1 partial 50% realized (+${partialTp1CreditR.toFixed(2)}R); remainder closed at break-even.`;
+    } else if (partialPolicy && tp1Hit && nextStatus === 'tp2_reached' && tp2R !== null) {
+      realizedR = Number((partialTp1CreditR + (1 - SIGNAL_TP1_PARTIAL_FRACTION) * tp2R).toFixed(4));
+      evalNote = `TP1 partial 50% realized; remainder closed at TP2 final target (+${realizedR.toFixed(2)}R blended).`;
+    } else if (partialPolicy && tp1Hit && nextStatus === 'tp1_reached') {
+      realizedR = Number(partialTp1CreditR.toFixed(4));
+    }
+
     // Strict max signal duration expiry (4h XAU/USD, 6h BTC/USD)
-    const isAlreadyTerminal = [
+    const isAlreadyTerminal = (partialPolicy && nextStatus === 'tp2_reached') || [
       'tp3_reached',
       'sl_reached',
       'break_even',
@@ -1547,6 +1676,18 @@ export async function evaluateSignalLifecycleTick(options?: {
 
     if (!isAlreadyTerminal && evalExpiresMs <= now.getTime()) {
       const prev = nextStatus;
+      if (partialPolicy && tp1Hit) {
+        const remainderPrice = lastEvaluatedPrice ?? entryMid;
+        const signedRemainderR =
+          sig.direction === 'BUY' ? (remainderPrice - entryMid) / risk : (entryMid - remainderPrice) / risk;
+        const clampedRemainderR = Math.max(-1, Math.min(tp2R ?? 1.5, signedRemainderR));
+        nextStatus = 'closed';
+        realizedR = Number(
+          (partialTp1CreditR + (1 - SIGNAL_TP1_PARTIAL_FRACTION) * clampedRemainderR).toFixed(4)
+        );
+        evalNote = `TP1 partial 50% realized; remainder closed at max-duration expiry (${realizedR.toFixed(2)}R blended).`;
+        queueMilestone('EXPIRED', prev, nextStatus, evalNote, remainderPrice, entryMid);
+      } else {
       nextStatus = 'expired';
       // Preserve a TP milestone already recorded: wiping realizedR to 0
       // erased the fact that TP1/TP2 was hit before expiry. The signal
@@ -1563,9 +1704,10 @@ export async function evaluateSignalLifecycleTick(options?: {
       }
       evalNote = `Signal exceeded max duration (${Math.round(maxDurationMs / 3600000)}h) without completing target — marked EXPIRED (not counted as WIN/LOSS; milestone R preserved for record).`;
       queueMilestone('EXPIRED', prev, nextStatus, evalNote, entryMid, null);
+      }
     }
 
-    const isTerminal = [
+    const isTerminal = (partialPolicy && nextStatus === 'tp2_reached') || [
       'tp3_reached',
       'sl_reached',
       'break_even',
@@ -1597,6 +1739,14 @@ export async function evaluateSignalLifecycleTick(options?: {
     ) {
       const updatedInd = {
         ...existingInd,
+        ...(partialPolicy
+          ? {
+              exitPolicy: SIGNAL_EXIT_POLICY,
+              partialTp1Fraction: SIGNAL_TP1_PARTIAL_FRACTION,
+              partialTp1RealizedR: tp1Hit ? Number(partialTp1CreditR.toFixed(4)) : null,
+              finalTarget: 'TP2',
+            }
+          : {}),
         beActive,
         beActivatedAt,
         tp1Hit,
@@ -1633,7 +1783,28 @@ export async function evaluateSignalLifecycleTick(options?: {
 
       let settledRealizedPips: number | null = null;
       let settledRealizedPoints: number | null = null;
-      if (nextStatus === 'break_even') {
+      if (partialPolicy && tp1Hit && (nextStatus === 'closed' || nextStatus === 'tp2_reached')) {
+        const remainderExit =
+          nextStatus === 'tp2_reached' && tp2 !== null
+            ? tp2
+            : remainderBeClosed
+            ? entryMid
+            : lastEvaluatedPrice ?? entryMid;
+        settledExitPrice =
+          SIGNAL_TP1_PARTIAL_FRACTION * tp1 + (1 - SIGNAL_TP1_PARTIAL_FRACTION) * remainderExit;
+        const partialMv = calcOutcomePipsPct(tp1);
+        const remainderMv = calcOutcomePipsPct(remainderExit);
+        if (partialMv && remainderMv) {
+          settledRealizedPips = Number(
+            (SIGNAL_TP1_PARTIAL_FRACTION * partialMv.pips +
+              (1 - SIGNAL_TP1_PARTIAL_FRACTION) * remainderMv.pips).toFixed(2)
+          );
+          settledRealizedPoints = Number(
+            (SIGNAL_TP1_PARTIAL_FRACTION * partialMv.points +
+              (1 - SIGNAL_TP1_PARTIAL_FRACTION) * remainderMv.points).toFixed(2)
+          );
+        }
+      } else if (nextStatus === 'break_even') {
         settledRealizedPips = 0;
         settledRealizedPoints = 0;
       } else if (settledExitPrice !== null) {
@@ -1673,12 +1844,12 @@ export async function evaluateSignalLifecycleTick(options?: {
       // BE_CLOSED milestone is recorded exactly once, including exits from
       // tp1/tp2_reached states (BE armed at TP1), whose branches do not queue
       // it themselves. queueMilestone dedupes via notifiedSet.
-      if (nextStatus === 'break_even' && beActive) {
+      if ((nextStatus === 'break_even' || remainderBeClosed) && beActive) {
         queueMilestone(
           'BE_CLOSED',
           sig.status,
-          'break_even',
-          evalNote || 'Break Even exit at entry (0R). No partial profit is credited.',
+          nextStatus,
+          evalNote || 'Break Even exit at entry (0R).',
           entryMid,
           entryMid
         );
@@ -1686,7 +1857,34 @@ export async function evaluateSignalLifecycleTick(options?: {
 
       if (pendingMilestones.length > 0) {
         for (const ev of pendingMilestones) {
-          const pipPct = calcOutcomePipsPct(ev.levelPrice);
+          const rawPipPct = calcOutcomePipsPct(ev.levelPrice);
+          const pipPct =
+            partialPolicy && rawPipPct && ev.milestoneKey === 'TP1_HIT'
+              ? {
+                  pips: Number((SIGNAL_TP1_PARTIAL_FRACTION * rawPipPct.pips).toFixed(1)),
+                  points: Number((SIGNAL_TP1_PARTIAL_FRACTION * rawPipPct.points).toFixed(1)),
+                  pnlPct: Number((SIGNAL_TP1_PARTIAL_FRACTION * rawPipPct.pnlPct).toFixed(2)),
+                }
+              : partialPolicy && ev.milestoneKey === 'BE_CLOSED'
+              ? calcOutcomePipsPct(tp1)
+                ? {
+                    pips: Number((SIGNAL_TP1_PARTIAL_FRACTION * calcOutcomePipsPct(tp1)!.pips).toFixed(1)),
+                    points: Number((SIGNAL_TP1_PARTIAL_FRACTION * calcOutcomePipsPct(tp1)!.points).toFixed(1)),
+                    pnlPct: Number((SIGNAL_TP1_PARTIAL_FRACTION * calcOutcomePipsPct(tp1)!.pnlPct).toFixed(2)),
+                  }
+                : rawPipPct
+              : partialPolicy && ev.milestoneKey === 'TP2_HIT' && settledRealizedPips !== null
+              ? {
+                  pips: settledRealizedPips,
+                  points: settledRealizedPoints ?? rawPipPct?.points ?? 0,
+                  pnlPct: rawPipPct
+                    ? Number(
+                        (SIGNAL_TP1_PARTIAL_FRACTION * (calcOutcomePipsPct(tp1)?.pnlPct ?? 0) +
+                          (1 - SIGNAL_TP1_PARTIAL_FRACTION) * rawPipPct.pnlPct).toFixed(2)
+                      )
+                    : 0,
+                }
+              : rawPipPct;
           await db.insert(signalHistory).values({
             signalId: sig.id,
             previousStatus: ev.previousStatus,
@@ -1708,6 +1906,8 @@ export async function evaluateSignalLifecycleTick(options?: {
               maeR: maxAdverse,
               realizedR,
               beActive,
+              partialTp1: partialPolicy,
+              exitPolicy: partialPolicy ? SIGNAL_EXIT_POLICY : null,
             },
           });
         }
@@ -1796,6 +1996,8 @@ export async function getRecentSignalMilestoneEvents(options?: {
       pips: evPips,
       pipUnit: primaryUnit,
       pnlPct: typeof snap.pnlPct === 'number' && Number.isFinite(snap.pnlPct) ? snap.pnlPct : null,
+      partialTp1: Boolean(snap.partialTp1),
+      realizedR: typeof snap.realizedR === 'number' && Number.isFinite(snap.realizedR) ? snap.realizedR : null,
       minMembershipTier: r.minMembershipTier,
       vipOnly: r.vipOnly,
       createdAt: r.createdAt.toISOString(),
@@ -2376,6 +2578,6 @@ export async function getSignalPerformanceMetrics(filters?: {
     },
     signals: filtered,
     methodologyNote:
-      'Quantitative signal performance is computed strictly from settled WIN/LOSS outcomes using equal unit risk (1R) and unified broker-aligned pips. Active, Break Even (0R), and Expired signals are excluded from Win Rate, Profit Factor, and Expectancy.',
+      'Quantitative signal performance is computed strictly from settled WIN/LOSS outcomes using equal unit risk (1R) and unified broker-aligned pips. New signals realize 50% at TP1 with the remainder at break-even/TP2, so their realized R and pips are blended. Active, Break Even (0R), and Expired signals are excluded from Win Rate, Profit Factor, and Expectancy.',
   };
 }

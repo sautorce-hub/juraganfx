@@ -12,6 +12,8 @@ interface SignalResultItem {
   timeframe: string;
   status: string;
   realizedPips: number | null;
+  realizedR?: number | null;
+  partialTp1?: boolean;
   publishedAt: string | null;
   closedAt: string | null;
 }
@@ -35,7 +37,10 @@ interface SignalResultsResponse {
   };
 }
 
-function outcomeBadge(status: string): { label: string; cls: string } {
+function outcomeBadge(status: string, partialTp1?: boolean): { label: string; cls: string } {
+  if (status === 'closed' && partialTp1) {
+    return { label: 'TP1 PARSIAL', cls: 'bg-emerald-500/15 border-emerald-400/40 text-emerald-300' };
+  }
   switch (status) {
     case 'tp3_reached':
       return { label: 'TP3 HIT', cls: 'bg-emerald-500/15 border-emerald-400/40 text-emerald-300' };
@@ -189,7 +194,7 @@ export function SignalResultsSection({ lang, onLaunchWebApp }: { lang: Lang; onL
             </div>
           ) : (
             results.map((r, idx) => {
-              const badge = outcomeBadge(r.status);
+              const badge = outcomeBadge(r.status, r.partialTp1);
               const pips = r.realizedPips;
               return (
                 <div key={`${r.closedAt || r.publishedAt || idx}-${idx}`}>

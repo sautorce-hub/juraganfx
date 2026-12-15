@@ -1586,6 +1586,10 @@ describe('Signal Accuracy Audit, Statistics Consistency & Premium UI', () => {
         .update(marketInstruments)
         .set({ isEnabled: true, providerSupported: true })
         .where(eq(marketInstruments.symbol, 'BTC/USD'));
+      await db
+        .update(marketInstruments)
+        .set({ isEnabled: true, providerSupported: true })
+        .where(eq(marketInstruments.symbol, 'ETH/USD'));
 
       // Seed active signal on XAU/USD to test duplicate-active protection
       const now = new Date();
@@ -1622,9 +1626,10 @@ describe('Signal Accuracy Audit, Statistics Consistency & Premium UI', () => {
 
       const telemetry = await getLastSignalScannerTelemetry();
       expect(telemetry.lastScanAt).toBeTruthy();
-      expect(telemetry.timeframesChecked).toEqual(['M5', 'M15', 'M30', 'H1']);
+      expect(telemetry.timeframesChecked).toEqual(['M5', 'M15', 'H1']);
       expect(telemetry.pairsChecked).toContain('XAU/USD');
       expect(telemetry.pairsChecked).toContain('BTC/USD');
+      expect(telemetry.pairsChecked).toContain('ETH/USD');
     });
 
     it('supports Gemini model auto-fallback, skips rate-limited primary during cooldown, isolates non-429 errors, and preserves safe UNAVAILABLE/WAIT states', async () => {

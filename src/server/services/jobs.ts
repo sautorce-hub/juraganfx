@@ -16,7 +16,7 @@ import { refreshUsdToIdrRate } from './marketData.ts';
 import { runMarketScannerPass } from './marketScanner.ts';
 import { syncAuthorizedEconomicCalendar } from './newsAnalyzer.ts';
 import { syncSupportedInstrumentsCandles } from './ohlcvProvider.ts';
-import { replayRecentHistoricalSignalsIfEmpty, runAutomatedSignalScan } from './signalEngine.ts';
+import { replayRecentHistoricalSignalsIfEmpty, runAutomatedSignalScan, SIGNAL_ALLOWED_PAIRS } from './signalEngine.ts';
 import { evaluateSignalLifecycleTick } from './signalMonitor.ts';
 import { processNotificationQueue } from './telegram.ts';
 
@@ -198,8 +198,8 @@ async function runJobByKeyInner(
         await syncSupportedInstrumentsCandles().catch(() => null);
       }
       const res = await runAutomatedSignalScan({
-        timeframes: ['M5', 'M15', 'M30', 'H1'],
-        symbols: ['XAU/USD', 'BTC/USD'],
+        timeframes: ['M5', 'M15', 'H1'],
+        symbols: [...SIGNAL_ALLOWED_PAIRS],
       });
       // Lifecycle evaluation is owned solely by the signal_monitor job
       // (30s); running it here too doubled live-quote usage per scan.
@@ -403,8 +403,8 @@ export async function warmMarketIntelligenceOnStartup() {
     await runMarketScannerPass(['M5', 'M15', 'M30', 'H1']);
     await replayRecentHistoricalSignalsIfEmpty();
     await runAutomatedSignalScan({
-      timeframes: ['M5', 'M15', 'M30', 'H1'],
-      symbols: ['XAU/USD', 'BTC/USD'],
+      timeframes: ['M5', 'M15', 'H1'],
+      symbols: [...SIGNAL_ALLOWED_PAIRS],
     });
     await evaluateSignalLifecycleTick();
     const cfg = await getAiRuntimeConfig();

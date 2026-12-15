@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { SIGNAL_EXIT_POLICY, SIGNAL_TP1_PARTIAL_FRACTION } from '../../lib/signalPolicy.ts';
 import { Router } from 'express';
 import { and, count, desc, eq, ilike, inArray, isNull, ne, sql } from 'drizzle-orm';
 import { z } from 'zod';
@@ -1184,7 +1185,7 @@ adminRouter.post('/signals', requireAdminAuth, requireAdminRole(['content_admin'
 
     if (!isSignalPairAllowed(instrument)) {
       return res.status(400).json({
-        error: 'Hanya pair XAU/USD dan BTC/USD yang diaktifkan untuk signal.',
+        error: 'Hanya pair XAU/USD, BTC/USD, dan ETH/USD yang diaktifkan untuk signal.',
       });
     }
     if (!isSignalTimeframeAllowed(timeframe)) {
@@ -1234,6 +1235,16 @@ adminRouter.post('/signals', requireAdminAuth, requireAdminRole(['content_admin'
         tp2Num: tp2Num !== null && Number.isFinite(tp2Num) ? tp2Num.toFixed(6) : null,
         tp3Num: tp3Num !== null && Number.isFinite(tp3Num) ? tp3Num.toFixed(6) : null,
         status: 'active',
+        indicatorsJson: {
+          exitPolicy: SIGNAL_EXIT_POLICY,
+          partialTp1Fraction: SIGNAL_TP1_PARTIAL_FRACTION,
+          partialTp1RealizedR: null,
+          finalTarget: 'TP2',
+          beActive: false,
+          tp1Hit: false,
+          tp2Hit: false,
+          tp3Hit: false,
+        },
         publishedAt: now,
         expiresAt,
         createdByAdminId: req.admin!.id,

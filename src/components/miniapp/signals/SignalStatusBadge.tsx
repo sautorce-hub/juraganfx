@@ -87,6 +87,7 @@ export function resolveSignalBadgeMeta(props: Props): {
   if (
     label === 'TP HIT' ||
     label === 'TP1 HIT' ||
+    label === 'TP1 PARSIAL' ||
     label === 'TP2 HIT' ||
     label === 'TP3 HIT' ||
     label === 'WIN' ||

@@ -105,8 +105,15 @@ import {
   isSignalPairAllowed,
   isSignalTimeframeAllowed,
   runAutomatedSignalScan,
+  SIGNAL_ALLOWED_PAIRS,
   validateSignalCandidate,
 } from '../server/services/signalEngine.ts';
+import {
+  isSignalGenerationLondonPause,
+  SIGNAL_EXIT_POLICY,
+  SIGNAL_GENERATION_DISABLED_STRATEGIES,
+  SIGNAL_GENERATION_DISABLED_TIMEFRAMES,
+} from '../lib/signalPolicy.ts';
 import {
   calculateSignalPriceMovement,
   getDefaultSymbolMarketSpec,
@@ -6286,6 +6293,226 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
   }, 35_000);
+
+  it('realizes 50% at TP1, closes remainder at BE/TP2 with blended R/pips, and applies generation policy', async () => {
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    await db.delete(tradingSignals);
+    await db.delete(marketCandles);
+    await db.update(marketInstruments).set({ lastPrice: null, lastFetchedAt: null });
+
+    const tStart = Math.floor(Date.now() / 1000) - 2 * 3600;
+    const policyIndicators = {
+      exitPolicy: SIGNAL_EXIT_POLICY,
+      partialTp1Fraction: 0.5,
+      partialTp1RealizedR: null,
+      finalTarget: 'TP2',
+      beActive: false,
+      tp1Hit: false,
+      tp2Hit: false,
+      tp3Hit: false,
+    };
+    const [partialBe] = await db
+      .insert(tradingSignals)
+      .values([
+        {
+          signalKey: 'XAU/USD:M15:BUY:partial_be_test',
+          instrument: 'XAU/USD',
+          direction: 'BUY',
+          timeframe: 'M15',
+          entryRange: '2650.00 - 2650.00',
+          entryMin: '2650.000000',
+          entryMax: '2650.000000',
+          stopLoss: '2640.00',
+          stopLossNum: '2640.000000',
+          tp1: '2660.00',
+          tp1Num: '2660.000000',
+          tp2: '2665.00',
+          tp2Num: '2665.000000',
+          tp3: '2670.00',
+          tp3Num: '2670.000000',
+          riskReward: '1:2.00',
+          strategyCode: 'multi_indicator',
+          confluenceScore: 80,
+          status: 'active',
+          approvalStatus: 'approved',
+          indicatorsJson: policyIndicators,
+          publishedAt: new Date(tStart * 1000),
+          expiresAt: new Date((tStart + 4 * 3600) * 1000),
+          analysis: 'Partial TP1 then BE test',
+        }
+      ])
+      .returning();
+
+    await persistMarketCandles(
+      'XAU/USD',
+      'M15',
+      [{ time: tStart + 900, open: 2655, high: 2661, low: 2651, close: 2658, volume: 500, isClosed: true }],
+      'test_ohlcv'
+    );
+    await evaluateSignalLifecycleTick();
+    const [tp1Open] = await db.select().from(tradingSignals).where(eq(tradingSignals.id, partialBe.id));
+    expect(tp1Open.status).toBe('tp1_reached');
+    expect(tp1Open.closedAt).toBeNull();
+    expect(Number(tp1Open.realizedR)).toBeCloseTo(0.5, 4);
+    const tp1Metrics = computeSignalLiveMetrics(tp1Open, null);
+    expect(tp1Metrics.displayStatus).toBe('TP1 PARSIAL');
+    expect(tp1Metrics.realizedPips).toBe(50);
+    expect(tp1Metrics.partialTp1Pips).toBe(50);
+    expect(tp1Metrics.beActive).toBe(true);
+    expect(tp1Metrics.effectiveStopLoss).toBe(2650);
+
+    await persistMarketCandles(
+      'XAU/USD',
+      'M15',
+      [{ time: tStart + 1800, open: 2658, high: 2659, low: 2649, close: 2649.5, volume: 500, isClosed: true }],
+      'test_ohlcv'
+    );
+    await persistMarketCandles(
+      'XAU/USD',
+      'H1',
+      [{ time: tStart + 3600, open: 2605, high: 2621, low: 2601, close: 2618, volume: 500, isClosed: true }],
+      'test_ohlcv'
+    );
+    await evaluateSignalLifecycleTick();
+
+    const [partialTp2] = await db
+      .insert(tradingSignals)
+      .values([
+        {
+          signalKey: 'XAU/USD:H1:BUY:partial_tp2_test',
+          instrument: 'XAU/USD',
+          direction: 'BUY',
+          timeframe: 'H1',
+          entryRange: '2600.00 - 2600.00',
+          entryMin: '2600.000000',
+          entryMax: '2600.000000',
+          stopLoss: '2590.00',
+          stopLossNum: '2590.000000',
+          tp1: '2610.00',
+          tp1Num: '2610.000000',
+          tp2: '2615.00',
+          tp2Num: '2615.000000',
+          tp3: '2620.00',
+          tp3Num: '2620.000000',
+          riskReward: '1:2.00',
+          strategyCode: 'multi_indicator',
+          confluenceScore: 80,
+          status: 'active',
+          approvalStatus: 'approved',
+          indicatorsJson: policyIndicators,
+          publishedAt: new Date(tStart * 1000),
+          expiresAt: new Date((tStart + 4 * 3600) * 1000),
+          analysis: 'Partial TP1 then TP2 test',
+        },
+      ])
+      .returning();
+
+    await evaluateSignalLifecycleTick();
+
+    const [beClosed] = await db.select().from(tradingSignals).where(eq(tradingSignals.id, partialBe.id));
+    expect(beClosed.status).toBe('closed');
+    expect(Number(beClosed.realizedR)).toBeCloseTo(0.5, 4);
+    expect(Number(beClosed.realizedPips)).toBe(50);
+    expect(Number(beClosed.exitPrice)).toBe(2655);
+    expect(computeSignalLiveMetrics(beClosed, null).displayStatus).toBe('TP1 PARSIAL');
+    expect(computeSignalLiveMetrics(beClosed, null).realizedPips).toBe(50);
+
+    const [tp2Closed] = await db.select().from(tradingSignals).where(eq(tradingSignals.id, partialTp2.id));
+    expect(tp2Closed.status).toBe('tp2_reached');
+    expect(tp2Closed.closedAt).not.toBeNull();
+    expect(Number(tp2Closed.realizedR)).toBeCloseTo(1.25, 4);
+    expect(Number(tp2Closed.realizedPips)).toBe(125);
+    expect(Number(tp2Closed.exitPrice)).toBe(2612.5);
+    expect(computeSignalLiveMetrics(tp2Closed, null).displayStatus).toBe('TP2 HIT');
+    expect(computeSignalLiveMetrics(tp2Closed, null).realizedPips).toBe(125);
+
+    await db.insert(tradingSignals).values([
+      {
+        signalKey: 'XAU/USD:M15:BUY:partial_stats_sl',
+        instrument: 'XAU/USD',
+        direction: 'BUY',
+        timeframe: 'M15',
+        entryRange: '2500.00 - 2500.00',
+        entryMin: '2500.000000',
+        entryMax: '2500.000000',
+        stopLoss: '2490.00',
+        stopLossNum: '2490.000000',
+        tp1: '2510.00',
+        tp1Num: '2510.000000',
+        tp2: '2515.00',
+        tp2Num: '2515.000000',
+        tp3: '2520.00',
+        tp3Num: '2520.000000',
+        riskReward: '1:2.00',
+        strategyCode: 'multi_indicator',
+        confluenceScore: 80,
+        realizedR: '-1.0000',
+        realizedPips: '-100.00',
+        status: 'sl_reached',
+        approvalStatus: 'approved',
+        publishedAt: new Date(tStart * 1000),
+        closedAt: new Date(),
+        analysis: 'Partial stats SL',
+      },
+      {
+        signalKey: 'XAU/USD:M15:BUY:partial_stats_be',
+        instrument: 'XAU/USD',
+        direction: 'BUY',
+        timeframe: 'M15',
+        entryRange: '2400.00 - 2400.00',
+        entryMin: '2400.000000',
+        entryMax: '2400.000000',
+        stopLoss: '2390.00',
+        stopLossNum: '2390.000000',
+        tp1: '2410.00',
+        tp1Num: '2410.000000',
+        tp2: '2415.00',
+        tp2Num: '2415.000000',
+        tp3: '2420.00',
+        tp3Num: '2420.000000',
+        riskReward: '1:2.00',
+        strategyCode: 'multi_indicator',
+        confluenceScore: 80,
+        realizedR: '0.0000',
+        realizedPips: '0.00',
+        status: 'break_even',
+        approvalStatus: 'approved',
+        publishedAt: new Date(tStart * 1000),
+        closedAt: new Date(),
+        analysis: 'Partial stats BE',
+      },
+    ]);
+    const stats = await getSignalPerformanceMetrics();
+    expect(stats.winsCount).toBe(2);
+    expect(stats.lossesCount).toBe(1);
+    expect(stats.breakEvenCount).toBe(1);
+    expect(stats.winRatePct).toBeCloseTo(66.7, 1);
+    expect(stats.profitFactor).toBeCloseTo(1.75, 2);
+    expect(stats.netHypotheticalR).toBe(0.75);
+
+    expect(SIGNAL_GENERATION_DISABLED_TIMEFRAMES.has('M30')).toBe(true);
+    expect(SIGNAL_GENERATION_DISABLED_STRATEGIES.has('mtf_confirmation')).toBe(true);
+    expect(isSignalGenerationLondonPause(new Date(Date.UTC(2026, 11, 16, 7, 0)))).toBe(true); // 14:00 WIB
+    expect(isSignalGenerationLondonPause(new Date(Date.UTC(2026, 11, 16, 13, 0)))).toBe(false); // 20:00 WIB
+    expect(SIGNAL_ALLOWED_PAIRS).toContain('ETH/USD');
+
+    const m30Scan = await runAutomatedSignalScan({
+      timeframes: ['M30'],
+      symbols: ['ETH/USD'],
+      now: new Date(Date.UTC(2026, 11, 16, 8, 0)),
+    });
+    expect(m30Scan.signalsGenerated).toBe(0);
+    expect(m30Scan.rejectedReasons.some((r) => r.strategy === 'timeframe_policy')).toBe(true);
+
+    const jobsSrc = fs.readFileSync(path.join(process.cwd(), 'src/server/services/jobs.ts'), 'utf8');
+    expect(jobsSrc).toContain('symbols: [...SIGNAL_ALLOWED_PAIRS]');
+    expect(jobsSrc).not.toContain("symbols: ['XAU/USD', 'BTC/USD']");
+    const engineSrc = fs.readFileSync(path.join(process.cwd(), 'src/server/services/signalEngine.ts'), 'utf8');
+    expect(engineSrc).toContain('SIGNAL_GENERATION_DISABLED_STRATEGIES.has(s.code)');
+    expect(engineSrc).toContain('londonPause && !existingActive');
+  }, 35_000);
+
 
   afterAll(async () => {
     await closeDatabase();

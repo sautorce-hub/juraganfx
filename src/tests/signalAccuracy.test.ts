@@ -1639,7 +1639,7 @@ describe('Signal Accuracy Audit, Statistics Consistency & Premium UI', () => {
       expect(telemetry.lastScanAt).toBeTruthy();
       expect(telemetry.timeframesChecked).toEqual(['M5', 'M15', 'H1']);
       expect(telemetry.pairsChecked).toContain('XAU/USD');
-      expect(telemetry.pairsChecked).toContain('BTC/USD');
+      expect(telemetry.pairsChecked).not.toContain('BTC/USD'); // BTC dimatikan dari sinyal 16 Des 2026 malam (tes live mtf_pullback XAU saja)
       expect(telemetry.pairsChecked).not.toContain('ETH/USD'); // ETH removed 16 Dec 2026, XAU+BTC only
     });
 

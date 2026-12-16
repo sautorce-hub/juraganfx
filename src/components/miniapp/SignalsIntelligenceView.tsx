@@ -644,7 +644,7 @@ export function SignalsIntelligenceView({ lang, onNavigate }: Props) {
           </span>
         )}
         {sessionStatus &&
-          ['XAU/USD', 'BTC/USD'].map((sym) => {
+          ['XAU/USD'].map((sym) => {
             const st = sessionStatus[sym];
             if (!st) return null;
             return (

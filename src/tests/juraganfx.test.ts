@@ -101,6 +101,7 @@ import { candleSyncMinAgeMs, closedSessionMillis, persistMarketCandles, validate
 import {
   analyzeMultiIndicatorSetup,
   computeStructuredSlAndRTargets,
+  evaluateMtfPullbackXau,
   evaluateStrategyModule,
   isSignalPairAllowed,
   isSignalTimeframeAllowed,
@@ -6529,9 +6530,46 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
     expect(SIGNAL_GENERATION_DISABLED_STRATEGIES.has('mtf_confirmation')).toBe(true);
     expect(isSignalGenerationLondonPause(new Date(Date.UTC(2026, 11, 16, 7, 0)))).toBe(true); // 14:00 WIB
     expect(isSignalGenerationLondonPause(new Date(Date.UTC(2026, 11, 16, 13, 0)))).toBe(false); // 20:00 WIB
-    expect([...SIGNAL_ALLOWED_PAIRS]).toEqual(['XAU/USD', 'BTC/USD']);
+    expect([...SIGNAL_ALLOWED_PAIRS]).toEqual(['XAU/USD']);
+    expect(isSignalPairAllowed('BTC/USD')).toBe(false);
     expect(isSignalPairAllowed('ETH/USD')).toBe(false);
-    expect(SIGNAL_FORMATION_PAUSED).toBe(true);
+    expect(SIGNAL_FORMATION_PAUSED).toBe(false);
+
+    // mtf_pullback XAU live-test logic (research parameters, see signalPolicy)
+    const mtfNow = new Date(Date.UTC(2026, 11, 16, 10, 0)); // Wed 10:00 UTC, active window
+    const h1Up = Array.from({ length: 60 }, (_, i) => {
+      const close = 2000 + i * 2;
+      return { time: 1700000000 + i * 3600, open: close - 1, high: close + 1, low: close - 2, close, volume: 1, isClosed: true };
+    });
+    const m5Flat = Array.from({ length: 80 }, (_, i) => ({
+      time: 1700000000 + i * 300, open: 2100, high: 2102, low: 2098, close: 2100, volume: 1, isClosed: true,
+    }));
+    m5Flat[79] = { ...m5Flat[79], open: 2100, high: 2103, low: 2098, close: 2102.5 };
+    const mtfBuy = evaluateMtfPullbackXau({ m5Bars: m5Flat, h1Bars: h1Up, now: mtfNow, decimals: 3 });
+    expect(mtfBuy.decision).toBe('BUY');
+    expect(mtfBuy.candidate?.strategyCode).toBe('mtf_pullback');
+    expect(mtfBuy.candidate!.entryMin).toBeCloseTo(2102.5, 3);
+    const mtfRisk = mtfBuy.candidate!.entryMin - mtfBuy.candidate!.stopLoss;
+    expect(mtfRisk).toBeGreaterThanOrEqual(1.5);
+    expect(mtfRisk).toBeLessThanOrEqual(12);
+    expect(mtfBuy.candidate!.tp1 - mtfBuy.candidate!.entryMin).toBeCloseTo(mtfRisk, 2);
+    expect(mtfBuy.candidate!.tp2 - mtfBuy.candidate!.entryMin).toBeCloseTo(1.5 * mtfRisk, 2);
+    // Outside active hours -> no trade
+    const mtfNight = evaluateMtfPullbackXau({
+      m5Bars: m5Flat, h1Bars: h1Up, now: new Date(Date.UTC(2026, 11, 16, 22, 0)), decimals: 3,
+    });
+    expect(mtfNight.decision).toBe('NO_TRADE');
+    // Weekend freeze -> no trade
+    const mtfWeekend = evaluateMtfPullbackXau({
+      m5Bars: m5Flat, h1Bars: h1Up, now: new Date(Date.UTC(2026, 11, 19, 10, 0)), decimals: 3,
+    });
+    expect(mtfWeekend.decision).toBe('NO_TRADE');
+    // SL below research minimum -> skipped
+    const m5Tiny = m5Flat.map((b) => ({ ...b, high: b.close + 0.1, low: b.close - 0.1 }));
+    m5Tiny[79] = { ...m5Tiny[79], high: 2102.6, low: 2102.4, close: 2102.5 };
+    m5Tiny[78] = { ...m5Tiny[78], high: 2100.1, low: 2099.9, close: 2100 };
+    const mtfTiny = evaluateMtfPullbackXau({ m5Bars: m5Tiny, h1Bars: h1Up, now: mtfNow, decimals: 3 });
+    expect(mtfTiny.decision).toBe('NO_TRADE');
 
     const m30Scan = await runAutomatedSignalScan({
       timeframes: ['M30'],

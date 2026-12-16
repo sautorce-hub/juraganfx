@@ -3,7 +3,9 @@ import { db } from '../../db/index.ts';
 import { resolveSymbolMarketSpec } from '../../lib/signalMetrics.ts';
 import {
   isSignalGenerationLondonPause,
+  MTF_PULLBACK_XAU,
   SIGNAL_EXIT_POLICY,
+  SIGNAL_FORMATION_LOGIC,
   SIGNAL_FORMATION_PAUSED,
   SIGNAL_GENERATION_DISABLED_STRATEGIES,
   SIGNAL_GENERATION_DISABLED_TIMEFRAMES,
@@ -153,9 +155,11 @@ export interface MultiIndicatorSetupAnalysis {
   };
 }
 
-// Keputusan user 16 Des 2026: sinyal hanya XAU/USD + BTC/USD, ETH/USD tidak dipakai lagi.
-// Riwayat/statistik ETH lama tetap utuh; konstanta ini hanya mengatur pembentukan sinyal baru.
-export const SIGNAL_ALLOWED_PAIRS = ['XAU/USD', 'BTC/USD'] as const;
+// Keputusan user 16 Des 2026 malam: tes live logic mtf_pullback khusus
+// XAU/USD saja; BTC/USD dimatikan dari sinyal (ETH sudah mati sebelumnya).
+// Riwayat/statistik BTC/ETH lama tetap utuh; konstanta ini hanya mengatur
+// pembentukan sinyal baru.
+export const SIGNAL_ALLOWED_PAIRS = ['XAU/USD'] as const;
 export const SIGNAL_ALLOWED_TIMEFRAMES: SupportedTimeframe[] = ['M5', 'M15', 'M30', 'H1'];
 
 export const SIGNAL_MAX_DURATION_MS: Record<string, number> = {
@@ -199,6 +203,152 @@ export function buildSignalKey(
 function roundPrice(val: number, decimals: number): number {
   const factor = Math.pow(10, decimals);
   return Math.round(val * factor) / factor;
+}
+
+// EMA seeded with the first value, matching pandas ewm(span, adjust=False)
+// used in the research backtest.
+function emaLastResearch(values: number[], period: number): number | null {
+  if (values.length === 0) return null;
+  const k = 2 / (period + 1);
+  let ema = values[0];
+  for (let i = 1; i < values.length; i++) ema = values[i] * k + ema * (1 - k);
+  return ema;
+}
+
+// ATR14 with ewm(alpha=1/14, adjust=False) smoothing, matching the research.
+function atrLastResearch(bars: OhlcvBar[], period = 14): number | null {
+  if (bars.length === 0) return null;
+  let atr: number | null = null;
+  for (let i = 0; i < bars.length; i++) {
+    const b = bars[i];
+    const pc = i > 0 ? bars[i - 1].close : null;
+    const tr =
+      pc === null
+        ? b.high - b.low
+        : Math.max(b.high - b.low, Math.abs(b.high - pc), Math.abs(b.low - pc));
+    atr = atr === null ? tr : tr / period + atr * (1 - 1 / period);
+  }
+  return atr;
+}
+
+export interface MtfPullbackEvaluation {
+  decision: 'BUY' | 'SELL' | 'NO_TRADE';
+  candidate: StrategyCandidate | null;
+  reasons: string[];
+  atr: number | null;
+  ema63: number | null;
+  h1Bias: number;
+}
+
+/**
+ * mtf_pullback XAU logic exactly as backtested in the high-frequency
+ * research (see MTF_PULLBACK_XAU in signalPolicy). Input bars must be
+ * CLOSED bars only; the last M5 bar is the signal bar. Entry is the signal
+ * bar close (research entered at next bar open; live scan publishes right
+ * after the M5 close, so this is the closest live equivalent).
+ */
+export function evaluateMtfPullbackXau(params: {
+  m5Bars: OhlcvBar[];
+  h1Bars: OhlcvBar[];
+  now?: Date;
+  decimals?: number;
+}): MtfPullbackEvaluation {
+  const now = params.now ?? new Date();
+  const dec = params.decimals ?? 3;
+  const noTrade = (reasons: string[], extra?: Partial<MtfPullbackEvaluation>): MtfPullbackEvaluation => ({
+    decision: 'NO_TRADE',
+    candidate: null,
+    reasons,
+    atr: extra?.atr ?? null,
+    ema63: extra?.ema63 ?? null,
+    h1Bias: extra?.h1Bias ?? 0,
+  });
+
+  const dow = now.getUTCDay();
+  const hour = now.getUTCHours();
+  const weekendFreeze =
+    (dow === 5 && hour >= 20) || dow === 6 || (dow === 0 && hour < 22);
+  if (weekendFreeze) {
+    return noTrade(['Freeze weekend XAU: tidak ada entry Jumat 20:00 UTC - Minggu 22:00 UTC.']);
+  }
+  if (hour < MTF_PULLBACK_XAU.activeStartHourUtc || hour >= MTF_PULLBACK_XAU.activeEndHourUtc) {
+    return noTrade([
+      `Di luar jam aktif logic mtf_pullback 07:00-21:00 UTC (sekarang ${String(hour).padStart(2, '0')}:00 UTC).`,
+    ]);
+  }
+  if (params.m5Bars.length < 70 || params.h1Bars.length < 55) {
+    return noTrade([
+      `Data candle tertutup kurang untuk mtf_pullback (M5 ${params.m5Bars.length}/70, H1 ${params.h1Bars.length}/55).`,
+    ]);
+  }
+
+  const h1Closes = params.h1Bars.map((b) => b.close);
+  const h1Ema50 = emaLastResearch(h1Closes, MTF_PULLBACK_XAU.h1EmaPeriod);
+  const h1Bias =
+    h1Ema50 === null ? 0 : Math.sign(h1Closes[h1Closes.length - 1] - h1Ema50);
+  const m5 = params.m5Bars;
+  const last = m5[m5.length - 1];
+  const prev = m5[m5.length - 2];
+  const ema63 = emaLastResearch(m5.map((b) => b.close), MTF_PULLBACK_XAU.m5EmaPeriod);
+  const atr = atrLastResearch(m5, MTF_PULLBACK_XAU.atrPeriod);
+  if (ema63 === null || atr === null || !(atr > 0) || h1Bias === 0) {
+    return noTrade(['Bias H1 netral atau indikator M5 belum valid.'], { atr, ema63, h1Bias });
+  }
+
+  const near =
+    last.low <= ema63 + MTF_PULLBACK_XAU.nearEmaAtrMultiple * atr &&
+    last.high >= ema63 - MTF_PULLBACK_XAU.nearEmaAtrMultiple * atr;
+  const buy = h1Bias > 0 && near && last.close > prev.high;
+  const sell = h1Bias < 0 && near && last.close < prev.low;
+  if (!buy && !sell) {
+    return noTrade(
+      [
+        `Belum ada setup mtf_pullback: bias H1 ${h1Bias > 0 ? 'bullish' : 'bearish'}, ` +
+          `pullback ke EMA63 ${near ? 'terpenuhi' : 'belum'}, trigger close melewati bar M5 sebelumnya belum terjadi.`,
+      ],
+      { atr, ema63, h1Bias }
+    );
+  }
+
+  const slDist = MTF_PULLBACK_XAU.slAtrMultiple * atr;
+  if (slDist < MTF_PULLBACK_XAU.slMinUsd || slDist > MTF_PULLBACK_XAU.slMaxUsd) {
+    return noTrade(
+      [
+        `Jarak SL mtf_pullback $${slDist.toFixed(2)} di luar batas riset $${MTF_PULLBACK_XAU.slMinUsd}-$${MTF_PULLBACK_XAU.slMaxUsd}; sinyal dilewati.`,
+      ],
+      { atr, ema63, h1Bias }
+    );
+  }
+
+  const direction: 'BUY' | 'SELL' = buy ? 'BUY' : 'SELL';
+  const sign = buy ? 1 : -1;
+  const entry = roundPrice(last.close, dec);
+  const candidate: StrategyCandidate = {
+    strategyCode: 'mtf_pullback',
+    decision: direction,
+    entryMin: entry,
+    entryMax: entry,
+    stopLoss: roundPrice(entry - sign * slDist, dec),
+    tp1: roundPrice(entry + sign * slDist, dec),
+    tp2: roundPrice(entry + sign * 1.5 * slDist, dec),
+    tp3: roundPrice(entry + sign * 2 * slDist, dec),
+    riskReward: 1.5,
+    rawReasons: [
+      `Bias H1 ${buy ? 'bullish' : 'bearish'} (close H1 vs EMA50)`,
+      `Pullback M5 ke EMA63 (${ema63.toFixed(dec)}) dalam 0,3xATR`,
+      `Trigger close M5 melewati ${buy ? 'high' : 'low'} bar sebelumnya`,
+      `SL 1,2xATR14 M5 = $${slDist.toFixed(2)}; TP1 1R parsial 50%, TP2 1,5R final`,
+    ],
+    scoreBreakdown: {
+      trendScore: 0,
+      momentumScore: 0,
+      structureScore: 0,
+      volatilityScore: 0,
+      candlestickScore: 0,
+    },
+    invalidationConditions: `Close M5 kembali melewati EMA63 berlawanan arah ${direction} membatalkan setup pullback.`,
+  };
+  return { decision: direction, candidate, reasons: candidate.rawReasons, atr, ema63, h1Bias };
 }
 
 interface StructuredSlAndTargetsResult {
@@ -1644,6 +1794,10 @@ export async function runAutomatedSignalScan(options?: {
   // Explicit override for tests; production callers omit it and the
   // SIGNAL_FORMATION_PAUSED policy constant decides.
   formationPaused?: boolean;
+  // Explicit override for tests; production uses SIGNAL_FORMATION_LOGIC.
+  // The memory-DB test harness defaults to the legacy confluence path so
+  // its long-standing AI-validation scenarios keep exercising that code.
+  logic?: 'mtf_pullback_xau' | 'legacy_confluence';
 }): Promise<{
   scannedInstruments: number;
   signalsGenerated: number;
@@ -1743,7 +1897,16 @@ export async function runAutomatedSignalScan(options?: {
     const publicationMode = pubModeSetting?.value || 'auto_approval';
 
     const now = options?.now ?? new Date();
+    const formationLogic =
+      options?.logic ??
+      (process.env.TEST_USE_MEMORY_DB === 'true' ? 'legacy_confluence' : SIGNAL_FORMATION_LOGIC);
+    if (formationLogic === 'mtf_pullback_xau') {
+      // The research logic is defined on M5 entries only.
+      allowedTimeframes.length = 0;
+      allowedTimeframes.push('M5');
+    }
     const londonPause =
+      formationLogic === 'legacy_confluence' &&
       (options?.now !== undefined || process.env.TEST_USE_MEMORY_DB !== 'true') &&
       isSignalGenerationLondonPause(now);
     // Formation pause (16 Dec 2026): scanning/evaluation and telemetry keep
@@ -1835,6 +1998,79 @@ export async function runAutomatedSignalScan(options?: {
             lastCandleAt: stored.validation.lastCandleAt,
             closedBars: closed,
           };
+        }
+
+        if (formationLogic === 'mtf_pullback_xau') {
+          setupsEvaluated++;
+          const m5Ctx = mtfSnapshotMap.M5;
+          const h1Ctx = mtfSnapshotMap.H1;
+          if (!m5Ctx?.snap || m5Ctx.isStale) {
+            rejectedReasons.push({
+              symbol: inst.symbol,
+              timeframe: 'M5',
+              strategy: 'mtf_pullback',
+              reasons: ['Data candle M5 stale atau belum ter-update untuk logic mtf_pullback.'],
+            });
+            continue;
+          }
+          const evaluation = evaluateMtfPullbackXau({
+            m5Bars: m5Ctx.closedBars,
+            h1Bars: h1Ctx?.closedBars ?? [],
+            now,
+            decimals: inst.decimals,
+          });
+          if (!evaluation.candidate) {
+            rejectedReasons.push({
+              symbol: inst.symbol,
+              timeframe: 'M5',
+              strategy: 'mtf_pullback',
+              reasons: evaluation.reasons,
+            });
+            continue;
+          }
+          if (formationPaused && !existingActive) {
+            rejectedReasons.push({
+              symbol: inst.symbol,
+              timeframe: 'M5',
+              strategy: 'formation_pause',
+              reasons: [
+                'Pembentukan sinyal dijeda (SIGNAL_FORMATION_PAUSED); setup mtf_pullback lolos tetapi tidak diterbitkan.',
+              ],
+            });
+            continue;
+          }
+          // No AI validation gate: the research logic has none, and adding
+          // one would change its frequency/character from the backtest.
+          const candleDate = new Date(m5Ctx.closedBars[m5Ctx.closedBars.length - 1].time * 1000);
+          const txRes = await upsertOrInsertSignalTx({
+            instrument: inst.symbol,
+            timeframe: 'M5',
+            decimals: inst.decimals,
+            candidate: evaluation.candidate,
+            confluenceScore: 0,
+            snap: m5Ctx.snap,
+            candleTime: candleDate,
+            expiresAt,
+            publicationMode,
+            approvalStatus,
+            signalStatus,
+            strategyName: 'MTF Pullback XAU (tes live)',
+            now,
+            aiMeta: null,
+          });
+          if (txRes.action === 'created') signalsGenerated++;
+          else if (txRes.action === 'updated') signalsUpdated++;
+          else {
+            rejectedReasons.push({
+              symbol: inst.symbol,
+              timeframe: 'M5',
+              strategy: 'single_active_pair_guard',
+              reasons: [
+                `Sinyal aktif ${existingActive?.direction ?? ''} sudah terbuka untuk ${inst.symbol}; setup mtf_pullback baru dilewati (satu posisi aktif).`,
+              ],
+            });
+          }
+          continue;
         }
 
         const bestByPair: Array<{
@@ -2253,7 +2489,7 @@ export async function replayRecentHistoricalSignalsIfEmpty(): Promise<number> {
   if (process.env.ENABLE_SIGNAL_REPLAY !== 'true') {
     return 0;
   }
-  if (SIGNAL_FORMATION_PAUSED) {
+  if (SIGNAL_FORMATION_PAUSED || SIGNAL_FORMATION_LOGIC === 'mtf_pullback_xau') {
     return 0;
   }
   if (process.env.NODE_ENV === 'test' || process.env.TEST_USE_MEMORY_DB === 'true') {

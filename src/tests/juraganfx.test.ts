@@ -3201,12 +3201,12 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
     const origFetchSignal = globalThis.fetch;
     process.env.ENABLE_SIGNAL_ENGINE = 'true';
     try {
-      // H4 & D1 MUST be rejected for automated signal entry; ETH/USD is an enabled pair on M5..H1
+      // H4 & D1 MUST be rejected for automated signal entry; ETH/USD removed by user decision 16 Dec 2026
       const rejectedH4Scan = await runAutomatedSignalScan({ timeframes: ['H4', 'D1'], symbols: ['XAU/USD'] });
       expect(rejectedH4Scan.signalsGenerated).toBe(0);
       expect(rejectedH4Scan.rejectedReasons.some((r) => r.strategy === 'timeframe_policy')).toBe(true);
 
-      expect(isSignalPairAllowed('ETH/USD')).toBe(true);
+      expect(isSignalPairAllowed('ETH/USD')).toBe(false);
       expect(isSignalPairAllowed('EUR/USD')).toBe(false);
       expect(isSignalTimeframeAllowed('H4')).toBe(false);
       expect(isSignalTimeframeAllowed('H1')).toBe(true);
@@ -6520,12 +6520,13 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
     expect(SIGNAL_GENERATION_DISABLED_STRATEGIES.has('mtf_confirmation')).toBe(true);
     expect(isSignalGenerationLondonPause(new Date(Date.UTC(2026, 11, 16, 7, 0)))).toBe(true); // 14:00 WIB
     expect(isSignalGenerationLondonPause(new Date(Date.UTC(2026, 11, 16, 13, 0)))).toBe(false); // 20:00 WIB
-    expect(SIGNAL_ALLOWED_PAIRS).toContain('ETH/USD');
+    expect([...SIGNAL_ALLOWED_PAIRS]).toEqual(['XAU/USD', 'BTC/USD']);
+    expect(isSignalPairAllowed('ETH/USD')).toBe(false);
     expect(SIGNAL_FORMATION_PAUSED).toBe(true);
 
     const m30Scan = await runAutomatedSignalScan({
       timeframes: ['M30'],
-      symbols: ['ETH/USD'],
+      symbols: ['BTC/USD'],
       now: new Date(Date.UTC(2026, 11, 16, 8, 0)),
     });
     expect(m30Scan.signalsGenerated).toBe(0);

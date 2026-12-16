@@ -1185,7 +1185,7 @@ adminRouter.post('/signals', requireAdminAuth, requireAdminRole(['content_admin'
 
     if (!isSignalPairAllowed(instrument)) {
       return res.status(400).json({
-        error: 'Hanya pair XAU/USD, BTC/USD, dan ETH/USD yang diaktifkan untuk signal.',
+        error: 'Hanya pair XAU/USD dan BTC/USD yang diaktifkan untuk signal.',
       });
     }
     if (!isSignalTimeframeAllowed(timeframe)) {

@@ -153,7 +153,9 @@ export interface MultiIndicatorSetupAnalysis {
   };
 }
 
-export const SIGNAL_ALLOWED_PAIRS = ['XAU/USD', 'BTC/USD', 'ETH/USD'] as const;
+// Keputusan user 16 Des 2026: sinyal hanya XAU/USD + BTC/USD, ETH/USD tidak dipakai lagi.
+// Riwayat/statistik ETH lama tetap utuh; konstanta ini hanya mengatur pembentukan sinyal baru.
+export const SIGNAL_ALLOWED_PAIRS = ['XAU/USD', 'BTC/USD'] as const;
 export const SIGNAL_ALLOWED_TIMEFRAMES: SupportedTimeframe[] = ['M5', 'M15', 'M30', 'H1'];
 
 export const SIGNAL_MAX_DURATION_MS: Record<string, number> = {

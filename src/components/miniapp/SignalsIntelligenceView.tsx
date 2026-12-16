@@ -127,7 +127,6 @@ export function SignalsIntelligenceView({ lang, onNavigate }: Props) {
   const [availableInstruments, setAvailableInstruments] = useState<string[]>([
     'XAU/USD',
     'BTC/USD',
-    'ETH/USD',
   ]);
   const [marketHealth, setMarketHealth] = useState<MarketFeedHealth | null>(null);
   const [scannerTelemetry, setScannerTelemetry] = useState<ScannerTelemetryDto | null>(null);
@@ -645,7 +644,7 @@ export function SignalsIntelligenceView({ lang, onNavigate }: Props) {
           </span>
         )}
         {sessionStatus &&
-          ['XAU/USD', 'BTC/USD', 'ETH/USD'].map((sym) => {
+          ['XAU/USD', 'BTC/USD'].map((sym) => {
             const st = sessionStatus[sym];
             if (!st) return null;
             return (

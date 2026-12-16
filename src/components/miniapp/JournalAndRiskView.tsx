@@ -54,7 +54,6 @@ interface JournalDashboardPayload {
     totalTrades: number;
     winningTrades: number;
     losingTrades: number;
-    winRatePct: number;
     profitFactor: number;
     netPnlUsd: number;
     grossProfitUsd: number;
@@ -65,8 +64,8 @@ interface JournalDashboardPayload {
     maxDrawdownUsd: number;
     avgHoldMinutes: number;
     planAdherencePct: number;
-    byInstrument: Array<{ key: string; trades: number; pnlUsd: number; winRatePct: number }>;
-    bySession: Array<{ key: string; trades: number; pnlUsd: number; winRatePct: number }>;
+    byInstrument: Array<{ key: string; trades: number; pnlUsd: number }>;
+    bySession: Array<{ key: string; trades: number; pnlUsd: number }>;
     equityCurve: Array<{ date: string; equityUsd: number; drawdownUsd: number }>;
   };
 }
@@ -460,8 +459,10 @@ export function SmartJournalView({
           <div className="text-base font-bold font-mono-num text-[#F8FAFC] tabular-nums">{analytics.totalTrades}</div>
         </div>
         <div className="rounded-xl jfx-glass p-3">
-          <div className="text-[10px] text-[#94A3B8]">Win Rate (jurnal, BE = bukan win)</div>
-          <div className="text-base font-bold font-mono-num text-[#10B981] tabular-nums">{analytics.winRatePct}%</div>
+          <div className="text-[10px] text-[#94A3B8]">Menang / Kalah (jurnal)</div>
+          <div className="text-base font-bold font-mono-num text-[#F8FAFC] tabular-nums">
+            {analytics.winningTrades}W / {analytics.losingTrades}L
+          </div>
         </div>
         <div className="rounded-xl jfx-glass p-3">
           <div className="text-[10px] text-[#94A3B8]">Profit Factor</div>
@@ -554,7 +555,7 @@ export function SmartJournalView({
                 <div key={b.key} className="py-1.5 flex items-center justify-between font-mono-num">
                   <span className="text-[#F8FAFC]">{b.key} ({b.trades})</span>
                   <span className={b.pnlUsd >= 0 ? 'text-[#10B981]' : 'text-[#EF4444]'}>
-                    {b.pnlUsd >= 0 ? '+' : ''}${b.pnlUsd} · {b.winRatePct}% WR
+                    {b.pnlUsd >= 0 ? '+' : ''}${b.pnlUsd}
                   </span>
                 </div>
               ))}
@@ -567,7 +568,7 @@ export function SmartJournalView({
                 <div key={b.key} className="py-1.5 flex items-center justify-between font-mono-num">
                   <span className="text-[#F8FAFC]">{b.key} ({b.trades})</span>
                   <span className={b.pnlUsd >= 0 ? 'text-[#10B981]' : 'text-[#EF4444]'}>
-                    {b.pnlUsd >= 0 ? '+' : ''}${b.pnlUsd} · {b.winRatePct}% WR
+                    {b.pnlUsd >= 0 ? '+' : ''}${b.pnlUsd}
                   </span>
                 </div>
               ))}

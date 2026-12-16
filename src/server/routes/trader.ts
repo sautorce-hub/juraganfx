@@ -85,6 +85,7 @@ import {
   getRecentSignalMilestoneEvents,
   getSignalMaxDurationMinutes,
   getSignalPerformanceMetrics,
+  getWibDayBounds,
   getSignalPipUnit,
 } from '../services/signalMonitor.ts';
 import {
@@ -100,6 +101,7 @@ import {
   SIGNAL_OPEN_STATUSES,
 } from '../services/signalEngine.ts';
 import { dispatchTelegramNotification } from '../services/telegram.ts';
+import { stripWinRateFields } from '../services/memberPayload.ts';
 import { parseDec, formatDec } from '../utils/decimal.ts';
 import { getRebateSystemConfig } from '../services/rebateConfig.ts';
 import { getUserVipUpgradeState } from '../services/vipQris.ts';
@@ -350,6 +352,10 @@ traderRouter.get('/public/signal-results', async (_req, res) => {
     const losses = countsRow?.losses ?? 0;
     const breakEvens = countsRow?.breakEvens ?? 0;
     const total = wins + losses + breakEvens;
+    const { dayStart, dayEnd } = getWibDayBounds(new Date(), 7);
+    const dailyPips = curveRows
+      .filter((r) => r.closedAt !== null && r.closedAt >= dayStart && r.closedAt < dayEnd)
+      .reduce((sum, r) => sum + (r.realizedPips === null ? 0 : Number(r.realizedPips)), 0);
     return res.json({
       results: results.map((r) => ({
         instrument: r.instrument,
@@ -368,15 +374,15 @@ traderRouter.get('/public/signal-results', async (_req, res) => {
         wins,
         losses,
         breakEvens,
-        winRate: wins + losses > 0 ? Number(((wins / (wins + losses)) * 100).toFixed(1)) : null,
-        totalPips: Number(countsRow?.totalPips ?? 0),
+        dailyPips: Number(dailyPips.toFixed(1)),
+        totalPips: Number(Number(countsRow?.totalPips ?? 0).toFixed(1)),
       },
     });
   } catch {
     return res.json({
       results: [],
       equityCurve: [],
-      summary: { total: 0, wins: 0, losses: 0, breakEvens: 0, winRate: null, totalPips: 0 },
+      summary: { total: 0, wins: 0, losses: 0, breakEvens: 0, dailyPips: 0, totalPips: 0 },
     });
   }
 });
@@ -1844,8 +1850,8 @@ traderRouter.get(
       }
 
       res.json({
-        ...stats,
-        aiEvaluation,
+        ...stripWinRateFields(stats),
+        aiEvaluation: stripWinRateFields(aiEvaluation),
         scannerTelemetry,
         marketHealth,
         sessionStatus,
@@ -1922,7 +1928,7 @@ traderRouter.get(
           ? req.query.timeframe.trim().toUpperCase()
           : undefined;
       const evaluation = await getAiSignalValidationEvaluation({ instrument, timeframe });
-      res.json(evaluation);
+      res.json(stripWinRateFields(evaluation));
     } catch (err) {
       next(err);
     }

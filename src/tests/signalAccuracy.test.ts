@@ -1070,7 +1070,11 @@ describe('Signal Accuracy Audit, Statistics Consistency & Premium UI', () => {
           breakEvenCount: 1,
           expiredCount: 2,
           uncertainCount: 0,
-          winRatePct: 50,
+          dailyWins: 1,
+          dailyLosses: 1,
+          dailyBreakEvenCount: 0,
+          dailyRealizedPips: -25,
+          totalRealizedPips: 214,
           tp1HitRatePct: 60,
           tp2HitRatePct: 30,
           tp3HitRatePct: 10,
@@ -1096,7 +1100,10 @@ describe('Signal Accuracy Audit, Statistics Consistency & Premium UI', () => {
             weeklyWins: 2,
             weeklyLosses: 1,
             weeklyBreakEvens: 1,
-            winRatePct: 57.14,
+            dailyWins: 1,
+            dailyLosses: 1,
+            dailyBreakEvens: 0,
+            dailyRealizedPips: -25,
             netR: 2.1,
             avgR: 0.3,
             weeklyRealizedPips: 114,
@@ -1117,7 +1124,11 @@ describe('Signal Accuracy Audit, Statistics Consistency & Premium UI', () => {
           lang: 'id',
         })
       );
-      expect(summaryHtml).toContain('50.0%');
+      expect(summaryHtml).not.toContain('Win Rate');
+      expect(summaryHtml).not.toContain('50.0%');
+      expect(summaryHtml).toContain('Pips Hari Ini (WIB)');
+      expect(summaryHtml).toContain('-25.0 pips');
+      expect(summaryHtml).toContain('Total Pips');
       expect(summaryHtml).toContain('6W · 6L · 1 BE');
       expect(summaryHtml).toContain('+114.0 pips');
       expect(summaryHtml).toContain('+214.0 pips');

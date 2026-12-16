@@ -32,7 +32,7 @@ interface SignalResultsResponse {
     wins: number;
     losses: number;
     breakEvens: number;
-    winRate: number | null;
+    dailyPips: number;
     totalPips: number;
   };
 }
@@ -121,12 +121,20 @@ export function SignalResultsSection({ lang, onLaunchWebApp }: { lang: Lang; onL
 
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
           <div className="rounded-2xl bg-[#0D1017] border border-white/[0.07] p-4">
-            <div className="text-[11px] text-slate-400">{isEn ? 'Win Rate' : 'Win Rate'}</div>
-            <div className="text-2xl font-bold text-[#F8FAFC] mt-1 tabular-nums">
-              {summary == null ? '—' : summary.winRate == null ? '—' : `${summary.winRate}%`}
+            <div className="text-[11px] text-slate-400">{isEn ? 'Pips Today (WIB)' : 'Pips Hari Ini (WIB)'}</div>
+            <div
+              className={`text-2xl font-bold mt-1 tabular-nums ${
+                summary == null || summary.dailyPips === 0
+                  ? 'text-[#F8FAFC]'
+                  : summary.dailyPips < 0
+                  ? 'text-red-300'
+                  : 'text-emerald-300'
+              }`}
+            >
+              {summary == null ? '—' : `${summary.dailyPips > 0 ? '+' : ''}${summary.dailyPips.toFixed(1)}`}
             </div>
             <div className="text-[11px] text-slate-500 mt-0.5">
-              {isEn ? 'Break-even excluded, same as in-app' : 'Break-even tidak dihitung, sama seperti di aplikasi'}
+              {isEn ? 'Realized pips, settled today (WIB)' : 'Pips terealisasi, selesai hari ini (WIB)'}
             </div>
           </div>
           <div className="rounded-2xl bg-[#0D1017] border border-white/[0.07] p-4">
@@ -143,7 +151,7 @@ export function SignalResultsSection({ lang, onLaunchWebApp }: { lang: Lang; onL
                 summary != null && summary.totalPips < 0 ? 'text-red-300' : 'text-emerald-300'
               }`}
             >
-              {summary == null ? '—' : `${summary.totalPips > 0 ? '+' : ''}${summary.totalPips.toFixed(0)}`}
+              {summary == null ? '—' : `${summary.totalPips > 0 ? '+' : ''}${summary.totalPips.toFixed(1)}`}
             </div>
             <div className="text-[11px] text-slate-500 mt-0.5">
               {isEn ? 'Realized pips, all settled signals' : 'Pips terealisasi, semua sinyal selesai'}

@@ -2046,6 +2046,15 @@ function getWibWeekBounds(now = new Date(), tzOffsetHours = 7): { weekStart: Dat
   return { weekStart, weekEnd };
 }
 
+export function getWibDayBounds(now = new Date(), tzOffsetHours = 7): { dayStart: Date; dayEnd: Date } {
+  const localMs = now.getTime() + tzOffsetHours * 3600 * 1000;
+  const local = new Date(localMs);
+  const dayStartMs =
+    Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate()) -
+    tzOffsetHours * 3600 * 1000;
+  return { dayStart: new Date(dayStartMs), dayEnd: new Date(dayStartMs + 24 * 3600 * 1000) };
+}
+
 export async function getSignalPerformanceMetrics(filters?: {
   instrument?: string;
   strategyCode?: string;
@@ -2068,6 +2077,9 @@ export async function getSignalPerformanceMetrics(filters?: {
   const { weekStart, weekEnd } = getWibWeekBounds(new Date(), 7);
   const weekStartMs = weekStart.getTime();
   const weekEndMs = weekEnd.getTime();
+  const { dayStart, dayEnd } = getWibDayBounds(new Date(), 7);
+  const dayStartMs = dayStart.getTime();
+  const dayEndMs = dayEnd.getTime();
 
   const filtered = all.filter((s) => {
     if (s.approvalStatus === 'rejected') return false;
@@ -2152,17 +2164,23 @@ export async function getSignalPerformanceMetrics(filters?: {
       weeklyWins: number;
       weeklyLosses: number;
       weeklyBreakEvens: number;
+      dailyWins: number;
+      dailyLosses: number;
+      dailyBreakEvens: number;
       grossWinR: number;
       grossLossR: number;
       netR: number;
       weeklyRealizedPips: number;
+      dailyRealizedPips: number;
       netRealizedPips: number;
       hasUnavailableWeekly: boolean;
+      hasUnavailableDaily: boolean;
       hasUnavailableTotal: boolean;
       pipUnit: SignalDisplayUnit;
       unitSet: Set<SignalDisplayUnit>;
       rows: Array<{
         isInCurrentWeek: boolean;
+        isTodayWib: boolean;
         won: boolean;
         lost: boolean;
         be: boolean;
@@ -2211,6 +2229,10 @@ export async function getSignalPerformanceMetrics(filters?: {
   let weeklyWins = 0;
   let weeklyLosses = 0;
   let weeklyBreakEvenCount = 0;
+  let dailyWins = 0;
+  let dailyLosses = 0;
+  let dailyBreakEvenCount = 0;
+  let dailyNetPips = 0;
   let totalNetPips = 0;
   let totalPipsCount = 0;
   let cumPips = 0;
@@ -2225,6 +2247,8 @@ export async function getSignalPerformanceMetrics(filters?: {
     const closedMs = s.closedAt ? new Date(s.closedAt).getTime() : NaN;
     const isInCurrentWeek =
       !open && Number.isFinite(closedMs) && closedMs >= weekStartMs && closedMs < weekEndMs;
+    const isTodayWib =
+      !open && Number.isFinite(closedMs) && closedMs >= dayStartMs && closedMs < dayEndMs;
 
     const r =
       s.realizedR !== null
@@ -2257,6 +2281,11 @@ export async function getSignalPerformanceMetrics(filters?: {
       else if (lost) weeklyLosses++;
       else if (be) weeklyBreakEvenCount++;
     }
+    if (isTodayWib) {
+      if (won) dailyWins++;
+      else if (lost) dailyLosses++;
+      else if (be) dailyBreakEvenCount++;
+    }
 
     const stKey = s.strategyCode || 'manual';
     if (!byStrategy[stKey]) byStrategy[stKey] = { total: 0, wins: 0, losses: 0, breakEvens: 0 };
@@ -2282,12 +2311,17 @@ export async function getSignalPerformanceMetrics(filters?: {
       weeklyWins: 0,
       weeklyLosses: 0,
       weeklyBreakEvens: 0,
+      dailyWins: 0,
+      dailyLosses: 0,
+      dailyBreakEvens: 0,
       grossWinR: 0,
       grossLossR: 0,
       netR: 0,
       weeklyRealizedPips: 0,
+      dailyRealizedPips: 0,
       netRealizedPips: 0,
       hasUnavailableWeekly: false,
+      hasUnavailableDaily: false,
       hasUnavailableTotal: false,
       pipUnit: getPrimarySignalUnit(s.instrument),
       unitSet: new Set<SignalDisplayUnit>(),
@@ -2301,19 +2335,23 @@ export async function getSignalPerformanceMetrics(filters?: {
       pairRow.grossWinR += Math.max(0, r);
       pairRow.netR += r;
       if (isInCurrentWeek) pairRow.weeklyWins++;
+      if (isTodayWib) pairRow.dailyWins++;
     } else if (lost) {
       pairRow.losses++;
       pairRow.grossLossR += Math.abs(r);
       pairRow.netR += r;
       if (isInCurrentWeek) pairRow.weeklyLosses++;
+      if (isTodayWib) pairRow.dailyLosses++;
     } else if (be) {
       pairRow.breakEvens++;
       if (isInCurrentWeek) pairRow.weeklyBreakEvens++;
+      if (isTodayWib) pairRow.dailyBreakEvens++;
     }
     if (isSettledOutcome) {
       if (sigRealizedPips !== null) pairRow.unitSet.add(sigUnit);
       pairRow.rows.push({
         isInCurrentWeek,
+        isTodayWib,
         won,
         lost,
         be,
@@ -2325,6 +2363,7 @@ export async function getSignalPerformanceMetrics(filters?: {
     pairAcc.set(s.instrument, pairRow);
 
     if (isSettledOutcome && sigRealizedPips !== null && Number.isFinite(sigRealizedPips) && (won || lost)) {
+      if (isTodayWib) dailyNetPips += sigRealizedPips;
       totalNetPips += sigRealizedPips;
       totalPipsCount++;
       cumPips += sigRealizedPips;
@@ -2365,8 +2404,10 @@ export async function getSignalPerformanceMetrics(filters?: {
     const effectiveUnit: SignalDisplayUnit = getPrimarySignalUnit(row.pair);
 
     let wkSum = 0;
+    let daySum = 0;
     let totSum = 0;
     let wkUnavail = false;
+    let dayUnavail = false;
     let totUnavail = false;
     for (const r of row.rows) {
       const val =
@@ -2377,14 +2418,17 @@ export async function getSignalPerformanceMetrics(filters?: {
         if (r.won || r.lost) {
           totUnavail = true;
           if (r.isInCurrentWeek) wkUnavail = true;
+          if (r.isTodayWib) dayUnavail = true;
         }
       } else {
         totSum += val;
         if (r.isInCurrentWeek) wkSum += val;
+        if (r.isTodayWib) daySum += val;
       }
     }
 
     const weeklyRealizedPips = wkUnavail ? null : normalizeZero(wkSum);
+    const dailyRealizedPips = dayUnavail ? null : normalizeZero(daySum);
     const totalRealizedPips = totUnavail ? null : normalizeZero(totSum);
     return {
       pair: row.pair,
@@ -2397,10 +2441,14 @@ export async function getSignalPerformanceMetrics(filters?: {
       weeklyWins: row.weeklyWins,
       weeklyLosses: row.weeklyLosses,
       weeklyBreakEvens: row.weeklyBreakEvens,
+      dailyWins: row.dailyWins,
+      dailyLosses: row.dailyLosses,
+      dailyBreakEvens: row.dailyBreakEvens,
       winRatePct: decided > 0 ? Number(((row.wins / decided) * 100).toFixed(2)) : 0,
       netR: Number(row.netR.toFixed(2)),
       avgR: decided > 0 ? Number((row.netR / decided).toFixed(2)) : 0,
       weeklyRealizedPips,
+      dailyRealizedPips,
       totalRealizedPips,
       netRealizedPips: totalRealizedPips,
       pipUnit: effectiveUnit,
@@ -2524,6 +2572,13 @@ export async function getSignalPerformanceMetrics(filters?: {
     weeklyWinsCount: weeklyWins,
     weeklyLossesCount: weeklyLosses,
     weeklyBreakEvenCount,
+    dailyWinsCount: dailyWins,
+    dailyLossesCount: dailyLosses,
+    dailyBreakEvenCount,
+    dailyRealizedPips: normalizeZero(dailyNetPips),
+    totalRealizedPips: normalizeZero(totalNetPips),
+    dayStartIso: dayStart.toISOString(),
+    dayEndIso: dayEnd.toISOString(),
     weeklyByUnit,
     totalByUnit,
     weekStartIso: weekStart.toISOString(),
@@ -2554,6 +2609,14 @@ export async function getSignalPerformanceMetrics(filters?: {
       weeklyLosses,
       weeklyBreakEvenCount,
       weeklyTotalClosed: weeklyWins + weeklyLosses + weeklyBreakEvenCount,
+      dailyWins,
+      dailyLosses,
+      dailyBreakEvenCount,
+      dailyTotalClosed: dailyWins + dailyLosses + dailyBreakEvenCount,
+      dailyRealizedPips: normalizeZero(dailyNetPips),
+      totalRealizedPips: normalizeZero(totalNetPips),
+      dayStartIso: dayStart.toISOString(),
+      dayEndIso: dayEnd.toISOString(),
       weeklyByUnit,
       totalByUnit,
       weekStartIso: weekStart.toISOString(),
@@ -2578,6 +2641,6 @@ export async function getSignalPerformanceMetrics(filters?: {
     },
     signals: filtered,
     methodologyNote:
-      'Quantitative signal performance is computed strictly from settled WIN/LOSS outcomes using equal unit risk (1R) and unified broker-aligned pips. New signals realize 50% at TP1 with the remainder at break-even/TP2, so their realized R and pips are blended. Active, Break Even (0R), and Expired signals are excluded from Win Rate, Profit Factor, and Expectancy.',
+      'Quantitative signal performance is computed strictly from settled WIN/LOSS outcomes using equal unit risk (1R) and unified broker-aligned pips. New signals realize 50% at TP1 with the remainder at break-even/TP2, so their realized R and pips are blended. Active, Break Even (0R), and Expired signals are excluded from Profit Factor and Expectancy. Daily pips count signals settled today in WIB (UTC+7).',
   };
 }

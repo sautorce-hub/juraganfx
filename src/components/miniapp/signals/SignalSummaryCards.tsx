@@ -14,7 +14,7 @@ interface Props {
 
 function renderSymbolBreakdown(
   rows: PairPerformanceRow[],
-  mode: 'weekly' | 'total',
+  mode: 'daily' | 'weekly' | 'total',
   lang: Lang
 ) {
   if (rows.length === 0) {
@@ -28,7 +28,12 @@ function renderSymbolBreakdown(
   return (
     <div className="mt-1.5 space-y-1">
       {rows.slice(0, 3).map((row) => {
-        const val = mode === 'weekly' ? row.weeklyRealizedPips : row.totalRealizedPips;
+        const val =
+          mode === 'daily'
+            ? row.dailyRealizedPips
+            : mode === 'weekly'
+            ? row.weeklyRealizedPips
+            : row.totalRealizedPips;
         return (
           <div
             key={`${mode}-${row.pair}`}
@@ -80,7 +85,11 @@ export function SignalSummaryCards({
   const wins = s?.wins ?? 0;
   const losses = s?.losses ?? 0;
   const breakEvens = s?.breakEvenCount ?? 0;
-  const winRate = s?.winRatePct ?? 0;
+  const dailyPips = s?.dailyRealizedPips ?? perf?.dailyRealizedPips ?? 0;
+  const totalPips = s?.totalRealizedPips ?? perf?.totalRealizedPips ?? 0;
+  const dayWins = s?.dailyWins ?? perf?.dailyWinsCount ?? 0;
+  const dayLosses = s?.dailyLosses ?? perf?.dailyLossesCount ?? 0;
+  const dayBe = s?.dailyBreakEvenCount ?? perf?.dailyBreakEvenCount ?? 0;
   const wkWins = s?.weeklyWins ?? perf?.weeklyWinsCount ?? 0;
   const wkLosses = s?.weeklyLosses ?? perf?.weeklyLossesCount ?? 0;
   const wkBe = s?.weeklyBreakEvenCount ?? perf?.weeklyBreakEvenCount ?? 0;
@@ -111,29 +120,24 @@ export function SignalSummaryCards({
         </div>
       </div>
 
-      {/* 2. Win Rate (BE excluded from denominator) */}
+      {/* 2. Daily Pips (settled today, WIB) */}
       <div className="rounded-2xl bg-[#111927] border border-slate-800/80 p-3.5 sm:p-4 flex flex-col justify-between min-w-0">
         <div className="flex items-center justify-between gap-2">
           <span className="text-[11px] font-medium tracking-wide text-slate-400 truncate">
-            Win Rate <span className="normal-case text-[9px] text-slate-500">(BE tidak dihitung)</span>
+            {lang === 'id' ? 'Pips Hari Ini (WIB)' : 'Pips Today (WIB)'}
           </span>
           <Award className="w-3.5 h-3.5 text-[#10B981] shrink-0" />
         </div>
-        <div className="mt-2 flex items-baseline gap-2">
+        <div className="mt-2 flex items-baseline gap-2 min-w-0">
           <span
-            className={`text-2xl font-bold font-mono-num tabular-nums ${
-              wins + losses === 0
-                ? 'text-slate-400'
-                : winRate >= 50
-                ? 'text-[#10B981]'
-                : 'text-[#EF4444]'
-            }`}
+            className={`text-2xl font-bold font-mono-num tabular-nums truncate ${getPnlSemanticColor(dailyPips)}`}
           >
-            {wins + losses > 0 ? `${winRate.toFixed(1)}%` : '—'}
+            {formatSignalPnlText(dailyPips)}
           </span>
         </div>
+        {renderSymbolBreakdown(byPair, 'daily', lang)}
         <div className="mt-1.5 pt-1.5 border-t border-slate-800/70 text-[10px] font-mono-num tabular-nums text-slate-400 truncate">
-          {wins}W · {losses}L · {breakEvens} BE
+          {lang === 'id' ? 'Hari ini' : 'Today'} {dayWins}W · {dayLosses}L · {dayBe} BE
         </div>
       </div>
 
@@ -154,17 +158,26 @@ export function SignalSummaryCards({
         </div>
       </div>
 
-      {/* 4. Total P/L per Pair */}
+      {/* 4. Total Pips (cumulative) + per Pair */}
       <div className="rounded-2xl bg-[#111927] border border-slate-800/80 p-3.5 sm:p-4 flex flex-col justify-between min-w-0">
         <div className="flex items-center justify-between gap-2">
           <span className="text-[11px] font-medium tracking-wide text-slate-400 truncate">
-            Total P/L
+            Total Pips
           </span>
           <TrendingUp className="w-3.5 h-3.5 text-[#D4AF37] shrink-0" />
         </div>
+        <div className="mt-2 flex items-baseline gap-2 min-w-0">
+          <span
+            className={`text-2xl font-bold font-mono-num tabular-nums truncate ${getPnlSemanticColor(totalPips)}`}
+          >
+            {formatSignalPnlText(totalPips)}
+          </span>
+        </div>
         {renderSymbolBreakdown(byPair, 'total', lang)}
         <div className="mt-2 pt-1.5 border-t border-slate-800/70 flex items-center justify-between gap-1 text-[10px] font-mono-num tabular-nums text-slate-500">
-          <span className="truncate">{lang === 'id' ? 'Kumulatif (pips)' : 'Cumulative (pips)'}</span>
+          <span className="truncate">
+            {wins}W · {losses}L · {breakEvens} BE
+          </span>
           <span className="shrink-0">
             PF {s ? (s.profitFactor >= 99 ? '∞' : s.profitFactor.toFixed(2)) : '0.00'}
           </span>

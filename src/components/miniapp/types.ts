@@ -474,7 +474,6 @@ export interface AiValidationGroupStats {
   losses: number;
   breakEvens: number;
   expiredCount: number;
-  winRatePct: number;
   profitFactor: number;
   expectancyR: number;
   netR: number;
@@ -496,10 +495,8 @@ export interface AiSignalValidationEvaluationDto {
     unavailableCount: number;
     approvedWins: number;
     approvedLosses: number;
-    approvedWinRatePct: number;
     unvalidatedWins: number;
     unvalidatedLosses: number;
-    unvalidatedWinRatePct: number;
   }>;
   byTimeframe: Array<{
     timeframe: string;
@@ -509,10 +506,8 @@ export interface AiSignalValidationEvaluationDto {
     unavailableCount: number;
     approvedWins: number;
     approvedLosses: number;
-    approvedWinRatePct: number;
     unvalidatedWins: number;
     unvalidatedLosses: number;
-    unvalidatedWinRatePct: number;
   }>;
 }
 

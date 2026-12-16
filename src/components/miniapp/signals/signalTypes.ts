@@ -46,8 +46,11 @@ export interface PairPerformanceRow {
   weeklyLosses?: number;
   weeklyBreakEvens?: number;
   weeklyRealizedPips?: number | null;
+  dailyRealizedPips?: number | null;
   totalRealizedPips?: number | null;
-  winRatePct: number;
+  dailyWins?: number;
+  dailyLosses?: number;
+  dailyBreakEvens?: number;
   netR: number;
   avgR: number;
   netRealizedPips?: number | null;
@@ -63,7 +66,6 @@ export interface TimeframePerformanceRow {
   wins: number;
   losses: number;
   breakEvens?: number;
-  winRatePct: number;
   netR: number;
   avgR: number;
   netPips?: number;
@@ -75,6 +77,13 @@ export interface PerformanceStatsPayload {
   weeklyWinsCount?: number;
   weeklyLossesCount?: number;
   weeklyBreakEvenCount?: number;
+  dailyWinsCount?: number;
+  dailyLossesCount?: number;
+  dailyBreakEvenCount?: number;
+  dailyRealizedPips?: number;
+  totalRealizedPips?: number;
+  dayStartIso?: string;
+  dayEndIso?: string;
   weeklyByUnit?: UnitPnlSummary[];
   totalByUnit?: UnitPnlSummary[];
   weekStartIso?: string;
@@ -94,13 +103,20 @@ export interface PerformanceStatsPayload {
     weeklyLosses?: number;
     weeklyBreakEvenCount?: number;
     weeklyTotalClosed?: number;
+    dailyWins?: number;
+    dailyLosses?: number;
+    dailyBreakEvenCount?: number;
+    dailyTotalClosed?: number;
+    dailyRealizedPips?: number;
+    totalRealizedPips?: number;
+    dayStartIso?: string;
+    dayEndIso?: string;
     weeklyByUnit?: UnitPnlSummary[];
     totalByUnit?: UnitPnlSummary[];
     weekStartIso?: string;
     weekEndIso?: string;
     expiredCount?: number;
     uncertainCount: number;
-    winRatePct: number;
     tp1Hits?: number;
     tp2Hits?: number;
     tp3Hits?: number;
@@ -163,6 +179,7 @@ const STRATEGY_LABELS: Record<string, { id: string; en: string }> = {
   liquidity_sweep: { id: 'Liquidity Sweep', en: 'Liquidity Sweep' },
   mean_reversion: { id: 'Mean Reversion', en: 'Mean Reversion' },
   multi_indicator: { id: 'Multi-Indicator Quant', en: 'Multi-Indicator Quant' },
+  mtf_pullback: { id: 'MTF Pullback XAU', en: 'MTF Pullback XAU' },
   manual: { id: 'Analyst Desk', en: 'Analyst Desk' },
 };
 

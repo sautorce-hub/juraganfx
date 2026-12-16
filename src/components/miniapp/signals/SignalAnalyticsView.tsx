@@ -78,10 +78,9 @@ export function SignalAnalyticsView({
               {lang === 'id' ? 'Statistik Kuantitatif & Performa Pair' : 'Quantitative & Pair Performance'}
             </h3>
             <p className="text-[11px] text-slate-400 mt-0.5">
-              WR = WIN / (WIN + LOSS) × 100 ·{' '}
               {lang === 'id'
-                ? 'BE, Active & Expired tidak masuk denominator · Reset Senin 00:00 WIB'
-                : 'BE, Active & Expired excluded · Weekly resets Mon 00:00 WIB'}
+                ? 'Statistik pips sinyal selesai · Harian reset 00:00 WIB · Mingguan reset Senin 00:00 WIB'
+                : 'Settled-signal pips statistics · Daily resets 00:00 WIB · Weekly resets Mon 00:00 WIB'}
             </p>
           </div>
           <button
@@ -98,7 +97,7 @@ export function SignalAnalyticsView({
           <div className="h-28 rounded-xl bg-[#0B111C] animate-pulse" />
         ) : s ? (
           <>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs font-mono-num tabular-nums">
+            <div className="grid grid-cols-2 lg:grid-cols-3 gap-2.5 text-xs font-mono-num tabular-nums">
               <div className="p-3 rounded-xl bg-[#0B111C] border border-slate-800/70">
                 <div className="text-[10px] text-slate-400">Weekly W / L / BE</div>
                 <div className="text-sm font-bold text-[#F8FAFC] mt-1">
@@ -109,6 +108,26 @@ export function SignalAnalyticsView({
                 <div className="text-[10px] text-slate-400">Total W / L / BE</div>
                 <div className="text-sm font-bold text-[#F8FAFC] mt-1">
                   {s.wins}W / {s.losses}L / {s.breakEvenCount ?? 0} BE
+                </div>
+              </div>
+              <div className="p-3 rounded-xl bg-[#0B111C] border border-slate-800/70">
+                <div className="text-[10px] text-slate-400">
+                  {lang === 'id' ? 'Pips Hari Ini (WIB)' : 'Pips Today (WIB)'}
+                </div>
+                <div className={`text-sm font-bold mt-1 ${getPnlSemanticColor(s.dailyRealizedPips ?? 0)}`}>
+                  {formatSignalPnlText(s.dailyRealizedPips ?? 0)}
+                </div>
+                <div className="text-[10px] text-slate-400 mt-0.5">
+                  {s.dailyWins ?? 0}W / {s.dailyLosses ?? 0}L / {s.dailyBreakEvenCount ?? 0} BE
+                </div>
+              </div>
+              <div className="p-3 rounded-xl bg-[#0B111C] border border-slate-800/70">
+                <div className="text-[10px] text-slate-400">Total Pips</div>
+                <div className={`text-sm font-bold mt-1 ${getPnlSemanticColor(s.totalRealizedPips ?? 0)}`}>
+                  {formatSignalPnlText(s.totalRealizedPips ?? 0)}
+                </div>
+                <div className="text-[10px] text-slate-400 mt-0.5">
+                  PF {s.profitFactor >= 99 ? '∞' : s.profitFactor.toFixed(2)}
                 </div>
               </div>
               <div className="p-3 rounded-xl bg-[#0B111C] border border-slate-800/70">
@@ -152,7 +171,7 @@ export function SignalAnalyticsView({
                     <tr className="border-b border-slate-800 text-[10px] text-slate-400">
                       <th className="py-2 pr-3 font-medium">Pair</th>
                       <th className="py-2 px-2 font-medium">W / L / BE</th>
-                      <th className="py-2 px-2 font-medium">WR</th>
+                      <th className="py-2 px-2 font-medium">{lang === 'id' ? 'Harian' : 'Daily'}</th>
                       <th className="py-2 px-2 font-medium">Weekly P/L</th>
                       <th className="py-2 pl-2 text-right font-medium">Total P/L</th>
                     </tr>
@@ -164,8 +183,10 @@ export function SignalAnalyticsView({
                         <td className="py-2.5 px-2 text-slate-300 whitespace-nowrap">
                           {row.wins} / {row.losses} / {row.breakEvens ?? 0}
                         </td>
-                        <td className="py-2.5 px-2 text-slate-200 whitespace-nowrap">
-                          {row.wins + row.losses > 0 ? `${row.winRatePct.toFixed(1)}%` : '—'}
+                        <td className={`py-2.5 px-2 font-semibold whitespace-nowrap ${getPnlSemanticColor(row.dailyRealizedPips)}`}>
+                          {row.dailyRealizedPips === null || row.dailyRealizedPips === undefined
+                            ? 'Unavailable'
+                            : formatSignalPnlText(row.dailyRealizedPips, row.pair, 'pips')}
                         </td>
                         <td className={`py-2.5 px-2 font-semibold whitespace-nowrap ${getPnlSemanticColor(row.weeklyRealizedPips)}`}>
                           {row.weeklyRealizedPips === null || row.weeklyRealizedPips === undefined
@@ -200,8 +221,8 @@ export function SignalAnalyticsView({
                   >
                     <div className="flex items-center justify-between gap-1">
                       <span className="font-bold text-[#F8FAFC]">{tf.timeframe}</span>
-                      <span className="text-[#10B981] font-semibold">
-                        {tf.wins + tf.losses > 0 ? `${tf.winRatePct.toFixed(0)}% WR` : '—'}
+                      <span className={`font-semibold ${getPnlSemanticColor(tf.netPips ?? 0)}`}>
+                        {formatSignalPnlText(tf.netPips ?? 0)}
                       </span>
                     </div>
                     <div className="text-[11px] text-slate-300 mt-1">
@@ -236,7 +257,7 @@ export function SignalAnalyticsView({
             </h3>
           </div>
           <div className="flex items-center gap-1.5">
-            {(['XAU/USD', 'BTC/USD'] as const).map((pair) => (
+            {(['XAU/USD'] as const).map((pair) => (
               <button
                 key={pair}
                 type="button"

@@ -57,6 +57,7 @@ import {
   parseAndImportJournalFile,
   updateRiskSettings,
 } from '../services/tradingJournal.ts';
+import { stripWinRateFields } from '../services/memberPayload.ts';
 import {
   deleteVipChatMessage,
   getVipChatRoomsForUser,
@@ -601,7 +602,6 @@ vipIntelligenceRouter.get(
             totalTrades: 0,
             winningTrades: 0,
             losingTrades: 0,
-            winRatePct: 0,
             profitFactor: 0,
             netPnlUsd: 0,
             grossProfitUsd: 0,
@@ -621,7 +621,7 @@ vipIntelligenceRouter.get(
         });
       }
       const data = await getUserJournalDashboard(req.user!.id);
-      res.json(data);
+      res.json(stripWinRateFields(data));
     } catch (err) {
       next(err);
     }

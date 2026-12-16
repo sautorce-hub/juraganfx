@@ -6020,15 +6020,24 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
         });
         expect(perfHttp.status).toBe(200);
         const perfJson = (await perfHttp.json()) as {
-          aiEvaluation?: { withAiValidation: { winRatePct: number }; withoutAiValidation: { winRatePct: number } };
-          summary: { wins: number; losses: number; breakEvenCount: number; winRatePct: number };
+          aiEvaluation?: { withAiValidation: { wins: number }; withoutAiValidation: { losses: number } };
+          summary: {
+            wins: number;
+            losses: number;
+            breakEvenCount: number;
+            dailyRealizedPips: number;
+            totalRealizedPips: number;
+          };
         };
         expect(perfJson.summary.wins).toBe(1);
         expect(perfJson.summary.losses).toBe(1);
         expect(perfJson.summary.breakEvenCount).toBe(1);
-        expect(perfJson.summary.winRatePct).toBe(50);
-        expect(perfJson.aiEvaluation?.withAiValidation.winRatePct).toBe(100);
-        expect(perfJson.aiEvaluation?.withoutAiValidation.winRatePct).toBe(0);
+        // Member payload is pips-only: no win-rate fields anywhere.
+        expect(JSON.stringify(perfJson)).not.toMatch(/win_?rate/i);
+        expect(typeof perfJson.summary.dailyRealizedPips).toBe('number');
+        expect(typeof perfJson.summary.totalRealizedPips).toBe('number');
+        expect(perfJson.aiEvaluation?.withAiValidation.wins).toBe(1);
+        expect(perfJson.aiEvaluation?.withoutAiValidation.losses).toBe(1);
 
         const evalHttp = await origFetch(`${baseUrl}/api/signals/ai-evaluation`, {
           headers: { Authorization: `Bearer ${sessionTok}` },

@@ -111,6 +111,7 @@ import {
 import {
   isSignalGenerationLondonPause,
   SIGNAL_EXIT_POLICY,
+  SIGNAL_FORMATION_PAUSED,
   SIGNAL_GENERATION_DISABLED_STRATEGIES,
   SIGNAL_GENERATION_DISABLED_TIMEFRAMES,
 } from '../lib/signalPolicy.ts';
@@ -5796,6 +5797,18 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
       expect(signalsAfterWait.length).toBe(0);
       expect(waitScan.signalsGenerated).toBe(0);
 
+      // (b2) Formation pause: same passing setup + AI APPROVE, but formation
+      // paused -> MUST NOT publish, and the pause must be the recorded reason.
+      nextAiDecision = 'APPROVE';
+      const pausedScan = await runAutomatedSignalScan({
+        symbols: ['XAU/USD'],
+        formationPaused: true,
+      });
+      const signalsAfterPause = await db.select().from(tradingSignals);
+      expect(pausedScan.signalsGenerated).toBe(0);
+      expect(signalsAfterPause.length).toBe(0);
+      expect(pausedScan.rejectedReasons.some((r) => r.strategy === 'formation_pause')).toBe(true);
+
       // (c) Clear deduplicated signal_validation records, test APPROVE -> MUST publish 1 active signal with aiMeta
       await db.delete(aiAnalysisRecords).where(eq(aiAnalysisRecords.scope, 'signal_validation'));
       nextAiDecision = 'APPROVE';
@@ -5809,6 +5822,18 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
       expect(approvedInd.aiMeta?.aiValidation).toBe('APPROVED');
       expect(approvedInd.aiMeta?.aiMarketBias).toBe('Bullish');
       expect(approvedInd.aiMeta?.aiConfidenceScore).toBe(84);
+
+      // (c2) Formation pause must not disturb an already-active signal:
+      // a paused scan generates nothing new and leaves the active row alone
+      // (lifecycle evaluation is not gated by the pause).
+      const pausedScanActive = await runAutomatedSignalScan({
+        symbols: ['XAU/USD'],
+        formationPaused: true,
+      });
+      expect(pausedScanActive.signalsGenerated).toBe(0);
+      const signalsAfterPausedActive = await db.select().from(tradingSignals);
+      expect(signalsAfterPausedActive.length).toBe(1);
+      expect(signalsAfterPausedActive[0].status).toBe('active');
 
       // (d) Create VIP Platinum user session via real Telegram initData auth (membership active, NO broker needed)
       const [platRow] = await db.select().from(memberships).where(eq(memberships.tier, 'platinum')).limit(1);
@@ -6496,6 +6521,7 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
     expect(isSignalGenerationLondonPause(new Date(Date.UTC(2026, 11, 16, 7, 0)))).toBe(true); // 14:00 WIB
     expect(isSignalGenerationLondonPause(new Date(Date.UTC(2026, 11, 16, 13, 0)))).toBe(false); // 20:00 WIB
     expect(SIGNAL_ALLOWED_PAIRS).toContain('ETH/USD');
+    expect(SIGNAL_FORMATION_PAUSED).toBe(true);
 
     const m30Scan = await runAutomatedSignalScan({
       timeframes: ['M30'],
@@ -6511,6 +6537,8 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
     const engineSrc = fs.readFileSync(path.join(process.cwd(), 'src/server/services/signalEngine.ts'), 'utf8');
     expect(engineSrc).toContain('SIGNAL_GENERATION_DISABLED_STRATEGIES.has(s.code)');
     expect(engineSrc).toContain('londonPause && !existingActive');
+    expect(engineSrc).toContain('formationPaused && !isSameDirUpdate');
+    expect(engineSrc).toContain('await evaluateSignalLifecycleTick().catch(() => null);');
   }, 35_000);
 
 

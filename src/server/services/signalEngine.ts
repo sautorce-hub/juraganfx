@@ -4,6 +4,7 @@ import { resolveSymbolMarketSpec } from '../../lib/signalMetrics.ts';
 import {
   isSignalGenerationLondonPause,
   SIGNAL_EXIT_POLICY,
+  SIGNAL_FORMATION_PAUSED,
   SIGNAL_GENERATION_DISABLED_STRATEGIES,
   SIGNAL_GENERATION_DISABLED_TIMEFRAMES,
   SIGNAL_TP1_PARTIAL_FRACTION,
@@ -40,6 +41,7 @@ export interface SignalScannerTelemetry {
   setupsEvaluated: number;
   signalsGenerated: number;
   signalsUpdated: number;
+  formationPaused: boolean;
   waitFilteredReasons: Array<{
     symbol: string;
     timeframe: string;
@@ -58,6 +60,7 @@ export async function getLastSignalScannerTelemetry(): Promise<SignalScannerTele
   if (lastScannerTelemetry) {
     return {
       ...lastScannerTelemetry,
+      formationPaused: lastScannerTelemetry.formationPaused ?? SIGNAL_FORMATION_PAUSED,
       aiRateLimit,
     };
   }
@@ -72,6 +75,7 @@ export async function getLastSignalScannerTelemetry(): Promise<SignalScannerTele
       lastScannerTelemetry = parsed;
       return {
         ...parsed,
+        formationPaused: parsed.formationPaused ?? SIGNAL_FORMATION_PAUSED,
         aiRateLimit,
       };
     } catch {
@@ -86,6 +90,7 @@ export async function getLastSignalScannerTelemetry(): Promise<SignalScannerTele
     setupsEvaluated: 0,
     signalsGenerated: 0,
     signalsUpdated: 0,
+    formationPaused: SIGNAL_FORMATION_PAUSED,
     waitFilteredReasons: [],
     pairErrors: [],
     aiRateLimit,
@@ -1634,6 +1639,9 @@ export async function runAutomatedSignalScan(options?: {
   timeframes?: SupportedTimeframe[];
   symbols?: string[];
   now?: Date;
+  // Explicit override for tests; production callers omit it and the
+  // SIGNAL_FORMATION_PAUSED policy constant decides.
+  formationPaused?: boolean;
 }): Promise<{
   scannedInstruments: number;
   signalsGenerated: number;
@@ -1736,6 +1744,13 @@ export async function runAutomatedSignalScan(options?: {
     const londonPause =
       (options?.now !== undefined || process.env.TEST_USE_MEMORY_DB !== 'true') &&
       isSignalGenerationLondonPause(now);
+    // Formation pause (16 Dec 2026): scanning/evaluation and telemetry keep
+    // running, but no new signal is published. In the memory-DB test harness
+    // the pause only applies when explicitly requested, mirroring the London
+    // pause handling above.
+    const formationPaused =
+      options?.formationPaused ??
+      (SIGNAL_FORMATION_PAUSED && process.env.TEST_USE_MEMORY_DB !== 'true');
     const windowStart = new Date(now.getTime() - 45 * 60 * 1000);
     const windowEnd = new Date(now.getTime() + 90 * 60 * 1000);
     const highImpactEvents = await db
@@ -2071,6 +2086,18 @@ export async function runAutomatedSignalScan(options?: {
             existingActive.timeframe.toUpperCase() === chosen.timeframe.toUpperCase() &&
             existingActive.direction === chosen.candidate.decision;
 
+          if (formationPaused && !isSameDirUpdate) {
+            rejectedReasons.push({
+              symbol: inst.symbol,
+              timeframe: chosen.timeframe,
+              strategy: 'formation_pause',
+              reasons: [
+                'Pembentukan sinyal baru dijeda sementara: analisis entry belum terbukti, riset/backtest berjalan. Setup lolos validasi tetapi tidak diterbitkan; lifecycle sinyal aktif tetap berjalan.',
+              ],
+            });
+            continue;
+          }
+
           let aiMetaToPersist: SignalAiMetadata | null = null;
           let aiRecordId: number | null = null;
 
@@ -2185,6 +2212,7 @@ export async function runAutomatedSignalScan(options?: {
       setupsEvaluated,
       signalsGenerated,
       signalsUpdated,
+      formationPaused,
       waitFilteredReasons: rejectedReasons.slice(0, 12),
       pairErrors,
     };
@@ -2221,6 +2249,9 @@ export async function replayRecentHistoricalSignalsIfEmpty(): Promise<number> {
   // live signal history and pollutes the displayed Win Rate. It must only
   // run when explicitly opted in (e.g. seeding a demo database).
   if (process.env.ENABLE_SIGNAL_REPLAY !== 'true') {
+    return 0;
+  }
+  if (SIGNAL_FORMATION_PAUSED) {
     return 0;
   }
   if (process.env.NODE_ENV === 'test' || process.env.TEST_USE_MEMORY_DB === 'true') {

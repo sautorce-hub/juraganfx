@@ -634,6 +634,16 @@ export function SignalsIntelligenceView({ lang, onNavigate }: Props) {
             </span>
           </span>
         )}
+        {scannerTelemetry?.formationPaused && (
+          <span className="inline-flex items-center gap-1.5 text-amber-300">
+            <span className="w-1.5 h-1.5 rounded-full bg-amber-400" />
+            <span>
+              {lang === 'id'
+                ? 'Pembentukan sinyal dijeda sementara'
+                : 'Signal formation paused'}
+            </span>
+          </span>
+        )}
         {sessionStatus &&
           ['XAU/USD', 'BTC/USD', 'ETH/USD'].map((sym) => {
             const st = sessionStatus[sym];

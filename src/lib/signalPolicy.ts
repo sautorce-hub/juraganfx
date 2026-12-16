@@ -8,6 +8,13 @@ export const SIGNAL_GENERATION_DISABLED_TIMEFRAMES = new Set(['M30']);
 export const SIGNAL_GENERATION_DISABLED_STRATEGIES = new Set(['mtf_confirmation']);
 export const SIGNAL_LONDON_PAUSE_WIB = { startHour: 14, endHour: 20 } as const;
 
+// Formation pause decided 16 Dec 2026: the entry analysis (confluence/AI
+// scores) has not been proven to distinguish wins from losses, so no new
+// signals are published while entry research/backtesting runs. Scanning and
+// telemetry continue, and the lifecycle of any active signal is unaffected.
+// Set to false (and redeploy) to resume signal formation.
+export const SIGNAL_FORMATION_PAUSED = true;
+
 export function isSignalGenerationLondonPause(now = new Date()): boolean {
   const wibHour = (now.getUTCHours() + 7) % 24;
   return wibHour >= SIGNAL_LONDON_PAUSE_WIB.startHour && wibHour < SIGNAL_LONDON_PAUSE_WIB.endHour;

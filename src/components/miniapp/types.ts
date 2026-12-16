@@ -321,6 +321,7 @@ export interface ScannerTelemetryDto {
   setupsEvaluated: number;
   signalsGenerated: number;
   signalsUpdated: number;
+  formationPaused?: boolean;
   waitFilteredReasons: Array<{
     symbol: string;
     timeframe: string;

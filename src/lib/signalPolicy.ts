@@ -17,7 +17,10 @@ export const SIGNAL_LONDON_PAUSE_WIB = { startHour: 14, endHour: 20 } as const;
 // user's request, NOT a proven logic. Set SIGNAL_FORMATION_PAUSED back to
 // true (and redeploy) to stop new signal formation immediately; lifecycle
 // of any active signal is unaffected either way.
-export const SIGNAL_FORMATION_PAUSED = false;
+// Paused again 17 Dec 2026 at the user's decision after the live test
+// repeated the backtest pattern (9 settled: 5 TP1 partial, 4 SL,
+// -56.5 pips total). Do not re-enable without out-of-sample proof.
+export const SIGNAL_FORMATION_PAUSED = true;
 export const SIGNAL_FORMATION_LOGIC = 'mtf_pullback_xau' as const;
 // Exact parameters from ~/workspace/juraganfx-xau-highfreq/backtest_highfreq.py
 // (candidate mtf_pullback): H1 EMA50 bias from last closed hour, M5 pullback

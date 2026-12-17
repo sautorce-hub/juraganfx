@@ -6533,7 +6533,7 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
     expect([...SIGNAL_ALLOWED_PAIRS]).toEqual(['XAU/USD']);
     expect(isSignalPairAllowed('BTC/USD')).toBe(false);
     expect(isSignalPairAllowed('ETH/USD')).toBe(false);
-    expect(SIGNAL_FORMATION_PAUSED).toBe(false);
+    expect(SIGNAL_FORMATION_PAUSED).toBe(true); // paused again 17 Dec 2026 after live test
 
     // mtf_pullback XAU live-test logic (research parameters, see signalPolicy)
     const mtfNow = new Date(Date.UTC(2026, 11, 16, 10, 0)); // Wed 10:00 UTC, active window

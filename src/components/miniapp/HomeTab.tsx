@@ -67,6 +67,8 @@ export const VIEW_GATE_MAP: Partial<Record<MiniAppView, FeatureGateKey>> = {
   market: 'news_analyzer',
   calendar: 'news_analyzer',
   leaderboard: 'cashback',
+  calculators: 'signals_basic',
+  academy: 'vip_community',
   exclusive_indicators: 'exclusive_indicators',
   concierge: 'priority_concierge',
 };

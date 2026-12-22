@@ -2,11 +2,13 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Award, Bell, BookOpen, Bot, CalendarDays, Calculator, ChevronDown, CreditCard, Crown,
   DollarSign, Flame, Gift, GraduationCap, HelpCircle, Landmark, LineChart,
-  LayoutGrid, ListChecks, MessageCircle, Palette, PlusCircle, Rocket, ShieldCheck,
+  LayoutGrid, ListChecks, Lock, MessageCircle, Palette, PlusCircle, Rocket, ShieldCheck,
   Sparkles, Sun, Target, TrendingUp, Trophy, Users, Wallet, X, Zap,
 } from 'lucide-react';
 import { apiRequest } from '../../lib/api.ts';
-import type { DashboardPayload, MiniAppView } from './types.ts';
+import type { FeatureGateKey } from '../../lib/featureGates.ts';
+import { VIEW_GATE_MAP } from './HomeTab.tsx';
+import type { DashboardPayload, FeatureGateStatusDto, MiniAppView } from './types.ts';
 
 /**
  * Konsep D (Glass Gradient) — hub fitur member asli.
@@ -58,6 +60,31 @@ const FEATURES: Array<{ id: FeatureId; name: string; icon: React.ReactNode; colo
   { id: 'community', name: 'Komunitas', icon: <Users className="w-5 h-5" />, color: '#14b8a6' },
   { id: 'premium', name: 'Rasa Premium', icon: <Landmark className="w-5 h-5" />, color: '#f59e0b' },
 ];
+
+// Gerbang VIP/tier tiap fitur 20 baru/modern, konsisten featureGates.
+// null = publik/aktivasi, tetap terbuka untuk akun belum VIP.
+const FEATURE_GATE_MAP: Record<FeatureId, FeatureGateKey | null> = {
+  alert: 'market_scanner',
+  journal: 'trading_journal',
+  signalroom: 'signals_vip',
+  risk: 'risk_guardian',
+  leaderboard: 'cashback',
+  missions: 'rewards_loyalty',
+  aichart: 'ai_outlook',
+  calendar: 'news_analyzer',
+  rebate: 'cashback',
+  tier: 'vip_club',
+  personal: 'vip_club',
+  terminal: 'signals_basic',
+  assistant: 'ai_outlook',
+  notif: 'rewards_loyalty',
+  gamify: 'rewards_loyalty',
+  walletx: 'withdrawals',
+  onboarding: null,
+  theme: 'vip_club',
+  community: 'vip_community',
+  premium: 'vip_club',
+};
 
 // Fitur yang tampil di permukaan; sisanya di dalam "Fitur Lainnya".
 const FEATURE_PRIMARY_IDS: FeatureId[] = ['alert', 'missions', 'terminal', 'aichart', 'calendar', 'rebate', 'tier'];
@@ -243,11 +270,55 @@ export function BetaHub({
     } catch (e) { fail(e); }
   };
 
+  const gateOf = (key: FeatureGateKey | null | undefined): FeatureGateStatusDto | null => {
+    if (!key) return null;
+    if (data.featureAccess?.isVipSuperAdmin || data.user.isVipSuperAdmin) return null;
+    const gate = data.featureAccess?.gates?.[key];
+    // Fail-closed: tanpa snapshot gate, fitur VIP dianggap terkunci.
+    if (!gate) {
+      return {
+        key, allowed: false, reason: 'membership_inactive',
+        labelId: 'Fitur VIP', labelEn: 'VIP Feature',
+        descriptionId: 'Aktifkan VIP via IB untuk membuka fitur ini.',
+        descriptionEn: 'Activate VIP via IB to unlock this feature.',
+        minTier: 'bronze', minTierName: 'Bronze', currentTier: 'unverified',
+        currentLots: 0, requiredLots: 0, missingLots: 0, progressPct: 0, benefits: [],
+      };
+    }
+    return gate.allowed ? null : gate;
+  };
+  const featureGate = (id: FeatureId) => gateOf(FEATURE_GATE_MAP[id]);
+  const menuGate = (target: MiniAppView) => gateOf(VIEW_GATE_MAP[target]);
+
   const togglePanel = (id: FeatureId) => {
     const next = open === id ? null : id;
     setOpen(next);
-    if (next) void loadPanel(next);
+    // Fitur terkunci hanya menampilkan layar terkunci, API-nya tidak dimuat.
+    if (next && !featureGate(next)) void loadPanel(next);
   };
+
+  const lockedPanel = (title: string, gate: FeatureGateStatusDto) => panel(title, (
+    <div className="space-y-2.5 text-sm text-center py-1">
+      <div className="mx-auto w-12 h-12 rounded-full bg-white/12 border border-white/25 flex items-center justify-center">
+        <Lock className="w-5 h-5 text-amber-300" />
+      </div>
+      <p className="font-extrabold">Fitur VIP Terkunci · Minimal {gate.minTierName}</p>
+      <p className="text-white/80 text-xs leading-relaxed">
+        {gate.reason === 'tier_insufficient'
+          ? `Tier kamu ${gate.currentTier}. Progress naik tier: ${gate.currentLots.toFixed(2)} / ${gate.requiredLots.toFixed(2)} lot (${gate.progressPct}%), kurang ${gate.missingLots.toFixed(2)} lot lagi.`
+          : 'Fitur ini khusus member VIP terverifikasi IB. VIP didapat lewat registrasi dan verifikasi akun Exness di bawah IB Juragan FX, tanpa bayar.'}
+      </p>
+      {gate.reason === 'tier_insufficient' && (
+        <div className="h-2.5 rounded-full bg-white/15 overflow-hidden">
+          <div className="h-full bg-gradient-to-r from-amber-300 to-pink-400" style={{ width: `${Math.min(100, Math.max(4, gate.progressPct))}%` }} />
+        </div>
+      )}
+      <div className="flex gap-2 justify-center pt-1">
+        <button className={btn} onClick={() => onNavigate('onboarding')}>Jadi VIP via IB</button>
+        <button className={btnGhost} onClick={() => onNavigate('promotions')}>Lihat Benefit Tier</button>
+      </div>
+    </div>
+  ));
 
   const panel = (title: string, body: React.ReactNode) => (
     <div style={glass} className="p-4 mt-3 jfx-beta-pop">
@@ -269,6 +340,13 @@ export function BetaHub({
     'w-full px-3 py-2 rounded-2xl bg-white/12 border border-white/25 text-sm outline-none placeholder:text-white/50';
 
   const renderPanel = () => {
+    if (open) {
+      const gate = featureGate(open);
+      if (gate) {
+        const name = FEATURES.find((f) => f.id === open)?.name || 'Fitur VIP';
+        return lockedPanel(name, gate);
+      }
+    }
     switch (open) {
       case 'alert':
         return panel('Smart Alert Harga XAU', (
@@ -790,19 +868,29 @@ export function BetaHub({
 
         <p className="mt-4 mb-2 text-xs font-extrabold tracking-widest text-white/75">MENU JURAGAN FX</p>
         <div className="grid grid-cols-4 gap-2">
-          {(showMoreMenu ? [...MENU_PRIMARY, ...MENU_MORE] : MENU_PRIMARY).map(([label, target, color, icon], i) => (
+          {(showMoreMenu ? [...MENU_PRIMARY, ...MENU_MORE] : MENU_PRIMARY).map(([label, target, color, icon], i) => {
+            const gate = menuGate(target);
+            return (
             <button
               key={label}
               onClick={() => onNavigate(target)}
-              className="jfx-beta-menu flex flex-col items-center justify-center gap-1.5 rounded-3xl px-1 py-3 text-center active:scale-95 transition-transform"
-              style={{ ...glass, animationDelay: `${i * 30}ms` }}
+              aria-label={gate ? `${label} terkunci, minimal ${gate.minTierName}` : label}
+              className="jfx-beta-menu relative flex flex-col items-center justify-center gap-1.5 rounded-3xl px-1 py-3 text-center active:scale-95 transition-transform"
+              style={{ ...glass, animationDelay: `${i * 30}ms`, opacity: gate ? 0.82 : 1 }}
             >
-              <span className="w-10 h-10 rounded-2xl flex items-center justify-center text-white shadow-lg" style={{ background: color }}>
+              <span className="relative w-10 h-10 rounded-2xl flex items-center justify-center text-white shadow-lg" style={{ background: color }}>
                 {icon}
+                {gate && (
+                  <span className="absolute -top-1.5 -right-1.5 w-4.5 h-4.5 min-w-[18px] min-h-[18px] rounded-full bg-[#1d2a8f] border border-amber-300/70 flex items-center justify-center">
+                    <Lock className="w-2.5 h-2.5 text-amber-300" />
+                  </span>
+                )}
               </span>
               <span className="text-[10px] font-bold leading-tight">{label}</span>
+              {gate && <span className="text-[9px] font-extrabold text-amber-300 leading-none">VIP {gate.minTierName}</span>}
             </button>
-          ))}
+            );
+          })}
           <button
             onClick={() => setShowMoreMenu((v) => !v)}
             aria-expanded={showMoreMenu}
@@ -818,19 +906,29 @@ export function BetaHub({
 
         <p className="mt-4 mb-2 text-xs font-extrabold tracking-widest text-white/75">FITUR BARU + MODERN · 20 FITUR</p>
         <div className="grid grid-cols-4 gap-2">
-          {(showMoreFeatures ? FEATURES : FEATURES.filter((f) => FEATURE_PRIMARY_IDS.includes(f.id))).map((f, i) => (
+          {(showMoreFeatures ? FEATURES : FEATURES.filter((f) => FEATURE_PRIMARY_IDS.includes(f.id))).map((f, i) => {
+            const gate = featureGate(f.id);
+            return (
             <button
               key={f.id}
               onClick={() => togglePanel(f.id)}
-              className="jfx-beta-menu flex flex-col items-center gap-1.5 rounded-3xl px-1 py-3 text-center active:scale-95 transition-transform"
-              style={{ ...glass, animationDelay: `${i * 35}ms`, outline: open === f.id ? '2px solid rgba(255,255,255,0.8)' : 'none' }}
+              aria-label={gate ? `${f.name} terkunci, minimal ${gate.minTierName}` : f.name}
+              className="jfx-beta-menu relative flex flex-col items-center gap-1.5 rounded-3xl px-1 py-3 text-center active:scale-95 transition-transform"
+              style={{ ...glass, animationDelay: `${i * 35}ms`, opacity: gate ? 0.82 : 1, outline: open === f.id ? '2px solid rgba(255,255,255,0.8)' : 'none' }}
             >
-              <span className="w-10 h-10 rounded-2xl flex items-center justify-center text-white shadow-lg" style={{ background: f.color }}>
+              <span className="relative w-10 h-10 rounded-2xl flex items-center justify-center text-white shadow-lg" style={{ background: f.color }}>
                 {f.icon}
+                {gate && (
+                  <span className="absolute -top-1.5 -right-1.5 min-w-[18px] min-h-[18px] rounded-full bg-[#1d2a8f] border border-amber-300/70 flex items-center justify-center">
+                    <Lock className="w-2.5 h-2.5 text-amber-300" />
+                  </span>
+                )}
               </span>
               <span className="text-[10px] font-bold leading-tight">{f.name}</span>
+              {gate && <span className="text-[9px] font-extrabold text-amber-300 leading-none">VIP {gate.minTierName}</span>}
             </button>
-          ))}
+            );
+          })}
           <button
             onClick={() => setShowMoreFeatures((v) => !v)}
             aria-expanded={showMoreFeatures}

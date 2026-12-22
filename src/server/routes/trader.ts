@@ -2079,7 +2079,7 @@ traderRouter.get(
 );
 
 // Economic Calendar
-traderRouter.get('/economic-calendar', requireUserAuth, requireFeatureGate('signals_basic'), async (_req, res, next) => {
+traderRouter.get('/economic-calendar', requireUserAuth, requireFeatureGate('news_analyzer'), async (_req, res, next) => {
   try {
     const events = await db
       .select()
@@ -2098,7 +2098,7 @@ traderRouter.get('/economic-calendar', requireUserAuth, requireFeatureGate('sign
 });
 
 // Academy
-traderRouter.get('/academy', requireUserAuth, async (req: AuthenticatedRequest, res, next) => {
+traderRouter.get('/academy', requireUserAuth, requireFeatureGate('vip_community'), async (req: AuthenticatedRequest, res, next) => {
   try {
     const cats = await db.select().from(articleCategories).orderBy(articleCategories.sortOrder);
     const arts = await db
@@ -2116,7 +2116,7 @@ traderRouter.get('/academy', requireUserAuth, async (req: AuthenticatedRequest, 
   }
 });
 
-traderRouter.post('/academy/articles/:id/bookmark', requireUserAuth, async (req: AuthenticatedRequest, res, next) => {
+traderRouter.post('/academy/articles/:id/bookmark', requireUserAuth, requireFeatureGate('vip_community'), async (req: AuthenticatedRequest, res, next) => {
   try {
     const articleId = Number(req.params.id);
     const { progressPct } = z.object({ progressPct: z.number().int().min(0).max(100).optional() }).parse(req.body || {});

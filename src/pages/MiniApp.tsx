@@ -64,8 +64,6 @@ import {
 const PRIMARY_TABS: MiniAppView[] = ['home', 'brokers', 'rewards', 'wallet', 'profile'];
 const UNVERIFIED_ALLOWED_VIEWS = new Set<MiniAppView>([
   'home',
-  'vip',
-  'rewards',
   'onboarding',
   'brokers',
   'accounts',
@@ -73,9 +71,7 @@ const UNVERIFIED_ALLOWED_VIEWS = new Set<MiniAppView>([
   'support',
   'notifications',
   'terms',
-  'academy',
   'promotions',
-  'calculators',
 ]);
 
 type AuthState = 'authenticating' | 'authenticated' | 'auth_failed' | 'outside_telegram';
@@ -182,18 +178,27 @@ export function MiniApp({ onExitToLanding }: { onExitToLanding: () => void }) {
       return { allowed: true };
     }
 
-    if (UNVERIFIED_ALLOWED_VIEWS.has(target)) {
-      return { allowed: true };
-    }
-
-    if (gate) {
+    if (gateKey) {
+      if (!gate) {
+        return { allowed: false, redirectTo: 'onboarding' };
+      }
       if (!gate.allowed) {
         return {
           allowed: false,
           gate,
-          redirectTo: isBrokerRequiredGate(gate.key) || gate.reason === 'ib_unverified' ? 'onboarding' : 'vip',
+          redirectTo:
+            isBrokerRequiredGate(gate.key) ||
+            gate.reason === 'ib_unverified' ||
+            gate.reason === 'membership_inactive' ||
+            gate.reason === 'membership_expired'
+              ? 'onboarding'
+              : 'promotions',
         };
       }
+      return { allowed: true };
+    }
+
+    if (UNVERIFIED_ALLOWED_VIEWS.has(target)) {
       return { allowed: true };
     }
 
@@ -566,14 +571,14 @@ export function MiniApp({ onExitToLanding }: { onExitToLanding: () => void }) {
   const navItems: Array<{ id: MiniAppView; label: string; icon: React.ReactNode; badge?: number; locked?: boolean }> = betaMode
     ? [
         { id: 'home', label: t.navHome, icon: <Home className="w-5 h-5" /> },
-        { id: 'rewards', label: t.navRewards, icon: <Gift className="w-5 h-5" />, badge: claimableCount },
+        { id: 'rewards', label: t.navRewards, icon: <Gift className="w-5 h-5" />, badge: claimableCount, locked: !featureAccess?.gates?.rewards_loyalty?.allowed && !isVipSuperAdmin },
         {
           id: 'wallet',
           label: t.navWallet,
           icon: <Wallet className="w-5 h-5" />,
           locked: !hasBrokerAccess && !featureAccess?.hasEarnedBalance,
         },
-        { id: 'referral', label: t.navReferral, icon: <Users className="w-5 h-5" /> },
+        { id: 'referral', label: t.navReferral, icon: <Users className="w-5 h-5" />, locked: !featureAccess?.gates?.referral?.allowed && !isVipSuperAdmin },
         { id: 'profile', label: t.navProfile, icon: <User className="w-5 h-5" /> },
       ]
     : [
@@ -853,8 +858,10 @@ export function MiniApp({ onExitToLanding }: { onExitToLanding: () => void }) {
           />
         )}
         {view === 'calendar' && renderGatedView('calendar', <EconomicCalendarView lang={lang} />)}
-        {view === 'calculators' && (
-          <CalculatorsModule
+        {view === 'calculators' &&
+          renderGatedView(
+            'calculators',
+            <CalculatorsModule
             lang={lang}
             usdToIdrRate={usdToIdrRate}
             brokers={dashboard.brokers}
@@ -864,9 +871,9 @@ export function MiniApp({ onExitToLanding }: { onExitToLanding: () => void }) {
                 dashboard.vip?.currentTier?.cashbackBonusPct ??
                 0
             )}
-          />
-        )}
-        {view === 'academy' && <AcademyView lang={lang} />}
+            />
+          )}
+        {view === 'academy' && renderGatedView('academy', <AcademyView lang={lang} />)}
         {view === 'promotions' && <PromotionsAndMembershipView lang={lang} />}
         {view === 'leaderboard' && renderGatedView('leaderboard', <LeaderboardView lang={lang} />)}
         {view === 'support' && <SupportView lang={lang} />}
@@ -920,7 +927,7 @@ export function MiniApp({ onExitToLanding }: { onExitToLanding: () => void }) {
       />
 
       {/* Mini App AI Assistant Chatbot (hidden on Signals view so floating trigger never covers P/L or history rows) */}
-      {view !== 'signals' && (
+      {view !== 'signals' && hasMembershipAccess && (
         <PublicAiChatbot
           lang={lang}
           containerClassName="fixed bottom-[calc(64px+var(--jfx-inset-bottom)+12px)] right-3 sm:right-5 z-40 flex flex-col items-end"

@@ -172,22 +172,16 @@ export function LockedFeatureView({
           ) : isMembershipInactive ? (
             <>
               <button
-                onClick={() => onNavigate('vip')}
+                onClick={() => onNavigate('onboarding')}
                 className="flex-1 h-11 rounded-xl bg-gradient-to-r from-[#D4AF37] to-[#B6891B] text-[#070B12] font-bold text-xs"
               >
-                {isExpired
-                  ? lang === 'id'
-                    ? 'Perpanjang Membership VIP'
-                    : 'Renew VIP Membership'
-                  : lang === 'id'
-                  ? 'Daftar IB / Hubungkan Broker'
-                  : 'Buy VIP Membership'}
+                {lang === 'id' ? 'Jadi VIP via IB' : 'Become VIP via IB'}
               </button>
               <button
-                onClick={() => onNavigate('onboarding')}
+                onClick={() => onNavigate('promotions')}
                 className="h-11 px-4 rounded-xl bg-[#080D15] border border-[#D4AF37]/35 text-[#F3D97E] font-semibold text-xs"
               >
-                {lang === 'id' ? 'Hubungkan Broker (Opsional)' : 'Connect Broker (Optional)'}
+                {lang === 'id' ? 'Lihat Benefit Tier' : 'View Tier Benefits'}
               </button>
             </>
           ) : (

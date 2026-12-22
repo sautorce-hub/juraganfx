@@ -1692,7 +1692,7 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
       expect(vipInitJson.brokerConnected).toBe(false);
 
       // Broker/financial endpoints MUST return HTTP 403 IB_VERIFICATION_REQUIRED
-      const brokerLockedEndpoints = ['/api/wallet', '/api/referrals', '/api/withdrawals'];
+      const brokerLockedEndpoints = ['/api/wallet', '/api/referrals', '/api/withdrawals', '/api/member/leaderboard-weekly'];
       for (const ep of brokerLockedEndpoints) {
         const res = await fetch(`${baseUrl}${ep}`, {
           headers: { Authorization: `Bearer ${authA.token}` },
@@ -1715,6 +1715,15 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
         '/api/community',
         '/api/exclusive-indicators',
         '/api/concierge',
+        '/api/economic-calendar',
+        '/api/academy',
+        '/api/member/alerts',
+        '/api/member/journal',
+        '/api/member/missions',
+        '/api/member/tier-challenge',
+        '/api/member/poll',
+        '/api/member/paper',
+        '/api/member/chart-analysis',
       ];
       for (const ep of membershipLockedEndpoints) {
         const res = await fetch(`${baseUrl}${ep}`, {

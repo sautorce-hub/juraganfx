@@ -140,7 +140,7 @@ export async function upsertTelegramUser(verified: VerifiedTelegramUser, startPa
               membershipId: null,
               membershipActivatedAt: null,
               ibStatus: 'unverified',
-              ibStatusReason: 'Belum ada akun trading Exness atau HFM terverifikasi di bawah IB Admin.',
+              ibStatusReason: 'Belum ada akun trading Exness terverifikasi di bawah IB Admin.',
               rewardPointsBalance: 0,
               rewardPointsLifetime: 0,
             })
@@ -180,7 +180,7 @@ export async function upsertTelegramUser(verified: VerifiedTelegramUser, startPa
       await tx.insert(notifications).values({
         userId: userRow.id,
         title: 'Selamat Datang di Juragan FX',
-        body: 'Akun Telegram Anda berhasil terhubung dengan status Unverified. Silakan daftar atau verifikasi akun trading Exness/HFM di bawah IB Juragan FX untuk mengaktifkan keanggotaan Bronze.',
+        body: 'Akun Telegram Anda berhasil terhubung dengan status Unverified. Silakan daftar atau verifikasi akun trading Exness di bawah IB Juragan FX untuk mengaktifkan keanggotaan Bronze.',
         category: 'registration',
       });
     } else {
@@ -228,7 +228,7 @@ export function getTelegramBot(): Bot | null {
   bot.command('start', async (ctx) => {
     const kb = launchKeyboard();
     await ctx.reply(
-      `Selamat datang di *Juragan FX* — Trade Smart. Earn More.\n\nPlatform Introducing Broker (IB) multi-broker untuk memantau rebate cashback Exness & HFM, kalkulator risiko, sinyal analisis, dan penarikan dana secara transparan.\n\n_Catatan: Juragan FX adalah platform IB, bukan broker eksekusi dan tidak menerima deposit trading._`,
+      `Selamat datang di *Juragan FX* — Trade Smart. Earn More.\n\nPlatform Introducing Broker (IB) untuk memantau rebate cashback Exness, kalkulator risiko, sinyal analisis, dan penarikan dana secara transparan.\n\n_Catatan: Juragan FX adalah platform IB, bukan broker eksekusi dan tidak menerima deposit trading._`,
       {
         parse_mode: 'Markdown',
         reply_markup: kb.inline_keyboard.length > 0 ? kb : undefined,
@@ -260,7 +260,7 @@ export function getTelegramBot(): Bot | null {
 
   bot.command('rebate', async (ctx) => {
     await ctx.reply(
-      'Rebate dihitung otomatis dari komisi IB terkonfirmasi pada akun trading Exness dan HFM yang terverifikasi di jaringan partner Juragan FX. Cek rinciannya di menu Cashback Center.'
+      'Rebate dihitung otomatis dari komisi IB terkonfirmasi pada akun trading Exness yang terverifikasi di jaringan partner Juragan FX. Cek rinciannya di menu Cashback Center.'
     );
   });
 

@@ -79,10 +79,9 @@ export function CalculatorsModule({
   const effectiveConfig = rebateConfig || DEFAULT_REBATE_CONFIG;
   const brokerChoices: CalcBrokerOption[] =
     brokers && brokers.length > 0
-      ? brokers
+      ? brokers.filter((b) => b.code.toLowerCase() !== 'hfm')
       : [
           { id: 1, code: 'exness', name: 'Exness', accountTypes: [] },
-          { id: 2, code: 'hfm', name: 'HFM', accountTypes: [] },
         ];
   const [rebateBrokerCode, setRebateBrokerCode] = useState<string>(brokerChoices[0]?.code || 'exness');
   const activeRebateBroker =
@@ -686,9 +685,7 @@ export function CalculatorsModule({
                     );
                     const firstKey = nextList[0]?.commissionRule.accountTypeKey || 'standard';
                     setRebateAcctKey(firstKey);
-                    if (nextCode === 'hfm' && firstKey === 'pro') {
-                      setRebateSymbolCode('XAUUSDR');
-                    } else if (rebateSymbolCode === 'XAUUSDR' || rebateSymbolCode === 'EURUSDR') {
+                    if (rebateSymbolCode === 'XAUUSDR' || rebateSymbolCode === 'EURUSDR') {
                       setRebateSymbolCode(rebateSymbolCode.replace(/R$/, ''));
                     }
                   }}
@@ -711,22 +708,7 @@ export function CalculatorsModule({
                     const key = e.target.value;
                     setRebateAcctKey(key);
                     setRebateSchemeOverride(null);
-                    if (
-                      activeRebateBroker?.code === 'hfm' &&
-                      key === 'pro' &&
-                      rebateSymbolCode === 'XAUUSD'
-                    ) {
-                      setRebateSymbolCode('XAUUSDR');
-                    } else if (
-                      activeRebateBroker?.code === 'hfm' &&
-                      key === 'pro' &&
-                      rebateSymbolCode === 'EURUSD'
-                    ) {
-                      setRebateSymbolCode('EURUSDR');
-                    } else if (
-                      !(activeRebateBroker?.code === 'hfm' && key === 'pro') &&
-                      (rebateSymbolCode === 'XAUUSDR' || rebateSymbolCode === 'EURUSDR')
-                    ) {
+                    if (rebateSymbolCode === 'XAUUSDR' || rebateSymbolCode === 'EURUSDR') {
                       setRebateSymbolCode(rebateSymbolCode.replace(/R$/, ''));
                     }
                   }}

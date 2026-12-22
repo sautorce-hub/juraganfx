@@ -367,8 +367,8 @@ export function VipClubView({
               </h2>
               <p className="text-xs text-[#CBD5E1] mt-1 leading-relaxed">
                 {lang === 'id'
-                  ? 'Daftar lewat link IB, hubungkan akun broker Exness/HFM yang terverifikasi, lalu naik tier Bronze hingga Diamond berdasarkan volume lot terverifikasi untuk membuka sinyal VIP, AI Outlook, Misi, Reward Store, dan VIP Community.'
-                  : 'Register via the IB link, connect a verified Exness/HFM broker account, then climb Bronze through Diamond by verified lot volume to unlock VIP signals, AI Outlook, Missions, Reward Store, and VIP Community.'}
+                  ? 'Daftar lewat link IB, hubungkan akun broker Exness yang terverifikasi, lalu naik tier Bronze hingga Diamond berdasarkan volume lot terverifikasi untuk membuka sinyal VIP, AI Outlook, Misi, Reward Store, dan VIP Community.'
+                  : 'Register via the IB link, connect a verified Exness broker account, then climb Bronze through Diamond by verified lot volume to unlock VIP signals, AI Outlook, Missions, Reward Store, and VIP Community.'}
               </p>
             </div>
           </div>

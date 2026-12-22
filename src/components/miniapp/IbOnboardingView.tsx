@@ -84,7 +84,6 @@ interface OnboardingPayload {
 type OnboardingChoice =
   | 'overview'
   | 'daftar_exness'
-  | 'daftar_hfm'
   | 'sudah_punya'
   | 'pindah_ib'
   | 'verifikasi_akun';
@@ -92,8 +91,8 @@ type OnboardingChoice =
 export function formatIbStatusReason(reason: string | null | undefined, lang: Lang): string {
   if (!reason) {
     return lang === 'id'
-      ? 'Opsional: hubungkan akun trading Exness/HFM untuk membuka fitur rebate, cashback, dan statistik volume lot.'
-      : 'Optional: link an Exness/HFM trading account to unlock broker rebates, cashback, and lot volume stats.';
+      ? 'Opsional: hubungkan akun trading Exness untuk membuka fitur rebate, cashback, dan statistik volume lot.'
+      : 'Optional: link an Exness trading account to unlock broker rebates, cashback, and lot volume stats.';
   }
   const normalized = reason.trim().toLowerCase();
   if (
@@ -192,10 +191,11 @@ export function IbOnboardingView({
     setLoading(true);
     try {
       const data = await apiRequest<OnboardingPayload>('/api/ib/onboarding');
-      setPayload(data);
-      if (data.brokers.length > 0 && brokerId === 0) {
-        setBrokerId(data.brokers[0].id);
-        const firstType = data.brokers[0].accountTypes[0];
+      const visibleBrokers = data.brokers.filter((b) => b.code.toLowerCase() !== 'hfm');
+      setPayload({ ...data, brokers: visibleBrokers });
+      if (visibleBrokers.length > 0 && brokerId === 0) {
+        setBrokerId(visibleBrokers[0].id);
+        const firstType = visibleBrokers[0].accountTypes[0];
         if (firstType) {
           setAccountTypeName(firstType.name);
         }
@@ -212,7 +212,6 @@ export function IbOnboardingView({
   }, []);
 
   const exnessBroker = payload?.brokers.find((b) => b.code.toLowerCase() === 'exness');
-  const hfmBroker = payload?.brokers.find((b) => b.code.toLowerCase() === 'hfm');
   const selectedBroker = payload?.brokers.find((b) => b.id === brokerId) || payload?.brokers[0];
 
   const handleCopy = async (id: string, value: string) => {
@@ -330,8 +329,8 @@ export function IbOnboardingView({
             </h1>
             <p className="text-xs text-[#CBD5E1] mt-1 leading-relaxed">
               {lang === 'id'
-                ? 'Tautkan minimal satu akun trading Exness atau HFM di bawah IB resmi Admin Juragan FX untuk mengaktifkan membership Bronze, cashback rebate, sinyal, VIP Club, dan seluruh fitur member.'
-                : 'Verify at least one Exness or HFM trading account under Juragan FX IB to unlock Bronze membership, rebates, signals, VIP Club, and member tools.'}
+                ? 'Tautkan minimal satu akun trading Exness di bawah IB resmi Admin Juragan FX untuk mengaktifkan membership Bronze, cashback rebate, sinyal, VIP Club, dan seluruh fitur member.'
+                : 'Verify at least one Exness trading account under Juragan FX IB to unlock Bronze membership, rebates, signals, VIP Club, and member tools.'}
             </p>
           </div>
           <button
@@ -444,28 +443,6 @@ export function IbOnboardingView({
             <div className="text-[10px] text-[#94A3B8] mt-0.5">Akun baru via link IB resmi</div>
           </button>
 
-          <button
-            onClick={() => {
-              hapticTap();
-              setActiveChoice('daftar_hfm');
-            }}
-            className={`text-left rounded-2xl p-3.5 border transition-all min-h-[76px] active:scale-[0.97] cursor-pointer ${
-              activeChoice === 'daftar_hfm'
-                ? 'bg-[#D4AF37]/15 border-[#D4AF37] text-[#F8FAFC]'
-                : 'bg-[#111827] border-slate-800 hover:border-[#D4AF37]/40 text-[#F8FAFC]'
-            }`}
-          >
-            <div className="flex items-center justify-between gap-2">
-              <div className="text-[10px] font-bold uppercase tracking-wider text-[#D4AF37]">BROKER 02</div>
-              {activeChoice === 'daftar_hfm' ? (
-                <CheckCircle2 className="w-4 h-4 text-[#D4AF37] shrink-0" />
-              ) : (
-                <ChevronRight className="w-4 h-4 text-[#94A3B8] shrink-0" />
-              )}
-            </div>
-            <div className="text-xs font-bold mt-0.5">Daftar HFM</div>
-            <div className="text-[10px] text-[#94A3B8] mt-0.5">Akun baru via partner IB</div>
-          </button>
 
           <button
             onClick={() => {
@@ -552,10 +529,10 @@ export function IbOnboardingView({
         </div>
       </div>
 
-      {/* Dynamic Detail Panels for Daftar Exness / HFM / Pindah IB */}
+      {/* Dynamic Detail Panels for Daftar Exness / Pindah IB */}
       <div ref={detailRef} className="scroll-mt-24">
-      {(activeChoice === 'daftar_exness' || activeChoice === 'daftar_hfm') && (() => {
-        const broker = activeChoice === 'daftar_exness' ? exnessBroker : hfmBroker;
+      {activeChoice === 'daftar_exness' && (() => {
+        const broker = exnessBroker;
         if (!broker) return null;
         const steps = lang === 'id' ? broker.registrationStepsId : broker.registrationStepsEn;
         return (
@@ -629,19 +606,6 @@ export function IbOnboardingView({
               )}
             </div>
 
-            <div className="rounded-xl bg-[#080D15] border border-slate-800 p-3 space-y-1">
-              <div className="font-bold text-[#F3D97E]">2. HFM / HotForex (IB Transfer)</div>
-              <p>Kirim email dari alamat terdaftar HFM Anda atau buka Live Chat MyHF dan minta pemindahan akun ke IB Admin Juragan FX. Jika disetujui atau setelah membuka akun tambahan di bawah link partner, ajukan nomor akun pada form Verifikasi.</p>
-              {hfmBroker && (
-                <button
-                  onClick={() => void handleCopy('hfm-move', hfmBroker.ibLink)}
-                  className="mt-1 px-2.5 py-1 rounded-lg bg-[#17212F] text-[#F3D97E] text-[10px] font-semibold inline-flex items-center gap-1"
-                >
-                  <Copy className="w-3 h-3" />
-                  <span>{copiedId === 'hfm-move' ? 'Link HFM Tersalin' : `Salin Link HFM (${hfmBroker.ibLink})`}</span>
-                </button>
-              )}
-            </div>
           </div>
 
           <div className="flex gap-2">
@@ -803,7 +767,7 @@ export function IbOnboardingView({
         {(payload?.accounts || []).length === 0 ? (
           <div className="rounded-2xl bg-[#111827] border border-slate-800 p-4 text-xs text-[#94A3B8]">
             {lang === 'id'
-              ? 'Belum ada akun trading diajukan. Daftarkan akun Exness/HFM via link IB atau verifikasi nomor akun Anda di atas.'
+              ? 'Belum ada akun trading diajukan. Daftarkan akun Exness via link IB atau verifikasi nomor akun Anda di atas.'
               : 'No trading accounts submitted yet.'}
           </div>
         ) : (

@@ -13,15 +13,15 @@ const CHAT_COPY = {
   id: {
     subtitle: 'Asisten Mitra & Edukasi · Gemini',
     welcome:
-      'Halo! Saya Juragan AI. Ada yang ingin Anda tanyakan seputar simulasi cashback Exness/HFM, cara menautkan akun, atau fitur VIP Juragan FX?',
+      'Halo! Saya Juragan AI. Ada yang ingin Anda tanyakan seputar simulasi cashback Exness, cara menautkan akun, atau fitur VIP Juragan FX?',
     quickLabel: 'Pertanyaan cepat:',
     quickQuestions: [
-      'Berapa estimasi cashback per lot Exness & HFM?',
+      'Berapa estimasi cashback per lot Exness?',
       'Bagaimana cara menautkan akun trading?',
       'Apa saja metode pencairan cashback?',
     ],
     loading: 'Menyiapkan jawaban...',
-    placeholder: 'Tanya seputar rebate, Exness, HFM...',
+    placeholder: 'Tanya seputar rebate dan Exness...',
     sendAria: 'Kirim pesan',
     closeAria: 'Tutup chat AI',
     openBtn: 'Tanya Juragan AI',
@@ -32,15 +32,15 @@ const CHAT_COPY = {
   en: {
     subtitle: 'Partner & Education Assistant · Gemini',
     welcome:
-      'Hello! I am Juragan AI. Ask anything about Exness/HFM cashback simulations, linking your trading account, or Juragan FX VIP features.',
+      'Hello! I am Juragan AI. Ask anything about Exness cashback simulations, linking your trading account, or Juragan FX VIP features.',
     quickLabel: 'Quick questions:',
     quickQuestions: [
-      'What is the estimated cashback per lot for Exness & HFM?',
+      'What is the estimated cashback per lot for Exness?',
       'How do I link my trading account?',
       'What withdrawal methods are supported?',
     ],
     loading: 'Preparing answer...',
-    placeholder: 'Ask about rebates, Exness, HFM...',
+    placeholder: 'Ask about rebates and Exness...',
     sendAria: 'Send message',
     closeAria: 'Close AI chat',
     openBtn: 'Ask Juragan AI',

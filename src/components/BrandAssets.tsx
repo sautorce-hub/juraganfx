@@ -14,7 +14,6 @@ export function JfxLogo({ size = 36 }: { size?: number }) {
         aria-label="Juragan FX JFX Monogram"
         className="shrink-0"
       >
-        <rect width="48" height="48" rx="12" fill="#07090C" stroke="#E5B95C" strokeWidth="1.5" />
         <path
           d="M14 14V27C14 31.4183 10.866 34 7.5 34"
           stroke="#E5B95C"
@@ -39,22 +38,14 @@ export function JfxLogo({ size = 36 }: { size?: number }) {
   }
 
   return (
-    <div
+    <img
+      src="/assets/jfx-logo-transparan.png"
+      alt="Juragan FX Logo"
+      referrerPolicy="no-referrer"
+      onError={() => setImgError(true)}
       style={{ width: size, height: size }}
-      className="relative shrink-0 overflow-hidden rounded-xl bg-[#07090C] border border-[#E5B95C]/45 shadow-[0_4px_14px_-4px_rgba(229,185,92,0.35)]"
-    >
-      <img
-        src="/assets/aistudio/1795912618568_68806534.jpg"
-        alt="Juragan FX Logo"
-        referrerPolicy="no-referrer"
-        onError={() => setImgError(true)}
-        className="w-full h-full object-cover select-none"
-        style={{
-          transform: 'scale(1.65)',
-          transformOrigin: '50% 32%',
-        }}
-      />
-    </div>
+      className="shrink-0 object-contain select-none drop-shadow-[0_4px_14px_rgba(229,185,92,0.35)]"
+    />
   );
 }
 
@@ -107,39 +98,6 @@ export function BrokerLogo({
     );
   }
 
-  if (norm === 'hfm') {
-    return (
-      <div className={`inline-flex items-center gap-2.5 ${className}`} aria-label="HFM">
-        <svg
-          width={compact ? 24 : 34}
-          height={compact ? 24 : 34}
-          viewBox="0 0 36 36"
-          fill="none"
-          xmlns="http://www.w3.org/2000/svg"
-          aria-hidden="true"
-          className="shrink-0"
-        >
-          {/* HFM Crimson Hexagon Emblem */}
-          <polygon points="18,2 32,10 32,26 18,34 4,26 4,10" fill="#E11D24" />
-          <polygon points="18,2 32,10 32,26 18,34" fill="#C4141B" opacity="0.55" />
-          <path
-            d="M11.2 12V24M11.2 18H17.2M17.2 12V24M20.8 12H25.8M20.8 12V24M20.8 17.6H24.6"
-            stroke="#FFFFFF"
-            strokeWidth="2.35"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-        </svg>
-        <span
-          className={`font-extrabold tracking-[0.04em] text-[#FFFFFF] leading-none ${
-            compact ? 'text-sm' : 'text-[19px]'
-          }`}
-        >
-          HFM
-        </span>
-      </div>
-    );
-  }
 
   return (
     <div className={`inline-flex items-center gap-2 ${className}`}>

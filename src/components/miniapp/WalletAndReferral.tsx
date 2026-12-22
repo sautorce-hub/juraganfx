@@ -817,7 +817,7 @@ export function ReferralTab({ lang }: { lang: Lang }) {
               hapticTap('medium');
               shareOnTelegram(
                 referralUrl,
-                'Gabung Juragan FX untuk pantau rebate cashback Exness & HFM secara transparan.'
+                'Gabung Juragan FX untuk pantau rebate cashback Exness secara transparan.'
               );
               apiRequest('/api/rewards/missions/share_mini_app/track-share', { method: 'POST' }).catch(() => {});
             }}

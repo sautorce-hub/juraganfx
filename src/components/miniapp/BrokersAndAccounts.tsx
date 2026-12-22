@@ -37,7 +37,7 @@ interface TradingAccountRow {
 }
 
 export function LinkAccountSheet({
-  brokers,
+  brokers: allBrokers,
   defaultBrokerId,
   lang,
   onClose,
@@ -51,6 +51,7 @@ export function LinkAccountSheet({
   onSuccess: () => void;
   onRefresh?: () => void;
 }) {
+  const brokers = allBrokers.filter((b) => b.code.toLowerCase() !== 'hfm');
   const [brokerId, setBrokerId] = useState<number>(defaultBrokerId || brokers[0]?.id || 1);
   const [accountNumber, setAccountNumber] = useState('');
   const [platform, setPlatform] = useState<'MT4' | 'MT5'>('MT5');
@@ -301,7 +302,7 @@ export function LinkAccountSheet({
 }
 
 export function BrokersTab({
-  brokers,
+  brokers: allBrokers,
   rebateConfig,
   lang,
   onAccountLinked,
@@ -311,6 +312,7 @@ export function BrokersTab({
   lang: Lang;
   onAccountLinked: () => void;
 }) {
+  const brokers = allBrokers.filter((b) => b.code.toLowerCase() !== 'hfm');
   const [selectedCode, setSelectedCode] = useState<string>(brokers[0]?.code || 'exness');
   const [instructionMode, setInstructionMode] = useState<'new' | 'existing'>('new');
   const [linkingBrokerId, setLinkingBrokerId] = useState<number | null>(null);
@@ -445,10 +447,7 @@ export function BrokersTab({
         <div className="divide-y divide-slate-800">
           {mergedAccounts.map((t) => {
             const rule = t.commissionRule;
-            const syms =
-              broker.code.toLowerCase() === 'hfm' && rule.accountTypeKey === 'pro'
-                ? ['XAUUSDR', 'EURUSDR']
-                : ['XAUUSD', 'EURUSD'];
+            const syms = ['XAUUSD', 'EURUSD'];
             return (
               <div key={rule.accountTypeKey} className="py-3 space-y-2 text-xs">
                 <div className="flex items-start justify-between gap-3">
@@ -565,7 +564,7 @@ export function BrokersTab({
 }
 
 export function TradingAccountsView({
-  brokers,
+  brokers: allBrokers,
   lang,
   onChanged,
 }: {
@@ -573,6 +572,7 @@ export function TradingAccountsView({
   lang: Lang;
   onChanged: () => void;
 }) {
+  const brokers = allBrokers.filter((b) => b.code.toLowerCase() !== 'hfm');
   const [accounts, setAccounts] = useState<TradingAccountRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [showAdd, setShowAdd] = useState(false);
@@ -655,8 +655,8 @@ export function TradingAccountsView({
           </p>
           <p className="text-xs text-[#94A3B8]">
             {lang === 'id'
-              ? 'Daftarkan nomor akun MT4/MT5 Exness atau HFM Anda untuk verifikasi cashback.'
-              : 'Submit your Exness or HFM MT4/MT5 account number for partner verification.'}
+              ? 'Daftarkan nomor akun MT4/MT5 Exness Anda untuk verifikasi cashback.'
+              : 'Submit your Exness MT4/MT5 account number for partner verification.'}
           </p>
           <button
             onClick={() => setShowAdd(true)}

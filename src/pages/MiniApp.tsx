@@ -375,23 +375,25 @@ export function MiniApp({ onExitToLanding }: { onExitToLanding: () => void }) {
 
   if (authState === 'authenticating') {
     return (
-      <div className="min-h-tg-stable bg-[#070B12] flex flex-col items-center justify-center p-6 pt-safe pb-safe px-safe relative overflow-hidden">
-        <div className="absolute inset-0 bg-[radial-gradient(circle_at_top,rgba(212,175,55,0.16),transparent_55%)] pointer-events-none" />
+      <div
+        className="min-h-tg-stable flex flex-col items-center justify-center p-6 pt-safe pb-safe px-safe relative overflow-hidden"
+        style={{
+          background: 'linear-gradient(160deg,#3b1d7a 0%,#1d2a8f 55%,#0b3b8f 100%)',
+          fontFamily: "'Nunito', 'Plus Jakarta Sans', sans-serif",
+        }}
+      >
+        <div className="absolute -top-24 -right-24 w-72 h-72 rounded-full bg-fuchsia-500/25 blur-3xl pointer-events-none" />
+        <div className="absolute -bottom-28 -left-24 w-72 h-72 rounded-full bg-sky-400/25 blur-3xl pointer-events-none" />
         <div className="relative flex flex-col items-center text-center max-w-xs space-y-5">
-          <div className="relative">
-            <div className="absolute -inset-4 rounded-full bg-[#D4AF37]/20 blur-xl animate-pulse" />
-            <div className="relative w-20 h-20 rounded-2xl jfx-glass-gold flex items-center justify-center shadow-2xl">
-              <JfxLogo size={52} />
-            </div>
-          </div>
+          <JfxLogo size={104} />
           <div className="space-y-1.5">
-            <h1 className="text-xl font-extrabold tracking-tight text-[#F8FAFC]">Juragan FX</h1>
-            <p className="text-xs font-medium text-[#D4AF37] tracking-wide">Trade Smart. Earn More.</p>
+            <h1 className="text-2xl font-black tracking-tight text-white">Juragan FX</h1>
+            <p className="text-xs font-bold text-sky-200 tracking-wide">Trade Smart. Earn More.</p>
           </div>
-          <div className="w-48 h-1.5 rounded-full bg-slate-800/90 overflow-hidden">
-            <div className="h-full w-1/2 rounded-full bg-gradient-to-r from-[#D4AF37] via-[#F3D97E] to-[#D4AF37] animate-pulse" />
+          <div className="w-48 h-1.5 rounded-full bg-white/20 overflow-hidden">
+            <div className="h-full w-1/2 rounded-full bg-gradient-to-r from-violet-400 via-indigo-400 to-sky-400 animate-pulse" />
           </div>
-          <p className="text-xs text-[#94A3B8] leading-relaxed">
+          <p className="text-xs font-semibold text-white/85 leading-relaxed">
             Mengautentikasi akun Telegram Anda secara otomatis...
           </p>
         </div>
@@ -401,8 +403,14 @@ export function MiniApp({ onExitToLanding }: { onExitToLanding: () => void }) {
 
   if (authState === 'auth_failed') {
     return (
-      <div className="min-h-tg-stable bg-[#070B12] flex flex-col items-center justify-center p-4 pt-safe pb-safe px-safe">
-        <div className="w-full max-w-md rounded-2xl jfx-glass-gold p-6 space-y-5 text-center">
+      <div
+        className="min-h-tg-stable flex flex-col items-center justify-center p-4 pt-safe pb-safe px-safe"
+        style={{
+          background: 'linear-gradient(160deg,#3b1d7a 0%,#1d2a8f 55%,#0b3b8f 100%)',
+          fontFamily: "'Nunito', 'Plus Jakarta Sans', sans-serif",
+        }}
+      >
+        <div className="w-full max-w-md rounded-3xl bg-white/10 border border-white/20 backdrop-blur-xl p-6 space-y-5 text-center">
           <div className="w-12 h-12 rounded-2xl bg-[#EF4444]/15 border border-[#EF4444]/40 flex items-center justify-center mx-auto text-[#EF4444]">
             <AlertTriangle className="w-6 h-6" />
           </div>
@@ -449,9 +457,14 @@ export function MiniApp({ onExitToLanding }: { onExitToLanding: () => void }) {
 
   if (authState === 'outside_telegram') {
     return (
-      <div className="min-h-tg-stable bg-[#070B12] flex flex-col items-center justify-center p-4 pt-safe pb-safe px-safe relative overflow-hidden">
-        <div className="absolute inset-0 bg-[radial-gradient(circle_at_top,rgba(212,175,55,0.14),transparent_55%)] pointer-events-none" />
-        <div className="relative w-full max-w-md rounded-2xl jfx-glass-gold p-6 space-y-5">
+      <div
+        className="min-h-tg-stable flex flex-col items-center justify-center p-4 pt-safe pb-safe px-safe relative overflow-hidden"
+        style={{
+          background: 'linear-gradient(160deg,#3b1d7a 0%,#1d2a8f 55%,#0b3b8f 100%)',
+          fontFamily: "'Nunito', 'Plus Jakarta Sans', sans-serif",
+        }}
+      >
+        <div className="relative w-full max-w-md rounded-3xl bg-white/10 border border-white/20 backdrop-blur-xl p-6 space-y-5">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-3">
               <JfxLogo size={38} />
@@ -474,7 +487,7 @@ export function MiniApp({ onExitToLanding }: { onExitToLanding: () => void }) {
               Masuk Otomatis melalui Telegram Mini App
             </h2>
             <p className="text-xs text-[#94A3B8] leading-relaxed">
-              Juragan FX menggunakan autentikasi kriptografis native Telegram tanpa form pendaftaran atau kata sandi manual. Daftar lewat link IB dan hubungkan akun broker Exness/HFM yang terverifikasi untuk membuka akses VIP, rebate, dan cashback komisi. Tidak ada pembelian VIP berbayar.
+              Juragan FX menggunakan autentikasi kriptografis native Telegram tanpa form pendaftaran atau kata sandi manual. Daftar lewat link IB dan hubungkan akun broker Exness yang terverifikasi untuk membuka akses VIP, rebate, dan cashback komisi. Tidak ada pembelian VIP berbayar.
             </p>
           </div>
 

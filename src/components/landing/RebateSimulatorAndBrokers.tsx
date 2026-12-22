@@ -61,18 +61,6 @@ const FALLBACK_BROKERS: LandingBroker[] = [
     ibLink: 'https://one.exnessonelink.com/a/phupbd8jd8',
     accountTypes: [],
   },
-  {
-    id: 2,
-    code: 'hfm',
-    name: 'HFM',
-    descriptionId:
-      'Broker multi-regulasi dengan struktur komisi mitra transparan, fleksibel untuk akun Cent, Premium, Pro, hingga Zero.',
-    descriptionEn:
-      'Multi-regulated broker with transparent partner commissions across Cent, Premium, Pro, and Zero accounts.',
-    officialUrl: 'https://www.hfm.com',
-    ibLink: 'https://www.hfm.com/sv/id/hfapp?refid=30532365',
-    accountTypes: [],
-  },
 ];
 
 const BOOSTER_SIM_OPTIONS = [0, 3, 5, 10, 15];
@@ -104,7 +92,9 @@ export function RebateSimulatorSection({
   onLaunchWebApp: () => void;
   lang?: Lang;
 }) {
-  const effectiveBrokers = brokers.length > 0 ? brokers : FALLBACK_BROKERS;
+  const effectiveBrokers = (brokers.length > 0 ? brokers : FALLBACK_BROKERS).filter(
+    (b) => b.code.toLowerCase() !== 'hfm'
+  );
   const config = rebateConfig || DEFAULT_REBATE_CONFIG;
   const isEn = lang === 'en';
 
@@ -220,9 +210,7 @@ export function RebateSimulatorSection({
     const nextAccounts = mergeAccountRulesWithBrokerList(config, code, []);
     const firstKey = nextAccounts[0]?.commissionRule.accountTypeKey || 'standard';
     setSelectedAcctKey(firstKey);
-    if (code === 'hfm' && firstKey === 'pro') {
-      setSelectedSymbolCode('XAUUSDR');
-    } else if (selectedSymbolCode === 'XAUUSDR' || selectedSymbolCode === 'EURUSDR') {
+    if (selectedSymbolCode === 'XAUUSDR' || selectedSymbolCode === 'EURUSDR') {
       setSelectedSymbolCode(selectedSymbolCode.replace(/R$/, ''));
     }
   };
@@ -230,14 +218,7 @@ export function RebateSimulatorSection({
   const handleSelectAccount = (key: string) => {
     setSelectedAcctKey(key);
     setSchemeOverride(null);
-    if (activeBroker?.code === 'hfm' && key === 'pro' && selectedSymbolCode === 'XAUUSD') {
-      setSelectedSymbolCode('XAUUSDR');
-    } else if (activeBroker?.code === 'hfm' && key === 'pro' && selectedSymbolCode === 'EURUSD') {
-      setSelectedSymbolCode('EURUSDR');
-    } else if (
-      !(activeBroker?.code === 'hfm' && key === 'pro') &&
-      (selectedSymbolCode === 'XAUUSDR' || selectedSymbolCode === 'EURUSDR')
-    ) {
+    if (selectedSymbolCode === 'XAUUSDR' || selectedSymbolCode === 'EURUSDR') {
       setSelectedSymbolCode(selectedSymbolCode.replace(/R$/, ''));
     }
   };
@@ -774,7 +755,9 @@ export function BrokerBentoSection({
   onLaunchWebApp: () => void;
   lang?: Lang;
 }) {
-  const effectiveBrokers = brokers.length > 0 ? brokers : FALLBACK_BROKERS;
+  const effectiveBrokers = (brokers.length > 0 ? brokers : FALLBACK_BROKERS).filter(
+    (b) => b.code.toLowerCase() !== 'hfm'
+  );
   const config = rebateConfig || DEFAULT_REBATE_CONFIG;
   const [selectedTabs, setSelectedTabs] = useState<Record<string, string>>({});
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
@@ -830,10 +813,7 @@ export function BrokerBentoSection({
               mergedTypes[0];
             const activeRule = activeItem?.commissionRule || config.accounts[0];
 
-            const sampleSymbols =
-              broker.code.toLowerCase() === 'hfm' && activeRule.accountTypeKey === 'pro'
-                ? ['XAUUSDR', 'EURUSDR', 'GBPUSD']
-                : ['XAUUSD', 'EURUSD', 'GBPUSD'];
+            const sampleSymbols = ['XAUUSD', 'EURUSD', 'GBPUSD'];
 
             const referralTarget = broker.ibLink || broker.officialUrl;
             const isCopied = copiedCode === broker.code;

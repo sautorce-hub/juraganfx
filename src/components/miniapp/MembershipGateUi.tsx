@@ -289,8 +289,8 @@ export function UpgradeMembershipModal({
             </div>
             <p className="text-[11px] leading-relaxed text-[#94A3B8]">
               {lang === 'id'
-                ? 'Fitur rebate, penarikan cashback, dan referral membutuhkan akun trading Exness atau HFM yang terverifikasi di bawah IB Admin.'
-                : 'Rebate, cashback withdrawal, and referral features require a verified Exness or HFM trading account under Juragan FX IB.'}
+                ? 'Fitur rebate, penarikan cashback, dan referral membutuhkan akun trading Exness yang terverifikasi di bawah IB Admin.'
+                : 'Rebate, cashback withdrawal, and referral features require a verified Exness trading account under Juragan FX IB.'}
             </p>
           </div>
         ) : isMembershipInactive ? (

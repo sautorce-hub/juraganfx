@@ -532,8 +532,8 @@ export function VipChatView({
             </p>
             <p className="text-[11px] text-[#F3D97E] pt-1">
               {lang === 'id'
-                ? `Tier Anda saat ini: ${(roomsData?.effectiveTier || 'bronze').toUpperCase()}. Tautkan & verifikasi akun Exness/HFM atau tingkatkan volume lot untuk membuka ruang diskusi VIP.`
-                : `Your current tier: ${(roomsData?.effectiveTier || 'bronze').toUpperCase()}. Link & verify an Exness/HFM account or redeem a VIP pass to join VIP rooms.`}
+                ? `Tier Anda saat ini: ${(roomsData?.effectiveTier || 'bronze').toUpperCase()}. Tautkan & verifikasi akun Exness atau tingkatkan volume lot untuk membuka ruang diskusi VIP.`
+                : `Your current tier: ${(roomsData?.effectiveTier || 'bronze').toUpperCase()}. Link & verify an Exness account or redeem a VIP pass to join VIP rooms.`}
             </p>
           </div>
 

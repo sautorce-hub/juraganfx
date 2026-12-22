@@ -1,8 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Award, Bell, BookOpen, Bot, CalendarDays, Calculator, CreditCard, Crown,
+  Award, Bell, BookOpen, Bot, CalendarDays, Calculator, ChevronDown, CreditCard, Crown,
   DollarSign, Flame, Gift, GraduationCap, HelpCircle, Landmark, LineChart,
-  ListChecks, MessageCircle, Palette, PlusCircle, Rocket, ShieldCheck,
+  LayoutGrid, ListChecks, MessageCircle, Palette, PlusCircle, Rocket, ShieldCheck,
   Sparkles, Sun, Target, TrendingUp, Trophy, Users, Wallet, X, Zap,
 } from 'lucide-react';
 import { apiRequest } from '../../lib/api.ts';
@@ -59,6 +59,36 @@ const FEATURES: Array<{ id: FeatureId; name: string; icon: React.ReactNode; colo
   { id: 'premium', name: 'Rasa Premium', icon: <Landmark className="w-5 h-5" />, color: '#f59e0b' },
 ];
 
+// Fitur yang tampil di permukaan; sisanya di dalam "Fitur Lainnya".
+const FEATURE_PRIMARY_IDS: FeatureId[] = ['alert', 'missions', 'terminal', 'aichart', 'calendar', 'rebate', 'tier'];
+
+type MenuItem = [string, MiniAppView, string, React.ReactNode];
+// Menu utama Beranda; menu sekunder/duplikat disembunyikan di "Lainnya".
+const MENU_PRIMARY: MenuItem[] = [
+  ['Pusat Reward', 'rewards', '#8b5cf6', <Gift className="w-5 h-5" />],
+  ['Sinyal XAU', 'signals', '#f97316', <TrendingUp className="w-5 h-5" />],
+  ['Tarik Dana', 'wallet', '#10b981', <Wallet className="w-5 h-5" />],
+  ['Aktivasi IB', 'onboarding', '#10b981', <ShieldCheck className="w-5 h-5" />],
+  ['Akun Trading', 'accounts', '#6366f1', <CreditCard className="w-5 h-5" />],
+  ['VIP Club', 'vip', '#f59e0b', <Crown className="w-5 h-5" />],
+  ['Market Scanner', 'scanner', '#8b5cf6', <Target className="w-5 h-5" />],
+  ['AI Outlook & News', 'ai_outlook', '#ec4899', <Sun className="w-5 h-5" />],
+  ['Kalender Ekonomi', 'calendar', '#f43f5e', <CalendarDays className="w-5 h-5" />],
+  ['Kalkulator Trading', 'calculators', '#14b8a6', <Calculator className="w-5 h-5" />],
+  ['Komunitas VIP', 'community', '#14b8a6', <Users className="w-5 h-5" />],
+];
+const MENU_MORE: MenuItem[] = [
+  ['Pusat Cashback', 'cashback', '#22c55e', <DollarSign className="w-5 h-5" />],
+  ['Promosi & VIP Club', 'promotions', '#a855f7', <Zap className="w-5 h-5" />],
+  ['Lencana VIP', 'badges', '#f59e0b', <Award className="w-5 h-5" />],
+  ['Leaderboard', 'leaderboard', '#eab308', <Trophy className="w-5 h-5" />],
+  ['Jurnal Trading', 'journal', '#0ea5e9', <BookOpen className="w-5 h-5" />],
+  ['Akademi', 'academy', '#a855f7', <GraduationCap className="w-5 h-5" />],
+  ['Buka Akun', 'brokers', '#ec4899', <PlusCircle className="w-5 h-5" />],
+  ['Notifikasi', 'notifications', '#3b82f6', <Bell className="w-5 h-5" />],
+  ['Bantuan & Tiket', 'support', '#06b6d4', <HelpCircle className="w-5 h-5" />],
+];
+
 const glass: React.CSSProperties = {
   background: 'rgba(255,255,255,0.10)',
   border: '1px solid rgba(255,255,255,0.22)',
@@ -80,6 +110,8 @@ export function BetaHub({
 }) {
   const [theme, setTheme] = useState(THEMES[0]);
   const [open, setOpen] = useState<FeatureId | null>(null);
+  const [showMoreMenu, setShowMoreMenu] = useState(false);
+  const [showMoreFeatures, setShowMoreFeatures] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const toastTimer = useRef<number | null>(null);
   const showToast = (msg: string) => {
@@ -698,27 +730,7 @@ export function BetaHub({
 
         <p className="mt-4 mb-2 text-xs font-extrabold tracking-widest text-white/75">MENU JURAGAN FX</p>
         <div className="grid grid-cols-4 gap-2">
-          {([
-            ['Kalender Ekonomi', 'calendar', '#f43f5e', <CalendarDays className="w-5 h-5" />],
-            ['Kalkulator Trading', 'calculators', '#14b8a6', <Calculator className="w-5 h-5" />],
-            ['Promosi & VIP Club', 'promotions', '#a855f7', <Zap className="w-5 h-5" />],
-            ['VIP Club', 'vip', '#f59e0b', <Crown className="w-5 h-5" />],
-            ['Pusat Reward', 'rewards', '#8b5cf6', <Gift className="w-5 h-5" />],
-            ['Bantuan & Tiket', 'support', '#06b6d4', <HelpCircle className="w-5 h-5" />],
-            ['Akun Trading', 'accounts', '#6366f1', <CreditCard className="w-5 h-5" />],
-            ['Pusat Cashback', 'cashback', '#22c55e', <DollarSign className="w-5 h-5" />],
-            ['Notifikasi', 'notifications', '#3b82f6', <Bell className="w-5 h-5" />],
-            ['Market Scanner', 'scanner', '#8b5cf6', <Target className="w-5 h-5" />],
-            ['AI Outlook & News', 'ai_outlook', '#ec4899', <Sun className="w-5 h-5" />],
-            ['Komunitas VIP', 'community', '#14b8a6', <Users className="w-5 h-5" />],
-            ['Lencana VIP', 'badges', '#f59e0b', <Award className="w-5 h-5" />],
-            ['Aktivasi IB', 'onboarding', '#10b981', <ShieldCheck className="w-5 h-5" />],
-            ['Buka Akun', 'brokers', '#ec4899', <PlusCircle className="w-5 h-5" />],
-            ['Sinyal XAU', 'signals', '#f97316', <TrendingUp className="w-5 h-5" />],
-            ['Jurnal Trading', 'journal', '#0ea5e9', <BookOpen className="w-5 h-5" />],
-            ['Leaderboard', 'leaderboard', '#eab308', <Trophy className="w-5 h-5" />],
-            ['Akademi', 'academy', '#a855f7', <GraduationCap className="w-5 h-5" />],
-          ] as Array<[string, MiniAppView, string, React.ReactNode]>).map(([label, target, color, icon], i) => (
+          {(showMoreMenu ? [...MENU_PRIMARY, ...MENU_MORE] : MENU_PRIMARY).map(([label, target, color, icon], i) => (
             <button
               key={label}
               onClick={() => onNavigate(target)}
@@ -731,11 +743,22 @@ export function BetaHub({
               <span className="text-[10px] font-bold leading-tight">{label}</span>
             </button>
           ))}
+          <button
+            onClick={() => setShowMoreMenu((v) => !v)}
+            aria-expanded={showMoreMenu}
+            className="jfx-beta-menu flex flex-col items-center justify-center gap-1.5 rounded-3xl px-1 py-3 text-center active:scale-95 transition-transform"
+            style={glass}
+          >
+            <span className="w-10 h-10 rounded-2xl flex items-center justify-center text-white shadow-lg" style={{ background: '#6366f1' }}>
+              {showMoreMenu ? <ChevronDown className="w-5 h-5 rotate-180 transition-transform" /> : <LayoutGrid className="w-5 h-5" />}
+            </span>
+            <span className="text-[10px] font-bold leading-tight">{showMoreMenu ? 'Tutup' : 'Lainnya'}</span>
+          </button>
         </div>
 
         <p className="mt-4 mb-2 text-xs font-extrabold tracking-widest text-white/75">FITUR BARU + MODERN · 20 FITUR</p>
         <div className="grid grid-cols-4 gap-2">
-          {FEATURES.map((f, i) => (
+          {(showMoreFeatures ? FEATURES : FEATURES.filter((f) => FEATURE_PRIMARY_IDS.includes(f.id))).map((f, i) => (
             <button
               key={f.id}
               onClick={() => togglePanel(f.id)}
@@ -748,6 +771,17 @@ export function BetaHub({
               <span className="text-[10px] font-bold leading-tight">{f.name}</span>
             </button>
           ))}
+          <button
+            onClick={() => setShowMoreFeatures((v) => !v)}
+            aria-expanded={showMoreFeatures}
+            className="jfx-beta-menu flex flex-col items-center gap-1.5 rounded-3xl px-1 py-3 text-center active:scale-95 transition-transform"
+            style={glass}
+          >
+            <span className="w-10 h-10 rounded-2xl flex items-center justify-center text-white shadow-lg" style={{ background: '#6366f1' }}>
+              {showMoreFeatures ? <ChevronDown className="w-5 h-5 rotate-180 transition-transform" /> : <LayoutGrid className="w-5 h-5" />}
+            </span>
+            <span className="text-[10px] font-bold leading-tight">{showMoreFeatures ? 'Tutup' : 'Fitur Lainnya'}</span>
+          </button>
         </div>
 
         {renderPanel()}

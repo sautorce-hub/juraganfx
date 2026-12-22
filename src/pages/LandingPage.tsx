@@ -66,11 +66,11 @@ const FAQS = {
   id: [
     {
       q: 'Apa itu Juragan FX?',
-      a: 'Juragan FX adalah platform mitra multi-broker untuk Exness dan HFM. Kami membantu trader melacak rebate cashback terverifikasi, menghitung risiko posisi, memantau jadwal ekonomi, mengakses sinyal kuantitatif, dan menarik cashback secara transparan.',
+      a: 'Juragan FX adalah platform mitra resmi untuk Exness. Kami membantu trader melacak rebate cashback terverifikasi, menghitung risiko posisi, memantau jadwal ekonomi, mengakses sinyal kuantitatif, dan menarik cashback secara transparan.',
     },
     {
       q: 'Apakah Juragan FX menerima deposit dana trading?',
-      a: 'Tidak. Juragan FX bukan broker eksekusi dan tidak menerima deposit maupun mengeksekusi transaksi trading. Seluruh dana trading dan eksekusi order berada langsung di akun broker Exness atau HFM milik Anda.',
+      a: 'Tidak. Juragan FX bukan broker eksekusi dan tidak menerima deposit maupun mengeksekusi transaksi trading. Seluruh dana trading dan eksekusi order berada langsung di akun broker Exness milik Anda.',
     },
     {
       q: 'Bagaimana cashback dihitung dan dicairkan?',
@@ -84,11 +84,11 @@ const FAQS = {
   en: [
     {
       q: 'What is Juragan FX?',
-      a: 'Juragan FX is a multi-broker official partner platform for Exness and HFM. We help traders track verified cashback rebates, calculate position risk, monitor economic calendars, access quantitative signals, and withdraw rebates transparently.',
+      a: 'Juragan FX is a official partner platform for Exness. We help traders track verified cashback rebates, calculate position risk, monitor economic calendars, access quantitative signals, and withdraw rebates transparently.',
     },
     {
       q: 'Does Juragan FX accept trading deposits?',
-      a: 'No. Juragan FX is not an executing broker and never accepts trading deposits or executes orders. All trading funds and order execution remain directly in your Exness or HFM brokerage account.',
+      a: 'No. Juragan FX is not an executing broker and never accepts trading deposits or executes orders. All trading funds and order execution remain directly in your Exness brokerage account.',
     },
     {
       q: 'How is cashback calculated and withdrawn?',
@@ -416,7 +416,7 @@ export function LandingPage({
             <div className="lg:col-span-6 space-y-6">
               <div className="space-y-4">
                 <p className="text-xs font-medium tracking-wide text-[#E5B95C] flex items-center gap-2 flex-wrap">
-                  <span>Exness · HFM Official Partner Desk</span>
+                  <span>Exness Official Partner Desk</span>
                   <span className="px-1.5 py-0.5 rounded-md bg-[#D4AF37]/15 border border-[#D4AF37]/50 text-[10px] font-extrabold tracking-widest text-[#F3D97E]">
                     BETA
                   </span>
@@ -452,8 +452,8 @@ export function LandingPage({
 
                 <p className="text-sm sm:text-[15px] leading-relaxed text-slate-300 max-w-xl">
                   {isEn
-                    ? 'Connect your Exness or HFM trading account to the Juragan FX partner network. Enjoy audit-grade ledger rebate tracking, validated quantitative signals, and fast payouts to Indonesian banks, e-wallets, and USDT.'
-                    : 'Hubungkan akun trading Exness atau HFM Anda ke jaringan mitra Juragan FX. Nikmati pencatatan rebate berbasis ledger audit, sinyal kuantitatif tervalidasi, serta pencairan cepat ke bank lokal Indonesia, e-wallet, dan USDT.'}
+                    ? 'Connect your Exness trading account to the Juragan FX partner network. Enjoy audit-grade ledger rebate tracking, validated quantitative signals, and fast payouts to Indonesian banks, e-wallets, and USDT.'
+                    : 'Hubungkan akun trading Exness Anda ke jaringan mitra Juragan FX. Nikmati pencatatan rebate berbasis ledger audit, sinyal kuantitatif tervalidasi, serta pencairan cepat ke bank lokal Indonesia, e-wallet, dan USDT.'}
                 </p>
               </div>
 
@@ -661,8 +661,8 @@ export function LandingPage({
               </h3>
               <p className="text-xs sm:text-sm text-slate-400 leading-relaxed">
                 {isEn
-                  ? 'We only verify your MT4/MT5 account number through official Exness and HFM partner networks—never requesting trading or investor passwords, and never holding your trading capital.'
-                  : 'Kami hanya memverifikasi nomor akun MT4/MT5 melalui jaringan partner resmi Exness dan HFM—tidak pernah meminta kata sandi trading maupun investor, dan tidak pernah menyimpan dana deposit trading Anda.'}
+                  ? 'We only verify your MT4/MT5 account number through official Exness partner networks—never requesting trading or investor passwords, and never holding your trading capital.'
+                  : 'Kami hanya memverifikasi nomor akun MT4/MT5 melalui jaringan partner resmi Exness—tidak pernah meminta kata sandi trading maupun investor, dan tidak pernah menyimpan dana deposit trading Anda.'}
               </p>
             </div>
 

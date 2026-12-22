@@ -153,7 +153,7 @@ export function requireVerifiedIb(options?: {
       }
       return res.status(403).json({
         error:
-          'Verifikasi akun trading Exness atau HFM di bawah IB Admin Juragan FX diperlukan untuk mengakses fitur ini.',
+          'Verifikasi akun trading Exness di bawah IB Admin Juragan FX diperlukan untuk mengakses fitur ini.',
         code: 'IB_VERIFICATION_REQUIRED',
         ibStatus: snapshot.ibStatus,
         ibStatusReason: snapshot.ibStatusReason,
@@ -194,7 +194,7 @@ export function requireFeatureGate(
         }
         return res.status(403).json({
           error:
-            'Verifikasi akun trading Exness atau HFM di bawah IB Admin Juragan FX diperlukan untuk mengakses fitur ini.',
+            'Verifikasi akun trading Exness di bawah IB Admin Juragan FX diperlukan untuk mengakses fitur ini.',
           code: 'IB_VERIFICATION_REQUIRED',
           ibStatus: snapshot.ibStatus,
           ibStatusReason: snapshot.ibStatusReason,

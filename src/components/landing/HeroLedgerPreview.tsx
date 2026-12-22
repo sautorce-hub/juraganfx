@@ -40,7 +40,7 @@ const SIMULATED_LEDGER_FLOW: SimulatedLedgerItem[] = [
   {
     id: 'sim-2',
     symbol: 'XAU/USD',
-    broker: 'HFM Premium',
+    broker: 'Exness Standard',
     lots: '0.50 Lot',
     cashbackUsd: 1.75,
     channelId: 'Gold 70% · USDT TRC20',
@@ -49,7 +49,7 @@ const SIMULATED_LEDGER_FLOW: SimulatedLedgerItem[] = [
   {
     id: 'sim-3',
     symbol: 'EUR/USD',
-    broker: 'HFM Pro (EURUSDR)',
+    broker: 'Exness Pro',
     lots: '2.00 Lot',
     cashbackUsd: 0.6,
     channelId: 'Silver 60% · Bank BCA',
@@ -222,7 +222,7 @@ export function HeroLedgerPreview({
                 {lang === 'en' ? 'Brokers · Payout' : 'Broker · Payout'}
               </div>
               <div className="text-sm sm:text-base font-semibold text-white mt-0.5 truncate">
-                Exness · HFM
+                Exness
               </div>
             </div>
           </div>

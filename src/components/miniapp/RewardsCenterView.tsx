@@ -213,7 +213,7 @@ export function RewardsCenterView({
     const shareUrl = `${window.location.origin}/?ref=${encodeURIComponent(referralCode)}`;
     shareOnTelegram(
       shareUrl,
-      'Gabung Juragan FX sekarang untuk cashback rebate Exness & HFM transparan!'
+      'Gabung Juragan FX sekarang untuk cashback rebate Exness transparan!'
     );
     setBusyKey(`share:${code}`);
     try {

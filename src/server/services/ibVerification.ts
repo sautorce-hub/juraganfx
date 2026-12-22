@@ -578,7 +578,7 @@ export async function syncUserIbAndMembershipStatus(
       'Pengajuan verifikasi akun trading ditolak.';
   } else {
     nextStatus = 'unverified';
-    statusReason = options?.overrideReason || 'Belum ada akun trading Exness/HFM terverifikasi di bawah IB Admin.';
+    statusReason = options?.overrideReason || 'Belum ada akun trading Exness terverifikasi di bawah IB Admin.';
   }
 
   const now = new Date();

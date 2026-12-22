@@ -78,7 +78,7 @@ export async function assertIbVerifiedTx(tx: DbOrTx, userId: number) {
     );
   if (user.ibStatus !== 'verified' || verifiedAccts.length === 0) {
     throw new LedgerError(
-      'Verifikasi akun trading Exness atau HFM di bawah IB Juragan FX diperlukan untuk mengakses fitur ini.',
+      'Verifikasi akun trading Exness di bawah IB Juragan FX diperlukan untuk mengakses fitur ini.',
       403
     );
   }

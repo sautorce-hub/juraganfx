@@ -166,7 +166,7 @@ traderRouter.get('/public/landing', async (_req, res, next) => {
     const rebateConfig = await getRebateSystemConfig();
 
     res.json({
-      brokers: activeBrokers.map((b) => ({
+      brokers: activeBrokers.filter((b) => b.code.toLowerCase() !== 'hfm').map((b) => ({
         ...b,
         accountTypes: acctTypes.filter((t) => t.brokerId === b.id),
       })),
@@ -766,7 +766,7 @@ traderRouter.get('/dashboard', requireUserAuth, async (req: AuthenticatedRequest
         isDevPreview || !(featureAccess.ibVerified || featureAccess.isVipSuperAdmin)
           ? []
           : cashbackSeries,
-      brokers: activeBrokers.map((b) => ({
+      brokers: activeBrokers.filter((b) => b.code.toLowerCase() !== 'hfm').map((b) => ({
         ...b,
         accountTypes: acctTypes.filter((t) => t.brokerId === b.id),
       })),
@@ -792,7 +792,7 @@ traderRouter.get('/brokers', requireUserAuth, async (_req, res, next) => {
     const rules = await db.select().from(cashbackRules).where(eq(cashbackRules.isActive, true));
     const rebateConfig = await getRebateSystemConfig();
     res.json({
-      brokers: list.map((b) => ({
+      brokers: list.filter((b) => b.code.toLowerCase() !== 'hfm').map((b) => ({
         ...b,
         accountTypes: types.filter((t) => t.brokerId === b.id),
         cashbackRules: rules.filter((r) => r.brokerId === b.id),
@@ -833,7 +833,7 @@ traderRouter.get('/ib/onboarding', requireUserAuth, async (req: AuthenticatedReq
       availableBalanceUsd: featureAccess.availableBalanceUsd,
       reservedBalanceUsd: featureAccess.reservedBalanceUsd,
       telegramSupportHandle: supportHandle?.value || '@JuraganFXSupport',
-      brokers: activeBrokers.map((b) => ({
+      brokers: activeBrokers.filter((b) => b.code.toLowerCase() !== 'hfm').map((b) => ({
         ...b,
         accountTypes: types.filter((t) => t.brokerId === b.id),
       })),

@@ -495,3 +495,90 @@ input[type='range'].jfx-gold-slider::-moz-range-thumb {
   .jfx-beta-menu, .jfx-beta-pop { animation: none; }
   .jfx-beta button { transition: none; }
 }
+
+/* === Beta konsep D: pisah total dari tema lama (emas-navy) ===
+   Saat beta ON, seluruh halaman Mini App (bukan hanya hub) memakai
+   Glass Gradient ungu-biru. Palet lama dipetakan ulang di sini,
+   hanya di dalam .jfx-beta; tampilan lama di luar beta tidak berubah. */
+body.jfx-beta-body {
+  background: linear-gradient(165deg, #2a1660 0%, #1d2a8f 48%, #0b3b8f 100%) fixed;
+}
+.jfx-beta { color: #ffffff; }
+.jfx-beta .jfx-glass,
+.jfx-beta .jfx-glass-gold {
+  background: rgba(255, 255, 255, 0.10) !important;
+  border: 1px solid rgba(255, 255, 255, 0.22) !important;
+  border-radius: 24px;
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  box-shadow: 0 14px 34px -16px rgba(10, 6, 60, 0.55), inset 0 1px 0 rgba(255,255,255,0.18) !important;
+}
+/* Latar gelap lama -> kaca putih */
+.jfx-beta [class*="bg-[#080D15]"], .jfx-beta [class*="bg-[#17212F]"],
+.jfx-beta [class*="bg-[#111827]"], .jfx-beta [class*="bg-[#0B111C]"],
+.jfx-beta [class*="bg-[#111927]"], .jfx-beta [class*="bg-[#07080B]"],
+.jfx-beta [class*="bg-[#131722]"], .jfx-beta [class*="bg-[#070B12]"],
+.jfx-beta [class*="bg-[#0D1017]"], .jfx-beta [class*="bg-[#070B13]"],
+.jfx-beta [class*="bg-[#0F1724]"], .jfx-beta [class*="bg-[#1E293B]"] {
+  background-color: rgba(255, 255, 255, 0.10) !important;
+  background-image: none !important;
+}
+/* Emas lama -> ungu kaca / gradasi konsep D */
+.jfx-beta [class*="bg-[#D4AF37]/"], .jfx-beta [class*="bg-[#E5B95C]/"],
+.jfx-beta [class*="bg-[#F3D97E]/"], .jfx-beta [class*="bg-[#B89B5E]/"] {
+  background-color: rgba(168, 85, 247, 0.25) !important;
+  background-image: none !important;
+}
+.jfx-beta [class*="bg-[#D4AF37]"]:not([class*="bg-[#D4AF37]/"]),
+.jfx-beta [class*="bg-[#E5B95C]"]:not([class*="bg-[#E5B95C]/"]) {
+  background-image: linear-gradient(135deg, #a855f7, #3b82f6) !important;
+  background-color: transparent !important;
+  color: #ffffff !important;
+}
+.jfx-beta [class*="text-[#D4AF37]"], .jfx-beta [class*="text-[#F3D97E]"],
+.jfx-beta [class*="text-[#E5B95C]"], .jfx-beta [class*="text-[#B89B5E]"],
+.jfx-beta [class*="text-[#F9ECC4]"], .jfx-beta [class*="text-[#E5C76B]"] {
+  color: #e9d5ff !important;
+}
+.jfx-beta [class*="border-[#D4AF37]"], .jfx-beta [class*="border-[#E5B95C]"],
+.jfx-beta [class*="border-[#B89B5E]"], .jfx-beta [class*="border-[#F3D97E]"] {
+  border-color: rgba(255, 255, 255, 0.30) !important;
+}
+.jfx-beta [class*="from-[#D4AF37]"], .jfx-beta [class*="from-[#E5B95C]"],
+.jfx-beta [class*="from-[#111827]"], .jfx-beta [class*="from-[#0B111C]"],
+.jfx-beta [class*="from-[#17212F]"], .jfx-beta [class*="from-[#080D15]"] {
+  background-image: linear-gradient(150deg, rgba(168,85,247,0.55), rgba(59,130,246,0.45)) !important;
+}
+/* Teks redup lama -> putih transparan */
+.jfx-beta [class*="text-[#94A3B8]"] { color: rgba(255,255,255,0.75) !important; }
+.jfx-beta [class*="text-[#64748B]"] { color: rgba(255,255,255,0.58) !important; }
+.jfx-beta [class*="text-[#CBD5E1]"] { color: rgba(255,255,255,0.88) !important; }
+/* Sudut sangat membulat khas konsep D */
+.jfx-beta .rounded-2xl { border-radius: 24px !important; }
+.jfx-beta .rounded-xl { border-radius: 20px !important; }
+.jfx-beta .rounded-lg { border-radius: 16px !important; }
+/* Form di semua halaman beta */
+.jfx-beta input, .jfx-beta select, .jfx-beta textarea {
+  background-color: rgba(255,255,255,0.12) !important;
+  border: 1px solid rgba(255,255,255,0.28) !important;
+  border-radius: 16px !important;
+  color: #ffffff !important;
+}
+.jfx-beta input::placeholder, .jfx-beta textarea::placeholder { color: rgba(255,255,255,0.55) !important; }
+.jfx-beta select option { color: #1d2a8f; }
+/* Navigasi bawah beta: pil kaca melayang, aktif putih */
+.jfx-beta-nav {
+  left: 12px !important; right: 12px !important;
+  bottom: calc(10px + var(--jfx-inset-bottom)) !important;
+  border: 1px solid rgba(255,255,255,0.25);
+  border-radius: 28px !important;
+  box-shadow: 0 18px 40px -14px rgba(8,4,50,0.65);
+  padding-bottom: 0 !important;
+}
+.jfx-beta-nav button { border-radius: 22px; margin: 6px 2px; height: auto !important; padding: 6px 0; }
+.jfx-beta-nav button.jfx-beta-nav-active {
+  background: rgba(255,255,255,0.92) !important;
+  color: #4338ca !important;
+  box-shadow: 0 8px 20px -8px rgba(255,255,255,0.55);
+}
+.jfx-beta .pb-tg-nav { padding-bottom: calc(var(--jfx-nav-height) + var(--jfx-inset-bottom) + 2.2rem); }

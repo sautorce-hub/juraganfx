@@ -22,7 +22,7 @@ import { PublicAiChatbot } from '../components/landing/PublicAiChatbot.tsx';
 import { BetaHub } from '../components/miniapp/BetaHub.tsx';
 import { BrokersTab, TradingAccountsView } from '../components/miniapp/BrokersAndAccounts.tsx';
 import { BadgesView, VipCommunityView } from '../components/miniapp/CommunityAndBadgesView.tsx';
-import { HomeTab, VIEW_GATE_MAP } from '../components/miniapp/HomeTab.tsx';
+import { VIEW_GATE_MAP } from '../components/miniapp/HomeTab.tsx';
 import { IbOnboardingView } from '../components/miniapp/IbOnboardingView.tsx';
 import { RiskGuardianView, SmartJournalView } from '../components/miniapp/JournalAndRiskView.tsx';
 import { LockedFeatureView, UpgradeMembershipModal } from '../components/miniapp/MembershipGateUi.tsx';
@@ -145,26 +145,15 @@ export function MiniApp({ onExitToLanding }: { onExitToLanding: () => void }) {
 
   const [view, setView] = useState<MiniAppView>('home');
   const [dashboard, setDashboard] = useState<DashboardPayload | null>(null);
-  // Beta konsep D: aktif via ?beta=1, start_param Telegram "beta", atau tombol
-  // "Coba Beta" di header; tersimpan di perangkat, bisa keluar kapan saja.
-  const [betaMode, setBetaMode] = useState<boolean>(() => {
-    try {
-      const params = new URLSearchParams(window.location.search);
-      if (params.get('beta') === '1') return true;
-      if (params.get('beta') === '0') return false;
-      const startParam = (window as any)?.Telegram?.WebApp?.initDataUnsafe?.start_param;
-      if (startParam === 'beta') return true;
-      return window.localStorage.getItem('jfx-beta') === '1';
-    } catch {
-      return false;
-    }
-  });
-  const setBeta = useCallback((on: boolean) => {
-    setBetaMode(on);
-    try {
-      window.localStorage.setItem('jfx-beta', on ? '1' : '0');
-    } catch { /* abaikan */ }
+  // Konsep D Glass Gradient adalah tampilan utama Mini App untuk semua.
+  // Tampilan lama sudah di-backup (tag backup-miniapp-lama-20261222) dan
+  // tidak lagi ditampilkan; tidak ada toggle beta.
+  const betaMode = true;
+  useEffect(() => {
+    document.body.classList.add('jfx-beta-body');
+    return () => document.body.classList.remove('jfx-beta-body');
   }, []);
+
   const [upgradeModalGate, setUpgradeModalGate] = useState<FeatureGateStatusDto | null>(null);
 
   const loadDashboard = useCallback(async () => {
@@ -539,7 +528,7 @@ export function MiniApp({ onExitToLanding }: { onExitToLanding: () => void }) {
 
   if (!dashboard) {
     return (
-      <div className="min-h-tg-stable bg-[#070B12] pt-safe pb-safe px-safe">
+      <div className={`min-h-tg-stable pt-safe pb-safe px-safe ${betaMode ? 'jfx-beta' : 'bg-[#070B12]'}`}>
         <div className="p-4 max-w-4xl mx-auto space-y-4">
           <div className="h-12 rounded-xl jfx-skeleton" />
           <div className="h-44 rounded-2xl jfx-skeleton" />
@@ -665,53 +654,42 @@ export function MiniApp({ onExitToLanding }: { onExitToLanding: () => void }) {
               </button>
             ) : (
               <span className="shrink-0 flex items-center">
-                <JfxLogo size={28} />
+                {betaMode ? (
+                  <img src="/assets/jfx-logo-transparan.png" alt="Juragan FX" className="w-8 h-8 object-contain" />
+                ) : (
+                  <JfxLogo size={28} />
+                )}
               </span>
             )}
             <span className="text-sm font-bold text-[#F8FAFC] truncate whitespace-nowrap">
               {viewTitleMap[view]}
-            </span>
-            <span className="shrink-0 px-1.5 py-0.5 rounded-md bg-[#D4AF37]/15 border border-[#D4AF37]/50 text-[10px] font-extrabold tracking-widest text-[#F3D97E]">
-              BETA
             </span>
           </div>
 
           <div className="flex items-center gap-1.5 sm:gap-2 text-xs shrink-0">
             <button
               onClick={() => navigateToView('vip')}
-              className={`px-2.5 py-1 rounded-lg border font-semibold inline-flex items-center gap-1 whitespace-nowrap shrink-0 ${
-                hasMembershipAccess
+              className={`px-2.5 py-1 rounded-full border font-semibold inline-flex items-center gap-1 whitespace-nowrap shrink-0 ${
+                betaMode
+                  ? 'bg-white/12 border-white/30 text-white'
+                  : hasMembershipAccess
                   ? 'bg-[#D4AF37]/15 border-[#D4AF37]/40 text-[#F3D97E]'
                   : 'bg-[#111827]/90 border-[#D4AF37]/25 text-[#CBD5E1]'
               }`}
             >
               {hasMembershipAccess ? (
-                <Crown className="w-3 h-3 text-[#D4AF37]" />
+                <Crown className={`w-3 h-3 ${betaMode ? 'text-amber-300' : 'text-[#D4AF37]'}`} />
               ) : (
-                <Lock className="w-3 h-3 text-[#B89B5E]" />
+                <Lock className={`w-3 h-3 ${betaMode ? 'text-white/80' : 'text-[#B89B5E]'}`} />
               )}
               <span>{headerStatusLabel}</span>
             </button>
             <button
               onClick={() => {
                 hapticTap();
-                setBeta(!betaMode);
-              }}
-              className={`px-2.5 py-1 rounded-lg border font-extrabold whitespace-nowrap shrink-0 inline-flex items-center gap-1 ${
-                betaMode
-                  ? 'bg-white text-[#1d2a8f] border-white'
-                  : 'bg-[#7c3aed]/25 border-[#a855f7]/60 text-[#d8b4fe]'
-              }`}
-            >
-              <Sparkles className="w-3 h-3" />
-              {betaMode ? 'Beta ON' : 'Coba Beta'}
-            </button>
-            <button
-              onClick={() => {
-                hapticTap();
                 updatePref({ currency: currency === 'USD' ? 'IDR' : 'USD' });
               }}
-              className="px-2.5 py-1 rounded-lg jfx-glass font-mono-num text-[#D4AF37] whitespace-nowrap shrink-0"
+              className={`px-2.5 py-1 rounded-full font-mono-num whitespace-nowrap shrink-0 ${betaMode ? 'bg-white/12 border border-white/30 text-white' : 'rounded-lg jfx-glass text-[#D4AF37]'}`}
             >
               {currency}
             </button>
@@ -746,20 +724,7 @@ export function MiniApp({ onExitToLanding }: { onExitToLanding: () => void }) {
         )}
 
         {view === 'home' && betaMode && (
-          <BetaHub data={dashboard} onNavigate={navigateToView} onExitBeta={() => setBeta(false)} />
-        )}
-
-        {view === 'home' && (
-          <HomeTab
-            data={dashboard}
-            lang={lang}
-            currency={currency}
-            usdToIdrRate={usdToIdrRate}
-            hideBalances={hideBalances}
-            onToggleHide={() => updatePref({ hideBalances: !hideBalances })}
-            onNavigate={navigateToView}
-            onOpenUpgradeModal={(g) => setUpgradeModalGate(g)}
-          />
+          <BetaHub data={dashboard} onNavigate={navigateToView} />
         )}
 
         {view === 'onboarding' && (
@@ -959,7 +924,13 @@ export function MiniApp({ onExitToLanding }: { onExitToLanding: () => void }) {
                 key={item.id}
                 onClick={() => navigateToView(item.id)}
                 className={`relative flex flex-col items-center justify-center gap-0.5 h-full min-h-[44px] transition-colors ${
-                  active ? 'text-[#F3D97E]' : 'text-[#94A3B8] hover:text-[#F8FAFC]'
+                  betaMode
+                    ? active
+                      ? 'jfx-beta-nav-active'
+                      : 'text-white/75 hover:text-white'
+                    : active
+                    ? 'text-[#F3D97E]'
+                    : 'text-[#94A3B8] hover:text-[#F8FAFC]'
                 }`}
               >
                 <div className="relative">

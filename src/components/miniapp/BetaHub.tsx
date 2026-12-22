@@ -74,11 +74,9 @@ function SimBadge() {
 export function BetaHub({
   data,
   onNavigate,
-  onExitBeta,
 }: {
   data: DashboardPayload;
   onNavigate: (v: MiniAppView) => void;
-  onExitBeta: () => void;
 }) {
   const [theme, setTheme] = useState(THEMES[0]);
   const [open, setOpen] = useState<FeatureId | null>(null);
@@ -392,7 +390,7 @@ export function BetaHub({
       case 'theme':
         return panel('Tema & Personalisasi', false, (
           <div className="space-y-2 text-sm">
-            <p className="text-white/80">Ganti gradasi hub beta:</p>
+            <p className="text-white/80">Ganti gradasi tampilan:</p>
             <div className="flex flex-wrap gap-2">
               {THEMES.map((t) => (
                 <button key={t.id} className={theme.id === t.id ? btn : btnGhost} onClick={() => setTheme(t)}>{t.name}</button>
@@ -432,20 +430,17 @@ export function BetaHub({
 
   return (
     <section className="mb-5 text-white" style={{ fontFamily: "'Nunito', 'Plus Jakarta Sans', sans-serif" }}>
-      <div className="rounded-[28px] p-4 shadow-2xl" style={{ background: theme.grad }}>
+      <div className="rounded-[28px] p-4" style={{ background: theme.grad }}>
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <img src="/assets/jfx-logo-transparan.png" alt="Juragan FX" className="w-12 h-12 object-contain shrink-0"
               onError={(e) => { (e.target as HTMLImageElement).style.display = 'none'; }} />
             <div className="min-w-0">
-              <p className="text-[11px] font-bold tracking-widest text-white/70">BETA · KONSEP D GLASS GRADIENT</p>
+              <p className="text-[11px] font-bold tracking-widest text-white/70">JURAGAN FX · GLASS GRADIENT</p>
               <h2 className="text-lg font-black leading-tight truncate">Halo, {firstName} 👋</h2>
               <p className="text-xs text-white/80">{data.user.membershipTier} · Exness + XAU</p>
             </div>
           </div>
-          <button onClick={onExitBeta} className="shrink-0 px-2.5 py-1.5 rounded-2xl bg-white/12 border border-white/25 text-[11px] font-bold active:scale-95 transition-transform">
-            Keluar Beta
-          </button>
         </div>
 
         <div style={glass} className="mt-4 p-3.5">
@@ -472,7 +467,45 @@ export function BetaHub({
           </div>
         </div>
 
-        <p className="mt-4 mb-2 text-xs font-extrabold tracking-widest text-white/75">FITUR BARU + MODERN · 20 FITUR BETA</p>
+
+        <p className="mt-4 mb-2 text-xs font-extrabold tracking-widest text-white/75">MENU JURAGAN FX</p>
+        <div className="grid grid-cols-4 gap-2">
+          {([
+            ['Kalender Ekonomi', 'calendar', '#f43f5e'],
+            ['Kalkulator Trading', 'calculators', '#14b8a6'],
+            ['Promosi & VIP Club', 'promotions', '#a855f7'],
+            ['VIP Club', 'vip', '#f59e0b'],
+            ['Pusat Reward', 'rewards', '#8b5cf6'],
+            ['Bantuan & Tiket', 'support', '#06b6d4'],
+            ['Akun Trading', 'accounts', '#6366f1'],
+            ['Pusat Cashback', 'cashback', '#22c55e'],
+            ['Notifikasi', 'notifications', '#3b82f6'],
+            ['Market Scanner', 'scanner', '#8b5cf6'],
+            ['AI Outlook & News', 'ai_outlook', '#ec4899'],
+            ['Komunitas VIP', 'community', '#14b8a6'],
+            ['Lencana VIP', 'badges', '#f59e0b'],
+            ['Aktivasi IB', 'onboarding', '#10b981'],
+            ['Buka Akun', 'brokers', '#ec4899'],
+            ['Sinyal XAU', 'signals', '#f97316'],
+            ['Jurnal Trading', 'journal', '#0ea5e9'],
+            ['Leaderboard', 'leaderboard', '#eab308'],
+            ['Akademi', 'academy', '#a855f7'],
+          ] as Array<[string, MiniAppView, string]>).map(([label, target, color], i) => (
+            <button
+              key={label}
+              onClick={() => onNavigate(target)}
+              className="jfx-beta-menu flex flex-col items-center justify-center gap-1.5 rounded-3xl px-1 py-3 text-center active:scale-95 transition-transform"
+              style={{ ...glass, animationDelay: `${i * 30}ms` }}
+            >
+              <span className="w-9 h-9 rounded-2xl flex items-center justify-center text-white shadow-lg text-sm font-black" style={{ background: color }}>
+                {label.charAt(0)}
+              </span>
+              <span className="text-[10px] font-bold leading-tight">{label}</span>
+            </button>
+          ))}
+        </div>
+
+        <p className="mt-4 mb-2 text-xs font-extrabold tracking-widest text-white/75">FITUR BARU + MODERN · 20 FITUR</p>
         <div className="grid grid-cols-4 gap-2">
           {FEATURES.map((f, i) => (
             <button
@@ -493,7 +526,7 @@ export function BetaHub({
 
         <p className="mt-3 text-[11px] text-white/65 flex items-center gap-1.5">
           <MessageCircle className="w-3.5 h-3.5" />
-          Beta: tampilan & fitur baru untuk diuji. Data saldo/poin asli dari akunmu; angka berlabel Simulasi bukan data asli.
+          Data saldo/poin asli dari akunmu; angka berlabel Simulasi bukan data asli.
         </p>
       </div>
 

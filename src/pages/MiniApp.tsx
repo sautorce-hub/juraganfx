@@ -13,11 +13,13 @@ import {
   ShieldCheck,
   Sparkles,
   User,
+  Users,
   Wallet,
 } from 'lucide-react';
 import { CalculatorsModule } from '../components/CalculatorsModule.tsx';
 import { JfxLogo } from '../components/BrandAssets.tsx';
 import { PublicAiChatbot } from '../components/landing/PublicAiChatbot.tsx';
+import { BetaHub } from '../components/miniapp/BetaHub.tsx';
 import { BrokersTab, TradingAccountsView } from '../components/miniapp/BrokersAndAccounts.tsx';
 import { BadgesView, VipCommunityView } from '../components/miniapp/CommunityAndBadgesView.tsx';
 import { HomeTab, VIEW_GATE_MAP } from '../components/miniapp/HomeTab.tsx';
@@ -143,6 +145,26 @@ export function MiniApp({ onExitToLanding }: { onExitToLanding: () => void }) {
 
   const [view, setView] = useState<MiniAppView>('home');
   const [dashboard, setDashboard] = useState<DashboardPayload | null>(null);
+  // Beta konsep D: aktif via ?beta=1, start_param Telegram "beta", atau tombol
+  // "Coba Beta" di header; tersimpan di perangkat, bisa keluar kapan saja.
+  const [betaMode, setBetaMode] = useState<boolean>(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('beta') === '1') return true;
+      if (params.get('beta') === '0') return false;
+      const startParam = (window as any)?.Telegram?.WebApp?.initDataUnsafe?.start_param;
+      if (startParam === 'beta') return true;
+      return window.localStorage.getItem('jfx-beta') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const setBeta = useCallback((on: boolean) => {
+    setBetaMode(on);
+    try {
+      window.localStorage.setItem('jfx-beta', on ? '1' : '0');
+    } catch { /* abaikan */ }
+  }, []);
   const [upgradeModalGate, setUpgradeModalGate] = useState<FeatureGateStatusDto | null>(null);
 
   const loadDashboard = useCallback(async () => {
@@ -539,7 +561,20 @@ export function MiniApp({ onExitToLanding }: { onExitToLanding: () => void }) {
   const isSecondary = !PRIMARY_TABS.includes(view);
   const claimableCount = hasMembershipAccess ? dashboard.rewardPoints?.claimableCount || 0 : 0;
 
-  const navItems: Array<{ id: MiniAppView; label: string; icon: React.ReactNode; badge?: number; locked?: boolean }> = [
+  const navItems: Array<{ id: MiniAppView; label: string; icon: React.ReactNode; badge?: number; locked?: boolean }> = betaMode
+    ? [
+        { id: 'home', label: t.navHome, icon: <Home className="w-5 h-5" /> },
+        { id: 'rewards', label: t.navRewards, icon: <Gift className="w-5 h-5" />, badge: claimableCount },
+        {
+          id: 'wallet',
+          label: t.navWallet,
+          icon: <Wallet className="w-5 h-5" />,
+          locked: !hasBrokerAccess && !featureAccess?.hasEarnedBalance,
+        },
+        { id: 'referral', label: t.navReferral, icon: <Users className="w-5 h-5" /> },
+        { id: 'profile', label: t.navProfile, icon: <User className="w-5 h-5" /> },
+      ]
+    : [
     { id: 'home', label: t.navHome, icon: <Home className="w-5 h-5" /> },
     { id: 'brokers', label: t.navBrokers, icon: <Briefcase className="w-5 h-5" /> },
     { id: 'rewards', label: t.navRewards, icon: <Gift className="w-5 h-5" />, badge: claimableCount },
@@ -612,9 +647,9 @@ export function MiniApp({ onExitToLanding }: { onExitToLanding: () => void }) {
     : 'Become VIP via IB';
 
   return (
-    <div className="min-h-tg-stable flex flex-col text-[#F8FAFC]">
+    <div className={`min-h-tg-stable flex flex-col text-[#F8FAFC] ${betaMode ? 'jfx-beta' : ''}`}>
       {/* Dynamic Safe-Area-Aware Sticky Glass Top Bar */}
-      <header className="sticky top-0 z-30 shrink-0 bg-[#070B12]/90 backdrop-blur-xl border-b border-[#D4AF37]/20 pt-safe px-safe">
+      <header className={`sticky top-0 z-30 shrink-0 backdrop-blur-xl pt-safe px-safe ${betaMode ? 'jfx-beta-header' : 'bg-[#070B12]/90 border-b border-[#D4AF37]/20'}`}>
         <div className="max-w-5xl mx-auto px-4 h-[52px] flex items-center justify-between gap-2.5 sm:gap-4">
           <div className="flex items-center gap-2.5 min-w-0">
             {isSecondary ? (
@@ -660,6 +695,20 @@ export function MiniApp({ onExitToLanding }: { onExitToLanding: () => void }) {
             <button
               onClick={() => {
                 hapticTap();
+                setBeta(!betaMode);
+              }}
+              className={`px-2.5 py-1 rounded-lg border font-extrabold whitespace-nowrap shrink-0 inline-flex items-center gap-1 ${
+                betaMode
+                  ? 'bg-white text-[#1d2a8f] border-white'
+                  : 'bg-[#7c3aed]/25 border-[#a855f7]/60 text-[#d8b4fe]'
+              }`}
+            >
+              <Sparkles className="w-3 h-3" />
+              {betaMode ? 'Beta ON' : 'Coba Beta'}
+            </button>
+            <button
+              onClick={() => {
+                hapticTap();
                 updatePref({ currency: currency === 'USD' ? 'IDR' : 'USD' });
               }}
               className="px-2.5 py-1 rounded-lg jfx-glass font-mono-num text-[#D4AF37] whitespace-nowrap shrink-0"
@@ -694,6 +743,10 @@ export function MiniApp({ onExitToLanding }: { onExitToLanding: () => void }) {
               </span>
             </div>
           </div>
+        )}
+
+        {view === 'home' && betaMode && (
+          <BetaHub data={dashboard} onNavigate={navigateToView} onExitBeta={() => setBeta(false)} />
         )}
 
         {view === 'home' && (
@@ -897,7 +950,7 @@ export function MiniApp({ onExitToLanding }: { onExitToLanding: () => void }) {
       )}
 
       {/* Fixed 5-Item Mobile Glass Bottom Navigation with Telegram Safe Area Inset */}
-      <nav className="fixed bottom-0 left-0 right-0 z-40 bg-[#0B111C]/92 backdrop-blur-xl border-t border-[#D4AF37]/20 pb-safe px-safe">
+      <nav className={`fixed bottom-0 left-0 right-0 z-40 backdrop-blur-xl pb-safe px-safe ${betaMode ? 'jfx-beta-nav' : 'bg-[#0B111C]/92 border-t border-[#D4AF37]/20'}`}>
         <div className="max-w-5xl mx-auto grid grid-cols-5 h-[60px] items-center">
           {navItems.map((item) => {
             const active = view === item.id;

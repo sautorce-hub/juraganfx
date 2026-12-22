@@ -454,3 +454,44 @@ input[type='range'].jfx-gold-slider::-moz-range-thumb {
 @media (prefers-reduced-motion: reduce) {
   .jfx-ticker-track { animation: none; }
 }
+
+/* ===== Beta konsep D Glass Gradient (ungu-biru, background tenang) ===== */
+.jfx-beta {
+  background: linear-gradient(165deg, #2a1660 0%, #1d2a8f 48%, #0b3b8f 100%);
+  background-attachment: fixed;
+  font-family: 'Nunito', 'Plus Jakarta Sans', -apple-system, sans-serif;
+}
+.jfx-beta-header {
+  background: rgba(38, 24, 96, 0.72);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.18);
+}
+.jfx-beta-nav {
+  background: rgba(30, 22, 84, 0.78);
+  border-top: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 26px 26px 0 0;
+}
+/* Animasi hanya di menu/tombol, bukan background */
+.jfx-beta button {
+  transition: transform 0.16s ease, background-color 0.2s ease, color 0.2s ease;
+}
+.jfx-beta button:active {
+  transform: scale(0.95);
+}
+@keyframes jfxBetaMenuIn {
+  from { opacity: 0; transform: translateY(14px) scale(0.94); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+.jfx-beta-menu {
+  animation: jfxBetaMenuIn 0.45s cubic-bezier(0.22, 1.2, 0.36, 1) both;
+}
+@keyframes jfxBetaPop {
+  from { opacity: 0; transform: translateY(10px) scale(0.97); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+.jfx-beta-pop {
+  animation: jfxBetaPop 0.3s ease both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .jfx-beta-menu, .jfx-beta-pop { animation: none; }
+  .jfx-beta button { transition: none; }
+}

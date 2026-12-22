@@ -350,8 +350,8 @@ export function BetaHub({
       case 'signalroom':
         return panel('Signal Room VIP', (
           <div className="space-y-2 text-sm">
-            <p className="text-white/85">Pembentukan sinyal sedang <b>dijeda</b>. Hasil uji terakhir: <b>−56,5 pips dari 9 sinyal</b>. Sinyal tidak akan diaktifkan lagi sebelum terbukti positif di luar sampel setelah spread. Tidak ada sinyal karangan di sini.</p>
-            <button className={btn} onClick={() => onNavigate('signals')}>Lihat riwayat sinyal asli</button>
+            <p className="text-white/85">Sinyal XAU <b>aktif</b> hanya di timeframe <b>M5 dan M15</b> (bias tren M15, entry pullback M5). Riwayat direset mulai dari nol pada 22 Des 2026. Logika ini belum terbukti menguntungkan, jadi hasil berjalan ditampilkan apa adanya. Tidak ada sinyal karangan di sini.</p>
+            <button className={btn} onClick={() => onNavigate('signals')}>Lihat sinyal & riwayat asli</button>
           </div>
         ));
       case 'risk':
@@ -539,7 +539,7 @@ export function BetaHub({
                 ['Rebate saya berapa?', () => `Tier kamu ${data.user.membershipTier}. Saldo dompet $${balance.toFixed(2)}, cashback seumur hidup $${lifetime.toFixed(2)}. Ladder: Bronze 40%, Silver 50%, Gold 60%, Platinum 65%, Diamond 70% dari komisi partner terkonfirmasi.`],
                 ['Poin saya?', () => `Kamu punya ${points} JFX Points, streak check-in ${streak} hari. Tambah poin lewat misi harian dan Pusat Reward.`],
                 ['Cara jadi VIP?', () => 'VIP didapat lewat registrasi dan verifikasi akun Exness di bawah jaringan IB Juragan FX, tanpa bayar.'],
-                ['Sinyal aktif?', () => 'Sinyal sedang dijeda (−56,5 pips/9 sinyal) sampai ada logic yang terbukti positif di luar sampel setelah spread.'],
+                ['Sinyal aktif?', () => 'Sinyal XAU aktif hanya M5 dan M15 sejak 22 Des 2026, riwayat mulai dari nol. Logikanya belum terbukti menguntungkan, hasilnya ditampilkan apa adanya di menu Sinyal.'],
               ].map(([q, a]) => (
                 <button key={q as string} className={btnGhost} onClick={() => setAiAnswer((a as () => string)())}>{q as string}</button>
               ))}

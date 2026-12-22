@@ -4,7 +4,8 @@
 // larger forward sample is available.
 export const SIGNAL_EXIT_POLICY = 'tp1_partial_50_tp2_final' as const;
 export const SIGNAL_TP1_PARTIAL_FRACTION = 0.5;
-export const SIGNAL_GENERATION_DISABLED_TIMEFRAMES = new Set(['M30']);
+// Only M5 and M15 may form signals (22 Dec 2026); everything else is off.
+export const SIGNAL_GENERATION_DISABLED_TIMEFRAMES = new Set(['M1', 'M30', 'H1', 'H4', 'D1']);
 export const SIGNAL_GENERATION_DISABLED_STRATEGIES = new Set(['mtf_confirmation']);
 export const SIGNAL_LONDON_PAUSE_WIB = { startHour: 14, endHour: 20 } as const;
 
@@ -17,19 +18,23 @@ export const SIGNAL_LONDON_PAUSE_WIB = { startHour: 14, endHour: 20 } as const;
 // user's request, NOT a proven logic. Set SIGNAL_FORMATION_PAUSED back to
 // true (and redeploy) to stop new signal formation immediately; lifecycle
 // of any active signal is unaffected either way.
-// Paused again 17 Dec 2026 at the user's decision after the live test
-// repeated the backtest pattern (9 settled: 5 TP1 partial, 4 SL,
-// -56.5 pips total). Do not re-enable without out-of-sample proof.
-export const SIGNAL_FORMATION_PAUSED = true;
+// Paused again 17 Dec 2026 after the live test repeated the backtest
+// pattern (9 settled, -56.5 pips). Re-enabled 22 Dec 2026 at the user's
+// explicit order ("signal hidupkan lagi pakai hanya m5 dan m15"), with
+// history reset to zero and the trend bias moved H1 -> M15 EMA50. This
+// M15-bias adaptation is NOT backtested and the logic is NOT proven
+// positive; it runs because the user ordered it.
+export const SIGNAL_FORMATION_PAUSED = false;
 export const SIGNAL_FORMATION_LOGIC = 'mtf_pullback_xau' as const;
 // Exact parameters from ~/workspace/juraganfx-xau-highfreq/backtest_highfreq.py
-// (candidate mtf_pullback): H1 EMA50 bias from last closed hour, M5 pullback
+// (candidate mtf_pullback), adapted 22 Dec 2026 to M5/M15 only:
+// M15 EMA50 bias from last closed M15 bar, M5 pullback
 // near EMA63 (within 0.3xATR14), trigger close beyond prior M5 bar, active
 // 07:00-21:00 UTC, SL 1.2xATR14(M5) skipped outside $1.50-$12, exit policy
 // tp1_partial_50_tp2_final, max duration 4h, one active position, no entries
 // Fri 20:00 UTC - Sun 22:00 UTC.
 export const MTF_PULLBACK_XAU = {
-  h1EmaPeriod: 50,
+  m15EmaPeriod: 50,
   m5EmaPeriod: 63,
   atrPeriod: 14,
   nearEmaAtrMultiple: 0.3,

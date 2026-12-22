@@ -727,8 +727,8 @@ export function SignalsIntelligenceView({ lang, onNavigate }: Props) {
                       <p className="text-xs text-slate-400">
                         {sortedWaitSetups.length > 0
                           ? lang === 'id'
-                            ? `Scanner aktif memeriksa ${sortedWaitSetups.length} kondisi WAIT pada M5–H1.`
-                            : `Scanner actively tracking ${sortedWaitSetups.length} WAIT setups across M5–H1.`
+                            ? `Scanner aktif memeriksa ${sortedWaitSetups.length} kondisi WAIT pada M5–M15.`
+                            : `Scanner actively tracking ${sortedWaitSetups.length} WAIT setups across M5–M15.`
                           : lang === 'id'
                           ? 'Sistem memantau konfluensi setup secara otomatis dan real-time.'
                           : 'System monitors market structure setups automatically in real time.'}

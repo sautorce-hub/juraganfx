@@ -963,7 +963,7 @@ export async function evaluateSignalLifecycleTick(options?: {
   let evaluated = 0;
   let updated = 0;
   const now = options?.now ?? new Date();
-  const ALLOWED_TFS = new Set(['M5', 'M15', 'M30', 'H1']);
+  const ALLOWED_TFS = new Set(['M5', 'M15']);
 
   for (const sig of openSignals) {
     if (sig.closedAt) continue;
@@ -989,7 +989,7 @@ export async function evaluateSignalLifecycleTick(options?: {
       : [];
     const notifiedSet = new Set<string>(existingNotified);
 
-    // Enforce M5-H1 timeframes strictly: auto-close any legacy open H4/D1 signals without deleting history
+    // Enforce M5/M15 timeframes strictly: auto-close any legacy open signals on other timeframes without deleting history
     const tfUpper = (sig.timeframe || '').trim().toUpperCase();
     if (!ALLOWED_TFS.has(tfUpper)) {
       await db
@@ -998,7 +998,7 @@ export async function evaluateSignalLifecycleTick(options?: {
           status: 'cancelled',
           realizedR: '0.0000',
           closedAt: now,
-          evaluationNotes: `Auto-closed: timeframe ${tfUpper || 'UNKNOWN'} di atas H1 tidak diizinkan untuk signal aktif.`,
+          evaluationNotes: `Auto-closed: timeframe ${tfUpper || 'UNKNOWN'} di luar M5/M15 tidak diizinkan untuk signal aktif.`,
           updatedAt: now,
         })
         .where(eq(tradingSignals.id, sig.id));
@@ -1006,7 +1006,7 @@ export async function evaluateSignalLifecycleTick(options?: {
         signalId: sig.id,
         previousStatus: sig.status,
         newStatus: 'cancelled',
-        changeNote: `Timeframe ${tfUpper || 'UNKNOWN'} outside allowed M5-H1 range.`,
+        changeNote: `Timeframe ${tfUpper || 'UNKNOWN'} outside allowed M5/M15 range.`,
       });
       updated++;
       continue;

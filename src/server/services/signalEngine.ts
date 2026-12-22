@@ -88,7 +88,7 @@ export async function getLastSignalScannerTelemetry(): Promise<SignalScannerTele
     lastScanAt: null,
     lastPriceUpdateAt: null,
     pairsChecked: [],
-    timeframesChecked: ['M5', 'M15', 'H1'],
+    timeframesChecked: ['M5', 'M15'],
     setupsEvaluated: 0,
     signalsGenerated: 0,
     signalsUpdated: 0,
@@ -160,7 +160,7 @@ export interface MultiIndicatorSetupAnalysis {
 // Riwayat/statistik BTC/ETH lama tetap utuh; konstanta ini hanya mengatur
 // pembentukan sinyal baru.
 export const SIGNAL_ALLOWED_PAIRS = ['XAU/USD'] as const;
-export const SIGNAL_ALLOWED_TIMEFRAMES: SupportedTimeframe[] = ['M5', 'M15', 'M30', 'H1'];
+export const SIGNAL_ALLOWED_TIMEFRAMES: SupportedTimeframe[] = ['M5', 'M15'];
 
 export const SIGNAL_MAX_DURATION_MS: Record<string, number> = {
   'XAU/USD': 4 * 60 * 60 * 1000,
@@ -237,7 +237,7 @@ export interface MtfPullbackEvaluation {
   reasons: string[];
   atr: number | null;
   ema63: number | null;
-  h1Bias: number;
+  m15Bias: number;
 }
 
 /**
@@ -249,7 +249,7 @@ export interface MtfPullbackEvaluation {
  */
 export function evaluateMtfPullbackXau(params: {
   m5Bars: OhlcvBar[];
-  h1Bars: OhlcvBar[];
+  m15Bars: OhlcvBar[];
   now?: Date;
   decimals?: number;
 }): MtfPullbackEvaluation {
@@ -261,7 +261,7 @@ export function evaluateMtfPullbackXau(params: {
     reasons,
     atr: extra?.atr ?? null,
     ema63: extra?.ema63 ?? null,
-    h1Bias: extra?.h1Bias ?? 0,
+    m15Bias: extra?.m15Bias ?? 0,
   });
 
   const dow = now.getUTCDay();
@@ -276,37 +276,37 @@ export function evaluateMtfPullbackXau(params: {
       `Di luar jam aktif logic mtf_pullback 07:00-21:00 UTC (sekarang ${String(hour).padStart(2, '0')}:00 UTC).`,
     ]);
   }
-  if (params.m5Bars.length < 70 || params.h1Bars.length < 55) {
+  if (params.m5Bars.length < 70 || params.m15Bars.length < 55) {
     return noTrade([
-      `Data candle tertutup kurang untuk mtf_pullback (M5 ${params.m5Bars.length}/70, H1 ${params.h1Bars.length}/55).`,
+      `Data candle tertutup kurang untuk mtf_pullback (M5 ${params.m5Bars.length}/70, M15 ${params.m15Bars.length}/55).`,
     ]);
   }
 
-  const h1Closes = params.h1Bars.map((b) => b.close);
-  const h1Ema50 = emaLastResearch(h1Closes, MTF_PULLBACK_XAU.h1EmaPeriod);
-  const h1Bias =
-    h1Ema50 === null ? 0 : Math.sign(h1Closes[h1Closes.length - 1] - h1Ema50);
+  const m15Closes = params.m15Bars.map((b) => b.close);
+  const m15Ema50 = emaLastResearch(m15Closes, MTF_PULLBACK_XAU.m15EmaPeriod);
+  const m15Bias =
+    m15Ema50 === null ? 0 : Math.sign(m15Closes[m15Closes.length - 1] - m15Ema50);
   const m5 = params.m5Bars;
   const last = m5[m5.length - 1];
   const prev = m5[m5.length - 2];
   const ema63 = emaLastResearch(m5.map((b) => b.close), MTF_PULLBACK_XAU.m5EmaPeriod);
   const atr = atrLastResearch(m5, MTF_PULLBACK_XAU.atrPeriod);
-  if (ema63 === null || atr === null || !(atr > 0) || h1Bias === 0) {
-    return noTrade(['Bias H1 netral atau indikator M5 belum valid.'], { atr, ema63, h1Bias });
+  if (ema63 === null || atr === null || !(atr > 0) || m15Bias === 0) {
+    return noTrade(['Bias M15 netral atau indikator M5 belum valid.'], { atr, ema63, m15Bias });
   }
 
   const near =
     last.low <= ema63 + MTF_PULLBACK_XAU.nearEmaAtrMultiple * atr &&
     last.high >= ema63 - MTF_PULLBACK_XAU.nearEmaAtrMultiple * atr;
-  const buy = h1Bias > 0 && near && last.close > prev.high;
-  const sell = h1Bias < 0 && near && last.close < prev.low;
+  const buy = m15Bias > 0 && near && last.close > prev.high;
+  const sell = m15Bias < 0 && near && last.close < prev.low;
   if (!buy && !sell) {
     return noTrade(
       [
-        `Belum ada setup mtf_pullback: bias H1 ${h1Bias > 0 ? 'bullish' : 'bearish'}, ` +
+        `Belum ada setup mtf_pullback: bias M15 ${m15Bias > 0 ? 'bullish' : 'bearish'}, ` +
           `pullback ke EMA63 ${near ? 'terpenuhi' : 'belum'}, trigger close melewati bar M5 sebelumnya belum terjadi.`,
       ],
-      { atr, ema63, h1Bias }
+      { atr, ema63, m15Bias }
     );
   }
 
@@ -316,7 +316,7 @@ export function evaluateMtfPullbackXau(params: {
       [
         `Jarak SL mtf_pullback $${slDist.toFixed(2)} di luar batas riset $${MTF_PULLBACK_XAU.slMinUsd}-$${MTF_PULLBACK_XAU.slMaxUsd}; sinyal dilewati.`,
       ],
-      { atr, ema63, h1Bias }
+      { atr, ema63, m15Bias }
     );
   }
 
@@ -334,7 +334,7 @@ export function evaluateMtfPullbackXau(params: {
     tp3: roundPrice(entry + sign * 2 * slDist, dec),
     riskReward: 1.5,
     rawReasons: [
-      `Bias H1 ${buy ? 'bullish' : 'bearish'} (close H1 vs EMA50)`,
+      `Bias M15 ${buy ? 'bullish' : 'bearish'} (close M15 vs EMA50)`,
       `Pullback M5 ke EMA63 (${ema63.toFixed(dec)}) dalam 0,3xATR`,
       `Trigger close M5 melewati ${buy ? 'high' : 'low'} bar sebelumnya`,
       `SL 1,2xATR14 M5 = $${slDist.toFixed(2)}; TP1 1R parsial 50%, TP2 1,5R final`,
@@ -348,7 +348,7 @@ export function evaluateMtfPullbackXau(params: {
     },
     invalidationConditions: `Close M5 kembali melewati EMA63 berlawanan arah ${direction} membatalkan setup pullback.`,
   };
-  return { decision: direction, candidate, reasons: candidate.rawReasons, atr, ema63, h1Bias };
+  return { decision: direction, candidate, reasons: candidate.rawReasons, atr, ema63, m15Bias };
 }
 
 interface StructuredSlAndTargetsResult {
@@ -387,64 +387,17 @@ export function getSnapshotDirectionalBias(snap: IndicatorSnapshot | null): 'bul
 
 export function evaluateMtfHierarchyAlignment(params: {
   entryTimeframe: SupportedTimeframe;
-  mtfMap: Partial<Record<'M5' | 'M15' | 'M30' | 'H1', { snap: IndicatorSnapshot | null }>>;
+  mtfMap: Partial<Record<'M5' | 'M15', { snap: IndicatorSnapshot | null }>>;
 }): {
   htfTrend: 'bullish' | 'bearish' | 'ranging' | null;
   hasConflict: boolean;
   conflictReason: string | null;
 } {
-  const { entryTimeframe, mtfMap } = params;
-  const h1Bias = mtfMap.H1?.snap ? getSnapshotDirectionalBias(mtfMap.H1.snap) : null;
-  const m30Bias = mtfMap.M30?.snap ? getSnapshotDirectionalBias(mtfMap.M30.snap) : null;
-  const m15Bias = mtfMap.M15?.snap ? getSnapshotDirectionalBias(mtfMap.M15.snap) : null;
-
-  if (entryTimeframe === 'M5') {
-    if (h1Bias && m30Bias && h1Bias !== 'ranging' && m30Bias !== 'ranging') {
-      if (h1Bias === m30Bias) {
-        return { htfTrend: h1Bias, hasConflict: false, conflictReason: null };
-      }
-      if (m15Bias && m15Bias !== 'ranging' && m15Bias !== h1Bias && m15Bias !== m30Bias) {
-        return {
-          htfTrend: 'ranging',
-          hasConflict: true,
-          conflictReason: `Konflik arah M15–H1 (H1 ${h1Bias} vs M30 ${m30Bias})`,
-        };
-      }
-      return {
-        htfTrend: 'ranging',
-        hasConflict: true,
-        conflictReason: `Konflik higher-timeframe H1 (${h1Bias}) vs M30 (${m30Bias})`,
-      };
-    }
-    const primary = h1Bias && h1Bias !== 'ranging' ? h1Bias : m30Bias && m30Bias !== 'ranging' ? m30Bias : m15Bias ?? null;
-    return { htfTrend: primary, hasConflict: false, conflictReason: null };
-  }
-
-  if (entryTimeframe === 'M15') {
-    if (h1Bias && m30Bias && h1Bias !== 'ranging' && m30Bias !== 'ranging' && h1Bias !== m30Bias) {
-      return {
-        htfTrend: 'ranging',
-        hasConflict: true,
-        conflictReason: `Konflik higher-timeframe H1 (${h1Bias}) vs M30 (${m30Bias})`,
-      };
-    }
-    const primary = h1Bias && h1Bias !== 'ranging' ? h1Bias : m30Bias ?? null;
-    return { htfTrend: primary, hasConflict: false, conflictReason: null };
-  }
-
-  if (entryTimeframe === 'M30') {
-    return { htfTrend: h1Bias ?? null, hasConflict: false, conflictReason: null };
-  }
-
-  // Entry timeframe is H1 (strictly M5–H1 ceiling)
-  if (entryTimeframe === 'H1' && h1Bias && h1Bias !== 'ranging' && m30Bias && m15Bias && m30Bias === m15Bias && m30Bias !== 'ranging' && m30Bias !== h1Bias) {
-    return {
-      htfTrend: h1Bias,
-      hasConflict: false,
-      conflictReason: `Pullback sementara pada M15/M30 terhadap trend H1 (${h1Bias})`,
-    };
-  }
-  return { htfTrend: h1Bias ?? null, hasConflict: false, conflictReason: null };
+  // M5/M15 only (22 Dec 2026): M15 is the higher timeframe / trend bias.
+  const m15Bias = params.mtfMap.M15?.snap
+    ? getSnapshotDirectionalBias(params.mtfMap.M15.snap)
+    : null;
+  return { htfTrend: m15Bias, hasConflict: false, conflictReason: null };
 }
 
 export function computeStructuredSlAndRTargets(params: {
@@ -632,7 +585,7 @@ export function analyzeMultiIndicatorSetup(params: {
     waitReasons.push(`Volatility too low (ATR ${snap.atrPct.toFixed(3)}% < 0.05%); insufficient movement for spread clearance.`);
   }
   if (params.mtfConflict) {
-    waitReasons.push(params.mtfConflictReason || 'Multi-timeframe trend conflict across M5–H1; waiting for alignment.');
+    waitReasons.push(params.mtfConflictReason || 'Multi-timeframe trend conflict across M5–M15; waiting for alignment.');
   }
 
   let bullTrend = 0;
@@ -1024,7 +977,7 @@ export function evaluateStrategyModule(
   }
 
   if (strategyCode === 'multi_indicator') {
-    const tf = (typeof params.timeframe === 'string' ? params.timeframe.toUpperCase() : 'H1') as SupportedTimeframe;
+    const tf = (typeof params.timeframe === 'string' ? params.timeframe.toUpperCase() : 'M5') as SupportedTimeframe;
     const multi = analyzeMultiIndicatorSetup({
       symbol: typeof params.symbol === 'string' ? params.symbol : 'XAU/USD',
       timeframe: tf,
@@ -1447,7 +1400,7 @@ export function validateSignalCandidate(params: {
   }
 
   if (!isSignalTimeframeAllowed(params.timeframe)) {
-    reasons.push(`Timeframe ${params.timeframe} above H1 is prohibited for signal entries`);
+    reasons.push(`Timeframe ${params.timeframe} is prohibited for signal entries (M5/M15 only)`);
   }
 
   if (params.candidate.decision === 'NO_TRADE') {
@@ -1523,7 +1476,7 @@ export function validateSignalCandidate(params: {
     if (params.htfTrend === oppositeDirTrend) {
       reasons.push(`M5 direction conflicts with higher-timeframe trend (${params.htfTrend})`);
     }
-  } else if (params.timeframe === 'M15' || params.timeframe === 'M30') {
+  } else if (params.timeframe === 'M15') {
     const adx = params.snap.adx14?.adx ?? 0;
     if (adx < 20) {
       reasons.push(`${params.timeframe} requires established momentum (ADX ${adx.toFixed(1)} < 20)`);
@@ -1532,7 +1485,7 @@ export function validateSignalCandidate(params: {
       reasons.push(`${params.timeframe} direction conflicts with higher-timeframe trend (${params.htfTrend})`);
     }
   } else if (params.htfTrend === oppositeDirTrend && params.snap.marketStructure.trend !== expectedDirTrend) {
-    reasons.push(`H1 direction lacks structure alignment against opposing HTF bias`);
+    reasons.push(`Direction lacks structure alignment against opposing M15 bias`);
   }
 
   return {
@@ -1780,8 +1733,6 @@ async function upsertOrInsertSignalTx(params: {
 }
 
 const TIMEFRAME_PRIORITY_BONUS: Record<string, number> = {
-  H1: 3,
-  M30: 2,
   M15: 1,
   M5: 0,
 };
@@ -1824,7 +1775,7 @@ export async function runAutomatedSignalScan(options?: {
       ? options.timeframes
       : options?.timeframe
       ? [options.timeframe]
-      : ['H1', 'M15', 'M5'];
+      : ['M15', 'M5'];
 
     const rejectedReasons: Array<{ symbol: string; timeframe: string; strategy: string; reasons: string[] }> = [];
     const allowedTimeframes: SupportedTimeframe[] = [];
@@ -1843,7 +1794,7 @@ export async function runAutomatedSignalScan(options?: {
           symbol: options?.symbols?.[0] || 'ALL',
           timeframe: tf,
           strategy: 'timeframe_policy',
-          reasons: [`Timeframe ${tf} above H1 is prohibited for signal entries (allowed: M5, M15, M30, H1).`],
+          reasons: [`Timeframe ${tf} is prohibited for signal entries (allowed: M5, M15 only).`],
         });
       }
     }
@@ -1853,7 +1804,7 @@ export async function runAutomatedSignalScan(options?: {
         if (!isSignalPairAllowed(sym)) {
           rejectedReasons.push({
             symbol: sym,
-            timeframe: allowedTimeframes[0] || 'H1',
+            timeframe: allowedTimeframes[0] || 'M5',
             strategy: 'pair_policy',
             reasons: [`Pair ${sym} is disabled; only ${SIGNAL_ALLOWED_PAIRS.join(', ')} are active for signals.`],
           });
@@ -1901,9 +1852,10 @@ export async function runAutomatedSignalScan(options?: {
       options?.logic ??
       (process.env.TEST_USE_MEMORY_DB === 'true' ? 'legacy_confluence' : SIGNAL_FORMATION_LOGIC);
     if (formationLogic === 'mtf_pullback_xau') {
-      // The research logic is defined on M5 entries only.
+      // M5 entry + M15 trend bias only (22 Dec 2026); scanner evaluates
+      // exactly these two timeframes, nothing else.
       allowedTimeframes.length = 0;
-      allowedTimeframes.push('M5');
+      allowedTimeframes.push('M5', 'M15');
     }
     const londonPause =
       formationLogic === 'legacy_confluence' &&
@@ -1984,12 +1936,12 @@ export async function runAutomatedSignalScan(options?: {
         const signalStatus = approvalStatus === 'approved' ? 'active' : 'pending_entry';
         const expiresAt = new Date(now.getTime() + getSignalMaxDurationMs(inst.symbol));
 
-        // Load strictly M5..H1 context (never H4+ for signal entry or MTF alignment)
+        // Load strictly M5+M15 context (only signal timeframes since 22 Dec 2026)
         const mtfSnapshotMap: Partial<
-          Record<'M5' | 'M15' | 'M30' | 'H1', { snap: IndicatorSnapshot | null; isStale: boolean; lastCandleAt: string | null; closedBars: OhlcvBar[] }>
+          Record<'M5' | 'M15', { snap: IndicatorSnapshot | null; isStale: boolean; lastCandleAt: string | null; closedBars: OhlcvBar[] }>
         > = {};
 
-        for (const ctxTf of ['M5', 'M15', 'M30', 'H1'] as const) {
+        for (const ctxTf of ['M5', 'M15'] as const) {
           const stored = await getStoredCandles(inst.symbol, ctxTf, 220);
           const closed = stored.bars.filter((b) => b.isClosed !== false);
           mtfSnapshotMap[ctxTf] = {
@@ -2003,7 +1955,7 @@ export async function runAutomatedSignalScan(options?: {
         if (formationLogic === 'mtf_pullback_xau') {
           setupsEvaluated++;
           const m5Ctx = mtfSnapshotMap.M5;
-          const h1Ctx = mtfSnapshotMap.H1;
+          const m15Ctx = mtfSnapshotMap.M15;
           if (!m5Ctx?.snap || m5Ctx.isStale) {
             rejectedReasons.push({
               symbol: inst.symbol,
@@ -2015,7 +1967,7 @@ export async function runAutomatedSignalScan(options?: {
           }
           const evaluation = evaluateMtfPullbackXau({
             m5Bars: m5Ctx.closedBars,
-            h1Bars: h1Ctx?.closedBars ?? [],
+            m15Bars: m15Ctx?.closedBars ?? [],
             now,
             decimals: inst.decimals,
           });
@@ -2086,7 +2038,7 @@ export async function runAutomatedSignalScan(options?: {
         }> = [];
 
         for (const tf of candidateTimeframes) {
-          const tfKey = tf as 'M5' | 'M15' | 'M30' | 'H1';
+          const tfKey = tf as 'M5' | 'M15';
           const cachedEntry = mtfSnapshotMap[tfKey];
           const closedBars = cachedEntry?.closedBars ?? [];
           if (closedBars.length < 35) {
@@ -2123,7 +2075,7 @@ export async function runAutomatedSignalScan(options?: {
                 symbol: inst.symbol,
                 timeframe: tf,
                 strategy: strat.code,
-                reasons: [mtfEval.conflictReason || 'Multi-timeframe M5–H1 conflict (WAIT / NO TRADE)'],
+                reasons: [mtfEval.conflictReason || 'Multi-timeframe M5–M15 conflict (WAIT / NO TRADE)'],
               });
               continue;
             }
@@ -2350,12 +2302,10 @@ export async function runAutomatedSignalScan(options?: {
               }));
 
             const mtfValidationPayload: Partial<
-              Record<'M5' | 'M15' | 'M30' | 'H1', { snap: IndicatorSnapshot | null; isStale: boolean; lastCandleAt: string | null }>
+              Record<'M5' | 'M15', { snap: IndicatorSnapshot | null; isStale: boolean; lastCandleAt: string | null }>
             > = {
               M5: mtfSnapshotMap.M5 ? { snap: mtfSnapshotMap.M5.snap, isStale: mtfSnapshotMap.M5.isStale, lastCandleAt: mtfSnapshotMap.M5.lastCandleAt } : undefined,
               M15: mtfSnapshotMap.M15 ? { snap: mtfSnapshotMap.M15.snap, isStale: mtfSnapshotMap.M15.isStale, lastCandleAt: mtfSnapshotMap.M15.lastCandleAt } : undefined,
-              M30: mtfSnapshotMap.M30 ? { snap: mtfSnapshotMap.M30.snap, isStale: mtfSnapshotMap.M30.isStale, lastCandleAt: mtfSnapshotMap.M30.lastCandleAt } : undefined,
-              H1: mtfSnapshotMap.H1 ? { snap: mtfSnapshotMap.H1.snap, isStale: mtfSnapshotMap.H1.isStale, lastCandleAt: mtfSnapshotMap.H1.lastCandleAt } : undefined,
             };
 
             const aiValidationRes = await validateTradingSignalWithAi({
@@ -2439,14 +2389,14 @@ export async function runAutomatedSignalScan(options?: {
       .map((i) => (i.lastFetchedAt ? new Date(i.lastFetchedAt).getTime() : 0))
       .reduce((max, ts) => Math.max(max, ts), 0);
 
-    const tfOrderList = ['M5', 'M15', 'H1'].filter((tf) =>
+    const tfOrderList = ['M5', 'M15'].filter((tf) =>
       allowedTimeframes.includes(tf as SupportedTimeframe)
     );
     const telemetrySnapshot: Omit<SignalScannerTelemetry, 'aiRateLimit'> = {
       lastScanAt: new Date().toISOString(),
       lastPriceUpdateAt: latestPriceTs > 0 ? new Date(latestPriceTs).toISOString() : null,
       pairsChecked: filteredInsts.map((i) => i.symbol),
-      timeframesChecked: tfOrderList.length > 0 ? tfOrderList : ['M5', 'M15', 'H1'],
+      timeframesChecked: tfOrderList.length > 0 ? tfOrderList : ['M5', 'M15'],
       setupsEvaluated,
       signalsGenerated,
       signalsUpdated,
@@ -2509,12 +2459,12 @@ export async function replayRecentHistoricalSignalsIfEmpty(): Promise<number> {
   const allowedInstruments = instruments.filter((i) => isSignalPairAllowed(i.symbol));
 
   let inserted = 0;
-  const replayTfs: SupportedTimeframe[] = ['H1', 'M15'];
+  const replayTfs: SupportedTimeframe[] = ['M15', 'M5'];
 
   for (const inst of allowedInstruments) {
     const maxDurationMs = getSignalMaxDurationMs(inst.symbol);
-    const h1Stored = await getStoredCandles(inst.symbol, 'H1', 220);
-    const h1Valid = validateOhlcvBars(h1Stored.bars, 'H1').validBars.filter((b) => b.isClosed !== false);
+    const h1Stored = await getStoredCandles(inst.symbol, 'M15', 220);
+    const h1Valid = validateOhlcvBars(h1Stored.bars, 'M15').validBars.filter((b) => b.isClosed !== false);
 
     for (const tf of replayTfs) {
       const { bars } = await getStoredCandles(inst.symbol, tf, 220);
@@ -2532,7 +2482,7 @@ export async function replayRecentHistoricalSignalsIfEmpty(): Promise<number> {
 
         const curTime = valid[i].time;
         let htfTrend: 'bullish' | 'bearish' | 'ranging' | null = getSnapshotDirectionalBias(snap);
-        if (tf !== 'H1' && h1Valid.length >= 35) {
+        if (tf !== 'M15' && h1Valid.length >= 35) {
           const h1Slice = h1Valid.filter((b) => b.time <= curTime).slice(-220);
           if (h1Slice.length >= 35) {
             const h1Snap = computeIndicatorSnapshot(h1Slice);

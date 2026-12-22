@@ -88,7 +88,7 @@ const SYMBOL_SPECS: Record<string, Omit<SymbolMarketSpec, 'symbol'>> = {
   },
 };
 
-export const SIGNAL_TIMEFRAME_ORDER = ['M5', 'M15', 'M30', 'H1'] as const;
+export const SIGNAL_TIMEFRAME_ORDER = ['M5', 'M15'] as const;
 export type CanonicalSignalTimeframe = (typeof SIGNAL_TIMEFRAME_ORDER)[number];
 
 export function isCanonicalSignalTimeframe(tf: string | null | undefined): tf is CanonicalSignalTimeframe {

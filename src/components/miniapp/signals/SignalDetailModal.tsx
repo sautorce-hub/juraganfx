@@ -336,7 +336,7 @@ export function SignalDetailModal({ detail, lang, onClose }: Props) {
           {/* Chart */}
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-1" role="tablist" aria-label="Chart timeframe">
-              {['M5', 'M15', 'M30', 'H1'].map((tf) => (
+              {['M5', 'M15'].map((tf) => (
                 <button
                   key={tf}
                   type="button"

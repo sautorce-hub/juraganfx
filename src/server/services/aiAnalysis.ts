@@ -1774,8 +1774,8 @@ export async function generateNewsBriefingAnalysis(params: {
               ? 'Risiko lonjakan volatilitas ekstrem 15 menit sebelum hingga 45 menit setelah rilis; waspadai whipsaw dan pelebaran spread.'
               : 'High spike risk 15m pre-release through 45m post-release; watch for whipsaws and spread widening.'
             : params.language === 'id'
-            ? 'Volatilitas moderat; konfirmasi penutupan candle H1 sebelum mengambil posisi baru.'
-            : 'Moderate volatility; wait for H1 candle close confirmation.',
+            ? 'Volatilitas moderat; konfirmasi penutupan candle M15 sebelum mengambil posisi baru.'
+            : 'Moderate volatility; wait for M15 candle close confirmation.',
         uncertaintyNote:
           params.language === 'id'
             ? 'Revisi data periode sebelumnya dapat membalikkan reaksi awal pasar.'
@@ -2393,7 +2393,7 @@ export interface SignalAiMetadata {
 }
 
 export interface PairAiMarketSummaryTimeframeRow {
-  timeframe: 'M5' | 'M15' | 'M30' | 'H1';
+  timeframe: 'M5' | 'M15';
   bias: AiMarketBias;
   price: number | null;
   rsi14: number | null;
@@ -2443,7 +2443,7 @@ export interface PairAiMarketSummaryDto {
   riskDisclosure: string;
 }
 
-const SIGNAL_AI_TFS: Array<'M5' | 'M15' | 'M30' | 'H1'> = ['M5', 'M15', 'M30', 'H1'];
+const SIGNAL_AI_TFS: Array<'M5' | 'M15'> = ['M5', 'M15'];
 
 function normalizeAiBias(raw: unknown, fallback: AiMarketBias = 'Neutral'): AiMarketBias {
   if (typeof raw !== 'string') return fallback;
@@ -2513,7 +2513,7 @@ function deriveBiasFromSnapshot(snap: IndicatorSnapshot | null): AiMarketBias {
 }
 
 function buildCompactTfSummary(
-  tf: 'M5' | 'M15' | 'M30' | 'H1',
+  tf: 'M5' | 'M15',
   snap: IndicatorSnapshot | null,
   decimals: number,
   isStale: boolean,
@@ -2599,8 +2599,8 @@ function buildExplainableMarketAudit(params: {
   const targetBias: AiMarketBias | null =
     direction === 'BUY' ? 'Bullish' : direction === 'SELL' ? 'Bearish' : null;
   const availMtf = mtfRows.filter((r) => r.available && !r.isStale);
-  const h1Row = mtfRows.find((r) => r.timeframe === 'H1');
-  const h1Bias = h1Row?.bias ?? 'Neutral';
+  const m15Row = mtfRows.find((r) => r.timeframe === 'M15');
+  const m15Bias = m15Row?.bias ?? 'Neutral';
   const sameBiasCount = targetBias
     ? availMtf.filter((r) => r.bias === targetBias).length
     : Math.max(
@@ -2614,15 +2614,15 @@ function buildExplainableMarketAudit(params: {
         availMtf.filter((r) => r.bias === 'Bearish').length
       );
 
-  if (oppBiasCount === 0 && sameBiasCount >= 3) {
+  if (oppBiasCount === 0 && sameBiasCount >= 2) {
     score += 14;
     factors.push({
-      factor: 'MTF Alignment (M5–H1)',
+      factor: 'MTF Alignment (M5–M15)',
       impact: 'positive',
       detail:
         lang === 'id'
-          ? `${sameBiasCount}/${availMtf.length} timeframe M5–H1 searah tanpa konflik trend.`
-          : `${sameBiasCount}/${availMtf.length} M5–H1 timeframes aligned with zero conflict.`,
+          ? `${sameBiasCount}/${availMtf.length} timeframe M5–M15 searah tanpa konflik trend.`
+          : `${sameBiasCount}/${availMtf.length} M5–M15 timeframes aligned with zero conflict.`,
     });
   } else if (oppBiasCount > 0) {
     score -= 12;
@@ -2631,17 +2631,17 @@ function buildExplainableMarketAudit(params: {
       impact: 'negative',
       detail:
         lang === 'id'
-          ? `Terdapat perbedaan bias antar timeframe M5–H1 (H1: ${h1Bias}).`
-          : `Cross-timeframe divergence across M5–H1 (H1: ${h1Bias}).`,
+          ? `Terdapat perbedaan bias antar timeframe M5–M15 (M15: ${m15Bias}).`
+          : `Cross-timeframe divergence across M5–M15 (M15: ${m15Bias}).`,
     });
   } else {
     factors.push({
-      factor: 'MTF Alignment (M5–H1)',
+      factor: 'MTF Alignment (M5–M15)',
       impact: 'neutral',
       detail:
         lang === 'id'
-          ? `${sameBiasCount}/${Math.max(1, availMtf.length)} timeframe mendukung bias utama (H1: ${h1Bias}).`
-          : `${sameBiasCount}/${Math.max(1, availMtf.length)} timeframes support primary bias (H1: ${h1Bias}).`,
+          ? `${sameBiasCount}/${Math.max(1, availMtf.length)} timeframe mendukung bias utama (M15: ${m15Bias}).`
+          : `${sameBiasCount}/${Math.max(1, availMtf.length)} timeframes support primary bias (M15: ${m15Bias}).`,
     });
   }
 
@@ -2830,7 +2830,7 @@ export async function validateTradingSignalWithAi(params: {
   snap: IndicatorSnapshot;
   isStale?: boolean;
   multiTimeframeSnapshots?: Partial<
-    Record<'M5' | 'M15' | 'M30' | 'H1', { snap: IndicatorSnapshot | null; isStale: boolean; lastCandleAt: string | null }>
+    Record<'M5' | 'M15', { snap: IndicatorSnapshot | null; isStale: boolean; lastCandleAt: string | null }>
   >;
   upcomingEvents?: Array<{ title: string; currency: string; impact: string; eventTime: string }>;
 }): Promise<{ meta: SignalAiMetadata; recordId: number | null }> {
@@ -3000,14 +3000,14 @@ export async function validateTradingSignalWithAi(params: {
     dedupeKey: refKey,
     bypassCache: true,
     responseSchema: SIGNAL_VALIDATION_SCHEMA,
-    systemPrompt: `You are the senior quantitative trading risk officer for Juragan FX. Critically audit a proposed ${params.direction} signal on ${symbol} (${params.timeframe}) strictly using the verified OHLCV indicator telemetry across M5, M15, M30, and H1 ONLY (never expect or reference H4/D1), Support/Resistance, R:R, and economic calendar events in INPUT DATA.
+    systemPrompt: `You are the senior quantitative trading risk officer for Juragan FX. Critically audit a proposed ${params.direction} signal on ${symbol} (${params.timeframe}) strictly using the verified OHLCV indicator telemetry across M5 and M15 ONLY (never expect or reference other timeframes), Support/Resistance, R:R, and economic calendar events in INPUT DATA.
 Rules:
 1. Never invent prices, news, or indicators not present in INPUT DATA.
-2. Evaluate: M5–H1 multi-timeframe alignment, trend (EMA 20/50/200), momentum (RSI/MACD), trend strength (ADX/+DI/-DI), volatility/chasing risk (distance from EMA20 in ATR & Bollinger %B), false breakout risk, SL room vs ATR, S/R blocking TP1, and high-impact news volatility risk.
+2. Evaluate: M5–M15 multi-timeframe alignment, trend (EMA 20/50/200), momentum (RSI/MACD), trend strength (ADX/+DI/-DI), volatility/chasing risk (distance from EMA20 in ATR & Bollinger %B), false breakout risk, SL room vs ATR, S/R blocking TP1, and high-impact news volatility risk.
 3. Choose decision:
-   - "APPROVE" ONLY if setup quality is solid, aligned across M5–H1, not overly chased, and free of critical contradictions/event spikes.
-   - "WAIT" if direction has merit but entry is extended/early or M5–H1 timeframe confirmation is mixed/conflicting.
-   - "REJECT" if setup conflicts with H1/M30 trend, choppy ranging regime, false breakout risk, blocked by nearby S/R, or unsafe around high-impact news.
+   - "APPROVE" ONLY if setup quality is solid, aligned across M5–M15, not overly chased, and free of critical contradictions/event spikes.
+   - "WAIT" if direction has merit but entry is extended/early or M5–M15 timeframe confirmation is mixed/conflicting.
+   - "REJECT" if setup conflicts with M15 trend, choppy ranging regime, false breakout risk, blocked by nearby S/R, or unsafe around high-impact news.
 4. Provide an independent, honest, explainable "aiConfidenceScore" (0-100) backed by specific "aiConfidenceFactors" (do NOT clone technicalConfluenceScore blindly or use arbitrary numbers).
 5. Provide concise Indonesian explanations (1-2 sentences for aiSummary) and "idealEntryZone" grounded in INPUT DATA.`,
     userPrompt: JSON.stringify(promptData),
@@ -3205,11 +3205,9 @@ async function collectPairMultiTimeframeContext(instrument: string) {
       eventTime: ev.eventTime.toISOString(),
     }));
 
-  const tfSnapshots: Record<'M5' | 'M15' | 'M30' | 'H1', { snap: IndicatorSnapshot | null; isStale: boolean; lastCandleAt: string | null }> = {
+  const tfSnapshots: Record<'M5' | 'M15', { snap: IndicatorSnapshot | null; isStale: boolean; lastCandleAt: string | null }> = {
     M5: { snap: null, isStale: true, lastCandleAt: null },
     M15: { snap: null, isStale: true, lastCandleAt: null },
-    M30: { snap: null, isStale: true, lastCandleAt: null },
-    H1: { snap: null, isStale: true, lastCandleAt: null },
   };
 
   for (const tf of SIGNAL_AI_TFS) {
@@ -3246,14 +3244,12 @@ async function collectPairMultiTimeframeContext(instrument: string) {
     };
   });
 
-  const h1Snap = tfSnapshots.H1.snap;
-  const m30Snap = tfSnapshots.M30.snap;
   const m15Snap = tfSnapshots.M15.snap;
-  const refSnap = h1Snap || m30Snap || m15Snap || tfSnapshots.M5.snap;
+  const refSnap = m15Snap || tfSnapshots.M5.snap;
 
   const supportLevels = Array.from(
     new Set(
-      [...(h1Snap?.supportLevels || []), ...(m30Snap?.supportLevels || []), ...(m15Snap?.supportLevels || [])]
+      [...(m15Snap?.supportLevels || [])]
         .map((n) => Number(n.toFixed(decimals)))
     )
   )
@@ -3261,7 +3257,7 @@ async function collectPairMultiTimeframeContext(instrument: string) {
     .slice(-4);
   const resistanceLevels = Array.from(
     new Set(
-      [...(h1Snap?.resistanceLevels || []), ...(m30Snap?.resistanceLevels || []), ...(m15Snap?.resistanceLevels || [])]
+      [...(m15Snap?.resistanceLevels || [])]
         .map((n) => Number(n.toFixed(decimals)))
     )
   )
@@ -3275,9 +3271,9 @@ async function collectPairMultiTimeframeContext(instrument: string) {
   const bullVotes = tfRows.filter((r) => r.bias === 'Bullish').length;
   const bearVotes = tfRows.filter((r) => r.bias === 'Bearish').length;
   const fallbackBias: AiMarketBias =
-    bullVotes >= 3 || (bullVotes > bearVotes && deriveBiasFromSnapshot(h1Snap) === 'Bullish')
+    bullVotes >= 2 || (bullVotes > bearVotes && deriveBiasFromSnapshot(m15Snap) === 'Bullish')
       ? 'Bullish'
-      : bearVotes >= 3 || (bearVotes > bullVotes && deriveBiasFromSnapshot(h1Snap) === 'Bearish')
+      : bearVotes >= 2 || (bearVotes > bullVotes && deriveBiasFromSnapshot(m15Snap) === 'Bearish')
       ? 'Bearish'
       : 'Neutral';
 
@@ -3368,8 +3364,8 @@ export async function getOrRefreshPairAiMarketSummary(params: {
   const alignedCount = ctx.tfRows.filter((r) => r.bias === ctx.fallbackBias && ctx.fallbackBias !== 'Neutral').length;
   const baseAlignmentStr =
     lang === 'id'
-      ? `${alignedCount}/4 timeframe (M5–H1) searah (${ctx.fallbackBias})`
-      : `${alignedCount}/4 timeframes (M5–H1) aligned (${ctx.fallbackBias})`;
+      ? `${alignedCount}/4 timeframe (M5–M15) searah (${ctx.fallbackBias})`
+      : `${alignedCount}/4 timeframes (M5–M15) aligned (${ctx.fallbackBias})`;
 
   if (!ctx.refSnap) {
     return {
@@ -3432,11 +3428,11 @@ export async function getOrRefreshPairAiMarketSummary(params: {
       summary:
         statusHint === 'missing_api_key' || statusHint === 'disabled'
           ? lang === 'id'
-            ? 'AI Market Summary tidak aktif di server (AI Unavailable). Menampilkan ringkasan teknikal multi-timeframe M5–H1 berbasis OHLCV.'
-            : 'AI Market Summary is unavailable on the server. Showing verified M5–H1 OHLCV technical summary.'
+            ? 'AI Market Summary tidak aktif di server (AI Unavailable). Menampilkan ringkasan teknikal multi-timeframe M5–M15 berbasis OHLCV.'
+            : 'AI Market Summary is unavailable on the server. Showing verified M5–M15 OHLCV technical summary.'
           : lang === 'id'
-          ? 'Klik "Perbarui Analisis AI" untuk menghasilkan ringkasan pasar multi-timeframe M5–H1 terbaru dengan Gemini.'
-          : 'Click "Refresh AI Analysis" to generate a multi-timeframe M5–H1 market summary with Gemini.',
+          ? 'Klik "Perbarui Analisis AI" untuk menghasilkan ringkasan pasar multi-timeframe M5–M15 terbaru dengan Gemini.'
+          : 'Click "Refresh AI Analysis" to generate a multi-timeframe M5–M15 market summary with Gemini.',
       supportLevels: ctx.supportLevels,
       resistanceLevels: ctx.resistanceLevels,
       breakoutRiskNote:
@@ -3507,8 +3503,8 @@ Rules:
       timeframeAlignmentSummary: baseAlignmentStr,
       summary: isRateLimited
         ? lang === 'id'
-          ? `Gemini AI Rate Limit (HTTP 429): ${safeErr} Menampilkan ringkasan teknikal M5–H1 terverifikasi untuk ${ctx.symbol} (${ctx.fallbackBias}).`
-          : `Gemini AI Rate Limit (HTTP 429): ${safeErr} Showing verified M5–H1 technical summary for ${ctx.symbol} (${ctx.fallbackBias}).`
+          ? `Gemini AI Rate Limit (HTTP 429): ${safeErr} Menampilkan ringkasan teknikal M5–M15 terverifikasi untuk ${ctx.symbol} (${ctx.fallbackBias}).`
+          : `Gemini AI Rate Limit (HTTP 429): ${safeErr} Showing verified M5–M15 technical summary for ${ctx.symbol} (${ctx.fallbackBias}).`
         : lang === 'id'
         ? `AI Unavailable (${safeErr}). Ringkasan kuantitatif teknikal: bias dominan ${ctx.fallbackBias} pada ${ctx.symbol}.`
         : `AI Unavailable (${safeErr}). Technical summary: ${ctx.symbol} bias ${ctx.fallbackBias}.`,

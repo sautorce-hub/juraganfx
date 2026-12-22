@@ -116,7 +116,7 @@ export function SignalSummaryCards({
           </span>
         </div>
         <div className="mt-1.5 pt-1.5 border-t border-slate-800/70 text-[10px] text-slate-500 font-mono-num tabular-nums truncate">
-          {s ? `${s.totalSignals} ${lang === 'id' ? 'total sinyal' : 'total signals'}` : 'M5 → H1'}
+          {s ? `${s.totalSignals} ${lang === 'id' ? 'total sinyal' : 'total signals'}` : 'M5 → M15'}
         </div>
       </div>
 

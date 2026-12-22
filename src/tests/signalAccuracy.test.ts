@@ -84,7 +84,7 @@ function makeSignalRow(
     tp3: '4029.22',
     tp3Num: '4029.220000',
     riskReward: '1:2.0',
-    timeframe: 'H1',
+    timeframe: 'M15',
     strategyCode: 'trend_pullback',
     confluenceScore: 86,
     marketTrend: 'bullish',
@@ -389,7 +389,7 @@ describe('Signal Accuracy Audit, Statistics Consistency & Premium UI', () => {
           tp1: '4011.40',
           tp1Num: '4011.40',
           riskReward: '1:1.14',
-          timeframe: 'H1',
+          timeframe: 'M15',
           strategyCode: 'trend_pullback',
           confluenceScore: 86,
           approvalStatus: 'approved',
@@ -417,7 +417,7 @@ describe('Signal Accuracy Audit, Statistics Consistency & Premium UI', () => {
           tp1: '4010.00',
           tp1Num: '4010.00',
           riskReward: '1:1.0',
-          timeframe: 'H1',
+          timeframe: 'M15',
           strategyCode: 'trend_pullback',
           confluenceScore: 84,
           approvalStatus: 'approved',
@@ -473,7 +473,7 @@ describe('Signal Accuracy Audit, Statistics Consistency & Premium UI', () => {
           tp1: '4000.00',
           tp1Num: '4000.00',
           riskReward: '1:2.8',
-          timeframe: 'H1',
+          timeframe: 'M15',
           strategyCode: 'trend_pullback',
           confluenceScore: 80,
           approvalStatus: 'approved',
@@ -500,7 +500,7 @@ describe('Signal Accuracy Audit, Statistics Consistency & Premium UI', () => {
         tp1: '91000.00',
         tp1Num: '91000.00',
         riskReward: '1:2.0',
-        timeframe: 'M30',
+        timeframe: 'M15',
         strategyCode: 'trend_pullback',
         confluenceScore: 81,
         approvalStatus: 'approved',
@@ -554,7 +554,7 @@ describe('Signal Accuracy Audit, Statistics Consistency & Premium UI', () => {
         tp1: '4015.00',
         tp1Num: '4015.00',
         riskReward: '1:1.5',
-        timeframe: 'H1',
+        timeframe: 'M15',
         strategyCode: 'trend_pullback',
         confluenceScore: 83,
         approvalStatus: 'approved',
@@ -603,7 +603,7 @@ describe('Signal Accuracy Audit, Statistics Consistency & Premium UI', () => {
         tp1: '91000.00',
         tp1Num: '91000.00',
         riskReward: '1:2.0',
-        timeframe: 'M30',
+        timeframe: 'M15',
         strategyCode: 'trend_pullback',
         confluenceScore: 85,
         approvalStatus: 'approved',
@@ -627,7 +627,7 @@ describe('Signal Accuracy Audit, Statistics Consistency & Premium UI', () => {
           tp1: '4020.00',
           tp1Num: '4020.00',
           riskReward: '1:1.5',
-          timeframe: 'H1',
+          timeframe: 'M15',
           strategyCode: 'trend_pullback',
           confluenceScore: 80,
           approvalStatus: 'approved',
@@ -702,7 +702,7 @@ describe('Signal Accuracy Audit, Statistics Consistency & Premium UI', () => {
             tp1: '4011.40',
             tp1Num: '4011.40',
             riskReward: '1:1.14',
-            timeframe: 'H1',
+            timeframe: 'M15',
             strategyCode: 'trend_pullback',
             confluenceScore: 85,
             approvalStatus: 'approved',
@@ -726,7 +726,7 @@ describe('Signal Accuracy Audit, Statistics Consistency & Premium UI', () => {
             tp1: '4011.40',
             tp1Num: '4011.40',
             riskReward: '1:1.14',
-            timeframe: 'H1',
+            timeframe: 'M15',
             strategyCode: 'trend_pullback',
             confluenceScore: 85,
             approvalStatus: 'approved',
@@ -750,7 +750,7 @@ describe('Signal Accuracy Audit, Statistics Consistency & Premium UI', () => {
             tp1: '4011.40',
             tp1Num: '4011.40',
             riskReward: '1:1.14',
-            timeframe: 'H1',
+            timeframe: 'M15',
             strategyCode: 'trend_pullback',
             confluenceScore: 85,
             approvalStatus: 'approved',
@@ -832,7 +832,7 @@ describe('Signal Accuracy Audit, Statistics Consistency & Premium UI', () => {
           tp1: '4015.00',
           tp1Num: '4015.00',
           riskReward: '1:1.5',
-          timeframe: 'H1',
+          timeframe: 'M15',
           strategyCode: 'trend_pullback',
           confluenceScore: 86,
           approvalStatus: 'approved',
@@ -853,7 +853,7 @@ describe('Signal Accuracy Audit, Statistics Consistency & Premium UI', () => {
           tp1: '4011.40',
           tp1Num: '4011.40',
           riskReward: '1:1.14',
-          timeframe: 'H1',
+          timeframe: 'M15',
           strategyCode: 'trend_pullback',
           confluenceScore: 85,
           approvalStatus: 'approved',
@@ -905,7 +905,7 @@ describe('Signal Accuracy Audit, Statistics Consistency & Premium UI', () => {
           tp1: '4010.00',
           tp1Num: '4010.00',
           riskReward: '1:1.5',
-          timeframe: 'H1',
+          timeframe: 'M15',
           strategyCode: 'trend_pullback',
           confluenceScore: 84,
           approvalStatus: 'approved',
@@ -1144,7 +1144,7 @@ describe('Signal Accuracy Audit, Statistics Consistency & Premium UI', () => {
         tp2: '3675.00',
         tp3: '3685.00',
         riskReward: '1:2.0',
-        timeframe: 'H1',
+        timeframe: 'M15',
         analysis: 'Bullish breakout',
         status: 'active',
         publishedAt: new Date().toISOString(),
@@ -1227,8 +1227,8 @@ describe('Signal Accuracy Audit, Statistics Consistency & Premium UI', () => {
     });
   });
 
-  describe('6. Redesign Mandatory Validation: M5–H1 Order, CSV Pips, Scanner Isolation, Duplicates & Gemini 429', () => {
-    it('enforces strict M5 -> M15 -> M30 -> H1 timeframe order and excludes H4/D1 from performance, AI eval, and UI components', async () => {
+  describe('6. Redesign Mandatory Validation: M5–M15 Order, CSV Pips, Scanner Isolation, Duplicates & Gemini 429', () => {
+    it('enforces strict M5 -> M15 timeframe order and excludes M30/H1/H4/D1 from performance, AI eval, and UI components', async () => {
       await db.delete(tradingSignals);
       const now = new Date();
       await db.insert(tradingSignals).values([
@@ -1307,9 +1307,9 @@ describe('Signal Accuracy Audit, Statistics Consistency & Premium UI', () => {
       expect(perf.byTimeframe[0].netPips).toBe(125);
 
       const aiEval = await getAiSignalValidationEvaluation();
-      expect(aiEval.byTimeframe.map((r) => r.timeframe)).toEqual(['M5', 'M15', 'M30', 'H1']);
+      expect(aiEval.byTimeframe.map((r) => r.timeframe)).toEqual(['M5', 'M15']);
 
-      // Render SignalAnalyticsView with unsorted + H4/D1 noisy input and verify UI drops H4/D1 & orders M5->M15->M30->H1
+      // Render SignalAnalyticsView with unsorted + H4/D1 noisy input and verify UI drops M30/H1/H4/D1 & orders M5->M15
       const analyticsHtml = renderToStaticMarkup(
         React.createElement(SignalAnalyticsView, {
           perf: {
@@ -1317,10 +1317,10 @@ describe('Signal Accuracy Audit, Statistics Consistency & Premium UI', () => {
             signals: [],
             byTimeframe: [
               { timeframe: 'D1', total: 3, closed: 3, active: 0, wins: 3, losses: 0, winRatePct: 100, netR: 3, avgR: 1, netPips: 99, profitFactor: 99 },
-              { timeframe: 'H1', total: 1, closed: 1, active: 0, wins: 1, losses: 0, winRatePct: 100, netR: 1, avgR: 1, netPips: 40, profitFactor: 99 },
+              { timeframe: 'M15', total: 1, closed: 1, active: 0, wins: 1, losses: 0, winRatePct: 100, netR: 1, avgR: 1, netPips: 40, profitFactor: 99 },
               { timeframe: 'M5', total: 1, closed: 1, active: 0, wins: 1, losses: 0, winRatePct: 100, netR: 1.25, avgR: 1.25, netPips: 125, profitFactor: 99 },
               { timeframe: 'H4', total: 2, closed: 2, active: 0, wins: 1, losses: 1, winRatePct: 50, netR: 0, avgR: 0, netPips: 0, profitFactor: 1 },
-              { timeframe: 'M30', total: 0, closed: 0, active: 0, wins: 0, losses: 0, winRatePct: 0, netR: 0, avgR: 0, netPips: 0, profitFactor: 0 },
+              { timeframe: 'M15', total: 0, closed: 0, active: 0, wins: 0, losses: 0, winRatePct: 0, netR: 0, avgR: 0, netPips: 0, profitFactor: 0 },
               { timeframe: 'M15', total: 0, closed: 0, active: 0, wins: 0, losses: 0, winRatePct: 0, netR: 0, avgR: 0, netPips: 0, profitFactor: 0 },
             ],
           } as unknown as PerformanceStatsPayload,
@@ -1341,12 +1341,10 @@ describe('Signal Accuracy Audit, Statistics Consistency & Premium UI', () => {
       expect(analyticsHtml).not.toContain('>D1<');
       const m5Pos = analyticsHtml.indexOf('>M5<');
       const m15Pos = analyticsHtml.indexOf('>M15<');
-      const m30Pos = analyticsHtml.indexOf('>M30<');
-      const h1Pos = analyticsHtml.indexOf('>H1<');
+      expect(analyticsHtml).not.toContain('>M30<');
+      expect(analyticsHtml).not.toContain('>H1<');
       expect(m5Pos).toBeGreaterThan(-1);
       expect(m5Pos).toBeLessThan(m15Pos);
-      expect(m15Pos).toBeLessThan(m30Pos);
-      expect(m30Pos).toBeLessThan(h1Pos);
       expect(analyticsHtml).toContain('+125.0 pips');
 
       // WIB full timestamp formatter includes date, hour, minute, and WIB
@@ -1471,7 +1469,7 @@ describe('Signal Accuracy Audit, Statistics Consistency & Premium UI', () => {
 
         const val429 = await validateTradingSignalWithAi({
           instrument: 'XAU/USD',
-          timeframe: 'H1',
+          timeframe: 'M15',
           direction: 'BUY',
           strategyCode: 'trend_following',
           decimals: 2,
@@ -1637,7 +1635,7 @@ describe('Signal Accuracy Audit, Statistics Consistency & Premium UI', () => {
 
       const telemetry = await getLastSignalScannerTelemetry();
       expect(telemetry.lastScanAt).toBeTruthy();
-      expect(telemetry.timeframesChecked).toEqual(['M5', 'M15', 'H1']);
+      expect(telemetry.timeframesChecked).toEqual(['M5', 'M15']);
       expect(telemetry.pairsChecked).toContain('XAU/USD');
       expect(telemetry.pairsChecked).not.toContain('BTC/USD'); // BTC dimatikan dari sinyal 16 Des 2026 malam (tes live mtf_pullback XAU saja)
       expect(telemetry.pairsChecked).not.toContain('ETH/USD'); // ETH removed 16 Dec 2026, XAU+BTC only
@@ -1672,7 +1670,7 @@ describe('Signal Accuracy Audit, Statistics Consistency & Premium UI', () => {
 
       const makeSignalInput = (candleDt: Date, snap: ReturnType<typeof computeIndicatorSnapshot> & object) => ({
         instrument: 'XAU/USD',
-        timeframe: 'H1' as const,
+        timeframe: 'M15' as const,
         direction: 'BUY' as const,
         strategyCode: 'trend_following',
         decimals: 2,
@@ -2009,7 +2007,7 @@ describe('Signal Accuracy Audit, Statistics Consistency & Premium UI', () => {
 
       const makeSignalInput = (candleDt: Date, snap: ReturnType<typeof computeIndicatorSnapshot> & object) => ({
         instrument: 'XAU/USD',
-        timeframe: 'H1' as const,
+        timeframe: 'M15' as const,
         direction: 'BUY' as const,
         strategyCode: 'trend_following',
         decimals: 2,
@@ -2291,7 +2289,7 @@ describe('Signal Accuracy Audit, Statistics Consistency & Premium UI', () => {
 
       const makeSignalInput = (candleDt: Date, snap: ReturnType<typeof computeIndicatorSnapshot> & object) => ({
         instrument: 'XAU/USD',
-        timeframe: 'H1' as const,
+        timeframe: 'M15' as const,
         direction: 'BUY' as const,
         strategyCode: 'trend_following',
         decimals: 2,

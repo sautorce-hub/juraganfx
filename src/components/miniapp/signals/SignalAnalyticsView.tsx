@@ -205,15 +205,15 @@ export function SignalAnalyticsView({
               </div>
             )}
 
-            {/* Timeframe Breakdown strictly M5 → M15 → M30 → H1 */}
+            {/* Timeframe Breakdown strictly M5 → M15 */}
             <div className="space-y-2">
               <div className="flex items-center justify-between text-[11px] text-slate-400">
                 <span className="font-semibold text-slate-300">
-                  {lang === 'id' ? 'Statistik Timeframe (M5 → H1)' : 'Timeframe Statistics (M5 → H1)'}
+                  {lang === 'id' ? 'Statistik Timeframe (M5 → M15)' : 'Timeframe Statistics (M5 → M15)'}
                 </span>
                 <span className="font-mono-num">{SIGNAL_TIMEFRAME_ORDER.join(' → ')}</span>
               </div>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              <div className="grid grid-cols-2 gap-2">
                 {canonicalTimeframes.map((tf) => (
                   <div
                     key={tf.timeframe}
@@ -323,7 +323,7 @@ export function SignalAnalyticsView({
             </div>
 
             {aiSummary.timeframes && aiSummary.timeframes.length > 0 && (
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px] font-mono-num tabular-nums">
+              <div className="grid grid-cols-2 gap-2 text-[11px] font-mono-num tabular-nums">
                 {sortSignalTimeframes(aiSummary.timeframes).map((row) => (
                   <div
                     key={row.timeframe}
@@ -367,7 +367,7 @@ export function SignalAnalyticsView({
         )}
       </div>
 
-      {/* Scanner WAIT / Filtered Setups (M5–H1 strictly) */}
+      {/* Scanner WAIT / Filtered Setups (M5–M15 strictly) */}
       <div className="rounded-2xl bg-[#111927] border border-slate-800/80 p-4 sm:p-5 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">

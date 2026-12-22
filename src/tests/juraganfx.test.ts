@@ -1031,7 +1031,7 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
       } : candidate,
       snap,
       bars: trendingBars,
-      timeframe: 'H1',
+      timeframe: 'M15',
       sessionRule: '24_7',
       spreadTypicalPips: 1.5,
       pipSize: 0.01,
@@ -2584,7 +2584,7 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
         .values({
           instrument: 'XAU/USD',
           direction: 'BUY',
-          timeframe: 'H1',
+          timeframe: 'M15',
           entryRange: '2640.00 - 2642.00',
           stopLoss: '2632.00',
           tp1: '2655.00',
@@ -3177,9 +3177,8 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
     await persistMarketCandles('ETH/USD', 'H4', validation.validBars, 'test_ohlcv');
     await persistMarketCandles('XAU/USD', 'H4', validation.validBars, 'test_ohlcv');
     await persistMarketCandles('XAU/USD', 'M15', h1XauBars.map((b, idx) => ({ ...b, time: nowSec - (220 - idx) * 900 })), 'test_ohlcv');
-    await persistMarketCandles('XAU/USD', 'H1', h1XauBars, 'test_ohlcv');
     await persistMarketCandles('BTC/USD', 'H4', downBars, 'test_ohlcv');
-    await persistMarketCandles('BTC/USD', 'H1', h1BtcBars, 'test_ohlcv');
+    await persistMarketCandles('BTC/USD', 'M15', h1BtcBars, 'test_ohlcv');
     await db.update(marketInstruments).set({ isEnabled: true, providerSupported: true }).where(eq(marketInstruments.symbol, 'ETH/USD'));
     await db.update(marketInstruments).set({ isEnabled: true, providerSupported: true }).where(eq(marketInstruments.symbol, 'XAU/USD'));
     await db.update(marketInstruments).set({ isEnabled: true, providerSupported: true }).where(eq(marketInstruments.symbol, 'BTC/USD'));
@@ -3210,11 +3209,13 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
       expect(isSignalPairAllowed('ETH/USD')).toBe(false);
       expect(isSignalPairAllowed('EUR/USD')).toBe(false);
       expect(isSignalTimeframeAllowed('H4')).toBe(false);
-      expect(isSignalTimeframeAllowed('H1')).toBe(true);
+      expect(isSignalTimeframeAllowed('H1')).toBe(false); // M5/M15 only since 22 Dec 2026
+      expect(isSignalTimeframeAllowed('M15')).toBe(true);
+      expect(isSignalTimeframeAllowed('M30')).toBe(false);
 
       // Missing GEMINI_API_KEY (AI UNAVAILABLE) MUST block automated publication
       delete process.env.GEMINI_API_KEY;
-      const unavailScan = await runAutomatedSignalScan({ timeframes: ['H1'], symbols: ['XAU/USD'] });
+      const unavailScan = await runAutomatedSignalScan({ timeframes: ['M15'], symbols: ['XAU/USD'] });
       expect(unavailScan.signalsGenerated).toBe(0);
       expect(
         unavailScan.rejectedReasons.some((r) =>
@@ -3222,7 +3223,7 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
         )
       ).toBe(true);
 
-      // With AI APPROVE active, concurrent scan on XAU/USD H1 must yield strictly 1 active signal (never duplicates)
+      // With AI APPROVE active, concurrent scan on XAU/USD M15 must yield strictly 1 active signal (never duplicates)
       await db.delete(aiAnalysisRecords);
       process.env.GEMINI_API_KEY = 'AIzaSyTestFakeKeyConcurrency123456';
       globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -3261,13 +3262,13 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
       }) as typeof fetch;
 
       const [scan1, scan2] = await Promise.all([
-        runAutomatedSignalScan({ timeframes: ['H1'], symbols: ['XAU/USD'] }),
-        runAutomatedSignalScan({ timeframes: ['H1'], symbols: ['XAU/USD'] }),
+        runAutomatedSignalScan({ timeframes: ['M15'], symbols: ['XAU/USD'] }),
+        runAutomatedSignalScan({ timeframes: ['M15'], symbols: ['XAU/USD'] }),
       ]);
       expect(scan1.signalsGenerated + scan2.signalsGenerated).toBe(1);
 
-      // Cross-timeframe attempt on XAU/USD (e.g. M15 while H1 is open) must be blocked strictly
-      const crossTfScan = await runAutomatedSignalScan({ timeframes: ['M15'], symbols: ['XAU/USD'] });
+      // Cross-timeframe attempt on XAU/USD (e.g. M5 while M15 is open) must be blocked strictly
+      const crossTfScan = await runAutomatedSignalScan({ timeframes: ['M5'], symbols: ['XAU/USD'] });
       expect(crossTfScan.signalsGenerated).toBe(0);
       expect(crossTfScan.rejectedReasons.some((r) => r.strategy === 'single_active_pair_guard')).toBe(true);
 
@@ -3313,7 +3314,7 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
         {
           instrument: 'XAU/USD',
           direction: 'BUY',
-          timeframe: 'H1',
+          timeframe: 'M15',
           entryRange: '2650.00 - 2652.00',
           entryMin: '2650.000000',
           entryMax: '2652.000000',
@@ -3337,7 +3338,7 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
         {
           instrument: 'BTC/USD',
           direction: 'SELL',
-          timeframe: 'M30',
+          timeframe: 'M15',
           entryRange: '85000.00 - 85100.00',
           entryMin: '85000.000000',
           entryMax: '85100.000000',
@@ -3366,7 +3367,7 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
       expect(settledPerf.summary.profitFactor).toBe(2);
       expect(settledPerf.summary.expectancyR).toBe(0.5);
       expect(settledPerf.byPair.some((p) => p.pair === 'XAU/USD' && p.winRatePct === 100)).toBe(true);
-      expect(settledPerf.byTimeframe.some((t) => t.timeframe === 'H1' && t.wins === 1)).toBe(true);
+      expect(settledPerf.byTimeframe.some((t) => t.timeframe === 'M15' && t.wins === 1)).toBe(true);
 
       // 6. Verify HTTP endpoints for Super Admin 5336448628
       const prevKenzId = process.env.TELEGRAM_ADMIN_KENZ_SAA_ID;
@@ -3394,7 +3395,7 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
         }).then((r) => r.json() as Promise<{ signals: Array<{ id: number; instrument: string; timeframe: string }> }>);
         expect(sigHttp.signals.length).toBe(1);
         expect(sigHttp.signals[0].instrument).toBe('XAU/USD');
-        expect(sigHttp.signals[0].timeframe).toBe('H1');
+        expect(sigHttp.signals[0].timeframe).toBe('M15');
 
         const chartHttp = await fetch(`${baseHttp}/api/signals/${sigHttp.signals[0].id}/chart`, {
           headers: { Authorization: `Bearer ${kenzAuth.token}` },
@@ -3486,7 +3487,7 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
 
     const choppyDecision = analyzeMultiIndicatorSetup({
       symbol: 'XAU/USD',
-      timeframe: 'H1',
+      timeframe: 'M15',
       bars: choppyBars,
       snap: choppySnap,
       htfTrend: 'ranging',
@@ -3497,7 +3498,7 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
 
     const newsWait = analyzeMultiIndicatorSetup({
       symbol: 'XAU/USD',
-      timeframe: 'H1',
+      timeframe: 'M15',
       bars: choppyBars,
       snap: choppySnap,
       htfTrend: 'bullish',
@@ -3512,10 +3513,10 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
     const [activeTp1Sig] = await db
       .insert(tradingSignals)
       .values({
-        signalKey: 'XAU/USD:H1:BUY:test_active_tp1',
+        signalKey: 'XAU/USD:M15:BUY:test_active_tp1',
         instrument: 'XAU/USD',
         direction: 'BUY',
-        timeframe: 'H1',
+        timeframe: 'M15',
         entryRange: '2650.00 - 2652.00',
         entryMin: '2650.000000',
         entryMax: '2652.000000',
@@ -3550,10 +3551,10 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
     const [trailingSig] = await db
       .insert(tradingSignals)
       .values({
-        signalKey: 'ETH/USD:H1:BUY:test_trailing',
+        signalKey: 'ETH/USD:M15:BUY:test_trailing',
         instrument: 'ETH/USD',
         direction: 'BUY',
-        timeframe: 'H1',
+        timeframe: 'M15',
         entryRange: '3000.00 - 3000.00',
         entryMin: '3000.000000',
         entryMax: '3000.000000',
@@ -3577,7 +3578,7 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
 
     await persistMarketCandles(
       'ETH/USD',
-      'H1',
+      'M15',
       [
         { time: t0 + 3600, open: 3005, high: 3085, low: 2995, close: 3078, volume: 1000, isClosed: true },
         { time: t0 + 7200, open: 3075, high: 3080, low: 2940, close: 2945, volume: 1200, isClosed: true },
@@ -3758,16 +3759,17 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
     expect(computeSignalLiveMetrics(beClosedRow, null).displayStatus).toBe('BE CLOSED');
 
     // (b) Expired XAU/USD (> 4 hours) & Expired BTC/USD (> 6 hours)
+    await db.delete(marketCandles); // isolate expiry from BE-test M15 candles
     const fiveHoursAgo = new Date(Date.now() - 5 * 3600 * 1000);
     const sevenHoursAgo = new Date(Date.now() - 7 * 3600 * 1000);
     const [expXau, expBtc, tp3Win, slLoss] = await db
       .insert(tradingSignals)
       .values([
         {
-          signalKey: 'XAU/USD:M30:SELL:exp_test',
+          signalKey: 'XAU/USD:M15:SELL:exp_test',
           instrument: 'XAU/USD',
           direction: 'SELL',
-          timeframe: 'M30',
+          timeframe: 'M15',
           entryRange: '2660.00 - 2660.00',
           entryMin: '2660.000000',
           entryMax: '2660.000000',
@@ -3789,10 +3791,10 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
           analysis: 'XAU 4h expiry test',
         },
         {
-          signalKey: 'BTC/USD:H1:BUY:exp_test',
+          signalKey: 'BTC/USD:M15:BUY:exp_test',
           instrument: 'BTC/USD',
           direction: 'BUY',
-          timeframe: 'H1',
+          timeframe: 'M15',
           entryRange: '90000.00 - 90000.00',
           entryMin: '90000.000000',
           entryMax: '90000.000000',
@@ -3840,10 +3842,10 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
           analysis: 'TP3 settled test',
         },
         {
-          signalKey: 'BTC/USD:M30:SELL:sl_test',
+          signalKey: 'BTC/USD:M15:SELL:sl_test',
           instrument: 'BTC/USD',
           direction: 'SELL',
-          timeframe: 'M30',
+          timeframe: 'M15',
           entryRange: '92000.00 - 92000.00',
           entryMin: '92000.000000',
           entryMax: '92000.000000',
@@ -4062,7 +4064,7 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
       const missingKeyOutlook = await generateMarketOutlook({
         userId: null,
         language: 'id',
-        timeframe: 'H1',
+        timeframe: 'M15',
         instrumentsSummary: [
           {
             symbol: 'XAU/USD',
@@ -4473,7 +4475,7 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
           tp2: '2675.00',
           tp2Num: '2675.00',
           riskReward: '1:2.5',
-          timeframe: 'H1',
+          timeframe: 'M15',
           strategyCode: 'trend_pullback',
           confluenceScore: 84,
           approvalStatus: 'approved',
@@ -5237,7 +5239,7 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
         tp1: '2675.00',
         tp1Num: '2675.00',
         riskReward: '1:1.0',
-        timeframe: 'M30',
+        timeframe: 'M15',
         strategyCode: 'trend_pullback',
         confluenceScore: 80,
         approvalStatus: 'approved',
@@ -5283,7 +5285,7 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
         tp1: '2710.00',
         tp1Num: '2710.00',
         riskReward: '1:1.0',
-        timeframe: 'H1',
+        timeframe: 'M15',
         strategyCode: 'trend_pullback',
         confluenceScore: 88,
         approvalStatus: 'approved',
@@ -5509,7 +5511,7 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
         tp1: '1.1100',
         tp1Num: '1.1100',
         riskReward: '1:2.0',
-        timeframe: 'H1',
+        timeframe: 'M15',
         strategyCode: 'trend_pullback',
         confluenceScore: 84,
         approvalStatus: 'approved',
@@ -5532,7 +5534,7 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
         tp1: '1.1100',
         tp1Num: '1.1100',
         riskReward: '1:2.0',
-        timeframe: 'H1',
+        timeframe: 'M15',
         strategyCode: 'trend_pullback',
         confluenceScore: 82,
         approvalStatus: 'approved',
@@ -5556,7 +5558,7 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
         tp1: 'INVALID',
         tp1Num: null,
         riskReward: '1:2.0',
-        timeframe: 'H1',
+        timeframe: 'M15',
         strategyCode: 'trend_pullback',
         confluenceScore: 80,
         approvalStatus: 'approved',
@@ -5679,7 +5681,7 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
     delete process.env.GEMINI_API_KEY;
     const unavailRes = await validateTradingSignalWithAi({
       instrument: 'XAU/USD',
-      timeframe: 'H1',
+      timeframe: 'M15',
       direction: 'BUY',
       strategyCode: 'trend_following',
       decimals: 2,
@@ -5711,7 +5713,7 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
       forceRefresh: false,
     });
     expect(noKeySummary.aiAvailable).toBe(false);
-    expect(noKeySummary.timeframes.map((t) => t.timeframe)).toEqual(['M5', 'M15', 'M30', 'H1']);
+    expect(noKeySummary.timeframes.map((t) => t.timeframe)).toEqual(['M5', 'M15']);
     expect(noKeySummary.supportLevels.length).toBeGreaterThan(0);
 
     // 2. Test secret redaction utility on simulated leaked key errors
@@ -5936,7 +5938,7 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
           {
             instrument: 'XAU/USD',
             direction: 'BUY',
-            timeframe: 'H1',
+            timeframe: 'M15',
             entryRange: '2640.00 - 2640.00',
             entryMin: '2640.00',
             entryMax: '2640.00',
@@ -5985,7 +5987,7 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
           {
             instrument: 'XAU/USD',
             direction: 'BUY',
-            timeframe: 'M30',
+            timeframe: 'M15',
             entryRange: '2645.00 - 2645.00',
             entryMin: '2645.00',
             entryMax: '2645.00',
@@ -6071,7 +6073,7 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
           aiConfidenceFactors: Array<{ factor: string; impact: string; detail: string }>;
           timeframes: Array<{ timeframe: string }>;
         };
-        expect(cachedSumData.timeframes.map((t) => t.timeframe)).toEqual(['M5', 'M15', 'M30', 'H1']);
+        expect(cachedSumData.timeframes.map((t) => t.timeframe)).toEqual(['M5', 'M15']);
         expect(cachedSumData.aiConfidenceScore).not.toBeNull();
         expect(cachedSumData.aiConfidenceFactors.length).toBeGreaterThan(0);
 
@@ -6092,7 +6094,7 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
         const stretchedSnap = computeIndicatorSnapshot(stretchedBars)!;
         const stretchedCheck = analyzeMultiIndicatorSetup({
           symbol: 'XAU/USD',
-          timeframe: 'H1',
+          timeframe: 'M15',
           bars: stretchedBars,
           snap: stretchedSnap,
           htfTrend: 'bullish',
@@ -6405,7 +6407,7 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
     );
     await persistMarketCandles(
       'XAU/USD',
-      'H1',
+      'M15',
       [{ time: tStart + 3600, open: 2605, high: 2621, low: 2601, close: 2618, volume: 500, isClosed: true }],
       'test_ohlcv'
     );
@@ -6415,10 +6417,10 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
       .insert(tradingSignals)
       .values([
         {
-          signalKey: 'XAU/USD:H1:BUY:partial_tp2_test',
+          signalKey: 'XAU/USD:M15:BUY:partial_tp2_test',
           instrument: 'XAU/USD',
           direction: 'BUY',
-          timeframe: 'H1',
+          timeframe: 'M15',
           entryRange: '2600.00 - 2600.00',
           entryMin: '2600.000000',
           entryMax: '2600.000000',
@@ -6533,7 +6535,7 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
     expect([...SIGNAL_ALLOWED_PAIRS]).toEqual(['XAU/USD']);
     expect(isSignalPairAllowed('BTC/USD')).toBe(false);
     expect(isSignalPairAllowed('ETH/USD')).toBe(false);
-    expect(SIGNAL_FORMATION_PAUSED).toBe(true); // paused again 17 Dec 2026 after live test
+    expect(SIGNAL_FORMATION_PAUSED).toBe(false); // re-enabled 22 Dec 2026 at user order, M5/M15 only
 
     // mtf_pullback XAU live-test logic (research parameters, see signalPolicy)
     const mtfNow = new Date(Date.UTC(2026, 11, 16, 10, 0)); // Wed 10:00 UTC, active window
@@ -6545,7 +6547,7 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
       time: 1700000000 + i * 300, open: 2100, high: 2102, low: 2098, close: 2100, volume: 1, isClosed: true,
     }));
     m5Flat[79] = { ...m5Flat[79], open: 2100, high: 2103, low: 2098, close: 2102.5 };
-    const mtfBuy = evaluateMtfPullbackXau({ m5Bars: m5Flat, h1Bars: h1Up, now: mtfNow, decimals: 3 });
+    const mtfBuy = evaluateMtfPullbackXau({ m5Bars: m5Flat, m15Bars: h1Up, now: mtfNow, decimals: 3 });
     expect(mtfBuy.decision).toBe('BUY');
     expect(mtfBuy.candidate?.strategyCode).toBe('mtf_pullback');
     expect(mtfBuy.candidate!.entryMin).toBeCloseTo(2102.5, 3);
@@ -6556,19 +6558,19 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
     expect(mtfBuy.candidate!.tp2 - mtfBuy.candidate!.entryMin).toBeCloseTo(1.5 * mtfRisk, 2);
     // Outside active hours -> no trade
     const mtfNight = evaluateMtfPullbackXau({
-      m5Bars: m5Flat, h1Bars: h1Up, now: new Date(Date.UTC(2026, 11, 16, 22, 0)), decimals: 3,
+      m5Bars: m5Flat, m15Bars: h1Up, now: new Date(Date.UTC(2026, 11, 16, 22, 0)), decimals: 3,
     });
     expect(mtfNight.decision).toBe('NO_TRADE');
     // Weekend freeze -> no trade
     const mtfWeekend = evaluateMtfPullbackXau({
-      m5Bars: m5Flat, h1Bars: h1Up, now: new Date(Date.UTC(2026, 11, 19, 10, 0)), decimals: 3,
+      m5Bars: m5Flat, m15Bars: h1Up, now: new Date(Date.UTC(2026, 11, 19, 10, 0)), decimals: 3,
     });
     expect(mtfWeekend.decision).toBe('NO_TRADE');
     // SL below research minimum -> skipped
     const m5Tiny = m5Flat.map((b) => ({ ...b, high: b.close + 0.1, low: b.close - 0.1 }));
     m5Tiny[79] = { ...m5Tiny[79], high: 2102.6, low: 2102.4, close: 2102.5 };
     m5Tiny[78] = { ...m5Tiny[78], high: 2100.1, low: 2099.9, close: 2100 };
-    const mtfTiny = evaluateMtfPullbackXau({ m5Bars: m5Tiny, h1Bars: h1Up, now: mtfNow, decimals: 3 });
+    const mtfTiny = evaluateMtfPullbackXau({ m5Bars: m5Tiny, m15Bars: h1Up, now: mtfNow, decimals: 3 });
     expect(mtfTiny.decision).toBe('NO_TRADE');
 
     const m30Scan = await runAutomatedSignalScan({

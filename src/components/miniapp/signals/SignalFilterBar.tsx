@@ -83,7 +83,7 @@ export function SignalFilterBar({
           onChange={(e) => onTimeframeChange(e.target.value)}
           className="min-h-[44px] w-full sm:w-36 rounded-xl bg-[#111927] border border-slate-800 px-3 text-xs font-medium text-[#F8FAFC] outline-none focus:border-[#D4AF37]/60"
         >
-          <option value="">{lang === 'id' ? 'Semua TF (M5–H1)' : 'All TF (M5–H1)'}</option>
+          <option value="">{lang === 'id' ? 'Semua TF (M5–M15)' : 'All TF (M5–M15)'}</option>
           {SIGNAL_TIMEFRAME_ORDER.map((tf) => (
             <option key={tf} value={tf}>
               {tf}

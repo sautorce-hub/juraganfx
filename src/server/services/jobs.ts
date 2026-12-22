@@ -199,7 +199,7 @@ async function runJobByKeyInner(
         await syncSupportedInstrumentsCandles().catch(() => null);
       }
       const res = await runAutomatedSignalScan({
-        timeframes: ['M5', 'M15', 'H1'],
+        timeframes: ['M5', 'M15'],
         symbols: [...SIGNAL_ALLOWED_PAIRS],
       });
       // Lifecycle evaluation is owned solely by the signal_monitor job
@@ -419,7 +419,7 @@ export async function warmMarketIntelligenceOnStartup() {
     await runMarketScannerPass(['M5', 'M15', 'M30', 'H1']);
     await replayRecentHistoricalSignalsIfEmpty();
     await runAutomatedSignalScan({
-      timeframes: ['M5', 'M15', 'H1'],
+      timeframes: ['M5', 'M15'],
       symbols: [...SIGNAL_ALLOWED_PAIRS],
     });
     await evaluateSignalLifecycleTick();

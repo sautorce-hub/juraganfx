@@ -1,9 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Bell, Bot, CalendarDays, Calculator, Crown, Flame, Gift, Landmark, LineChart,
-  ListChecks, MessageCircle, Palette, Rocket, ShieldCheck, Sparkles, Target,
-  Trophy, Users, Wallet, X,
+  Award, Bell, BookOpen, Bot, CalendarDays, Calculator, CreditCard, Crown,
+  DollarSign, Flame, Gift, GraduationCap, HelpCircle, Landmark, LineChart,
+  ListChecks, MessageCircle, Palette, PlusCircle, Rocket, ShieldCheck,
+  Sparkles, Sun, Target, TrendingUp, Trophy, Users, Wallet, X, Zap,
 } from 'lucide-react';
+import { apiRequest } from '../../lib/api.ts';
 import type { DashboardPayload, MiniAppView } from './types.ts';
 
 /**
@@ -88,22 +90,39 @@ export function BetaHub({
     toastTimer.current = window.setTimeout(() => setToast(null), 2600);
   };
 
-  // Harga XAU simulasi (bukan harga live)
-  const [price, setPrice] = useState(2648.5);
-  const [history, setHistory] = useState<number[]>(() =>
-    Array.from({ length: 40 }, (_, i) => 2648.5 + Math.sin(i / 5) * 2.4)
-  );
+  // Harga XAU asli dari server: spot Gold-API, candle + bid/ask Binance PAXG.
+  const [xau, setXau] = useState<{
+    price: number; bid: number | null; ask: number | null;
+    changePct24h: number | null; source: string; timestamp: string;
+    candleSource: string; fetchedAt: string;
+  } | null>(null);
+  const [history, setHistory] = useState<number[]>([]);
+  const [xauError, setXauError] = useState(false);
   useEffect(() => {
-    const t = window.setInterval(() => {
-      setPrice((p) => {
-        const next = Math.max(2000, p + (Math.random() - 0.48) * 1.6);
-        setHistory((h) => [...h.slice(-59), next]);
-        return next;
-      });
-    }, 1600);
-    return () => window.clearInterval(t);
+    let alive = true;
+    const load = async () => {
+      try {
+        const res = await apiRequest<{
+          available: boolean; price: number; bid: number | null; ask: number | null;
+          changePct24h: number | null; source: string; timestamp: string;
+          candleSource: string; fetchedAt: string;
+          candles: Array<{ t: number; c: number }>;
+        }>('/api/market/xau-live');
+        if (!alive || !res.available) return;
+        setXau(res);
+        setXauError(false);
+        if (res.candles?.length) setHistory(res.candles.map((c) => c.c));
+      } catch {
+        if (alive) setXauError(true);
+      }
+    };
+    load();
+    const t = window.setInterval(load, 10000);
+    return () => { alive = false; window.clearInterval(t); };
   }, []);
+  const price = xau?.price ?? 0;
   const spark = useMemo(() => {
+    if (history.length < 2) return '';
     const min = Math.min(...history);
     const max = Math.max(...history);
     const range = max - min || 1;
@@ -170,9 +189,9 @@ export function BetaHub({
   const renderPanel = () => {
     switch (open) {
       case 'alert':
-        return panel('Smart Alert Harga XAU', true, (
+        return panel('Smart Alert Harga XAU', false, (
           <div className="space-y-2 text-sm">
-            <p className="text-white/80">Harga simulasi sekarang <b>${price.toFixed(2)}</b>. Pasang level, bot akan memberi tahu saat tersentuh (beta: simulasi).</p>
+            <p className="text-white/80">Harga XAU live sekarang <b>{xau ? `$${price.toFixed(2)}` : 'memuat…'}</b>. Pasang level, bot akan memberi tahu saat tersentuh (notifikasi masih simulasi).</p>
             <div className="flex gap-2">
               <input className={input} inputMode="decimal" placeholder="Level harga, mis. 2655" value={alertLevel} onChange={(e) => setAlertLevel(e.target.value)} />
               <button className={btn} onClick={() => { const v = parseFloat(alertLevel); if (v > 0) { setAlerts((a) => [...a, v]); setAlertLevel(''); showToast(`Alert $${v.toFixed(2)} terpasang (simulasi)`); } }}>Pasang</button>
@@ -307,10 +326,15 @@ export function BetaHub({
           </div>
         ));
       case 'terminal':
-        return panel('Terminal XAU', true, (
+        return panel('Terminal XAU Live', false, (
           <div className="space-y-2 text-sm">
-            <div className="flex justify-between"><span>XAU/USD simulasi</span><b>${price.toFixed(2)}</b></div>
-            <div className="flex justify-between text-white/75 text-xs"><span>Bid ${(price - 0.15).toFixed(2)}</span><span>Ask ${(price + 0.15).toFixed(2)}</span><span>Sentimen contoh: 58% bullish</span></div>
+            <div className="flex justify-between"><span>XAU/USD live{xau ? ` · ${xau.source}` : ''}</span><b>{xau ? `$${price.toFixed(2)}` : 'Memuat…'}</b></div>
+            <div className="flex justify-between text-white/75 text-xs">
+              <span>Bid {xau?.bid ? `$${xau.bid.toFixed(2)}` : '—'}</span>
+              <span>Ask {xau?.ask ? `$${xau.ask.toFixed(2)}` : '—'}</span>
+              <span>{xau ? new Date(xau.timestamp).toLocaleTimeString('id-ID') + ' WIB' : ''}</span>
+            </div>
+            <p className="text-[10px] text-white/60">Bid/ask & candle: Binance PAXG/USD (referensi XAU). Posisi di bawah ini simulasi, bukan order asli.</p>
             {!position ? (
               <div className="flex gap-2">
                 <button className={`${btn} flex-1 !bg-emerald-400 !text-emerald-950`} onClick={() => setPosition({ side: 'BUY', entry: price })}>BUY simulasi</button>
@@ -446,8 +470,14 @@ export function BetaHub({
         <div style={glass} className="mt-4 p-3.5">
           <div className="flex items-end justify-between gap-3">
             <div>
-              <p className="text-[11px] font-bold text-white/70">XAU/USD · SIMULASI, BUKAN HARGA LIVE</p>
-              <p className="text-2xl font-black tabular-nums">${price.toFixed(2)}</p>
+              <p className="text-[11px] font-bold text-white/70">XAU/USD · HARGA LIVE{xau ? ` · ${xau.source}` : ''}</p>
+              <p className="text-2xl font-black tabular-nums">{xau ? `$${price.toFixed(2)}` : xauError ? 'Tidak tersedia' : 'Memuat…'}</p>
+              {xau && (
+                <p className="text-[10px] text-white/70">
+                  {xau.changePct24h !== null && <span className={xau.changePct24h >= 0 ? 'text-emerald-300' : 'text-rose-300'}>{xau.changePct24h >= 0 ? '+' : ''}{xau.changePct24h.toFixed(2)}% 24j · </span>}
+                  {new Date(xau.timestamp).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' })} WIB
+                </p>
+              )}
             </div>
             <svg viewBox="0 0 100 36" className="w-32 h-10" preserveAspectRatio="none" aria-hidden="true">
               <polyline points={spark} fill="none" stroke="#fbbf24" strokeWidth="2" strokeLinejoin="round" />
@@ -471,34 +501,34 @@ export function BetaHub({
         <p className="mt-4 mb-2 text-xs font-extrabold tracking-widest text-white/75">MENU JURAGAN FX</p>
         <div className="grid grid-cols-4 gap-2">
           {([
-            ['Kalender Ekonomi', 'calendar', '#f43f5e'],
-            ['Kalkulator Trading', 'calculators', '#14b8a6'],
-            ['Promosi & VIP Club', 'promotions', '#a855f7'],
-            ['VIP Club', 'vip', '#f59e0b'],
-            ['Pusat Reward', 'rewards', '#8b5cf6'],
-            ['Bantuan & Tiket', 'support', '#06b6d4'],
-            ['Akun Trading', 'accounts', '#6366f1'],
-            ['Pusat Cashback', 'cashback', '#22c55e'],
-            ['Notifikasi', 'notifications', '#3b82f6'],
-            ['Market Scanner', 'scanner', '#8b5cf6'],
-            ['AI Outlook & News', 'ai_outlook', '#ec4899'],
-            ['Komunitas VIP', 'community', '#14b8a6'],
-            ['Lencana VIP', 'badges', '#f59e0b'],
-            ['Aktivasi IB', 'onboarding', '#10b981'],
-            ['Buka Akun', 'brokers', '#ec4899'],
-            ['Sinyal XAU', 'signals', '#f97316'],
-            ['Jurnal Trading', 'journal', '#0ea5e9'],
-            ['Leaderboard', 'leaderboard', '#eab308'],
-            ['Akademi', 'academy', '#a855f7'],
-          ] as Array<[string, MiniAppView, string]>).map(([label, target, color], i) => (
+            ['Kalender Ekonomi', 'calendar', '#f43f5e', <CalendarDays className="w-5 h-5" />],
+            ['Kalkulator Trading', 'calculators', '#14b8a6', <Calculator className="w-5 h-5" />],
+            ['Promosi & VIP Club', 'promotions', '#a855f7', <Zap className="w-5 h-5" />],
+            ['VIP Club', 'vip', '#f59e0b', <Crown className="w-5 h-5" />],
+            ['Pusat Reward', 'rewards', '#8b5cf6', <Gift className="w-5 h-5" />],
+            ['Bantuan & Tiket', 'support', '#06b6d4', <HelpCircle className="w-5 h-5" />],
+            ['Akun Trading', 'accounts', '#6366f1', <CreditCard className="w-5 h-5" />],
+            ['Pusat Cashback', 'cashback', '#22c55e', <DollarSign className="w-5 h-5" />],
+            ['Notifikasi', 'notifications', '#3b82f6', <Bell className="w-5 h-5" />],
+            ['Market Scanner', 'scanner', '#8b5cf6', <Target className="w-5 h-5" />],
+            ['AI Outlook & News', 'ai_outlook', '#ec4899', <Sun className="w-5 h-5" />],
+            ['Komunitas VIP', 'community', '#14b8a6', <Users className="w-5 h-5" />],
+            ['Lencana VIP', 'badges', '#f59e0b', <Award className="w-5 h-5" />],
+            ['Aktivasi IB', 'onboarding', '#10b981', <ShieldCheck className="w-5 h-5" />],
+            ['Buka Akun', 'brokers', '#ec4899', <PlusCircle className="w-5 h-5" />],
+            ['Sinyal XAU', 'signals', '#f97316', <TrendingUp className="w-5 h-5" />],
+            ['Jurnal Trading', 'journal', '#0ea5e9', <BookOpen className="w-5 h-5" />],
+            ['Leaderboard', 'leaderboard', '#eab308', <Trophy className="w-5 h-5" />],
+            ['Akademi', 'academy', '#a855f7', <GraduationCap className="w-5 h-5" />],
+          ] as Array<[string, MiniAppView, string, React.ReactNode]>).map(([label, target, color, icon], i) => (
             <button
               key={label}
               onClick={() => onNavigate(target)}
               className="jfx-beta-menu flex flex-col items-center justify-center gap-1.5 rounded-3xl px-1 py-3 text-center active:scale-95 transition-transform"
               style={{ ...glass, animationDelay: `${i * 30}ms` }}
             >
-              <span className="w-9 h-9 rounded-2xl flex items-center justify-center text-white shadow-lg text-sm font-black" style={{ background: color }}>
-                {label.charAt(0)}
+              <span className="w-10 h-10 rounded-2xl flex items-center justify-center text-white shadow-lg" style={{ background: color }}>
+                {icon}
               </span>
               <span className="text-[10px] font-bold leading-tight">{label}</span>
             </button>

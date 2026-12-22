@@ -531,3 +531,92 @@ export async function getMarketChartHistory(symbol: string): Promise<{
     reason: `Historical chart feed for ${symbol} requires MARKET_DATA_API_KEY configuration or reachable provider.`,
   };
 }
+
+// --- XAU live untuk Mini App: spot Gold-API + candle/bid-ask Binance PAXG ---
+export interface XauLive {
+  available: boolean;
+  price: number;
+  bid: number | null;
+  ask: number | null;
+  changePct24h: number | null;
+  high24h: number | null;
+  low24h: number | null;
+  source: string;
+  timestamp: string;
+  candleSource: string;
+  fetchedAt: string;
+  candles: Array<{ t: number; o: number; h: number; l: number; c: number }>;
+}
+
+let xauLiveCache: { at: number; data: XauLive } | null = null;
+
+export async function getXauLive(): Promise<XauLive> {
+  if (xauLiveCache && Date.now() - xauLiveCache.at < 5000) return xauLiveCache.data;
+  const fetchedAt = new Date().toISOString();
+  const [goldRes, bookRes, tickerRes, klinesRes] = await Promise.allSettled([
+    fetch('https://api.gold-api.com/price/XAU', { signal: AbortSignal.timeout(4500) }),
+    fetch('https://api.binance.com/api/v3/ticker/bookTicker?symbol=PAXGUSDT', { signal: AbortSignal.timeout(4500) }),
+    fetch('https://api.binance.com/api/v3/ticker/24hr?symbol=PAXGUSDT', { signal: AbortSignal.timeout(4500) }),
+    fetch('https://api.binance.com/api/v3/klines?symbol=PAXGUSDT&interval=1m&limit=60', { signal: AbortSignal.timeout(4500) }),
+  ]);
+
+  let price: number | null = null;
+  let source = 'Gold-API Spot Live';
+  let timestamp = fetchedAt;
+  if (goldRes.status === 'fulfilled' && goldRes.value.ok) {
+    const g = (await goldRes.value.json()) as { price?: number; updatedAt?: string };
+    if (g.price && g.price > 0) {
+      price = Number(g.price);
+      if (g.updatedAt) timestamp = g.updatedAt;
+    }
+  }
+
+  let bid: number | null = null;
+  let ask: number | null = null;
+  if (bookRes.status === 'fulfilled' && bookRes.value.ok) {
+    const b = (await bookRes.value.json()) as { bidPrice?: string; askPrice?: string };
+    if (b.bidPrice) bid = Number(b.bidPrice);
+    if (b.askPrice) ask = Number(b.askPrice);
+  }
+
+  let changePct24h: number | null = null;
+  let high24h: number | null = null;
+  let low24h: number | null = null;
+  if (tickerRes.status === 'fulfilled' && tickerRes.value.ok) {
+    const t = (await tickerRes.value.json()) as {
+      lastPrice?: string; priceChangePercent?: string; highPrice?: string; lowPrice?: string;
+    };
+    if (!price && t.lastPrice && Number(t.lastPrice) > 0) {
+      price = Number(t.lastPrice);
+      source = 'Binance PAXG/USD Live';
+    }
+    if (t.priceChangePercent) changePct24h = Number(t.priceChangePercent);
+    if (t.highPrice) high24h = Number(t.highPrice);
+    if (t.lowPrice) low24h = Number(t.lowPrice);
+  }
+
+  const candles: XauLive['candles'] = [];
+  if (klinesRes.status === 'fulfilled' && klinesRes.value.ok) {
+    const rows = (await klinesRes.value.json()) as Array<Array<string | number>>;
+    for (const r of rows) {
+      candles.push({ t: Number(r[0]), o: Number(r[1]), h: Number(r[2]), l: Number(r[3]), c: Number(r[4]) });
+    }
+  }
+
+  const data: XauLive = {
+    available: Boolean(price && price > 0),
+    price: price ?? 0,
+    bid,
+    ask,
+    changePct24h,
+    high24h,
+    low24h,
+    source,
+    timestamp,
+    candleSource: 'Binance PAXG/USD 1m',
+    fetchedAt,
+    candles,
+  };
+  if (data.available) xauLiveCache = { at: Date.now(), data };
+  return data;
+}

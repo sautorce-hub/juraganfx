@@ -61,6 +61,7 @@ import {
   getLatestUsdToIdrRate,
   getMarketChartHistory,
   getMarketOverviewQuotes,
+  getXauLive,
 } from '../services/marketData.ts';
 import {
   getAiSignalValidationEvaluation,
@@ -1313,6 +1314,17 @@ traderRouter.get(
       referrals: refs,
       rewards,
     });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// XAU live (harga asli) untuk Beranda/Terminal Mini App
+traderRouter.get('/market/xau-live', requireUserAuth, async (_req, res, next) => {
+  try {
+    const data = await getXauLive();
+    res.set('Cache-Control', 'no-store');
+    res.json(data);
   } catch (err) {
     next(err);
   }

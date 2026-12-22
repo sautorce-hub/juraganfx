@@ -9,9 +9,10 @@ import { apiRequest } from '../../lib/api.ts';
 import type { DashboardPayload, MiniAppView } from './types.ts';
 
 /**
- * Beta konsep D (Glass Gradient) — hub fitur baru + modern.
- * Data member asli diambil dari dashboard live; semua angka contoh
- * diberi label "Simulasi" agar tidak terbaca sebagai data asli.
+ * Konsep D (Glass Gradient) — hub fitur member asli.
+ * Semua panel membaca/menulis API member (/api/member/*) yang
+ * tersimpan di Postgres. Posisi terminal adalah latihan (paper)
+ * dengan harga asli, bukan order broker.
  */
 
 const THEMES = [
@@ -65,13 +66,10 @@ const glass: React.CSSProperties = {
   borderRadius: 24,
 };
 
-function SimBadge() {
-  return (
-    <span className="px-1.5 py-0.5 rounded-md bg-white/15 border border-white/30 text-[9px] font-extrabold tracking-widest">
-      SIMULASI
-    </span>
-  );
-}
+type AlertRow = { id: number; level: number | null; condition: string; isActive: boolean; triggeredAt: string | null };
+type JournalRow = { id: number; direction: string; lotSize: number; entryPrice: number; exitPrice: number | null; pnlUsd: number; notes: string; emotionsTag: string };
+type MissionRow = { code: string; name: string; pts: number; done: boolean; claimed: boolean };
+type PaperRow = { id: number; side: string; lotSize: number; entryPrice: number; exitPrice: number | null; status: string; resultPips: number | null };
 
 export function BetaHub({
   data,
@@ -87,8 +85,9 @@ export function BetaHub({
   const showToast = (msg: string) => {
     setToast(msg);
     if (toastTimer.current) window.clearTimeout(toastTimer.current);
-    toastTimer.current = window.setTimeout(() => setToast(null), 2600);
+    toastTimer.current = window.setTimeout(() => setToast(null), 3200);
   };
+  const fail = (e: unknown) => showToast(e instanceof Error ? e.message : 'Gagal, coba lagi');
 
   // Harga XAU asli dari server: spot Gold-API, candle + bid/ask Binance PAXG.
   const [xau, setXau] = useState<{
@@ -131,104 +130,200 @@ export function BetaHub({
       .join(' ');
   }, [history]);
 
-  const [position, setPosition] = useState<{ side: 'BUY' | 'SELL'; entry: number } | null>(null);
-  const posPips = position
-    ? ((position.side === 'BUY' ? price - position.entry : position.entry - price) * 10)
-    : 0;
-
-  const [alertLevel, setAlertLevel] = useState('');
-  const [alerts, setAlerts] = useState<number[]>([]);
-  const [journal, setJournal] = useState<Array<{ note: string; pips: number }>>([
-    { note: 'Contoh: buy pullback sesi London', pips: 42 },
-    { note: 'Contoh: sell rejection resistance', pips: -18 },
-  ]);
-  const [journalNote, setJournalNote] = useState('');
-  const [risk, setRisk] = useState({ modal: 500, pct: 1, sl: 30 });
-  const riskLot = Math.max(0, (risk.modal * (risk.pct / 100)) / (risk.sl * 10) || 0);
-  const [missions, setMissions] = useState([
-    { name: 'Login hari ini', pts: 10, done: false },
-    { name: 'Buka kalender ekonomi', pts: 10, done: false },
-    { name: 'Check-in reward', pts: 15, done: Boolean(data.rewardPoints?.todayCheckinClaimed) },
-    { name: 'Trading minimal 0,01 lot', pts: 25, done: false },
-  ]);
-  const [lots, setLots] = useState(2);
-  const [tierProgress, setTierProgress] = useState(6);
-  const [poll, setPoll] = useState<'naik' | 'turun' | null>(null);
-  const [aiAnswer, setAiAnswer] = useState<string | null>(null);
-  const [chartResult, setChartResult] = useState<string | null>(null);
-  const [skeleton, setSkeleton] = useState(false);
-
   const firstName = data.user.firstName || 'Juragan';
   const balance = Number(data.wallet?.availableBalance || 0);
   const lifetime = Number(data.wallet?.lifetimeCashback || 0);
   const points = data.rewardPoints?.balance ?? 0;
   const streak = data.rewardPoints?.streakDay ?? 0;
 
-  const panel = (title: string, sim: boolean, body: React.ReactNode) => (
+  // --- State fitur asli (dimuat dari API saat panel dibuka) ---
+  const [busy, setBusy] = useState(false);
+  const [alerts, setAlerts] = useState<AlertRow[]>([]);
+  const [alertLevel, setAlertLevel] = useState('');
+  const [journal, setJournal] = useState<JournalRow[]>([]);
+  const [journalStats, setJournalStats] = useState<{ total: number; wins: number; losses: number; totalPips: number } | null>(null);
+  const [journalNote, setJournalNote] = useState('');
+  const [journalDir, setJournalDir] = useState<'BUY' | 'SELL'>('BUY');
+  const [journalExit, setJournalExit] = useState('');
+  const [leaderboard, setLeaderboard] = useState<Array<{ rank: number; displayName: string; totalLots: number; totalCashbackUsd: number; isMe: boolean }>>([]);
+  const [missions, setMissions] = useState<MissionRow[]>([]);
+  const [tierChallenge, setTierChallenge] = useState<Record<string, unknown> | null>(null);
+  const [poll, setPoll] = useState<{ naik: number; turun: number; total: number; myChoice: string | null } | null>(null);
+  const [paper, setPaper] = useState<PaperRow[]>([]);
+  const [paperStats, setPaperStats] = useState<{ total: number; closed: number; totalPips: number } | null>(null);
+  const [notifPrefs, setNotifPrefs] = useState<Record<string, boolean> | null>(null);
+  const [myNotifs, setMyNotifs] = useState<Array<{ id: number; title: string; body: string; telegramSent: boolean }>>([]);
+  const [chartResult, setChartResult] = useState<string | null>(null);
+  const [aiAnswer, setAiAnswer] = useState<string | null>(null);
+  const [risk, setRisk] = useState({ modal: 500, pct: 1, sl: 30 });
+  const riskLot = Math.max(0, (risk.modal * (risk.pct / 100)) / (risk.sl * 10) || 0);
+  const [lots, setLots] = useState(2);
+  const [skeleton, setSkeleton] = useState(false);
+
+  const loadPanel = async (id: FeatureId) => {
+    try {
+      if (id === 'alert') {
+        const r = await apiRequest<{ alerts: AlertRow[] }>('/api/member/alerts');
+        setAlerts(r.alerts);
+      } else if (id === 'journal') {
+        const r = await apiRequest<{ entries: JournalRow[]; stats: typeof journalStats }>('/api/member/journal');
+        setJournal(r.entries); setJournalStats(r.stats);
+      } else if (id === 'leaderboard') {
+        const r = await apiRequest<{ entries: typeof leaderboard }>('/api/member/leaderboard-weekly');
+        setLeaderboard(r.entries);
+      } else if (id === 'missions') {
+        const r = await apiRequest<{ missions: MissionRow[] }>('/api/member/missions');
+        setMissions(r.missions);
+      } else if (id === 'tier') {
+        setTierChallenge(await apiRequest<Record<string, unknown>>('/api/member/tier-challenge'));
+      } else if (id === 'community') {
+        setPoll(await apiRequest('/api/member/poll'));
+      } else if (id === 'terminal') {
+        const r = await apiRequest<{ positions: PaperRow[]; stats: typeof paperStats }>('/api/member/paper');
+        setPaper(r.positions); setPaperStats(r.stats);
+      } else if (id === 'notif') {
+        const [p, n] = await Promise.all([
+          apiRequest<{ prefs: Record<string, boolean> }>('/api/member/notif-prefs'),
+          apiRequest<{ notifications: typeof myNotifs }>('/api/member/notifications'),
+        ]);
+        setNotifPrefs(p.prefs); setMyNotifs(n.notifications);
+      } else if (id === 'calendar') {
+        await apiRequest('/api/member/activity', { method: 'POST', body: JSON.stringify({ action: 'calendar_opened' }) }).catch(() => null);
+      }
+    } catch (e) { fail(e); }
+  };
+
+  const togglePanel = (id: FeatureId) => {
+    const next = open === id ? null : id;
+    setOpen(next);
+    if (next) void loadPanel(next);
+  };
+
+  const panel = (title: string, body: React.ReactNode) => (
     <div style={glass} className="p-4 mt-3 jfx-beta-pop">
       <div className="flex items-center justify-between gap-2 mb-2">
         <h3 className="font-extrabold text-[15px]">{title}</h3>
-        <span className="flex items-center gap-1.5">
-          {sim && <SimBadge />}
-          <button onClick={() => setOpen(null)} aria-label="Tutup" className="p-1 rounded-full bg-white/10">
-            <X className="w-4 h-4" />
-          </button>
-        </span>
+        <button onClick={() => setOpen(null)} aria-label="Tutup" className="p-1 rounded-full bg-white/10">
+          <X className="w-4 h-4" />
+        </button>
       </div>
       {body}
     </div>
   );
 
   const btn =
-    'px-3 py-2 rounded-2xl bg-white text-[#1d2a8f] font-extrabold text-xs active:scale-95 transition-transform';
+    'px-3 py-2 rounded-2xl bg-white text-[#1d2a8f] font-extrabold text-xs active:scale-95 transition-transform disabled:opacity-50';
   const btnGhost =
-    'px-3 py-2 rounded-2xl bg-white/12 border border-white/25 font-bold text-xs active:scale-95 transition-transform';
+    'px-3 py-2 rounded-2xl bg-white/12 border border-white/25 font-bold text-xs active:scale-95 transition-transform disabled:opacity-50';
   const input =
     'w-full px-3 py-2 rounded-2xl bg-white/12 border border-white/25 text-sm outline-none placeholder:text-white/50';
 
   const renderPanel = () => {
     switch (open) {
       case 'alert':
-        return panel('Smart Alert Harga XAU', false, (
+        return panel('Smart Alert Harga XAU', (
           <div className="space-y-2 text-sm">
-            <p className="text-white/80">Harga XAU live sekarang <b>{xau ? `$${price.toFixed(2)}` : 'memuat…'}</b>. Pasang level, bot akan memberi tahu saat tersentuh (notifikasi masih simulasi).</p>
+            <p className="text-white/80">Harga XAU live sekarang <b>{xau ? `$${price.toFixed(2)}` : 'memuat…'}</b>. Alert tersimpan di akunmu, server mengecek harga asli tiap menit dan bot Telegram mengirim notifikasi saat level tersentuh.</p>
             <div className="flex gap-2">
-              <input className={input} inputMode="decimal" placeholder="Level harga, mis. 2655" value={alertLevel} onChange={(e) => setAlertLevel(e.target.value)} />
-              <button className={btn} onClick={() => { const v = parseFloat(alertLevel); if (v > 0) { setAlerts((a) => [...a, v]); setAlertLevel(''); showToast(`Alert $${v.toFixed(2)} terpasang (simulasi)`); } }}>Pasang</button>
+              <input className={input} inputMode="decimal" placeholder="Level harga, mis. 3600" value={alertLevel} onChange={(e) => setAlertLevel(e.target.value)} />
+              <button className={btn} disabled={busy} onClick={async () => {
+                const v = parseFloat(alertLevel);
+                if (!(v > 0)) return;
+                setBusy(true);
+                try {
+                  await apiRequest('/api/member/alerts', { method: 'POST', body: JSON.stringify({ level: v }) });
+                  setAlertLevel('');
+                  showToast(`Alert $${v.toFixed(2)} terpasang dan tersimpan`);
+                  await loadPanel('alert');
+                } catch (e) { fail(e); } finally { setBusy(false); }
+              }}>Pasang</button>
             </div>
-            {alerts.map((a, i) => (
-              <div key={i} className="flex justify-between bg-white/8 rounded-2xl px-3 py-2">
-                <span>Alert ${a.toFixed(2)}</span>
-                <span className="text-white/70">{Math.abs((a - price) * 10).toFixed(0)} pips lagi</span>
+            {alerts.length === 0 && <p className="text-white/65 text-xs">Belum ada alert. Pasang level pertamamu di atas.</p>}
+            {alerts.map((a) => (
+              <div key={a.id} className="flex items-center justify-between gap-2 bg-white/8 rounded-2xl px-3 py-2">
+                <span>Alert ${a.level?.toFixed(2)} {a.triggeredAt ? '· sudah tersentuh' : a.isActive ? `· ${Math.abs(((a.level ?? price) - price) * 10).toFixed(0)} pips lagi` : '· nonaktif'}</span>
+                <span className="flex gap-1.5 shrink-0">
+                  {!a.triggeredAt && (
+                    <button className={btnGhost} onClick={async () => {
+                      try {
+                        await apiRequest(`/api/member/alerts/${a.id}`, { method: 'PATCH', body: JSON.stringify({ isActive: !a.isActive }) });
+                        await loadPanel('alert');
+                      } catch (e) { fail(e); }
+                    }}>{a.isActive ? 'Nonaktif' : 'Aktifkan'}</button>
+                  )}
+                  <button className={btnGhost} onClick={async () => {
+                    try {
+                      await apiRequest(`/api/member/alerts/${a.id}`, { method: 'DELETE' });
+                      showToast('Alert dihapus');
+                      await loadPanel('alert');
+                    } catch (e) { fail(e); }
+                  }}>Hapus</button>
+                </span>
               </div>
             ))}
           </div>
         ));
       case 'journal':
-        return panel('Jurnal Trading Otomatis', true, (
+        return panel('Jurnal Trading', (
           <div className="space-y-2 text-sm">
-            <p className="text-white/80">Winrate contoh {journal.filter((j) => j.pips > 0).length}/{journal.length} · Total {journal.reduce((s, j) => s + j.pips, 0)} pips</p>
-            {journal.map((j, i) => (
-              <div key={i} className="flex justify-between bg-white/8 rounded-2xl px-3 py-2">
-                <span className="truncate">{j.note}</span>
-                <b className={j.pips >= 0 ? 'text-emerald-300' : 'text-rose-300'}>{j.pips > 0 ? '+' : ''}{j.pips} pips</b>
+            <p className="text-white/80">
+              {journalStats
+                ? `${journalStats.total} catatan · ${journalStats.wins} profit / ${journalStats.losses} loss · Total ${journalStats.totalPips > 0 ? '+' : ''}${journalStats.totalPips} pips (dari jurnalmu sendiri)`
+                : 'Memuat jurnalmu…'}
+            </p>
+            {journal.length === 0 && <p className="text-white/65 text-xs">Jurnalmu masih kosong. Catat trade pertamamu di bawah, harga masuk memakai harga XAU live saat ini.</p>}
+            {journal.slice(0, 8).map((j) => (
+              <div key={j.id} className="flex items-center justify-between gap-2 bg-white/8 rounded-2xl px-3 py-2">
+                <span className="truncate">{j.direction} {j.lotSize} lot @ ${j.entryPrice.toFixed(2)}{j.exitPrice ? ` → $${j.exitPrice.toFixed(2)}` : ''} · {j.notes}</span>
+                <span className="flex items-center gap-1.5 shrink-0">
+                  <b className={j.pnlUsd >= 0 ? 'text-emerald-300' : 'text-rose-300'}>{j.exitPrice ? `${j.pnlUsd >= 0 ? '+' : ''}$${j.pnlUsd.toFixed(2)}` : 'terbuka'}</b>
+                  <button className={btnGhost} onClick={async () => {
+                    try {
+                      await apiRequest(`/api/member/journal/${j.id}`, { method: 'DELETE' });
+                      await loadPanel('journal');
+                    } catch (e) { fail(e); }
+                  }}>Hapus</button>
+                </span>
               </div>
             ))}
             <div className="flex gap-2">
-              <input className={input} placeholder="Catatan trade + emosi…" value={journalNote} onChange={(e) => setJournalNote(e.target.value)} />
-              <button className={btn} onClick={() => { if (journalNote.trim()) { setJournal((j) => [{ note: journalNote.trim(), pips: 0 }, ...j]); setJournalNote(''); showToast('Trade tercatat di jurnal (simulasi)'); } }}>Catat</button>
+              <button className={journalDir === 'BUY' ? btn : btnGhost} onClick={() => setJournalDir('BUY')}>BUY</button>
+              <button className={journalDir === 'SELL' ? btn : btnGhost} onClick={() => setJournalDir('SELL')}>SELL</button>
+              <input className={input} inputMode="decimal" placeholder="Harga keluar (opsional)" value={journalExit} onChange={(e) => setJournalExit(e.target.value)} />
             </div>
+            <div className="flex gap-2">
+              <input className={input} placeholder="Catatan trade + emosi…" value={journalNote} onChange={(e) => setJournalNote(e.target.value)} />
+              <button className={btn} disabled={busy} onClick={async () => {
+                if (!journalNote.trim()) return;
+                setBusy(true);
+                try {
+                  await apiRequest('/api/member/journal', {
+                    method: 'POST',
+                    body: JSON.stringify({
+                      direction: journalDir,
+                      lotSize: 0.01,
+                      exitPrice: parseFloat(journalExit) > 0 ? parseFloat(journalExit) : undefined,
+                      notes: journalNote.trim(),
+                    }),
+                  });
+                  setJournalNote(''); setJournalExit('');
+                  showToast('Trade tercatat di jurnalmu');
+                  await loadPanel('journal');
+                } catch (e) { fail(e); } finally { setBusy(false); }
+              }}>Catat</button>
+            </div>
+            <button className={btnGhost} onClick={() => onNavigate('journal')}>Jurnal lengkap</button>
           </div>
         ));
       case 'signalroom':
-        return panel('Signal Room VIP', false, (
+        return panel('Signal Room VIP', (
           <div className="space-y-2 text-sm">
-            <p className="text-white/85">Pembentukan sinyal sedang <b>dijeda</b>. Hasil uji terakhir: <b>−56,5 pips dari 9 sinyal</b>. Sinyal tidak akan diaktifkan lagi sebelum terbukti positif di luar sampel setelah spread.</p>
-            <button className={btn} onClick={() => onNavigate('signals')}>Lihat halaman Sinyal</button>
+            <p className="text-white/85">Pembentukan sinyal sedang <b>dijeda</b>. Hasil uji terakhir: <b>−56,5 pips dari 9 sinyal</b>. Sinyal tidak akan diaktifkan lagi sebelum terbukti positif di luar sampel setelah spread. Tidak ada sinyal karangan di sini.</p>
+            <button className={btn} onClick={() => onNavigate('signals')}>Lihat riwayat sinyal asli</button>
           </div>
         ));
       case 'risk':
-        return panel('Kalkulator Risiko Pro', false, (
+        return panel('Kalkulator Risiko Pro', (
           <div className="space-y-2 text-sm">
             {([['modal', 'Modal ($)'], ['pct', 'Risiko (%)'], ['sl', 'Jarak SL (pips)']] as const).map(([k, label]) => (
               <label key={k} className="flex items-center justify-between gap-3">
@@ -242,56 +337,75 @@ export function BetaHub({
           </div>
         ));
       case 'leaderboard':
-        return panel('Leaderboard Trader Mingguan', true, (
+        return panel('Leaderboard Trader Mingguan', (
           <div className="space-y-2 text-sm">
-            {[['🥇 Member A', '18,4 lot'], ['🥈 Member B', '12,1 lot'], ['🥉 Member C', '9,7 lot']].map(([n, v]) => (
-              <div key={n} className="flex justify-between bg-white/8 rounded-2xl px-3 py-2"><span>{n}</span><b>{v}</b></div>
+            {leaderboard.length === 0 && <p className="text-white/80">Belum ada volume cashback terverifikasi minggu ini, jadi leaderboard masih kosong. Data ditampilkan apa adanya dari transaksi asli.</p>}
+            {leaderboard.map((e) => (
+              <div key={e.rank} className="flex justify-between bg-white/8 rounded-2xl px-3 py-2">
+                <span>{e.rank === 1 ? '🥇' : e.rank === 2 ? '🥈' : e.rank === 3 ? '🥉' : `#${e.rank}`} {e.displayName}</span>
+                <b>{e.totalLots} lot · ${e.totalCashbackUsd.toFixed(2)}</b>
+              </div>
             ))}
-            <p className="text-white/70 text-xs">Nama contoh. Leaderboard asli ada di menu Peringkat.</p>
-            <button className={btnGhost} onClick={() => onNavigate('leaderboard')}>Leaderboard asli</button>
+            <p className="text-white/65 text-xs">Dari volume lot cashback terverifikasi minggu ini (Senin WIB). Nama member lain disamarkan.</p>
           </div>
         ));
       case 'missions':
-        return panel('Misi Trading Harian', true, (
+        return panel('Misi Trading Harian', (
           <div className="space-y-2 text-sm">
-            {missions.map((m, i) => (
-              <div key={m.name} className="flex items-center justify-between bg-white/8 rounded-2xl px-3 py-2">
-                <span>{m.name} · +{m.pts} poin</span>
-                <button disabled={m.done} className={m.done ? btnGhost : btn}
-                  onClick={() => { setMissions((ms) => ms.map((x, j) => (j === i ? { ...x, done: true } : x))); showToast(`+${m.pts} JFX Points (simulasi)`); }}>
-                  {m.done ? 'Selesai' : 'Klaim'}
+            <p className="text-white/80">Selesaikan misi hari ini, klaim poinnya masuk ke JFX Points aslimu. Sekali per hari per misi.</p>
+            {missions.length === 0 && <p className="text-white/65 text-xs">Memuat misi hari ini…</p>}
+            {missions.map((m) => (
+              <div key={m.code} className="flex items-center justify-between bg-white/8 rounded-2xl px-3 py-2">
+                <span>{m.done ? '✅' : '⏳'} {m.name} · +{m.pts} poin</span>
+                <button disabled={m.claimed || !m.done || busy} className={m.claimed || !m.done ? btnGhost : btn}
+                  onClick={async () => {
+                    setBusy(true);
+                    try {
+                      const r = await apiRequest<{ claimedPoints: number; pointsBalance: number | null }>(`/api/member/missions/${m.code}/claim`, { method: 'POST', body: '{}' });
+                      showToast(`+${r.claimedPoints} JFX Points masuk${r.pointsBalance !== null ? ` · saldo ${r.pointsBalance} poin` : ''}`);
+                      await loadPanel('missions');
+                    } catch (e) { fail(e); } finally { setBusy(false); }
+                  }}>
+                  {m.claimed ? 'Sudah diklaim' : m.done ? 'Klaim' : 'Belum selesai'}
                 </button>
               </div>
             ))}
-            <button className={btnGhost} onClick={() => onNavigate('rewards')}>Pusat Reward asli</button>
+            <button className={btnGhost} onClick={() => onNavigate('rewards')}>Pusat Reward</button>
           </div>
         ));
       case 'aichart':
-        return panel('AI Analisis Chart', true, (
+        return panel('Analisis Chart XAU', (
           <div className="space-y-2 text-sm">
-            <p className="text-white/80">Contoh hasil analisis chart XAU:</p>
-            <button className={btn} onClick={() => setChartResult('Trend naik (higher high). Support terdekat $2.638, resistance $2.662. Skenario: buy on pullback ke support dengan SL di bawah $2.632. Ini contoh simulasi, bukan rekomendasi trading.')}>Analisis contoh chart</button>
+            <p className="text-white/80">Analisis dari candle XAU asli (EMA, RSI, support/resistance), dihitung server dari data live. Bukan sinyal, bukan rekomendasi.</p>
+            <button className={btn} disabled={busy} onClick={async () => {
+              setBusy(true);
+              try {
+                const r = await apiRequest<{ summary: string }>('/api/member/chart-analysis');
+                setChartResult(r.summary);
+              } catch (e) { fail(e); } finally { setBusy(false); }
+            }}>Analisis chart sekarang</button>
             {chartResult && <p className="bg-white/8 rounded-2xl px-3 py-2">{chartResult}</p>}
-            <button className={btnGhost} onClick={() => onNavigate('ai_outlook')}>AI Outlook asli</button>
+            <button className={btnGhost} onClick={() => onNavigate('ai_outlook')}>AI Outlook</button>
           </div>
         ));
       case 'calendar': {
         const events = (data.upcomingEvents || []).slice(0, 4);
-        return panel('Kalender Ekonomi + Dampak XAU', events.length === 0, (
+        return panel('Kalender Ekonomi + Dampak XAU', (
           <div className="space-y-2 text-sm">
-            {events.length === 0 && <p className="text-white/80">Belum ada event mendatang di data live. Contoh: CPI AS berdampak tinggi ke XAU, pengingat bot 15 menit sebelum rilis.</p>}
+            {events.length === 0 && <p className="text-white/80">Belum ada event mendatang di data live saat ini.</p>}
             {events.map((e) => (
               <div key={e.id} className="bg-white/8 rounded-2xl px-3 py-2">
                 <div className="flex justify-between gap-2"><b className="truncate">{e.title}</b><span>{e.currency}</span></div>
                 <div className="text-white/70 text-xs">{new Date(e.eventTime).toLocaleString('id-ID')} · Dampak {e.impact}</div>
               </div>
             ))}
+            <p className="text-white/65 text-xs">Membuka panel ini tercatat untuk misi harian “Buka kalender ekonomi”.</p>
             <button className={btnGhost} onClick={() => onNavigate('calendar')}>Kalender lengkap</button>
           </div>
         ));
       }
       case 'rebate':
-        return panel('Simulator Rebate Interaktif', false, (
+        return panel('Simulator Rebate Interaktif', (
           <div className="space-y-2 text-sm">
             <label className="block text-white/80">Volume: <b>{lots} lot/hari</b> (asumsi komisi $10/lot, 22 hari)</label>
             <input type="range" min={0.1} max={20} step={0.1} value={lots} onChange={(e) => setLots(parseFloat(e.target.value))} className="w-full accent-white" />
@@ -301,23 +415,35 @@ export function BetaHub({
                 <b>${(lots * 10 * 22 * t.pct / 100).toFixed(0)}/bln</b>
               </div>
             ))}
-            <p className="text-white/70 text-xs">Estimasi sesuai ladder rebate live. Hasil asli tergantung komisi partner terkonfirmasi.</p>
+            <p className="text-white/70 text-xs">Alat hitung estimasi sesuai ladder rebate live. Hasil asli tergantung komisi partner terkonfirmasi.</p>
           </div>
         ));
-      case 'tier':
-        return panel('Tantangan Naik Tier', true, (
+      case 'tier': {
+        const tc = tierChallenge;
+        const pct = tc && typeof tc.lotsProgressPct === 'number' ? tc.lotsProgressPct : null;
+        return panel('Tantangan Naik Tier', (
           <div className="space-y-2 text-sm">
-            <p className="text-white/80">Progress contoh: {tierProgress}/10 lot menuju booster sementara.</p>
-            <div className="h-3 rounded-full bg-white/15 overflow-hidden">
-              <div className="h-full bg-gradient-to-r from-amber-300 to-pink-400 transition-all" style={{ width: `${Math.min(100, tierProgress * 10)}%` }} />
-            </div>
-            <button className={btn} onClick={() => { if (tierProgress >= 10) showToast('Booster sementara diklaim (simulasi)'); else setTierProgress((p) => p + 1); }}>
-              {tierProgress >= 10 ? 'Klaim booster' : '+1 lot (simulasi)'}
-            </button>
+            {!tc && <p className="text-white/80">Memuat progress tier aslimu…</p>}
+            {tc && (
+              <>
+                <p className="text-white/85">
+                  Tier kamu <b>{String(tc.currentTier ?? data.user.membershipTier)}</b> · Volume terverifikasi <b>{String(tc.verifiedLots)} lot</b>
+                  {tc.nextTier ? <> · Menuju <b>{String(tc.nextTier)}</b>, kurang <b>{String(tc.lotsRemainingToNext)} lot</b></> : ' · Sudah tier tertinggi'}
+                </p>
+                {pct !== null && (
+                  <div className="h-3 rounded-full bg-white/15 overflow-hidden">
+                    <div className="h-full bg-gradient-to-r from-amber-300 to-pink-400 transition-all" style={{ width: `${Math.min(100, Math.max(0, pct))}%` }} />
+                  </div>
+                )}
+                <p className="text-white/65 text-xs">{String(tc.note ?? '')}</p>
+              </>
+            )}
+            <button className={btnGhost} onClick={() => onNavigate('rewards')}>Booster di Pusat Reward</button>
           </div>
         ));
+      }
       case 'personal':
-        return panel('Beranda Personal', false, (
+        return panel('Beranda Personal', (
           <div className="space-y-2 text-sm">
             <p>Halo, <b>{firstName}</b> · Tier <b>{data.user.membershipTier}</b></p>
             <p className="text-white/85">Saldo dompet ${balance.toFixed(2)} · Cashback seumur hidup ${lifetime.toFixed(2)} · {points} JFX Points · Streak {streak} hari</p>
@@ -325,8 +451,9 @@ export function BetaHub({
             <button className={btn} onClick={() => onNavigate('rewards')}>Ke Pusat Reward</button>
           </div>
         ));
-      case 'terminal':
-        return panel('Terminal XAU Live', false, (
+      case 'terminal': {
+        const openPaper = paper.filter((p) => p.status === 'open');
+        return panel('Terminal XAU Live · Latihan (Paper)', (
           <div className="space-y-2 text-sm">
             <div className="flex justify-between"><span>XAU/USD live{xau ? ` · ${xau.source}` : ''}</span><b>{xau ? `$${price.toFixed(2)}` : 'Memuat…'}</b></div>
             <div className="flex justify-between text-white/75 text-xs">
@@ -334,63 +461,114 @@ export function BetaHub({
               <span>Ask {xau?.ask ? `$${xau.ask.toFixed(2)}` : '—'}</span>
               <span>{xau ? new Date(xau.timestamp).toLocaleTimeString('id-ID') + ' WIB' : ''}</span>
             </div>
-            <p className="text-[10px] text-white/60">Bid/ask & candle: Binance PAXG/USD (referensi XAU). Posisi di bawah ini simulasi, bukan order asli.</p>
-            {!position ? (
-              <div className="flex gap-2">
-                <button className={`${btn} flex-1 !bg-emerald-400 !text-emerald-950`} onClick={() => setPosition({ side: 'BUY', entry: price })}>BUY simulasi</button>
-                <button className={`${btn} flex-1 !bg-rose-400 !text-rose-950`} onClick={() => setPosition({ side: 'SELL', entry: price })}>SELL simulasi</button>
-              </div>
-            ) : (
-              <div className="flex items-center justify-between bg-white/8 rounded-2xl px-3 py-2">
-                <span>{position.side} @ ${position.entry.toFixed(2)} · <b className={posPips >= 0 ? 'text-emerald-300' : 'text-rose-300'}>{posPips >= 0 ? '+' : ''}{posPips.toFixed(1)} pips</b></span>
-                <button className={btn} onClick={() => { showToast(`Posisi simulasi ditutup ${posPips >= 0 ? '+' : ''}${posPips.toFixed(1)} pips`); setPosition(null); }}>Tutup</button>
-              </div>
+            <p className="text-[11px] text-white/70">Posisi di bawah ini <b>latihan (paper)</b> dengan harga asli dan tersimpan di akunmu. Ini bukan order Exness asli, Mini App tidak bisa mengeksekusi order broker member.</p>
+            <div className="flex gap-2">
+              {(['BUY', 'SELL'] as const).map((side) => (
+                <button key={side} disabled={busy || !xau} className={`${btn} flex-1 ${side === 'BUY' ? '!bg-emerald-400 !text-emerald-950' : '!bg-rose-400 !text-rose-950'}`}
+                  onClick={async () => {
+                    setBusy(true);
+                    try {
+                      const r = await apiRequest<{ position: { entryPrice: number } }>('/api/member/paper/open', { method: 'POST', body: JSON.stringify({ side, lotSize: 0.01 }) });
+                      showToast(`Posisi latihan ${side} dibuka @ $${r.position.entryPrice.toFixed(2)}`);
+                      await loadPanel('terminal');
+                    } catch (e) { fail(e); } finally { setBusy(false); }
+                  }}>{side} latihan</button>
+              ))}
+            </div>
+            {openPaper.map((p) => {
+              const pips = ((p.side === 'BUY' ? price - p.entryPrice : p.entryPrice - price) * 10);
+              return (
+                <div key={p.id} className="flex items-center justify-between bg-white/8 rounded-2xl px-3 py-2">
+                  <span>{p.side} {p.lotSize} lot @ ${p.entryPrice.toFixed(2)} · <b className={pips >= 0 ? 'text-emerald-300' : 'text-rose-300'}>{pips >= 0 ? '+' : ''}{pips.toFixed(1)} pips</b></span>
+                  <button className={btn} disabled={busy} onClick={async () => {
+                    setBusy(true);
+                    try {
+                      const r = await apiRequest<{ resultPips: number }>(`/api/member/paper/${p.id}/close`, { method: 'POST', body: '{}' });
+                      showToast(`Posisi latihan ditutup ${r.resultPips >= 0 ? '+' : ''}${r.resultPips} pips, tercatat di jurnal`);
+                      await loadPanel('terminal');
+                    } catch (e) { fail(e); } finally { setBusy(false); }
+                  }}>Tutup</button>
+                </div>
+              );
+            })}
+            {paperStats && paperStats.closed > 0 && (
+              <p className="text-white/70 text-xs">Riwayat latihanmu: {paperStats.closed} posisi ditutup, total {paperStats.totalPips > 0 ? '+' : ''}{paperStats.totalPips} pips.</p>
             )}
           </div>
         ));
+      }
       case 'assistant':
-        return panel('AI Assistant', true, (
+        return panel('Asisten Juragan FX', (
           <div className="space-y-2 text-sm">
+            <p className="text-white/80">Jawaban dari data aslimu dan harga XAU live, bukan karangan.</p>
             <div className="flex flex-wrap gap-2">
               {[
-                ['Rebate saya berapa?', `Tier kamu ${data.user.membershipTier}. Ladder: Bronze 40%, Silver 50%, Gold 60%, Platinum 65%, Diamond 70% dari komisi partner.`],
-                ['Cara jadi VIP?', 'VIP didapat lewat registrasi dan verifikasi akun Exness di bawah jaringan IB Juragan FX, tanpa bayar.'],
-                ['Sinyal aktif?', 'Sinyal sedang dijeda (−56,5 pips/9 sinyal) sampai ada logic yang terbukti positif di luar sampel setelah spread.'],
+                ['Harga XAU sekarang?', () => xau ? `XAU/USD $${price.toFixed(2)} dari ${xau.source}, ${new Date(xau.timestamp).toLocaleTimeString('id-ID')} WIB. Bid ${xau.bid ? '$' + xau.bid.toFixed(2) : '—'}, ask ${xau.ask ? '$' + xau.ask.toFixed(2) : '—'}.` : 'Harga live sedang dimuat, coba lagi sebentar.'],
+                ['Rebate saya berapa?', () => `Tier kamu ${data.user.membershipTier}. Saldo dompet $${balance.toFixed(2)}, cashback seumur hidup $${lifetime.toFixed(2)}. Ladder: Bronze 40%, Silver 50%, Gold 60%, Platinum 65%, Diamond 70% dari komisi partner terkonfirmasi.`],
+                ['Poin saya?', () => `Kamu punya ${points} JFX Points, streak check-in ${streak} hari. Tambah poin lewat misi harian dan Pusat Reward.`],
+                ['Cara jadi VIP?', () => 'VIP didapat lewat registrasi dan verifikasi akun Exness di bawah jaringan IB Juragan FX, tanpa bayar.'],
+                ['Sinyal aktif?', () => 'Sinyal sedang dijeda (−56,5 pips/9 sinyal) sampai ada logic yang terbukti positif di luar sampel setelah spread.'],
               ].map(([q, a]) => (
-                <button key={q} className={btnGhost} onClick={() => setAiAnswer(a)}>{q}</button>
+                <button key={q as string} className={btnGhost} onClick={() => setAiAnswer((a as () => string)())}>{q as string}</button>
               ))}
             </div>
             {aiAnswer && <p className="bg-white/8 rounded-2xl px-3 py-2">{aiAnswer}</p>}
           </div>
         ));
-      case 'notif':
-        return panel('Notifikasi Pintar Bot', true, (
+      case 'notif': {
+        const labels: Record<string, string> = {
+          notifyRebate: 'Cashback masuk',
+          notifyWithdrawal: 'Penarikan dana',
+          notifyReferral: 'Referral',
+          notifySignals: 'Alert harga & sinyal',
+          notifyAnnouncements: 'Pengumuman',
+          notifyEconomic: 'Berita ekonomi',
+        };
+        return panel('Notifikasi Pintar Bot', (
           <div className="space-y-2 text-sm">
-            <p className="text-white/80">Contoh notifikasi bot Telegram:</p>
-            {['🔔 XAU menyentuh level alert kamu', '💰 Cashback masuk ke dompet', '🔥 Misi harian hampir selesai', '📰 Berita berdampak tinggi 15 menit lagi'].map((n) => (
-              <div key={n} className="bg-white/8 rounded-2xl px-3 py-2">{n}</div>
+            <p className="text-white/80">Pilih notifikasi bot Telegram yang kamu terima. Tersimpan di akunmu.</p>
+            {!notifPrefs && <p className="text-white/65 text-xs">Memuat preferensimu…</p>}
+            {notifPrefs && Object.entries(labels).map(([key, label]) => (
+              <div key={key} className="flex items-center justify-between bg-white/8 rounded-2xl px-3 py-2">
+                <span>{label}</span>
+                <button className={notifPrefs[key] ? btn : btnGhost} onClick={async () => {
+                  try {
+                    const r = await apiRequest<{ prefs: Record<string, boolean> }>('/api/member/notif-prefs', {
+                      method: 'PATCH', body: JSON.stringify({ [key]: !notifPrefs[key] }),
+                    });
+                    setNotifPrefs(r.prefs);
+                    showToast(`Notifikasi ${label} ${r.prefs[key] ? 'dinyalakan' : 'dimatikan'}`);
+                  } catch (e) { fail(e); }
+                }}>{notifPrefs[key] ? 'Nyala' : 'Mati'}</button>
+              </div>
             ))}
-            <button className={btn} onClick={() => showToast('Notifikasi contoh terkirim (simulasi)')}>Kirim contoh</button>
-            <button className={`${btnGhost} ml-2`} onClick={() => onNavigate('notifications')}>Notifikasi asli</button>
+            {myNotifs.slice(0, 4).map((n) => (
+              <div key={n.id} className="bg-white/8 rounded-2xl px-3 py-2">
+                <b>{n.title}</b>
+                <div className="text-white/75 text-xs">{n.body}{n.telegramSent ? ' · terkirim ke Telegram' : ''}</div>
+              </div>
+            ))}
+            <button className={btnGhost} onClick={() => onNavigate('notifications')}>Semua notifikasi</button>
           </div>
         ));
+      }
       case 'gamify':
-        return panel('Gamifikasi Penuh', false, (
+        return panel('Gamifikasi Penuh', (
           <div className="space-y-2 text-sm">
             <p>{points} JFX Points · Streak {streak} hari · {data.rewardPoints?.unlockedBadgesCount ?? 0} lencana terbuka</p>
             <div className="flex gap-2">
               <button className={btn} onClick={() => onNavigate('rewards')}>Pusat Reward</button>
               <button className={btnGhost} onClick={() => onNavigate('badges')}>Lencana</button>
-              <button className={btnGhost} onClick={() => onNavigate('leaderboard')}>Leaderboard</button>
+              <button className={btnGhost} onClick={() => togglePanel('missions')}>Misi Harian</button>
             </div>
           </div>
         ));
       case 'walletx':
-        return panel('Dompet Transparan', false, (
+        return panel('Dompet Transparan', (
           <div className="space-y-2 text-sm">
             <p>Saldo tersedia <b>${balance.toFixed(2)}</b> · Pending ${Number(data.wallet?.pendingBalance || 0).toFixed(2)} · Total ditarik ${Number(data.wallet?.totalWithdrawn || 0).toFixed(2)}</p>
             <p className="text-white/75 text-xs">Setiap cashback tercatat per transaksi di ledger dompet asli.</p>
-            <button className={btn} onClick={() => onNavigate('wallet')}>Buka Dompet asli</button>
+            <button className={btn} onClick={() => onNavigate('wallet')}>Buka Dompet</button>
           </div>
         ));
       case 'onboarding': {
@@ -400,7 +578,7 @@ export function BetaHub({
           { name: 'Verifikasi akun di bawah jaringan IB', done: verified },
           { name: 'VIP aktif', done: Boolean(data.user.hasActiveMembership) },
         ];
-        return panel('Onboarding 3 Langkah', false, (
+        return panel('Onboarding 3 Langkah', (
           <div className="space-y-2 text-sm">
             {steps.map((s, i) => (
               <div key={s.name} className="flex justify-between bg-white/8 rounded-2xl px-3 py-2">
@@ -412,7 +590,7 @@ export function BetaHub({
         ));
       }
       case 'theme':
-        return panel('Tema & Personalisasi', false, (
+        return panel('Tema & Personalisasi', (
           <div className="space-y-2 text-sm">
             <p className="text-white/80">Ganti gradasi tampilan:</p>
             <div className="flex flex-wrap gap-2">
@@ -422,19 +600,38 @@ export function BetaHub({
             </div>
           </div>
         ));
-      case 'community':
-        return panel('Komunitas di App', true, (
+      case 'community': {
+        const total = poll?.total ?? 0;
+        const naikPct = total > 0 ? Math.round(((poll?.naik ?? 0) / total) * 100) : 0;
+        return panel('Komunitas di App', (
           <div className="space-y-2 text-sm">
-            <p className="text-white/85">Polling contoh: arah XAU hari ini?</p>
-            <div className="flex gap-2">
-              <button className={poll === 'naik' ? btn : btnGhost} onClick={() => { setPoll('naik'); showToast('Suara tercatat (simulasi)'); }}>📈 Naik {poll === 'naik' ? '· 59%' : ''}</button>
-              <button className={poll === 'turun' ? btn : btnGhost} onClick={() => { setPoll('turun'); showToast('Suara tercatat (simulasi)'); }}>📉 Turun {poll === 'turun' ? '· 41%' : ''}</button>
-            </div>
-            <button className={btnGhost} onClick={() => onNavigate('community')}>Komunitas VIP asli</button>
+            <p className="text-white/85">Polling hari ini: arah XAU menurut member?</p>
+            {!poll && <p className="text-white/65 text-xs">Memuat polling…</p>}
+            {poll && (
+              <>
+                <div className="flex gap-2">
+                  {(['naik', 'turun'] as const).map((choice) => (
+                    <button key={choice} disabled={busy} className={poll.myChoice === choice ? btn : btnGhost}
+                      onClick={async () => {
+                        setBusy(true);
+                        try {
+                          setPoll(await apiRequest('/api/member/poll', { method: 'POST', body: JSON.stringify({ choice }) }));
+                          showToast('Suaramu tercatat');
+                        } catch (e) { fail(e); } finally { setBusy(false); }
+                      }}>
+                      {choice === 'naik' ? '📈 Naik' : '📉 Turun'} · {choice === 'naik' ? poll.naik : poll.turun} suara{total > 0 ? ` (${choice === 'naik' ? naikPct : 100 - naikPct}%)` : ''}
+                    </button>
+                  ))}
+                </div>
+                <p className="text-white/65 text-xs">{total} member sudah memilih hari ini. Kamu bisa mengganti pilihanmu.</p>
+              </>
+            )}
+            <button className={btnGhost} onClick={() => onNavigate('community')}>Komunitas VIP</button>
           </div>
         ));
+      }
       case 'premium':
-        return panel('Rasa Premium', true, (
+        return panel('Rasa Premium', (
           <div className="space-y-2 text-sm">
             <p className="text-white/85">Animasi menu halus, skeleton loading, feedback sentuh, ikon konsisten.</p>
             <button className={btn} onClick={() => { setSkeleton(true); window.setTimeout(() => setSkeleton(false), 1200); }}>Coba skeleton loading</button>
@@ -451,6 +648,7 @@ export function BetaHub({
         return null;
     }
   };
+
 
   return (
     <section className="mb-5 text-white" style={{ fontFamily: "'Nunito', 'Plus Jakarta Sans', sans-serif" }}>
@@ -540,7 +738,7 @@ export function BetaHub({
           {FEATURES.map((f, i) => (
             <button
               key={f.id}
-              onClick={() => setOpen(open === f.id ? null : f.id)}
+              onClick={() => togglePanel(f.id)}
               className="jfx-beta-menu flex flex-col items-center gap-1.5 rounded-3xl px-1 py-3 text-center active:scale-95 transition-transform"
               style={{ ...glass, animationDelay: `${i * 35}ms`, outline: open === f.id ? '2px solid rgba(255,255,255,0.8)' : 'none' }}
             >
@@ -556,7 +754,7 @@ export function BetaHub({
 
         <p className="mt-3 text-[11px] text-white/65 flex items-center gap-1.5">
           <MessageCircle className="w-3.5 h-3.5" />
-          Data saldo/poin asli dari akunmu; angka berlabel Simulasi bukan data asli.
+          Semua fitur di sini asli dan tersimpan di akunmu. Posisi terminal adalah latihan (paper), bukan order Exness.
         </p>
       </div>
 

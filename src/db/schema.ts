@@ -1480,3 +1480,60 @@ export const vipChatMessages = pgTable(
     index('vip_chat_messages_user_idx').on(table.userId),
   ]
 );
+
+// 20. Fitur member asli konsep D (alert/jurnal/misi/polling/paper)
+export const paperPositions = pgTable(
+  'paper_positions',
+  {
+    id: serial('id').primaryKey(),
+    userId: integer('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    symbol: text('symbol').notNull().default('XAU/USD'),
+    side: text('side').notNull(), // BUY | SELL (latihan/paper, bukan order broker)
+    lotSize: numeric('lot_size', { precision: 12, scale: 4 }).notNull().default('0.0100'),
+    entryPrice: numeric('entry_price', { precision: 18, scale: 6 }).notNull(),
+    exitPrice: numeric('exit_price', { precision: 18, scale: 6 }),
+    status: text('status').notNull().default('open'), // open | closed
+    resultPips: numeric('result_pips', { precision: 14, scale: 2 }),
+    openedAt: timestamp('opened_at', { withTimezone: true }).notNull().defaultNow(),
+    closedAt: timestamp('closed_at', { withTimezone: true }),
+  },
+  (table) => [index('paper_positions_user_idx').on(table.userId, table.status)]
+);
+
+export const memberPollVotes = pgTable(
+  'member_poll_votes',
+  {
+    id: serial('id').primaryKey(),
+    userId: integer('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    pollDate: text('poll_date').notNull(), // YYYY-MM-DD WIB
+    choice: text('choice').notNull(), // naik | turun
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [uniqueIndex('member_poll_votes_uniq').on(table.userId, table.pollDate)]
+);
+
+export const memberDailyMissionClaims = pgTable(
+  'member_daily_mission_claims',
+  {
+    id: serial('id').primaryKey(),
+    userId: integer('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    missionCode: text('mission_code').notNull(),
+    missionDate: text('mission_date').notNull(), // YYYY-MM-DD WIB
+    pointsAwarded: integer('points_awarded').notNull(),
+    claimedAt: timestamp('claimed_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [uniqueIndex('member_daily_mission_uniq').on(table.userId, table.missionCode, table.missionDate)]
+);
+
+export const memberActivityEvents = pgTable(
+  'member_activity_events',
+  {
+    id: serial('id').primaryKey(),
+    userId: integer('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    action: text('action').notNull(),
+    eventDate: text('event_date').notNull(), // YYYY-MM-DD WIB
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [uniqueIndex('member_activity_uniq').on(table.userId, table.action, table.eventDate)]
+);

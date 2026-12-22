@@ -19,6 +19,7 @@ import { syncSupportedInstrumentsCandles } from './ohlcvProvider.ts';
 import { replayRecentHistoricalSignalsIfEmpty, runAutomatedSignalScan, SIGNAL_ALLOWED_PAIRS } from './signalEngine.ts';
 import { evaluateSignalLifecycleTick } from './signalMonitor.ts';
 import { processNotificationQueue } from './telegram.ts';
+import { checkXauPriceAlerts } from './memberFeatures.ts';
 
 const WORKER_ID = `worker-${crypto.randomBytes(4).toString('hex')}`;
 let jobTimer: NodeJS.Timeout | null = null;
@@ -337,6 +338,21 @@ async function runJobByKeyInner(
         jobKey,
         status: 'success',
         recordsProcessed: res.sent,
+        message: msg,
+        startedAt,
+        intervalSeconds: job.intervalSeconds,
+      });
+      return res;
+    }
+
+
+    if (jobKey === 'xau_price_alerts') {
+      const res = await checkXauPriceAlerts();
+      const msg = `XAU alerts checked ${res.checked}, triggered ${res.triggered}, price ${res.price ?? 'n/a'}.`;
+      await recordJobRun({
+        jobKey,
+        status: 'success',
+        recordsProcessed: res.triggered,
         message: msg,
         startedAt,
         intervalSeconds: job.intervalSeconds,

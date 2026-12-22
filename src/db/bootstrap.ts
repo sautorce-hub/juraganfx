@@ -1238,6 +1238,47 @@ CREATE TABLE IF NOT EXISTS vip_chat_messages (
 );
 CREATE INDEX IF NOT EXISTS vip_chat_messages_room_created_idx ON vip_chat_messages(room_id, created_at);
 CREATE INDEX IF NOT EXISTS vip_chat_messages_user_idx ON vip_chat_messages(user_id);
+
+CREATE TABLE IF NOT EXISTS paper_positions (
+  id SERIAL PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  symbol TEXT NOT NULL DEFAULT 'XAU/USD',
+  side TEXT NOT NULL,
+  lot_size NUMERIC(12,4) NOT NULL DEFAULT 0.0100,
+  entry_price NUMERIC(18,6) NOT NULL,
+  exit_price NUMERIC(18,6),
+  status TEXT NOT NULL DEFAULT 'open',
+  result_pips NUMERIC(14,2),
+  opened_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  closed_at TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS paper_positions_user_idx ON paper_positions(user_id, status);
+CREATE TABLE IF NOT EXISTS member_poll_votes (
+  id SERIAL PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  poll_date TEXT NOT NULL,
+  choice TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE(user_id, poll_date)
+);
+CREATE TABLE IF NOT EXISTS member_daily_mission_claims (
+  id SERIAL PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  mission_code TEXT NOT NULL,
+  mission_date TEXT NOT NULL,
+  points_awarded INTEGER NOT NULL,
+  claimed_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE(user_id, mission_code, mission_date)
+);
+CREATE TABLE IF NOT EXISTS member_activity_events (
+  id SERIAL PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  action TEXT NOT NULL,
+  event_date TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE(user_id, action, event_date)
+);
 `;
 
 export async function bootstrapDatabase(): Promise<void> {
@@ -1971,6 +2012,7 @@ export async function bootstrapDatabase(): Promise<void> {
     { jobKey: 'ib_affiliation_audit', brokerCode: null, intervalSeconds: 1800, isEnabled: true },
     { jobKey: 'reward_expiration', brokerCode: null, intervalSeconds: 3600, isEnabled: true },
     { jobKey: 'notification_dispatcher', brokerCode: null, intervalSeconds: 60, isEnabled: true },
+    { jobKey: 'xau_price_alerts', brokerCode: null, intervalSeconds: 60, isEnabled: true },
   ];
   for (const j of jobSeeds) {
     await db.insert(synchronizationJobs).values(j).onConflictDoNothing({ target: synchronizationJobs.jobKey });

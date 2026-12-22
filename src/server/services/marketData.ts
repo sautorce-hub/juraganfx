@@ -544,20 +544,23 @@ export interface XauLive {
   source: string;
   timestamp: string;
   candleSource: string;
+  candleTimeframe: 'M5' | 'M15';
   fetchedAt: string;
   candles: Array<{ t: number; o: number; h: number; l: number; c: number }>;
 }
 
-let xauLiveCache: { at: number; data: XauLive } | null = null;
+const xauLiveCache = new Map<string, { at: number; data: XauLive }>();
 
-export async function getXauLive(): Promise<XauLive> {
-  if (xauLiveCache && Date.now() - xauLiveCache.at < 5000) return xauLiveCache.data;
+export async function getXauLive(timeframe: 'M5' | 'M15' = 'M5'): Promise<XauLive> {
+  const cached = xauLiveCache.get(timeframe);
+  if (cached && Date.now() - cached.at < 5000) return cached.data;
+  const interval = timeframe === 'M15' ? '15m' : '5m';
   const fetchedAt = new Date().toISOString();
   const [goldRes, bookRes, tickerRes, klinesRes] = await Promise.allSettled([
     fetch('https://api.gold-api.com/price/XAU', { signal: AbortSignal.timeout(4500) }),
     fetch('https://api.binance.com/api/v3/ticker/bookTicker?symbol=PAXGUSDT', { signal: AbortSignal.timeout(4500) }),
     fetch('https://api.binance.com/api/v3/ticker/24hr?symbol=PAXGUSDT', { signal: AbortSignal.timeout(4500) }),
-    fetch('https://api.binance.com/api/v3/klines?symbol=PAXGUSDT&interval=1m&limit=60', { signal: AbortSignal.timeout(4500) }),
+    fetch(`https://api.binance.com/api/v3/klines?symbol=PAXGUSDT&interval=${interval}&limit=48`, { signal: AbortSignal.timeout(4500) }),
   ]);
 
   let price: number | null = null;
@@ -613,10 +616,11 @@ export async function getXauLive(): Promise<XauLive> {
     low24h,
     source,
     timestamp,
-    candleSource: 'Binance PAXG/USD 1m',
+    candleSource: `Binance PAXG/USD ${timeframe} (referensi)`,
+    candleTimeframe: timeframe,
     fetchedAt,
     candles,
   };
-  if (data.available) xauLiveCache = { at: Date.now(), data };
+  if (data.available) xauLiveCache.set(timeframe, { at: Date.now(), data });
   return data;
 }

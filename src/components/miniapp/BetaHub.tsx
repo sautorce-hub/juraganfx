@@ -127,7 +127,9 @@ export function BetaHub({
     changePct24h: number | null; source: string; timestamp: string;
     candleSource: string; fetchedAt: string;
   } | null>(null);
-  const [history, setHistory] = useState<number[]>([]);
+  type Candle = { t: number; o: number; h: number; l: number; c: number };
+  const [candles, setCandles] = useState<Candle[]>([]);
+  const [chartTf, setChartTf] = useState<'M5' | 'M15'>('M5');
   const [xauError, setXauError] = useState(false);
   useEffect(() => {
     let alive = true;
@@ -137,12 +139,12 @@ export function BetaHub({
           available: boolean; price: number; bid: number | null; ask: number | null;
           changePct24h: number | null; source: string; timestamp: string;
           candleSource: string; fetchedAt: string;
-          candles: Array<{ t: number; c: number }>;
-        }>('/api/market/xau-live');
+          candles: Candle[];
+        }>(`/api/market/xau-live?tf=${chartTf}`);
         if (!alive || !res.available) return;
         setXau(res);
         setXauError(false);
-        if (res.candles?.length) setHistory(res.candles.map((c) => c.c));
+        if (res.candles?.length) setCandles(res.candles);
       } catch {
         if (alive) setXauError(true);
       }
@@ -150,17 +152,33 @@ export function BetaHub({
     load();
     const t = window.setInterval(load, 10000);
     return () => { alive = false; window.clearInterval(t); };
-  }, []);
+  }, [chartTf]);
   const price = xau?.price ?? 0;
-  const spark = useMemo(() => {
-    if (history.length < 2) return '';
-    const min = Math.min(...history);
-    const max = Math.max(...history);
+  // Geometri candlestick asli (OHLC) untuk kartu harga XAU.
+  const candleChart = useMemo(() => {
+    if (candles.length < 2) return null;
+    const W = 320; const H = 132; const padR = 44; const padY = 8;
+    const plotW = W - padR;
+    const min = Math.min(...candles.map((c) => c.l));
+    const max = Math.max(...candles.map((c) => c.h));
     const range = max - min || 1;
-    return history
-      .map((v, i) => `${(i / (history.length - 1)) * 100},${34 - ((v - min) / range) * 30}`)
-      .join(' ');
-  }, [history]);
+    const y = (v: number) => padY + ((max - v) / range) * (H - padY * 2);
+    const step = plotW / candles.length;
+    const bodyW = Math.max(2.5, step * 0.62);
+    return {
+      W, H, plotW, min, max,
+      last: candles[candles.length - 1].c,
+      lastY: y(candles[candles.length - 1].c),
+      bars: candles.map((c, i) => ({
+        x: i * step + step / 2,
+        bodyW,
+        up: c.c >= c.o,
+        yHigh: y(c.h), yLow: y(c.l),
+        yTop: y(Math.max(c.o, c.c)),
+        bodyH: Math.max(1.4, Math.abs(y(c.o) - y(c.c))),
+      })),
+    };
+  }, [candles]);
 
   const firstName = data.user.firstName || 'Juragan';
   const balance = Number(data.wallet?.availableBalance || 0);
@@ -697,11 +715,12 @@ export function BetaHub({
           </div>
         </div>
 
+        {/* Kartu harga XAU sendiri — terpisah dari saldo supaya tidak terbaca sebagai saldo. */}
         <div style={glass} className="mt-4 p-3.5">
-          <div className="flex items-end justify-between gap-3">
+          <div className="flex items-start justify-between gap-3">
             <div>
               <p className="text-[11px] font-bold text-white/70">XAU/USD · HARGA LIVE{xau ? ` · ${xau.source}` : ''}</p>
-              <p className="text-2xl font-black tabular-nums">{xau ? `$${price.toFixed(2)}` : xauError ? 'Tidak tersedia' : 'Memuat…'}</p>
+              <p className="text-[28px] leading-tight font-black tabular-nums">{xau ? `$${price.toFixed(2)}` : xauError ? 'Tidak tersedia' : 'Memuat…'}</p>
               {xau && (
                 <p className="text-[10px] text-white/70">
                   {xau.changePct24h !== null && <span className={xau.changePct24h >= 0 ? 'text-emerald-300' : 'text-rose-300'}>{xau.changePct24h >= 0 ? '+' : ''}{xau.changePct24h.toFixed(2)}% 24j · </span>}
@@ -709,11 +728,52 @@ export function BetaHub({
                 </p>
               )}
             </div>
-            <svg viewBox="0 0 100 36" className="w-32 h-10" preserveAspectRatio="none" aria-hidden="true">
-              <polyline points={spark} fill="none" stroke="#fbbf24" strokeWidth="2" strokeLinejoin="round" />
-            </svg>
+            <div className="flex shrink-0 rounded-full bg-white/10 border border-white/20 p-0.5" role="group" aria-label="Timeframe chart XAU">
+              {(['M5', 'M15'] as const).map((tf) => (
+                <button key={tf} onClick={() => setChartTf(tf)} aria-pressed={chartTf === tf}
+                  className={`px-2.5 py-1 rounded-full text-[11px] font-extrabold transition-colors ${chartTf === tf ? 'bg-white text-[#1d2a8f]' : 'text-white/75'}`}>
+                  {tf}
+                </button>
+              ))}
+            </div>
           </div>
-          <div className="grid grid-cols-3 gap-2 mt-3 text-center">
+          {candleChart ? (
+            <svg viewBox={`0 0 ${candleChart.W} ${candleChart.H}`} className="mt-2 w-full" role="img"
+              aria-label={`Chart candlestick XAU ${chartTf}, candle referensi Binance PAXG/USD`}>
+              {[0.25, 0.5, 0.75].map((f) => (
+                <line key={f} x1="0" x2={candleChart.plotW} y1={candleChart.H * f} y2={candleChart.H * f}
+                  stroke="rgba(255,255,255,0.12)" strokeWidth="1" />
+              ))}
+              <line x1="0" x2={candleChart.plotW} y1={candleChart.lastY} y2={candleChart.lastY}
+                stroke="rgba(251,191,36,0.55)" strokeWidth="1" strokeDasharray="3 3" />
+              {candleChart.bars.map((b, i) => (
+                <g key={i} stroke={b.up ? '#34d399' : '#fb7185'} fill={b.up ? '#34d399' : '#fb7185'}>
+                  <line x1={b.x} x2={b.x} y1={b.yHigh} y2={b.yLow} strokeWidth="1.1" />
+                  <rect x={b.x - b.bodyW / 2} y={b.yTop} width={b.bodyW} height={b.bodyH} rx="0.8" stroke="none" />
+                </g>
+              ))}
+              <text x={candleChart.plotW + 4} y="12" fontSize="9" fill="rgba(255,255,255,0.65)" className="tabular-nums">
+                {candleChart.max.toFixed(0)}
+              </text>
+              <text x={candleChart.plotW + 4} y={Math.min(candleChart.H - 4, Math.max(12, candleChart.lastY + 3))} fontSize="9" fontWeight="800" fill="#fbbf24" className="tabular-nums">
+                {candleChart.last.toFixed(0)}
+              </text>
+              <text x={candleChart.plotW + 4} y={candleChart.H - 3} fontSize="9" fill="rgba(255,255,255,0.65)" className="tabular-nums">
+                {candleChart.min.toFixed(0)}
+              </text>
+            </svg>
+          ) : (
+            <p className="mt-3 text-[11px] text-white/65">{xauError ? 'Chart candle tidak tersedia saat ini.' : 'Memuat chart candlestick…'}</p>
+          )}
+          <p className="mt-1 text-[10px] text-white/55">
+            Candlestick {chartTf} · {xau?.candleSource || 'Binance PAXG/USD (referensi)'} · harga spot Gold-API
+          </p>
+        </div>
+
+        {/* Kartu saldo sendiri, di bawah kartu harga. */}
+        <div style={glass} className="mt-3 p-3.5">
+          <p className="text-[11px] font-bold tracking-widest text-white/70">SALDO &amp; REWARD SAYA</p>
+          <div className="grid grid-cols-3 gap-2 mt-2 text-center">
             {[
               ['Saldo', `$${balance.toFixed(2)}`],
               ['Cashback', `$${lifetime.toFixed(2)}`],

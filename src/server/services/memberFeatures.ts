@@ -485,7 +485,7 @@ export async function analyzeXauChart() {
     support: Number(support.toFixed(2)),
     resistance: Number(resistance.toFixed(2)),
     summary:
-      `Berdasarkan ${xau.candles.length} candle 1 menit ${xau.candleSource}: trend jangka sangat pendek ${trend} ` +
+      `Berdasarkan ${xau.candles.length} candle ${xau.candleTimeframe} ${xau.candleSource}: trend jangka pendek ${trend} ` +
       `(EMA9 $${ema9.toFixed(2)} vs EMA21 $${ema21.toFixed(2)}), RSI14 ${rsi.toFixed(1)}, ` +
       `support $${support.toFixed(2)}, resistance $${resistance.toFixed(2)}, harga spot $${xau.price.toFixed(2)}. ` +
       `Ini analisis teknikal dari data asli, bukan sinyal dan bukan rekomendasi trading.`,

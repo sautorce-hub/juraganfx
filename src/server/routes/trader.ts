@@ -1320,9 +1320,10 @@ traderRouter.get(
 });
 
 // XAU live (harga asli) untuk Beranda/Terminal Mini App
-traderRouter.get('/market/xau-live', requireUserAuth, async (_req, res, next) => {
+traderRouter.get('/market/xau-live', requireUserAuth, async (req, res, next) => {
   try {
-    const data = await getXauLive();
+    const tf = String(req.query.tf || 'M5').toUpperCase();
+    const data = await getXauLive(tf === 'M15' ? 'M15' : 'M5');
     res.set('Cache-Control', 'no-store');
     res.json(data);
   } catch (err) {

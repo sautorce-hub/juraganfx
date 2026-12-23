@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowRightLeft,
   Award, Bell, BookOpen, Bot, CalendarDays, Calculator, ChevronDown, Copy, CreditCard, Crown,
   DollarSign, Flame, Gift, GraduationCap, Headphones, HelpCircle, Landmark, LayoutDashboard,
   LineChart, Link2, LayoutGrid, ListChecks, Lock, MessageCircle, Palette, PlusCircle, Rocket,
@@ -106,6 +107,7 @@ const MENU_PRIMARY: MenuItem[] = [
   ['Kalender Ekonomi', 'calendar', '#f43f5e', <CalendarDays className="w-5 h-5" />],
   ['Kalkulator Trading', 'calculators', '#10B981', <Calculator className="w-5 h-5" />],
   ['Komunitas VIP', 'community', '#10B981', <Users className="w-5 h-5" />],
+  ['Ganti IB', 'ganti_ib', '#F97316', <ArrowRightLeft className="w-5 h-5" />],
 ];
 const MENU_MORE: MenuItem[] = [
   ['Pusat Cashback', 'cashback', '#22c55e', <DollarSign className="w-5 h-5" />],
@@ -118,6 +120,7 @@ const MENU_MORE: MenuItem[] = [
   ['Notifikasi', 'notifications', '#F97316', <Bell className="w-5 h-5" />],
   ['Bantuan & Tiket', 'support', '#F59E0B', <HelpCircle className="w-5 h-5" />],
   ['Robot Trading', 'robot', '#F97316', <Bot className="w-5 h-5" />],
+  ['Hubungkan MT5', 'robot', '#EA580C', <Bot className="w-5 h-5" />],
 ];
 
 const glass: React.CSSProperties = {
@@ -1104,8 +1107,8 @@ export function BetaHub({
               </span>
               <span className="block text-[11px] text-[#B8A99A] mt-0.5">
                 {goldUnlocked
-                  ? 'Akses Gold kamu aktif. Buka panel Robot Trading.'
-                  : 'Khusus member Gold ke atas. Naikkan level IB untuk membuka.'}
+                  ? 'Akses Gold aktif: bot Paper, Demo, dan Live akun MT5 Exness.'
+                  : 'Khusus Gold+: bot strategi XAU paper/demo/live. Naikkan level IB untuk membuka.'}
               </span>
             </span>
           </div>

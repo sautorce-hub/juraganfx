@@ -15,6 +15,7 @@ import { closeDatabase } from './src/db/index.ts';
 import { createExpressApp } from './src/server/app.ts';
 import { startBackgroundJobScheduler, stopBackgroundJobScheduler } from './src/server/services/jobs.ts';
 import { attachVipChatWebSocketServer } from './src/server/services/vipChatWs.ts';
+import { setupTelegramBotProfile } from './src/server/services/telegram.ts';
 
 dotenv.config();
 
@@ -65,6 +66,8 @@ async function startServer() {
   attachVipChatWebSocketServer(server);
 
   startBackgroundJobScheduler();
+  // Perintah + deskripsi bot terbaru (banner/menu/Ganti IB); gagal tidak fatal.
+  void setupTelegramBotProfile();
 
   const shutdown = async (signal: string) => {
     console.log(`Received ${signal}, shutting down gracefully...`);

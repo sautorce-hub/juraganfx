@@ -197,7 +197,7 @@ describe('Robot Trading — gate VIP Gold + CRUD + engine paper', () => {
 
       const empty = await fetch(`${baseUrl}/api/member/robots`, { headers }).then((r) => r.json());
       expect(empty.bots).toEqual([]);
-      expect(empty.paper).toBe(true);
+      expect(empty.metaApiConfigured).toBe(false);
 
       const created = await fetch(`${baseUrl}/api/member/robots`, {
         method: 'POST',

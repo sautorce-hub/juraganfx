@@ -1333,6 +1333,68 @@ CREATE TABLE IF NOT EXISTS robot_positions (
 );
 CREATE INDEX IF NOT EXISTS robot_positions_bot_idx ON robot_positions(bot_id, status);
 CREATE INDEX IF NOT EXISTS robot_positions_user_idx ON robot_positions(user_id, status);
+
+ALTER TABLE robot_bots ADD COLUMN IF NOT EXISTS execution_mode TEXT NOT NULL DEFAULT 'paper';
+ALTER TABLE robot_bots ADD COLUMN IF NOT EXISTS mt5_account_id INTEGER;
+ALTER TABLE robot_bots ADD COLUMN IF NOT EXISTS max_daily_loss_usd NUMERIC(12,2) NOT NULL DEFAULT 50.00;
+ALTER TABLE robot_positions ADD COLUMN IF NOT EXISTS execution_mode TEXT NOT NULL DEFAULT 'paper';
+ALTER TABLE robot_positions ADD COLUMN IF NOT EXISTS mt5_account_id INTEGER;
+ALTER TABLE robot_positions ADD COLUMN IF NOT EXISTS broker_symbol TEXT;
+ALTER TABLE robot_positions ADD COLUMN IF NOT EXISTS broker_ticket TEXT;
+ALTER TABLE robot_positions ADD COLUMN IF NOT EXISTS broker_order_id TEXT;
+ALTER TABLE robot_positions ADD COLUMN IF NOT EXISTS profit_usd NUMERIC(14,2);
+
+CREATE TABLE IF NOT EXISTS mt5_accounts (
+  id SERIAL PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  mode TEXT NOT NULL,
+  server TEXT NOT NULL,
+  login TEXT NOT NULL,
+  password_encrypted TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'menunggu_metaapi',
+  metaapi_account_id TEXT,
+  region TEXT,
+  xau_symbol TEXT,
+  balance NUMERIC(18,2),
+  equity NUMERIC(18,2),
+  currency TEXT,
+  investor_mode BOOLEAN,
+  last_checked_at TIMESTAMPTZ,
+  last_error TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE(user_id, login, server)
+);
+CREATE INDEX IF NOT EXISTS mt5_accounts_user_idx ON mt5_accounts(user_id);
+CREATE TABLE IF NOT EXISTS mt5_audit_logs (
+  id SERIAL PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  mt5_account_id INTEGER,
+  action TEXT NOT NULL,
+  detail TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS mt5_audit_user_idx ON mt5_audit_logs(user_id, created_at);
+CREATE TABLE IF NOT EXISTS ib_change_requests (
+  id SERIAL PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  exness_account_number TEXT NOT NULL,
+  full_name TEXT NOT NULL,
+  email TEXT,
+  note TEXT,
+  status TEXT NOT NULL DEFAULT 'menunggu',
+  admin_note TEXT,
+  proof_file_name TEXT,
+  proof_file_path TEXT,
+  proof_file_size INTEGER,
+  proof_mime TEXT,
+  reviewed_by INTEGER,
+  reviewed_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS ib_change_user_idx ON ib_change_requests(user_id, created_at);
+CREATE INDEX IF NOT EXISTS ib_change_status_idx ON ib_change_requests(status, created_at);
 `;
 
 export async function bootstrapDatabase(): Promise<void> {

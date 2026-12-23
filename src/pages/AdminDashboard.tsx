@@ -48,6 +48,7 @@ import { computeAnnualSavings, sanitizeBillingPeriods, type BillingPeriod } from
 type AdminSection =
   | 'overview'
   | 'ib_verification'
+  | 'ib_change'
   | 'users'
   | 'gamification'
   | 'signals_engine'
@@ -86,6 +87,12 @@ export function AdminDashboard({ onExitToLanding }: { onExitToLanding: () => voi
   const [authError, setAuthError] = useState('');
 
   const [section, setSection] = useState<AdminSection>('overview');
+  const [ibChangeList, setIbChangeList] = useState<Array<{
+    id: number; userLabel?: string; exnessAccountNumber: string; fullName: string;
+    email: string | null; note: string | null; status: string; statusLabel: string;
+    adminNote: string | null; hasProof: boolean; createdAt: string;
+  }>>([]);
+  const [ibChangeNotes, setIbChangeNotes] = useState<Record<number, string>>({});
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   // Section data states
@@ -360,6 +367,9 @@ export function AdminDashboard({ onExitToLanding }: { onExitToLanding: () => voi
       setOverview(await apiRequest('/api/admin/overview', { authMode: 'admin' }));
     } else if (sec === 'ib_verification') {
       setIbQueue(await apiRequest('/api/admin/ib-verifications', { authMode: 'admin' }));
+    } else if (sec === 'ib_change') {
+      const r = await apiRequest<{ requests: typeof ibChangeList }>('/api/admin/ib-change', { authMode: 'admin' });
+      setIbChangeList(r.requests);
     } else if (sec === 'users') {
       const r = await apiRequest<{ users: typeof usersList; memberships: typeof adminMemberships }>('/api/admin/users', { authMode: 'admin' });
       setUsersList(r.users);
@@ -628,6 +638,7 @@ export function AdminDashboard({ onExitToLanding }: { onExitToLanding: () => voi
   const navItems: Array<{ id: AdminSection; label: string; icon: React.ReactNode }> = [
     { id: 'overview', label: 'Overview', icon: <LayoutDashboard className="w-4 h-4" /> },
     { id: 'ib_verification', label: 'Verifikasi IB & Audit', icon: <UserCheck className="w-4 h-4" /> },
+    { id: 'ib_change', label: 'Ganti IB', icon: <UserCheck className="w-4 h-4" /> },
     { id: 'users', label: 'Users & VIP', icon: <Users className="w-4 h-4" /> },
     { id: 'gamification', label: 'VIP & Reward Center', icon: <Crown className="w-4 h-4" /> },
     { id: 'signals_engine', label: 'Signal Engine & Backtest', icon: <Cpu className="w-4 h-4" /> },
@@ -1118,6 +1129,95 @@ export function AdminDashboard({ onExitToLanding }: { onExitToLanding: () => voi
           )}
 
           {/* USERS */}
+          {section === 'ib_change' && (
+            <div className="space-y-4">
+              <div className="rounded-2xl border border-slate-800 bg-[#111827] p-5">
+                <h2 className="text-lg font-bold">Pengajuan Ganti IB / Pindah IB</h2>
+                <p className="text-sm text-slate-400">
+                  Review pengajuan member. Perubahan status mengirim notifikasi bot ke member.
+                  Persetujuan akhir mengikuti ketentuan Exness.
+                </p>
+              </div>
+              {ibChangeList.length === 0 && (
+                <div className="rounded-2xl border border-slate-800 bg-[#111827] p-5 text-sm text-slate-400">
+                  Belum ada pengajuan ganti IB.
+                </div>
+              )}
+              {ibChangeList.map((r) => (
+                <div key={r.id} className="rounded-2xl border border-slate-800 bg-[#111827] p-5 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <p className="font-bold">Akun Exness {r.exnessAccountNumber} — {r.fullName}</p>
+                      <p className="text-xs text-slate-400">
+                        {r.userLabel} · {r.email || 'tanpa email'} ·{' '}
+                        {new Date(r.createdAt).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' })} WIB
+                      </p>
+                    </div>
+                    <span className="rounded-full bg-orange-500/15 px-3 py-1 text-xs font-bold text-orange-300">
+                      {r.statusLabel}
+                    </span>
+                  </div>
+                  {r.note && <p className="text-sm text-slate-300">Catatan member: {r.note}</p>}
+                  {r.adminNote && <p className="text-sm text-amber-300">Catatan admin: {r.adminNote}</p>}
+                  <div className="flex flex-wrap gap-2">
+                    <input
+                      className="min-w-[220px] flex-1 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm"
+                      placeholder="Catatan admin (opsional)"
+                      value={ibChangeNotes[r.id] ?? ''}
+                      onChange={(e) => setIbChangeNotes({ ...ibChangeNotes, [r.id]: e.target.value })}
+                    />
+                    {r.hasProof && (
+                      <button
+                        className="rounded-xl border border-slate-600 px-3 py-2 text-sm font-semibold"
+                        onClick={async () => {
+                          const token = getAdminSessionToken();
+                          const res = await fetch(`/api/admin/ib-change/${r.id}/proof`, {
+                            headers: token ? { Authorization: `Bearer ${token}` } : {},
+                          });
+                          if (!res.ok) { setActionMsg('Bukti gagal dimuat.'); return; }
+                          const url = URL.createObjectURL(await res.blob());
+                          window.open(url, '_blank');
+                        }}
+                      >
+                        Lihat Bukti
+                      </button>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {(['menunggu', 'diproses', 'disetujui', 'ditolak'] as const).map((st) => (
+                      <button
+                        key={st}
+                        disabled={r.status === st}
+                        className={`rounded-xl px-3 py-2 text-sm font-bold disabled:opacity-40 ${
+                          st === 'disetujui'
+                            ? 'bg-emerald-600 text-white'
+                            : st === 'ditolak'
+                              ? 'bg-red-600 text-white'
+                              : 'bg-slate-700 text-white'
+                        }`}
+                        onClick={async () => {
+                          try {
+                            await apiRequest(`/api/admin/ib-change/${r.id}`, {
+                              method: 'PATCH',
+                              authMode: 'admin',
+                              body: JSON.stringify({ status: st, adminNote: ibChangeNotes[r.id] || undefined }),
+                            });
+                            setActionMsg(`Pengajuan #${r.id} -> ${st}. Member dinotifikasi via bot.`);
+                            await loadSectionData('ib_change');
+                          } catch (e) {
+                            setActionMsg(e instanceof Error ? e.message : 'Gagal mengubah status.');
+                          }
+                        }}
+                      >
+                        {st === 'menunggu' ? 'Menunggu' : st === 'diproses' ? 'Diproses' : st === 'disetujui' ? 'Disetujui' : 'Ditolak'}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
           {section === 'users' && (
             <div className="rounded-xl bg-[#17212F] border border-slate-800 overflow-x-auto">
               <table className="w-full text-left text-xs">

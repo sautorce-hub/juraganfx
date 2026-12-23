@@ -19,14 +19,83 @@ import {
 } from '../../lib/robotEngine.ts';
 import { LedgerError } from './ledger.ts';
 import { getXauLive } from './marketData.ts';
+import {
+  isMetaApiConfigured,
+  metaApiClosePosition,
+  metaApiMarketOrder,
+  metaApiPositions,
+  metaApiSymbols,
+  pickXauSymbol,
+} from './metaApi.ts';
+import { MT5_MAGIC, getOwnedMt5Account } from './mt5Accounts.ts';
 import { fetchCandlesFromProvider, getStoredCandles } from './ohlcvProvider.ts';
 
 /**
- * Robot Trading XAU (VIP Gold+): bot strategi Juragan FX berjalan PAPER/
- * latihan di harga XAUUSD asli (biquote MT5, feed yang sama dengan scanner
- * sinyal). Tidak ada order ke broker; eksekusi asli butuh MT5 member.
+ * Robot Trading XAU (VIP Gold+): bot strategi Juragan FX.
+ * - Paper: latihan di harga XAUUSD asli, tanpa order broker.
+ * - Demo/Live: order asli ke akun MT5 Exness member lewat MetaApi, hanya
+ *   bila akun status terhubung terverifikasi, mode cocok, dan (live)
+ *   konfirmasi risiko eksplisit. Tanpa METAAPI_TOKEN tidak ada order
+ *   demo/live yang terkirim.
  * File robot kustom (.mq5/.mq4) hanya disimpan + metadata, tidak dijalankan.
  */
+
+export type RobotExecutionMode = 'paper' | 'demo' | 'live';
+
+export function robotKillSwitchOn(): boolean {
+  return process.env.ROBOT_LIVE_KILL_SWITCH?.trim() === 'true';
+}
+
+export function robotMaxLot(): number {
+  const v = Number(process.env.ROBOT_MAX_LOT || '1');
+  return Number.isFinite(v) && v > 0 ? Math.min(v, 5) : 1;
+}
+
+/**
+ * Validasi server sebelum bot demo/live dibuat/di-ON-kan. Live wajib
+ * konfirmasi risiko eksplisit dari UI (liveRiskConfirmed=true).
+ */
+export async function assertRobotExecutionAllowed(
+  userId: number,
+  mode: RobotExecutionMode,
+  mt5AccountId: number | null | undefined,
+  liveRiskConfirmed?: boolean
+) {
+  if (mode === 'paper') return null;
+  if (robotKillSwitchOn()) {
+    throw new LedgerError('Eksekusi demo/live sedang dimatikan admin (kill switch). Bot hanya bisa paper.', 503);
+  }
+  if (!isMetaApiConfigured()) {
+    throw new LedgerError(
+      'MetaApi belum diaktifkan admin, jadi bot demo/live belum bisa jalan. Pakai mode Paper dulu.',
+      503
+    );
+  }
+  if (!mt5AccountId) {
+    throw new LedgerError(`Mode ${mode} wajib memilih akun Exness ${mode} yang terhubung.`, 400);
+  }
+  const account = await getOwnedMt5Account(userId, mt5AccountId);
+  if (!account) throw new LedgerError('Akun MT5 tidak ditemukan.', 404);
+  if (account.mode !== mode) {
+    throw new LedgerError(`Akun yang dipilih mode ${account.mode}, tidak cocok dengan bot mode ${mode}.`, 400);
+  }
+  if (account.status !== 'terhubung' || !account.metaapiAccountId) {
+    throw new LedgerError(
+      'Akun MT5 belum terhubung terverifikasi. Buka tab Akun Exness lalu Tes Koneksi sampai status Terhubung.',
+      400
+    );
+  }
+  if (account.investorMode) {
+    throw new LedgerError('Akun terhubung read-only (password investor), robot tidak bisa order.', 400);
+  }
+  if (mode === 'live' && liveRiskConfirmed !== true) {
+    throw new LedgerError(
+      'Mode LIVE wajib konfirmasi risiko: centang persetujuan dan ketik LIVE di form bot.',
+      400
+    );
+  }
+  return account;
+}
 
 export interface RobotBotInput {
   name: string;
@@ -39,6 +108,10 @@ export interface RobotBotInput {
   activeStartWib: string;
   activeEndWib: string;
   isActive: boolean;
+  executionMode?: RobotExecutionMode;
+  mt5AccountId?: number | null;
+  maxDailyLossUsd?: number;
+  liveRiskConfirmed?: boolean;
 }
 
 type RobotBotRow = typeof robotBots.$inferSelect;
@@ -67,7 +140,11 @@ function serializePosition(p: RobotPositionRow, currentPrice?: number | null) {
     maxHoldMinutes: p.maxHoldMinutes,
     openedAt: p.openedAt.toISOString(),
     closedAt: p.closedAt ? p.closedAt.toISOString() : null,
-    paper: true,
+    executionMode: p.executionMode,
+    brokerSymbol: p.brokerSymbol,
+    brokerTicket: p.brokerTicket,
+    profitUsd: p.profitUsd !== null ? Number(p.profitUsd) : null,
+    paper: p.executionMode === 'paper',
   };
 }
 
@@ -107,11 +184,14 @@ function serializeBot(bot: RobotBotRow, positions: RobotPositionRow[], currentPr
     customStatus: bot.customStatus,
     lastEvaluatedAt: bot.lastEvaluatedAt ? bot.lastEvaluatedAt.toISOString() : null,
     lastReason: bot.lastReason,
+    executionMode: bot.executionMode,
+    mt5AccountId: bot.mt5AccountId,
+    maxDailyLossUsd: Number(bot.maxDailyLossUsd),
     openPosition: open ? serializePosition(open, currentPrice) : null,
     stats: botStats(positions),
     createdAt: bot.createdAt.toISOString(),
     updatedAt: bot.updatedAt.toISOString(),
-    paper: true,
+    paper: bot.executionMode === 'paper',
   };
 }
 
@@ -142,9 +222,12 @@ export async function listRobots(userId: number) {
     bots: bots.map((b) => serializeBot(b, positions.filter((p) => p.botId === b.id), currentPrice)),
     strategies: ROBOT_STRATEGIES,
     currentPrice,
-    paper: true,
+    paper: false,
+    metaApiConfigured: isMetaApiConfigured(),
+    killSwitch: robotKillSwitchOn(),
+    maxLot: robotMaxLot(),
     disclaimer:
-      'Posisi robot adalah PAPER/latihan di harga XAUUSD asli, bukan order broker. Eksekusi asli butuh MT5 kamu sendiri. Strategi belum terbukti dan tidak menjanjikan profit.',
+      'Mode Paper = latihan harga asli tanpa order. Mode Demo/Live mengirim order asli ke akun MT5 Exness kamu lewat MetaApi. Strategi belum terbukti dan tidak menjanjikan profit; mode Live memakai uang asli.',
   };
 }
 
@@ -160,6 +243,15 @@ export async function createRobot(userId: number, input: RobotBotInput) {
     throw new LedgerError('Robot kustom dibuat lewat upload file .mq5/.mq4.', 400);
   }
   await assertBotQuota(userId);
+  const executionMode = input.executionMode ?? 'paper';
+  if (executionMode !== 'paper' && input.lotSize > robotMaxLot()) {
+    throw new LedgerError(`Lot bot demo/live maksimal ${robotMaxLot()} (batas aman server).`, 400);
+  }
+  if (input.isActive) {
+    await assertRobotExecutionAllowed(userId, executionMode, input.mt5AccountId, input.liveRiskConfirmed);
+  } else if (executionMode === 'live' && input.liveRiskConfirmed !== true) {
+    throw new LedgerError('Mode LIVE wajib konfirmasi risiko: centang persetujuan dan ketik LIVE di form bot.', 400);
+  }
   const [bot] = await db
     .insert(robotBots)
     .values({
@@ -175,18 +267,36 @@ export async function createRobot(userId: number, input: RobotBotInput) {
       activeStartWib: input.activeStartWib,
       activeEndWib: input.activeEndWib,
       isActive: input.isActive,
-      lastReason: input.isActive ? 'Bot dibuat, menunggu evaluasi engine.' : 'Bot dibuat dalam keadaan berhenti.',
+      executionMode,
+      mt5AccountId: executionMode === 'paper' ? null : (input.mt5AccountId ?? null),
+      maxDailyLossUsd: (input.maxDailyLossUsd ?? 50).toFixed(2),
+      lastReason: input.isActive
+        ? `Bot dibuat mode ${executionMode}, menunggu evaluasi engine.`
+        : 'Bot dibuat dalam keadaan berhenti.',
     })
     .returning();
   return serializeBot(bot, []);
 }
 
-export async function setRobotActive(userId: number, botId: number, isActive: boolean) {
+export async function setRobotActive(
+  userId: number,
+  botId: number,
+  isActive: boolean,
+  liveRiskConfirmed?: boolean
+) {
   const [bot] = await db
     .select()
     .from(robotBots)
     .where(and(eq(robotBots.id, botId), eq(robotBots.userId, userId)));
   if (!bot) throw new LedgerError('Bot tidak ditemukan.', 404);
+  if (isActive && bot.strategy !== 'custom_premium') {
+    await assertRobotExecutionAllowed(
+      userId,
+      bot.executionMode as RobotExecutionMode,
+      bot.mt5AccountId,
+      liveRiskConfirmed
+    );
+  }
   const [updated] = await db
     .update(robotBots)
     .set({
@@ -195,7 +305,7 @@ export async function setRobotActive(userId: number, botId: number, isActive: bo
         ? bot.strategy === 'custom_premium'
           ? 'Robot kustom menunggu konversi, tidak dieksekusi otomatis.'
           : 'Bot dijalankan, menunggu evaluasi engine.'
-        : 'Bot dihentikan member. Posisi paper terbuka tetap dikelola sampai TP/SL/batas waktu.',
+        : 'Bot dihentikan member. Posisi terbuka tetap dikelola sampai TP/SL/batas waktu.',
       updatedAt: new Date(),
     })
     .where(eq(robotBots.id, botId))
@@ -239,7 +349,8 @@ export async function getRobotStats(userId: number) {
       .map((p) => serializePosition(p, currentPrice)),
     recentPositions: positions.slice(0, 50).map((p) => serializePosition(p, currentPrice)),
     currentPrice,
-    paper: true,
+    paper: false,
+    metaApiConfigured: isMetaApiConfigured(),
   };
 }
 
@@ -318,11 +429,63 @@ async function loadXauCandles(timeframe: 'M5' | 'M15'): Promise<RobotCandle[]> {
   return bars.filter((b) => b.isClosed !== false);
 }
 
+function wibDayStartUtc(now: Date): Date {
+  const wib = new Date(now.getTime() + 7 * 3600_000);
+  const startWib = Date.UTC(wib.getUTCFullYear(), wib.getUTCMonth(), wib.getUTCDate());
+  return new Date(startWib - 7 * 3600_000);
+}
+
+/** Rugi hari ini (WIB) satu bot dari posisi tertutup; profitUsd bila ada, else estimasi pips. */
+async function botTodayLossUsd(botId: number, now: Date): Promise<number> {
+  const rows = await db
+    .select()
+    .from(robotPositions)
+    .where(and(eq(robotPositions.botId, botId), eq(robotPositions.status, 'closed')));
+  const dayStart = wibDayStartUtc(now);
+  let pnl = 0;
+  for (const r of rows) {
+    if (!r.closedAt || r.closedAt < dayStart) continue;
+    if (r.profitUsd !== null) pnl += Number(r.profitUsd);
+    else if (r.resultPips !== null) pnl += Number(r.resultPips) * Number(r.lotSize) * 10;
+  }
+  return pnl < 0 ? -pnl : 0;
+}
+
+async function closePositionRow(
+  pos: RobotPositionRow,
+  reason: string,
+  exit: number,
+  now: Date,
+  profitUsd?: number | null
+) {
+  const entry = Number(pos.entryPrice);
+  const pips = robotResultPips(pos.side as 'BUY' | 'SELL', entry, exit);
+  await db
+    .update(robotPositions)
+    .set({
+      status: 'closed',
+      closeReason: reason,
+      exitPrice: exit.toFixed(6),
+      resultPips: pips.toFixed(2),
+      profitUsd:
+        profitUsd !== undefined && profitUsd !== null
+          ? profitUsd.toFixed(2)
+          : pos.executionMode === 'paper'
+            ? null
+            : (pips * Number(pos.lotSize) * 10).toFixed(2),
+      closedAt: now,
+    })
+    .where(eq(robotPositions.id, pos.id));
+}
+
 /**
  * Satu putaran engine (job robot_trading_engine, 60 detik):
- * 1) kelola posisi paper terbuka (TP/SL/batas waktu) di harga asli,
+ * 1) kelola posisi terbuka: paper di harga asli; demo/live dicek ke
+ *    MetaApi (TP/SL dieksekusi broker, batas waktu ditutup via API,
+ *    posisi hilang = tertutup di broker),
  * 2) evaluasi bot aktif dalam jam aktifnya, maks satu posisi per bot,
- *    dedup per candle pemicu. Bot kustom selalu dilewati.
+ *    dedup per candle pemicu, batas rugi harian + kill switch + lot maks.
+ * Bot kustom selalu dilewati. Tanpa token MetaApi tidak ada order terkirim.
  */
 export async function runRobotTradingTick(deps: RobotTickDeps = {}) {
   const now = deps.now ?? new Date();
@@ -361,6 +524,48 @@ export async function runRobotTradingTick(deps: RobotTickDeps = {}) {
     const tp = Number(pos.takeProfitPrice);
     const sl = Number(pos.stopLossPrice);
     const heldMinutes = (now.getTime() - pos.openedAt.getTime()) / 60_000;
+
+    if (pos.executionMode !== 'paper' && pos.mt5AccountId && pos.brokerTicket) {
+      // Posisi broker: TP/SL di broker, engine hanya batas waktu + sinkron.
+      const account = await getOwnedMt5Account(pos.userId, pos.mt5AccountId).catch(() => null);
+      if (!account?.metaapiAccountId || !isMetaApiConfigured()) {
+        stillOpenBotIds.add(pos.botId);
+        continue;
+      }
+      const region = account.region || 'london';
+      let brokerPositions;
+      try {
+        brokerPositions = await metaApiPositions(account.metaapiAccountId, region);
+      } catch {
+        stillOpenBotIds.add(pos.botId);
+        continue;
+      }
+      const livePos = brokerPositions.find((bp) => String(bp.id) === String(pos.brokerTicket));
+      if (!livePos) {
+        // Sudah tertutup di broker (TP/SL/manual): exit didekati TP/SL terdekat harga.
+        const exit = Math.abs(price - tp) <= Math.abs(price - sl) ? tp : sl;
+        await closePositionRow(pos, 'broker_closed', exit, now);
+        closed += 1;
+        continue;
+      }
+      if (heldMinutes >= pos.maxHoldMinutes) {
+        try {
+          await metaApiClosePosition({
+            accountId: account.metaapiAccountId,
+            region,
+            positionId: String(pos.brokerTicket),
+          });
+          await closePositionRow(pos, 'max_hold', livePos.currentPrice || price, now, livePos.profit ?? null);
+          closed += 1;
+        } catch {
+          stillOpenBotIds.add(pos.botId);
+        }
+        continue;
+      }
+      stillOpenBotIds.add(pos.botId);
+      continue;
+    }
+
     let reason: string | null = null;
     let exit = price;
     if (pos.side === 'BUY' && price >= tp) { reason = 'take_profit'; exit = tp; }
@@ -373,16 +578,7 @@ export async function runRobotTradingTick(deps: RobotTickDeps = {}) {
       stillOpenBotIds.add(pos.botId);
       continue;
     }
-    await db
-      .update(robotPositions)
-      .set({
-        status: 'closed',
-        closeReason: reason,
-        exitPrice: exit.toFixed(6),
-        resultPips: robotResultPips(pos.side as 'BUY' | 'SELL', entry, exit).toFixed(2),
-        closedAt: now,
-      })
-      .where(eq(robotPositions.id, pos.id));
+    await closePositionRow(pos, reason, exit, now);
     closed += 1;
   }
 
@@ -393,55 +589,119 @@ export async function runRobotTradingTick(deps: RobotTickDeps = {}) {
     if (!meta || !meta.executable) continue;
     evaluated += 1;
     const triggerBars = bot.timeframe === 'M15' ? m15Bars : m5Bars;
+    const mode = bot.executionMode as RobotExecutionMode;
     let reasonText: string;
 
     if (!isWithinActiveHoursWib(now, bot.activeStartWib, bot.activeEndWib)) {
       reasonText = `Di luar jam aktif bot (${bot.activeStartWib}-${bot.activeEndWib} WIB).`;
     } else if (stillOpenBotIds.has(bot.id)) {
-      reasonText = 'Posisi paper masih terbuka, menunggu TP/SL/batas waktu.';
+      reasonText = `Posisi ${mode} masih terbuka, menunggu TP/SL/batas waktu.`;
+    } else if (mode !== 'paper' && robotKillSwitchOn()) {
+      reasonText = 'Kill switch admin aktif: order demo/live dihentikan, bot tidak membuka posisi.';
+    } else if (mode !== 'paper' && !isMetaApiConfigured()) {
+      reasonText = 'MetaApi belum diaktifkan admin: order demo/live tidak dikirim.';
     } else {
-      const evaluation = evaluateRobotStrategy({
-        strategy: bot.strategy as RobotStrategyCode,
-        triggerBars,
-        contextBars: m15Bars,
-        now,
-      });
-      reasonText = evaluation.reasons.join(' ');
-      const tfMinutes = bot.timeframe === 'M15' ? 15 : 5;
-      const signalAgeMinutes =
-        evaluation.signalBarTime !== null
-          ? (now.getTime() / 1000 - (evaluation.signalBarTime + tfMinutes * 60)) / 60
-          : Number.POSITIVE_INFINITY;
-      if (
-        evaluation.decision !== 'NO_TRADE' &&
-        evaluation.signalBarTime !== null &&
-        evaluation.signalBarTime !== bot.lastSignalBarTime &&
-        signalAgeMinutes <= tfMinutes * 3
-      ) {
-        const side = evaluation.decision;
-        const { takeProfit, stopLoss } = robotTpSlPrices(side, price, bot.tpPips, bot.slPips);
-        await db.insert(robotPositions).values({
-          botId: bot.id,
-          userId: bot.userId,
-          symbol: 'XAU/USD',
-          side,
-          lotSize: bot.lotSize,
-          entryPrice: price.toFixed(6),
-          stopLossPrice: stopLoss.toFixed(6),
-          takeProfitPrice: takeProfit.toFixed(6),
-          status: 'open',
-          maxHoldMinutes: meta.maxHoldMinutes,
-          openedAt: now,
-        });
+      const todayLoss = mode === 'paper' ? 0 : await botTodayLossUsd(bot.id, now);
+      if (mode !== 'paper' && todayLoss >= Number(bot.maxDailyLossUsd)) {
         await db
           .update(robotBots)
-          .set({ lastSignalBarTime: evaluation.signalBarTime })
+          .set({ isActive: false, updatedAt: now })
           .where(eq(robotBots.id, bot.id));
-        stillOpenBotIds.add(bot.id);
-        opened += 1;
-        reasonText = `Posisi paper ${side} dibuka di ${price.toFixed(2)} (TP ${bot.tpPips} pips, SL ${bot.slPips} pips). ${reasonText}`;
-      } else if (evaluation.decision !== 'NO_TRADE' && signalAgeMinutes > tfMinutes * 3) {
-        reasonText = `Sinyal ${evaluation.decision} sudah basi (${Math.round(signalAgeMinutes)} menit), dilewati.`;
+        reasonText = `Batas rugi harian $${Number(bot.maxDailyLossUsd).toFixed(2)} tercapai (rugi hari ini $${todayLoss.toFixed(2)}). Bot dimatikan otomatis.`;
+      } else {
+        const evaluation = evaluateRobotStrategy({
+          strategy: bot.strategy as RobotStrategyCode,
+          triggerBars,
+          contextBars: m15Bars,
+          now,
+        });
+        reasonText = evaluation.reasons.join(' ');
+        const tfMinutes = bot.timeframe === 'M15' ? 15 : 5;
+        const signalAgeMinutes =
+          evaluation.signalBarTime !== null
+            ? (now.getTime() / 1000 - (evaluation.signalBarTime + tfMinutes * 60)) / 60
+            : Number.POSITIVE_INFINITY;
+        if (
+          evaluation.decision !== 'NO_TRADE' &&
+          evaluation.signalBarTime !== null &&
+          evaluation.signalBarTime !== bot.lastSignalBarTime &&
+          signalAgeMinutes <= tfMinutes * 3
+        ) {
+          const side = evaluation.decision;
+          const { takeProfit, stopLoss } = robotTpSlPrices(side, price, bot.tpPips, bot.slPips);
+          // Tandai candle terpakai apa pun hasilnya agar tidak spam order.
+          await db
+            .update(robotBots)
+            .set({ lastSignalBarTime: evaluation.signalBarTime })
+            .where(eq(robotBots.id, bot.id));
+          if (mode === 'paper') {
+            await db.insert(robotPositions).values({
+              botId: bot.id,
+              userId: bot.userId,
+              symbol: 'XAU/USD',
+              side,
+              lotSize: bot.lotSize,
+              entryPrice: price.toFixed(6),
+              stopLossPrice: stopLoss.toFixed(6),
+              takeProfitPrice: takeProfit.toFixed(6),
+              status: 'open',
+              maxHoldMinutes: meta.maxHoldMinutes,
+              openedAt: now,
+              executionMode: 'paper',
+            });
+            stillOpenBotIds.add(bot.id);
+            opened += 1;
+            reasonText = `Posisi paper ${side} dibuka di ${price.toFixed(2)} (TP ${bot.tpPips} pips, SL ${bot.slPips} pips). ${reasonText}`;
+          } else {
+            try {
+              const account = await assertRobotExecutionAllowed(bot.userId, mode, bot.mt5AccountId, true);
+              if (!account?.metaapiAccountId) throw new LedgerError('Akun MT5 tidak terhubung.', 400);
+              const region = account.region || 'london';
+              let symbol = account.xauSymbol;
+              if (!symbol) {
+                symbol = pickXauSymbol(await metaApiSymbols(account.metaapiAccountId, region));
+              }
+              if (!symbol) throw new LedgerError('Simbol XAU tidak ditemukan di akun Exness ini.', 400);
+              const volume = Math.min(Number(bot.lotSize), robotMaxLot());
+              const result = await metaApiMarketOrder({
+                accountId: account.metaapiAccountId,
+                region,
+                side,
+                symbol,
+                volume,
+                stopLoss,
+                takeProfit,
+                clientId: `jfx-bot-${bot.id}-${evaluation.signalBarTime}`,
+                magic: MT5_MAGIC,
+              });
+              await db.insert(robotPositions).values({
+                botId: bot.id,
+                userId: bot.userId,
+                symbol: 'XAU/USD',
+                side,
+                lotSize: volume.toFixed(4),
+                entryPrice: price.toFixed(6),
+                stopLossPrice: stopLoss.toFixed(6),
+                takeProfitPrice: takeProfit.toFixed(6),
+                status: 'open',
+                maxHoldMinutes: meta.maxHoldMinutes,
+                openedAt: now,
+                executionMode: mode,
+                mt5AccountId: account.id,
+                brokerSymbol: symbol,
+                brokerTicket: result.positionId ? String(result.positionId) : null,
+                brokerOrderId: result.orderId ? String(result.orderId) : null,
+              });
+              stillOpenBotIds.add(bot.id);
+              opened += 1;
+              reasonText = `Order ${mode.toUpperCase()} ${side} ${symbol} ${volume} lot terkirim ke Exness (ticket ${result.positionId || result.orderId || '-'}), TP ${bot.tpPips} pips SL ${bot.slPips} pips. ${reasonText}`;
+            } catch (err) {
+              reasonText = `Order ${mode} gagal: ${err instanceof Error ? err.message.slice(0, 240) : 'error tidak dikenal'}`;
+            }
+          }
+        } else if (evaluation.decision !== 'NO_TRADE' && signalAgeMinutes > tfMinutes * 3) {
+          reasonText = `Sinyal ${evaluation.decision} sudah basi (${Math.round(signalAgeMinutes)} menit), dilewati.`;
+        }
       }
     }
 
@@ -452,4 +712,49 @@ export async function runRobotTradingTick(deps: RobotTickDeps = {}) {
   }
 
   return { evaluated, opened, closed, price };
+}
+
+/** Stop darurat: matikan semua bot member; opsional tutup posisi robot. */
+export async function emergencyStopRobots(userId: number, closePositions: boolean) {
+  const now = new Date();
+  await db
+    .update(robotBots)
+    .set({
+      isActive: false,
+      lastReason: 'STOP DARURAT oleh member. Semua bot dimatikan.',
+      updatedAt: now,
+    })
+    .where(eq(robotBots.userId, userId));
+
+  let closedCount = 0;
+  let closeErrors = 0;
+  if (closePositions) {
+    const open = await db
+      .select()
+      .from(robotPositions)
+      .where(and(eq(robotPositions.userId, userId), eq(robotPositions.status, 'open')));
+    const live = await getXauLive('M5').catch(() => null);
+    const price = live && live.available ? live.price : null;
+    for (const pos of open) {
+      try {
+        if (pos.executionMode !== 'paper' && pos.mt5AccountId && pos.brokerTicket) {
+          const account = await getOwnedMt5Account(userId, pos.mt5AccountId);
+          if (!account?.metaapiAccountId || !isMetaApiConfigured()) {
+            closeErrors += 1;
+            continue;
+          }
+          await metaApiClosePosition({
+            accountId: account.metaapiAccountId,
+            region: account.region || 'london',
+            positionId: String(pos.brokerTicket),
+          });
+        }
+        await closePositionRow(pos, 'emergency_stop', price || Number(pos.entryPrice), now);
+        closedCount += 1;
+      } catch {
+        closeErrors += 1;
+      }
+    }
+  }
+  return { stopped: true, closedPositions: closedCount, closeErrors };
 }

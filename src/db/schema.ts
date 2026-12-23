@@ -1568,6 +1568,10 @@ export const robotBots = pgTable(
     activeStartWib: text('active_start_wib').notNull().default('14:00'),
     activeEndWib: text('active_end_wib').notNull().default('23:00'),
     isActive: boolean('is_active').notNull().default(true),
+    // paper | demo | live — demo/live hanya via akun MT5 Exness terhubung MetaApi
+    executionMode: text('execution_mode').notNull().default('paper'),
+    mt5AccountId: integer('mt5_account_id'),
+    maxDailyLossUsd: numeric('max_daily_loss_usd', { precision: 12, scale: 2 }).notNull().default('50.00'),
     // Robot kustom: metadata file upload (.mq5/.mq4), TIDAK pernah dieksekusi otomatis
     customFileName: text('custom_file_name'),
     customFilePath: text('custom_file_path'),
@@ -1596,8 +1600,14 @@ export const robotPositions = pgTable(
     takeProfitPrice: numeric('take_profit_price', { precision: 18, scale: 6 }).notNull(),
     exitPrice: numeric('exit_price', { precision: 18, scale: 6 }),
     status: text('status').notNull().default('open'), // open | closed
-    closeReason: text('close_reason'), // take_profit | stop_loss | max_hold
+    closeReason: text('close_reason'), // take_profit | stop_loss | max_hold | broker_closed | emergency_stop
     resultPips: numeric('result_pips', { precision: 14, scale: 2 }),
+    executionMode: text('execution_mode').notNull().default('paper'), // paper | demo | live
+    mt5AccountId: integer('mt5_account_id'),
+    brokerSymbol: text('broker_symbol'),
+    brokerTicket: text('broker_ticket'), // positionId MetaApi/MT5
+    brokerOrderId: text('broker_order_id'),
+    profitUsd: numeric('profit_usd', { precision: 14, scale: 2 }),
     maxHoldMinutes: integer('max_hold_minutes').notNull().default(90),
     openedAt: timestamp('opened_at', { withTimezone: true }).notNull().defaultNow(),
     closedAt: timestamp('closed_at', { withTimezone: true }),
@@ -1605,5 +1615,78 @@ export const robotPositions = pgTable(
   (table) => [
     index('robot_positions_bot_idx').on(table.botId, table.status),
     index('robot_positions_user_idx').on(table.userId, table.status),
+  ]
+);
+
+// 22. Akun MT5 Exness member untuk Robot Trading demo/live via MetaApi.
+// Password trading HANYA tersimpan terenkripsi AES-256-GCM, tidak pernah
+// masuk response API/log.
+export const mt5Accounts = pgTable(
+  'mt5_accounts',
+  {
+    id: serial('id').primaryKey(),
+    userId: integer('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    mode: text('mode').notNull(), // demo | live
+    server: text('server').notNull(),
+    login: text('login').notNull(),
+    passwordEncrypted: text('password_encrypted').notNull(),
+    // menunggu_metaapi | menghubungkan | terhubung | gagal | terputus
+    status: text('status').notNull().default('menunggu_metaapi'),
+    metaapiAccountId: text('metaapi_account_id'),
+    region: text('region'),
+    xauSymbol: text('xau_symbol'),
+    balance: numeric('balance', { precision: 18, scale: 2 }),
+    equity: numeric('equity', { precision: 18, scale: 2 }),
+    currency: text('currency'),
+    investorMode: boolean('investor_mode'),
+    lastCheckedAt: timestamp('last_checked_at', { withTimezone: true }),
+    lastError: text('last_error'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index('mt5_accounts_user_idx').on(table.userId),
+    uniqueIndex('mt5_accounts_user_login_server_uniq').on(table.userId, table.login, table.server),
+  ]
+);
+
+export const mt5AuditLogs = pgTable(
+  'mt5_audit_logs',
+  {
+    id: serial('id').primaryKey(),
+    userId: integer('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    mt5AccountId: integer('mt5_account_id'),
+    action: text('action').notNull(),
+    detail: text('detail'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index('mt5_audit_user_idx').on(table.userId, table.createdAt)]
+);
+
+// 23. Pengajuan Ganti IB / Pindah IB ke Juragan FX (proses mengikuti
+// ketentuan Exness, tidak ada janji persetujuan).
+export const ibChangeRequests = pgTable(
+  'ib_change_requests',
+  {
+    id: serial('id').primaryKey(),
+    userId: integer('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    exnessAccountNumber: text('exness_account_number').notNull(),
+    fullName: text('full_name').notNull(),
+    email: text('email'),
+    note: text('note'),
+    status: text('status').notNull().default('menunggu'), // menunggu | diproses | disetujui | ditolak
+    adminNote: text('admin_note'),
+    proofFileName: text('proof_file_name'),
+    proofFilePath: text('proof_file_path'),
+    proofFileSize: integer('proof_file_size'),
+    proofMime: text('proof_mime'),
+    reviewedBy: integer('reviewed_by'),
+    reviewedAt: timestamp('reviewed_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index('ib_change_user_idx').on(table.userId, table.createdAt),
+    index('ib_change_status_idx').on(table.status, table.createdAt),
   ]
 );

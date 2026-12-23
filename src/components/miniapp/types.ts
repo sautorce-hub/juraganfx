@@ -37,7 +37,8 @@ export type MiniAppView =
   | 'ib_commission'
   | 'ib_level'
   | 'lot_calculator'
-  | 'robot';
+  | 'robot'
+  | 'ganti_ib';
 
 export interface FeatureGateStatusDto {
   key: FeatureGateKey;

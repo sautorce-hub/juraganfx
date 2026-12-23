@@ -5,12 +5,16 @@ import {
   BookOpen,
   Bot,
   Clock,
+  Link2,
   Lock,
+  OctagonAlert,
   Play,
+  PlugZap,
   Plus,
   ShieldAlert,
   Square,
   Trash2,
+  Unplug,
   Upload,
 } from 'lucide-react';
 import { apiRequest, ApiError } from '../../lib/api.ts';
@@ -20,12 +24,13 @@ import type { DashboardPayload, MiniAppView } from './types.ts';
 
 /**
  * Robot Trading XAU (VIP Gold+) — tema hitam-oranye.
- * Posisi PAPER/latihan di harga XAUUSD asli; bukan order broker,
- * eksekusi asli butuh MT5 member. Strategi belum terbukti.
+ * Mode Paper (latihan), Demo, Live (order asli akun MT5 Exness via
+ * MetaApi). Strategi belum terbukti, tidak ada janji profit.
  */
 export interface RobotTradingViewProps {
   data: DashboardPayload;
   onNavigate: (view: MiniAppView) => void;
+  initialTab?: 'bots' | 'create' | 'stats' | 'guide' | 'accounts';
 }
 
 interface RobotPositionDto {
@@ -43,6 +48,25 @@ interface RobotPositionDto {
   floatingPips: number | null;
   openedAt: string;
   closedAt: string | null;
+  executionMode?: string;
+  brokerSymbol?: string | null;
+  brokerTicket?: string | null;
+  profitUsd?: number | null;
+}
+
+interface Mt5AccountDto {
+  id: number;
+  mode: 'demo' | 'live';
+  server: string;
+  loginMasked: string;
+  status: string;
+  statusLabel: string;
+  xauSymbol: string | null;
+  balance: number | null;
+  equity: number | null;
+  currency: string | null;
+  investorMode: boolean | null;
+  lastError: string | null;
 }
 
 interface RobotBotDto {
@@ -65,6 +89,9 @@ interface RobotBotDto {
   customStatus: string | null;
   lastEvaluatedAt: string | null;
   lastReason: string | null;
+  executionMode?: string;
+  mt5AccountId?: number | null;
+  maxDailyLossUsd?: number;
   openPosition: RobotPositionDto | null;
   stats: { totalTrades: number; wins: number; losses: number; winRatePct: number | null; totalPips: number };
 }
@@ -76,7 +103,7 @@ interface RobotStatsDto {
   currentPrice: number | null;
 }
 
-type RobotTab = 'bots' | 'create' | 'stats' | 'guide';
+type RobotTab = 'bots' | 'create' | 'stats' | 'guide' | 'accounts';
 
 const card = 'rounded-2xl border border-orange-500/30 bg-zinc-950 p-4 shadow-[0_0_24px_rgba(249,115,22,0.08)]';
 const inputCls =
@@ -93,8 +120,8 @@ function pipsColor(v: number | null | undefined): string {
   return v > 0 ? 'text-emerald-400' : 'text-red-400';
 }
 
-export function RobotTradingView({ data, onNavigate }: RobotTradingViewProps) {
-  const [tab, setTab] = useState<RobotTab>('bots');
+export function RobotTradingView({ data, onNavigate, initialTab }: RobotTradingViewProps) {
+  const [tab, setTab] = useState<RobotTab>(initialTab ?? 'bots');
   const [bots, setBots] = useState<RobotBotDto[]>([]);
   const [stats, setStats] = useState<RobotStatsDto | null>(null);
   const [loading, setLoading] = useState(true);
@@ -115,18 +142,36 @@ export function RobotTradingView({ data, onNavigate }: RobotTradingViewProps) {
   const [activeEnd, setActiveEnd] = useState('23:00');
   const [startOn, setStartOn] = useState(true);
   const [customFile, setCustomFile] = useState<File | null>(null);
+  const [executionMode, setExecutionMode] = useState<'paper' | 'demo' | 'live'>('paper');
+  const [mt5AccountId, setMt5AccountId] = useState<number | null>(null);
+  const [maxDailyLoss, setMaxDailyLoss] = useState('50');
+  const [liveAgree, setLiveAgree] = useState(false);
+  const [liveType, setLiveType] = useState('');
+
+  // Akun Exness MT5
+  const [mt5Accounts, setMt5Accounts] = useState<Mt5AccountDto[]>([]);
+  const [metaApiConfigured, setMetaApiConfigured] = useState(false);
+  const [mt5Mode, setMt5Mode] = useState<'demo' | 'live'>('demo');
+  const [mt5Server, setMt5Server] = useState('');
+  const [mt5Login, setMt5Login] = useState('');
+  const [mt5Password, setMt5Password] = useState('');
+  const [mt5Agree, setMt5Agree] = useState(false);
+  const [mt5Busy, setMt5Busy] = useState<number | 'create' | null>(null);
 
   const gate = data.featureAccess?.gates?.robot_trading;
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const [list, st] = await Promise.all([
+      const [list, st, mt5] = await Promise.all([
         apiRequest<{ bots: RobotBotDto[] }>('/api/member/robots'),
         apiRequest<RobotStatsDto>('/api/member/robots/stats'),
+        apiRequest<{ accounts: Mt5AccountDto[]; metaApiConfigured: boolean }>('/api/member/mt5-accounts'),
       ]);
       setBots(list.bots);
       setStats(st);
+      setMt5Accounts(mt5.accounts);
+      setMetaApiConfigured(mt5.metaApiConfigured);
       setLocked(false);
     } catch (err) {
       if (err instanceof ApiError && err.status === 403) setLocked(true);
@@ -164,6 +209,10 @@ export function RobotTradingView({ data, onNavigate }: RobotTradingViewProps) {
         activeStartWib: activeStart,
         activeEndWib: activeEnd,
         isActive: startOn,
+        executionMode,
+        mt5AccountId: executionMode === 'paper' ? null : mt5AccountId,
+        maxDailyLossUsd: Number(maxDailyLoss),
+        liveRiskConfirmed: executionMode === 'live' ? liveAgree && liveType.trim() === 'LIVE' : undefined,
       };
       if (strategy === 'custom_premium') {
         if (!customFile) throw new Error('Pilih file .mq5/.mq4 dulu.');
@@ -185,7 +234,7 @@ export function RobotTradingView({ data, onNavigate }: RobotTradingViewProps) {
           method: 'POST',
           body: JSON.stringify({ ...payload, strategy }),
         });
-        setMsg({ ok: true, text: startOn ? 'Bot dibuat dan berjalan (paper).' : 'Bot dibuat dalam keadaan berhenti.' });
+        setMsg({ ok: true, text: startOn ? `Bot dibuat dan berjalan mode ${executionMode}.` : 'Bot dibuat dalam keadaan berhenti.' });
       }
       hapticResult('success');
       setName('');
@@ -201,11 +250,19 @@ export function RobotTradingView({ data, onNavigate }: RobotTradingViewProps) {
   };
 
   const toggleBot = async (bot: RobotBotDto) => {
+    let liveRiskConfirmed: boolean | undefined;
+    if (!bot.isActive && bot.executionMode === 'live') {
+      const typed = window.prompt(
+        'Bot ini mode LIVE (uang asli). Ketik LIVE untuk mengaktifkan:'
+      );
+      if (typed?.trim() !== 'LIVE') return;
+      liveRiskConfirmed = true;
+    }
     setBusyId(bot.id);
     try {
       await apiRequest(`/api/member/robots/${bot.id}`, {
         method: 'PATCH',
-        body: JSON.stringify({ isActive: !bot.isActive }),
+        body: JSON.stringify({ isActive: !bot.isActive, liveRiskConfirmed }),
       });
       hapticResult('success');
       await load();
@@ -227,6 +284,92 @@ export function RobotTradingView({ data, onNavigate }: RobotTradingViewProps) {
       setMsg({ ok: false, text: err instanceof Error ? err.message : 'Gagal menghapus bot.' });
     } finally {
       setBusyId(null);
+    }
+  };
+
+  const submitMt5Account = async () => {
+    setMt5Busy('create');
+    setMsg(null);
+    try {
+      if (!mt5Agree) throw new Error('Centang persetujuan risiko dulu.');
+      const res = await apiRequest<{ account: Mt5AccountDto }>('/api/member/mt5-accounts', {
+        method: 'POST',
+        body: JSON.stringify({
+          mode: mt5Mode,
+          server: mt5Server.trim(),
+          login: mt5Login.trim(),
+          password: mt5Password,
+          riskAgreed: true,
+        }),
+      });
+      setMt5Password('');
+      hapticResult('success');
+      setMsg({
+        ok: true,
+        text: metaApiConfigured
+          ? 'Akun tersimpan terenkripsi. Tekan Tes Koneksi untuk menghubungkan ke Exness.'
+          : 'Akun tersimpan terenkripsi. Status: menunggu aktivasi MetaApi admin, tes koneksi menyusul setelah token dipasang.',
+      });
+      await load();
+      void res;
+    } catch (err) {
+      hapticResult('error');
+      setMsg({ ok: false, text: err instanceof Error ? err.message : 'Gagal menyimpan akun MT5.' });
+    } finally {
+      setMt5Busy(null);
+    }
+  };
+
+  const testMt5 = async (account: Mt5AccountDto) => {
+    setMt5Busy(account.id);
+    setMsg(null);
+    try {
+      const res = await apiRequest<{ connected: boolean; message: string }>(
+        `/api/member/mt5-accounts/${account.id}/test`,
+        { method: 'POST' }
+      );
+      setMsg({ ok: res.connected, text: res.message });
+      if (res.connected) hapticResult('success');
+      await load();
+    } catch (err) {
+      setMsg({ ok: false, text: err instanceof Error ? err.message : 'Tes koneksi gagal.' });
+    } finally {
+      setMt5Busy(null);
+    }
+  };
+
+  const deleteMt5 = async (account: Mt5AccountDto) => {
+    if (!window.confirm(`Putuskan akun ${account.mode} ${account.loginMasked} (${account.server})? Bot yang memakainya dimatikan dan kembali paper.`)) return;
+    setMt5Busy(account.id);
+    try {
+      await apiRequest(`/api/member/mt5-accounts/${account.id}`, { method: 'DELETE' });
+      hapticResult('success');
+      await load();
+    } catch (err) {
+      setMsg({ ok: false, text: err instanceof Error ? err.message : 'Gagal memutuskan akun.' });
+    } finally {
+      setMt5Busy(null);
+    }
+  };
+
+  const emergencyStop = async () => {
+    const close = window.confirm(
+      'STOP DARURAT: matikan SEMUA bot sekarang?\n\nOK = matikan + tutup posisi robot.\nBatal = tidak jadi.'
+    );
+    if (!close) return;
+    try {
+      const res = await apiRequest<{ closedPositions: number; closeErrors: number }>(
+        '/api/member/robots/emergency-stop',
+        { method: 'POST', body: JSON.stringify({ closePositions: true }) }
+      );
+      hapticResult('success');
+      setMsg({
+        ok: res.closeErrors === 0,
+        text: `Semua bot dimatikan. Posisi robot ditutup: ${res.closedPositions}${res.closeErrors ? `, gagal tutup: ${res.closeErrors} (cek MT5 kamu)` : ''}.`,
+      });
+      await load();
+    } catch (err) {
+      setMsg({ ok: false, text: err instanceof Error ? err.message : 'Stop darurat gagal.' });
     }
   };
 
@@ -257,6 +400,7 @@ export function RobotTradingView({ data, onNavigate }: RobotTradingViewProps) {
     { key: 'create', label: 'Buat Bot', icon: <Plus className="h-4 w-4" /> },
     { key: 'stats', label: 'Statistik', icon: <BarChart3 className="h-4 w-4" /> },
     { key: 'guide', label: 'Panduan', icon: <BookOpen className="h-4 w-4" /> },
+    { key: 'accounts', label: 'Akun Exness', icon: <Link2 className="h-4 w-4" /> },
   ];
 
   return (
@@ -272,11 +416,11 @@ export function RobotTradingView({ data, onNavigate }: RobotTradingViewProps) {
       </div>
       <p className="mb-4 flex items-start gap-1.5 text-xs leading-relaxed text-zinc-400">
         <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-400" />
-        Posisi robot adalah PAPER/latihan di harga XAUUSD asli, bukan order broker. Eksekusi asli
-        butuh MT5 kamu sendiri. Strategi belum terbukti, tidak ada janji profit.
+        Mode Paper = latihan harga asli. Mode Demo/Live = order asli ke akun MT5 Exness kamu via
+        MetaApi. Strategi belum terbukti, tidak ada janji profit. Mode Live memakai uang asli.
       </p>
 
-      <div className="mb-4 grid grid-cols-4 gap-1 rounded-2xl border border-orange-500/25 bg-zinc-950 p-1">
+      <div className="mb-4 grid grid-cols-5 gap-1 rounded-2xl border border-orange-500/25 bg-zinc-950 p-1">
         {tabs.map((t) => (
           <button
             key={t.key}
@@ -301,6 +445,14 @@ export function RobotTradingView({ data, onNavigate }: RobotTradingViewProps) {
         <p className="py-10 text-center text-sm text-zinc-500">Memuat robot…</p>
       ) : tab === 'bots' ? (
         <div className="space-y-3">
+          {bots.length > 0 && (
+            <button
+              onClick={() => void emergencyStop()}
+              className="flex w-full items-center justify-center gap-2 rounded-2xl border border-red-500/60 bg-red-500/10 py-3 text-sm font-extrabold text-red-300 shadow-[0_0_24px_rgba(239,68,68,0.25)] transition active:scale-[0.99]"
+            >
+              <OctagonAlert className="h-5 w-5" /> STOP DARURAT — Matikan Semua Bot
+            </button>
+          )}
           {bots.length === 0 ? (
             <div className={`${card} text-center`}>
               <Bot className="mx-auto mb-2 h-9 w-9 text-orange-400/70" />
@@ -316,6 +468,16 @@ export function RobotTradingView({ data, onNavigate }: RobotTradingViewProps) {
                   <div>
                     <p className="font-bold">{bot.name}</p>
                     <p className="text-xs text-orange-300">{bot.strategyName} · {bot.symbol} · {bot.timeframe}</p>
+                    <span className={`mt-1 inline-block rounded-full px-2 py-0.5 text-[10px] font-extrabold ${
+                      bot.executionMode === 'live'
+                        ? 'bg-red-500/20 text-red-300'
+                        : bot.executionMode === 'demo'
+                          ? 'bg-sky-500/20 text-sky-300'
+                          : 'bg-zinc-800 text-zinc-300'
+                    }`}>
+                      MODE {(bot.executionMode || 'paper').toUpperCase()}
+                      {bot.executionMode !== 'paper' && bot.maxDailyLossUsd ? ` · maks rugi $${bot.maxDailyLossUsd}/hari` : ''}
+                    </span>
                   </div>
                   <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
                     bot.status === 'jalan'
@@ -334,7 +496,7 @@ export function RobotTradingView({ data, onNavigate }: RobotTradingViewProps) {
                   <div className="rounded-lg bg-black/60 py-2"><p className="text-zinc-500">Total</p><p className={`font-bold ${pipsColor(bot.stats.totalPips)}`}>{fmtPips(bot.stats.totalPips)}</p></div>
                 </div>
                 <p className="mt-2 flex items-center gap-1 text-[11px] text-zinc-500">
-                  <Clock className="h-3 w-3" /> Aktif {bot.activeStartWib}–{bot.activeEndWib} WIB · {bot.stats.totalTrades} trade paper
+                  <Clock className="h-3 w-3" /> Aktif {bot.activeStartWib}–{bot.activeEndWib} WIB · {bot.stats.totalTrades} trade
                   {bot.stats.winRatePct !== null ? ` · win ${bot.stats.winRatePct}%` : ''}
                 </p>
                 {bot.customFileName && (
@@ -347,7 +509,8 @@ export function RobotTradingView({ data, onNavigate }: RobotTradingViewProps) {
                     <span className={`font-bold ${bot.openPosition.side === 'BUY' ? 'text-emerald-400' : 'text-red-400'}`}>
                       {bot.openPosition.side}
                     </span>{' '}
-                    paper @ {bot.openPosition.entryPrice.toFixed(2)} · TP {bot.openPosition.takeProfitPrice.toFixed(2)} · SL {bot.openPosition.stopLossPrice.toFixed(2)}
+                    {(bot.openPosition.executionMode || 'paper')} @ {bot.openPosition.entryPrice.toFixed(2)} · TP {bot.openPosition.takeProfitPrice.toFixed(2)} · SL {bot.openPosition.stopLossPrice.toFixed(2)}
+                    {bot.openPosition.brokerTicket ? ` · ticket ${bot.openPosition.brokerTicket}` : ''}
                     <span className={`float-right font-bold ${pipsColor(bot.openPosition.floatingPips)}`}>
                       {fmtPips(bot.openPosition.floatingPips)}
                     </span>
@@ -462,6 +625,93 @@ export function RobotTradingView({ data, onNavigate }: RobotTradingViewProps) {
               )}
 
               {strategy !== 'custom_premium' && (
+                <div className="space-y-3 rounded-2xl border border-orange-500/25 bg-black/60 p-3">
+                  <div>
+                    <label className={labelCls}>Mode eksekusi</label>
+                    <div className="grid grid-cols-3 gap-2">
+                      {(['paper', 'demo', 'live'] as const).map((m) => (
+                        <button
+                          key={m}
+                          onClick={() => { hapticTap(); setExecutionMode(m); setMt5AccountId(null); }}
+                          className={`rounded-xl py-2.5 text-sm font-extrabold transition active:scale-95 ${
+                            executionMode === m
+                              ? m === 'live'
+                                ? 'bg-gradient-to-r from-red-600 to-orange-500 text-white shadow-[0_0_18px_rgba(239,68,68,0.45)]'
+                                : 'bg-gradient-to-r from-orange-600 to-amber-500 text-black shadow-[0_0_18px_rgba(249,115,22,0.4)]'
+                              : 'border border-zinc-700 text-zinc-400'
+                          }`}
+                        >
+                          {m === 'paper' ? 'Paper' : m === 'demo' ? 'Demo' : 'LIVE'}
+                        </button>
+                      ))}
+                    </div>
+                    <p className="mt-1.5 text-[11px] leading-relaxed text-zinc-500">
+                      {executionMode === 'paper'
+                        ? 'Latihan di harga asli, tanpa order ke broker.'
+                        : executionMode === 'demo'
+                          ? 'Order asli ke akun demo MT5 Exness kamu via MetaApi.'
+                          : 'Order asli ke akun LIVE Exness — uang asli, risiko rugi nyata.'}
+                    </p>
+                  </div>
+                  {executionMode !== 'paper' && (
+                    <>
+                      <div>
+                        <label className={labelCls}>Akun Exness {executionMode}</label>
+                        <select
+                          className={inputCls}
+                          value={mt5AccountId ?? ''}
+                          onChange={(e) => setMt5AccountId(e.target.value ? Number(e.target.value) : null)}
+                        >
+                          <option value="">— pilih akun terhubung —</option>
+                          {mt5Accounts
+                            .filter((a) => a.mode === executionMode)
+                            .map((a) => (
+                              <option key={a.id} value={a.id} disabled={a.status !== 'terhubung'}>
+                                {a.loginMasked} · {a.server} · {a.statusLabel}
+                                {a.balance !== null ? ` · $${a.balance}` : ''}
+                              </option>
+                            ))}
+                        </select>
+                        {mt5Accounts.filter((a) => a.mode === executionMode && a.status === 'terhubung').length === 0 && (
+                          <button
+                            onClick={() => setTab('accounts')}
+                            className="mt-2 w-full rounded-xl border border-orange-500/50 py-2.5 text-sm font-bold text-orange-300"
+                          >
+                            Hubungkan akun {executionMode} dulu di tab Akun Exness
+                          </button>
+                        )}
+                      </div>
+                      <div>
+                        <label className={labelCls}>Maks rugi per hari (USD)</label>
+                        <input className={inputCls} type="number" min="1" max="100000" value={maxDailyLoss} onChange={(e) => setMaxDailyLoss(e.target.value)} />
+                        <p className="mt-1 text-[11px] text-zinc-500">Bot mati otomatis bila rugi hari ini mencapai batas ini. Lot demo/live maks 1.</p>
+                      </div>
+                    </>
+                  )}
+                  {executionMode === 'live' && (
+                    <div className="space-y-2 rounded-xl border border-red-500/50 bg-red-500/10 p-3">
+                      <button
+                        onClick={() => setLiveAgree(!liveAgree)}
+                        className="flex w-full items-start gap-2 text-left text-xs leading-relaxed text-red-200"
+                      >
+                        <span className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md border ${liveAgree ? 'border-red-400 bg-red-500 text-white' : 'border-zinc-600'}`}>
+                          {liveAgree ? '✓' : ''}
+                        </span>
+                        Saya paham bot LIVE membuka order uang asli di akun Exness saya, strategi belum terbukti, dan saya bisa rugi.
+                      </button>
+                      <input
+                        className={inputCls}
+                        value={liveType}
+                        onChange={(e) => setLiveType(e.target.value)}
+                        placeholder='Ketik LIVE untuk konfirmasi'
+                        autoCapitalize="characters"
+                      />
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {strategy !== 'custom_premium' && (
                 <button
                   onClick={() => setStartOn(!startOn)}
                   className="flex w-full items-center justify-between rounded-xl border border-orange-500/25 bg-black px-3 py-3 text-sm"
@@ -481,7 +731,7 @@ export function RobotTradingView({ data, onNavigate }: RobotTradingViewProps) {
                 {submitting ? 'Menyimpan…' : strategy === 'custom_premium' ? 'Upload Robot Kustom' : 'Buat Bot'}
               </button>
               <p className="text-center text-[11px] text-zinc-500">
-                10 pips = $1.00 pergerakan XAU. Lot &amp; risiko hanya catatan paper, tidak ada order ke broker.
+                10 pips = $1.00 pergerakan XAU. Mode demo/live mengirim order asli via MetaApi.
               </p>
             </div>
           </div>
@@ -534,6 +784,153 @@ export function RobotTradingView({ data, onNavigate }: RobotTradingViewProps) {
             </div>
           )}
         </div>
+      ) : tab === 'accounts' ? (
+        <div className="space-y-3">
+          {!metaApiConfigured && (
+            <div className="rounded-2xl border border-amber-500/50 bg-amber-500/10 p-4 text-sm leading-relaxed text-amber-200">
+              <p className="font-extrabold">Menunggu aktivasi MetaApi admin</p>
+              <p className="mt-1 text-xs">
+                Form ini sudah bisa menyimpan akunmu terenkripsi. Tes koneksi dan order demo/live
+                aktif setelah admin memasang token MetaApi di server. Mode Paper tetap jalan.
+              </p>
+            </div>
+          )}
+          <div className={card}>
+            <p className="mb-1 font-bold text-orange-300">Hubungkan Akun MT5 Exness</p>
+            <p className="mb-3 text-[11px] leading-relaxed text-zinc-500">
+              Pakai nomor akun, server, dan <b className="text-zinc-300">password trading MT5</b> —
+              bukan password investor (read-only, tidak bisa order) dan bukan password web Exness.
+              Password tersimpan terenkripsi, tidak pernah ditampilkan lagi. Jangan kirim password
+              lewat chat.
+            </p>
+            <div className="space-y-3">
+              <div className="grid grid-cols-2 gap-2">
+                {(['demo', 'live'] as const).map((m) => (
+                  <button
+                    key={m}
+                    onClick={() => { hapticTap(); setMt5Mode(m); }}
+                    className={`rounded-xl py-2.5 text-sm font-extrabold transition active:scale-95 ${
+                      mt5Mode === m
+                        ? m === 'live'
+                          ? 'bg-gradient-to-r from-red-600 to-orange-500 text-white'
+                          : 'bg-gradient-to-r from-orange-600 to-amber-500 text-black'
+                        : 'border border-zinc-700 text-zinc-400'
+                    }`}
+                  >
+                    {m === 'demo' ? 'Demo' : 'LIVE'}
+                  </button>
+                ))}
+              </div>
+              <div>
+                <label className={labelCls}>Server MT5</label>
+                <input
+                  className={inputCls}
+                  value={mt5Server}
+                  onChange={(e) => setMt5Server(e.target.value)}
+                  placeholder={mt5Mode === 'demo' ? 'Exness-MT5Trial9' : 'Exness-MT5Real8'}
+                  autoCapitalize="none"
+                  maxLength={80}
+                />
+              </div>
+              <div>
+                <label className={labelCls}>Nomor akun MT5</label>
+                <input
+                  className={inputCls}
+                  inputMode="numeric"
+                  value={mt5Login}
+                  onChange={(e) => setMt5Login(e.target.value.replace(/[^\d]/g, ''))}
+                  placeholder="Contoh 123456789"
+                  maxLength={20}
+                />
+              </div>
+              <div>
+                <label className={labelCls}>Password trading MT5</label>
+                <input
+                  className={inputCls}
+                  type="password"
+                  value={mt5Password}
+                  onChange={(e) => setMt5Password(e.target.value)}
+                  placeholder="Password trading (bukan investor)"
+                  autoComplete="off"
+                  maxLength={128}
+                />
+              </div>
+              <button
+                onClick={() => setMt5Agree(!mt5Agree)}
+                className="flex w-full items-start gap-2 rounded-xl border border-orange-500/25 bg-black px-3 py-3 text-left text-xs leading-relaxed text-zinc-300"
+              >
+                <span className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md border ${mt5Agree ? 'border-orange-400 bg-orange-500 text-black' : 'border-zinc-600'}`}>
+                  {mt5Agree ? '✓' : ''}
+                </span>
+                Saya mengizinkan Juragan FX menghubungkan akun ini via MetaApi untuk Robot Trading
+                dan paham risikonya, terutama mode Live memakai uang asli.
+              </button>
+              <button
+                disabled={mt5Busy === 'create' || !mt5Server.trim() || !mt5Login.trim() || !mt5Password || !mt5Agree}
+                onClick={() => void submitMt5Account()}
+                className="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-orange-600 to-amber-500 py-3.5 text-sm font-extrabold text-black shadow-[0_0_24px_rgba(249,115,22,0.35)] transition active:scale-[0.99] disabled:opacity-40"
+              >
+                <Link2 className="h-4 w-4" />
+                {mt5Busy === 'create' ? 'Menyimpan terenkripsi…' : 'Hubungkan Akun'}
+              </button>
+            </div>
+          </div>
+
+          {mt5Accounts.length === 0 ? (
+            <div className={`${card} text-center`}>
+              <PlugZap className="mx-auto mb-2 h-9 w-9 text-orange-400/70" />
+              <p className="text-sm text-zinc-400">Belum ada akun Exness terhubung.</p>
+            </div>
+          ) : (
+            mt5Accounts.map((a) => (
+              <div key={a.id} className={card}>
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <p className="font-bold">
+                      {a.loginMasked}{' '}
+                      <span className={`rounded-full px-2 py-0.5 text-[10px] font-extrabold ${a.mode === 'live' ? 'bg-red-500/20 text-red-300' : 'bg-sky-500/20 text-sky-300'}`}>
+                        {a.mode.toUpperCase()}
+                      </span>
+                    </p>
+                    <p className="text-xs text-zinc-500">{a.server}{a.xauSymbol ? ` · ${a.xauSymbol}` : ''}</p>
+                  </div>
+                  <span className={`rounded-full px-2.5 py-0.5 text-[10px] font-extrabold ${
+                    a.status === 'terhubung'
+                      ? 'bg-emerald-500/15 text-emerald-300'
+                      : a.status === 'gagal'
+                        ? 'bg-red-500/15 text-red-300'
+                        : 'bg-amber-500/15 text-amber-300'
+                  }`}>
+                    {a.statusLabel}
+                  </span>
+                </div>
+                {(a.balance !== null || a.equity !== null) && (
+                  <div className="mt-3 grid grid-cols-2 gap-2 text-center text-[11px]">
+                    <div className="rounded-lg bg-black/60 py-2"><p className="text-zinc-500">Balance</p><p className="font-bold">{a.balance !== null ? `$${a.balance.toFixed(2)}` : '-'}</p></div>
+                    <div className="rounded-lg bg-black/60 py-2"><p className="text-zinc-500">Equity</p><p className="font-bold">{a.equity !== null ? `$${a.equity.toFixed(2)}` : '-'}</p></div>
+                  </div>
+                )}
+                {a.lastError && <p className="mt-2 text-[11px] leading-relaxed text-amber-300">{a.lastError}</p>}
+                <div className="mt-3 flex gap-2">
+                  <button
+                    disabled={mt5Busy === a.id}
+                    onClick={() => void testMt5(a)}
+                    className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-orange-600 to-amber-500 py-2.5 text-sm font-extrabold text-black transition active:scale-[0.99] disabled:opacity-50"
+                  >
+                    <PlugZap className="h-4 w-4" /> {mt5Busy === a.id ? 'Menguji…' : 'Tes Koneksi'}
+                  </button>
+                  <button
+                    disabled={mt5Busy === a.id}
+                    onClick={() => void deleteMt5(a)}
+                    className="flex items-center justify-center gap-1.5 rounded-xl border border-red-500/40 px-4 py-2.5 text-sm font-bold text-red-300 disabled:opacity-50"
+                  >
+                    <Unplug className="h-4 w-4" /> Putuskan
+                  </button>
+                </div>
+              </div>
+            ))
+          )}
+        </div>
       ) : (
         <div className="space-y-3">
           <div className={card}>
@@ -541,7 +938,7 @@ export function RobotTradingView({ data, onNavigate }: RobotTradingViewProps) {
             <ol className="list-decimal space-y-2 pl-5 text-sm leading-relaxed text-zinc-300">
               <li>Pilih strategi di tab Buat Bot, atur lot, risiko, TP/SL pips, dan jam aktif (WIB).</li>
               <li>Engine server mengevaluasi candle XAUUSD asli (biquote MT5) tiap menit selama jam aktif bot.</li>
-              <li>Saat setup terpenuhi, robot membuka satu posisi PAPER di harga asli saat itu. Maks satu posisi per bot.</li>
+              <li>Saat setup terpenuhi, robot membuka satu posisi sesuai mode bot (Paper/Demo/Live). Maks satu posisi per bot, ada batas rugi harian dan tombol Stop Darurat.</li>
               <li>Posisi ditutup saat TP/SL tersentuh harga asli atau batas waktu strategi tercapai. Hasil pips dicatat apa adanya.</li>
               <li>Stop menghentikan entry baru; posisi terbuka tetap dikelola sampai selesai. Hapus menghapus bot + riwayatnya.</li>
             </ol>
@@ -549,7 +946,7 @@ export function RobotTradingView({ data, onNavigate }: RobotTradingViewProps) {
           <div className={card}>
             <p className="mb-2 flex items-center gap-2 font-bold text-orange-300"><ShieldAlert className="h-4 w-4" /> Risiko &amp; kejujuran</p>
             <ul className="list-disc space-y-2 pl-5 text-sm leading-relaxed text-zinc-300">
-              <li>Ini paper/latihan: tidak ada order ke akun broker kamu. Eksekusi asli butuh MT5 dan EA di akunmu sendiri.</li>
+              <li>Paper = latihan tanpa order. Demo/Live = order asli ke akun MT5 Exness kamu via MetaApi; Live memakai uang asli.</li>
               <li>Semua strategi belum terbukti menguntungkan; breakout adalah live-test yang riset out-of-sample-nya masih minus. Hasil paper bisa berbeda dari hasil asli (spread, slippage, eksekusi).</li>
               <li>Robot kustom .mq5/.mq4 hanya disimpan dan menunggu konversi — tidak dijalankan otomatis di server.</li>
               <li>Trading XAU berisiko tinggi. Jangan pakai lot/risiko yang tidak sanggup kamu tanggung.</li>

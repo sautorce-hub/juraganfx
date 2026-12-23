@@ -1,5 +1,7 @@
 import crypto from 'node:crypto';
-import { Bot, InlineKeyboard, webhookCallback } from 'grammy';
+import fs from 'node:fs';
+import path from 'node:path';
+import { Bot, InlineKeyboard, InputFile, webhookCallback } from 'grammy';
 import { and, desc, eq, lte } from 'drizzle-orm';
 import { db } from '../../db/index.ts';
 import {
@@ -217,35 +219,173 @@ export function getTelegramBot(): Bot | null {
   const bot = new Bot(token);
   const appUrl = process.env.APP_URL?.trim() || '';
 
-  const launchKeyboard = (startPayload?: string) => {
-    const kb = new InlineKeyboard();
-    const botUsername = (process.env.TELEGRAM_BOT_USERNAME?.trim() || 'juraganfxvip_bot').replace(/^@+/, '');
-    const shortName = process.env.TELEGRAM_MINI_APP_SHORT_NAME?.trim() || 'app';
-    if (startPayload && /^ref_[A-Za-z0-9_-]+$/.test(startPayload)) {
-      kb.url('Buka Juragan FX', `https://t.me/${botUsername}/${shortName}?startapp=${encodeURIComponent(startPayload)}`);
-    } else if (appUrl && appUrl.startsWith('https://')) {
-      kb.webApp('Buka Juragan FX', `${appUrl}/app`);
+  const botUsername = () =>
+    (process.env.TELEGRAM_BOT_USERNAME?.trim() || 'juraganfxvip_bot').replace(/^@+/, '');
+  const shortName = () => process.env.TELEGRAM_MINI_APP_SHORT_NAME?.trim() || 'app';
+  const channelUsername = () =>
+    (process.env.TELEGRAM_CHANNEL_USERNAME?.trim() || 'Juragan_EA').replace(/^@+/, '');
+
+  /** Deep link Mini App ke halaman terkait via startapp. */
+  const deepLink = (startapp: string) =>
+    `https://t.me/${botUsername()}/${shortName()}?startapp=${encodeURIComponent(startapp)}`;
+
+  const openButton = (kb: InlineKeyboard, label: string, startapp: string) => {
+    if (startapp === 'home' && appUrl && appUrl.startsWith('https://')) {
+      kb.webApp(label, `${appUrl}/app`);
     } else {
-      kb.url('Buka Juragan FX', `https://t.me/${botUsername}/${shortName}`);
+      kb.url(label, deepLink(startapp));
     }
     return kb;
   };
 
-  bot.command('start', async (ctx) => {
-    const kb = launchKeyboard(typeof ctx.match === 'string' ? ctx.match.trim() : '');
-    await ctx.reply(
-      `Selamat datang di *Juragan FX* — Trade Smart. Earn More.\n\nPlatform Introducing Broker (IB) untuk memantau rebate cashback Exness, kalkulator risiko, sinyal analisis, dan penarikan dana secara transparan.\n\n_Catatan: Juragan FX adalah platform IB, bukan broker eksekusi dan tidak menerima deposit trading._`,
-      {
-        parse_mode: 'Markdown',
-        reply_markup: kb.inline_keyboard.length > 0 ? kb : undefined,
+  /** Grid tombol utama bot: semua tombol berfungsi (deep link/callback/url). */
+  const mainMenuKeyboard = (startPayload?: string) => {
+    const kb = new InlineKeyboard();
+    if (startPayload && /^ref_[A-Za-z0-9_-]+$/.test(startPayload)) {
+      kb.url('🚀 Buka Juragan FX', deepLink(startPayload)).row();
+    } else {
+      openButton(kb, '🚀 Buka Juragan FX', 'home').row();
+    }
+    kb.url('🤖 Robot Trading', deepLink('robot'))
+      .url('🔌 Hubungkan MT5', deepLink('hubungkan_mt5'))
+      .row()
+      .url('🔄 Ganti IB', deepLink('ganti_ib'))
+      .url('📈 Sinyal XAU', deepLink('sinyal'))
+      .row()
+      .url('💰 Cashback', deepLink('cashback'))
+      .url('🧮 Kalkulator', deepLink('kalkulator'))
+      .row()
+      .text('👥 Referral', 'menu:referral')
+      .url('🛟 Support', deepLink('support'))
+      .row()
+      .url('📣 Channel Juragan EA', `https://t.me/${channelUsername()}`);
+    return kb;
+  };
+
+  const WELCOME_CAPTION =
+    `👑 *Selamat datang di Juragan FX Official*\n` +
+    `_Forex IB Partner — fokus Exness + XAU/USD_\n\n` +
+    `💰 Cashback rebate IB 40–70% sesuai level\n` +
+    `📈 Sinyal XAU M5/M15 (live-test, hasil apa adanya)\n` +
+    `🤖 Robot Trading demo/live akun MT5 Exness\n` +
+    `🔄 Ganti IB / pindah IB ke Juragan FX\n` +
+    `🏦 Penarikan cashback transparan\n\n` +
+    `_Catatan: Juragan FX adalah platform IB, bukan broker dan tidak menerima deposit. Deposit tetap di akun Exness kamu sendiri._`;
+
+  const MENU_CAPTION =
+    `🧭 *Menu Juragan FX*\nPilih menu di bawah — semuanya membuka halaman terkait di Mini App.\n\n` +
+    `🤖 Robot Trading & Hubungkan MT5 khusus VIP Gold+\n` +
+    `🔄 Ganti IB terbuka untuk semua member\n` +
+    `Ketik /menu kapan saja untuk menampilkan menu ini lagi.`;
+
+  const sendBanner = async (
+    ctx: { replyWithPhoto: Function; reply: Function },
+    caption: string,
+    kb: InlineKeyboard
+  ) => {
+    const bannerPath = path.join(process.cwd(), 'public', 'assets', 'banner-bot-juraganfx.jpg');
+    try {
+      if (fs.existsSync(bannerPath)) {
+        await ctx.replyWithPhoto(new InputFile(bannerPath), {
+          caption,
+          parse_mode: 'Markdown',
+          reply_markup: kb,
+        });
+        return;
       }
-    );
+      throw new Error('banner file missing');
+    } catch {
+      // Fallback teks bila foto gagal terkirim.
+      await ctx.reply(caption, { parse_mode: 'Markdown', reply_markup: kb });
+    }
+  };
+
+  const pageReply = async (
+    ctx: { reply: Function },
+    text: string,
+    label: string,
+    startapp: string
+  ) => {
+    const kb = new InlineKeyboard();
+    kb.url(label, deepLink(startapp)).row().text('🧭 Menu Utama', 'menu:main');
+    await ctx.reply(text, { parse_mode: 'Markdown', reply_markup: kb });
+  };
+
+  bot.command('start', async (ctx) => {
+    const payload = typeof ctx.match === 'string' ? ctx.match.trim() : '';
+    await sendBanner(ctx, WELCOME_CAPTION, mainMenuKeyboard(payload));
+  });
+
+  bot.command('menu', async (ctx) => {
+    await sendBanner(ctx, MENU_CAPTION, mainMenuKeyboard());
   });
 
   bot.command('app', async (ctx) => {
-    const kb = launchKeyboard();
-    await ctx.reply('Klik tombol di bawah ini untuk membuka Mini App Juragan FX:', {
-      reply_markup: kb.inline_keyboard.length > 0 ? kb : undefined,
+    await sendBanner(ctx, MENU_CAPTION, mainMenuKeyboard());
+  });
+
+  bot.command('robot', async (ctx) => {
+    await pageReply(
+      ctx,
+      '🤖 *Robot Trading XAU*\nBot strategi Juragan FX mode Paper, Demo, dan Live di akun MT5 Exness kamu. Khusus VIP Gold+.',
+      '🤖 Buka Robot Trading',
+      'robot'
+    );
+  });
+
+  bot.command('hubungkan_mt5', async (ctx) => {
+    await pageReply(
+      ctx,
+      '🔌 *Hubungkan Akun MT5 Exness*\nLogin akun demo/live MT5 untuk Robot Trading. Isi password trading langsung di form Mini App — jangan pernah kirim password lewat chat.',
+      '🔌 Hubungkan MT5',
+      'hubungkan_mt5'
+    );
+  });
+
+  bot.command('ganti_ib', async (ctx) => {
+    await pageReply(
+      ctx,
+      '🔄 *Ganti IB / Pindah IB ke Juragan FX*\nSudah punya akun Exness di IB lain? Ajukan pindah IB, pantau statusnya, dan ikuti panduan langkahnya di Mini App. Persetujuan akhir mengikuti ketentuan Exness.',
+      '🔄 Ajukan Ganti IB',
+      'ganti_ib'
+    );
+  });
+
+  bot.command('sinyal', async (ctx) => {
+    await pageReply(
+      ctx,
+      '📈 *Sinyal XAU M5/M15*\nLive-test breakout, hasil ditampilkan apa adanya di Mini App. Bukan jaminan profit.',
+      '📈 Lihat Sinyal XAU',
+      'sinyal'
+    );
+  });
+
+  bot.command('cashback', async (ctx) => {
+    await pageReply(
+      ctx,
+      '💰 *Pusat Cashback*\nCashback rebate 40–70% dari komisi partner terkonfirmasi, sesuai level IB kamu.',
+      '💰 Buka Pusat Cashback',
+      'cashback'
+    );
+  });
+
+  bot.command('kalkulator', async (ctx) => {
+    await pageReply(
+      ctx,
+      '🧮 *Kalkulator Lot & Risiko XAU*\nHitung lot, margin, dan risiko sebelum entry.',
+      '🧮 Buka Kalkulator',
+      'kalkulator'
+    );
+  });
+
+  bot.command('channel', async (ctx) => {
+    const kb = new InlineKeyboard()
+      .url('📣 Buka Channel Juragan EA', `https://t.me/${channelUsername()}`)
+      .row()
+      .text('🧭 Menu Utama', 'menu:main');
+    await ctx.reply('📣 *Channel Juragan EA*\nEdukasi dan update komunitas Juragan FX.', {
+      parse_mode: 'Markdown',
+      reply_markup: kb,
     });
   });
 
@@ -269,8 +409,11 @@ export function getTelegramBot(): Bot | null {
   });
 
   bot.command('rebate', async (ctx) => {
-    await ctx.reply(
-      'Rebate dihitung otomatis dari komisi IB terkonfirmasi pada akun trading Exness yang terverifikasi di jaringan partner Juragan FX. Cek rinciannya di menu Cashback Center.'
+    await pageReply(
+      ctx,
+      '💰 Rebate dihitung otomatis dari komisi IB terkonfirmasi pada akun trading Exness yang terverifikasi di jaringan partner Juragan FX.',
+      '💰 Cek Cashback',
+      'cashback'
     );
   });
 
@@ -281,40 +424,56 @@ export function getTelegramBot(): Bot | null {
     const lines = list
       .map((b) => `• *${b.name}*: ${b.ibLink || b.officialUrl}`)
       .join('\n');
-    await ctx.reply(`*Broker Partner Aktif:*\n${lines || 'Belum ada broker aktif.'}`, {
+    await ctx.reply(`*Broker Partner Aktif (fokus Exness):*\n${lines || 'Belum ada broker aktif.'}`, {
       parse_mode: 'Markdown',
     });
   });
 
-  bot.command('referral', async (ctx) => {
+  const sendReferral = async (ctx: { chat?: { type?: string }; from?: { id: number }; reply: Function }) => {
     if (ctx.chat?.type !== 'private') {
       await ctx.reply('Demi keamanan, tautan referral hanya lewat chat pribadi dengan bot.');
       return;
     }
     const tgId = ctx.from ? String(ctx.from.id) : '';
     const [u] = tgId ? await db.select().from(users).where(eq(users.telegramId, tgId)) : [];
-    const botUsername = (process.env.TELEGRAM_BOT_USERNAME?.trim() || 'juraganfxvip_bot').replace(/^@+/, '');
-    const shortName = process.env.TELEGRAM_MINI_APP_SHORT_NAME?.trim() || 'app';
     if (!u) {
       await ctx.reply('Buka Juragan FX melalui /start untuk mendapatkan tautan referral unik Anda.');
       return;
     }
-    const link = `https://t.me/${botUsername}/${shortName}?startapp=ref_${u.referralCode}`;
-    await ctx.reply(`Tautan Referral Anda:\n${link}\n\nKode: \`${u.referralCode}\``, {
+    const link = deepLink(`ref_${u.referralCode}`);
+    const kb = new InlineKeyboard()
+      .url('👥 Buka Menu Referral', deepLink('referral'))
+      .row()
+      .text('🧭 Menu Utama', 'menu:main');
+    await ctx.reply(`👥 *Tautan Referral Anda:*\n${link}\n\nKode: \`${u.referralCode}\``, {
       parse_mode: 'Markdown',
+      reply_markup: kb,
     });
-  });
+  };
+
+  bot.command('referral', sendReferral);
 
   bot.command('support', async (ctx) => {
-    await ctx.reply(
-      'Untuk bantuan verifikasi akun atau penarikan, buka menu Support di Mini App Juragan FX untuk membuat tiket bantuan resmi.'
+    await pageReply(
+      ctx,
+      '🛟 *Support Juragan FX*\nBuat tiket bantuan resmi di Mini App untuk verifikasi akun, ganti IB, atau penarikan.',
+      '🛟 Buka Support',
+      'support'
     );
   });
 
   bot.command('help', async (ctx) => {
-    await ctx.reply(
-      'Perintah tersedia:\n/start - Mulai & buka Juragan FX\n/app - Tautan Mini App\n/balance - Cek saldo wallet\n/rebate - Info rebate cashback\n/brokers - Daftar broker mitra\n/referral - Tautan referral Anda\n/support - Bantuan pelanggan'
-    );
+    await sendBanner(ctx, MENU_CAPTION, mainMenuKeyboard());
+  });
+
+  bot.callbackQuery('menu:main', async (ctx) => {
+    await ctx.answerCallbackQuery();
+    await sendBanner(ctx, MENU_CAPTION, mainMenuKeyboard());
+  });
+
+  bot.callbackQuery('menu:referral', async (ctx) => {
+    await ctx.answerCallbackQuery();
+    await sendReferral(ctx);
   });
 
   bot.on('chat_join_request', async (ctx) => {
@@ -328,6 +487,43 @@ export function getTelegramBot(): Bot | null {
 
   botInstance = bot;
   return botInstance;
+}
+
+export const BOT_COMMANDS = [
+  { command: 'start', description: 'Mulai & sambutan Juragan FX' },
+  { command: 'menu', description: 'Menu utama Juragan FX' },
+  { command: 'robot', description: 'Robot Trading XAU demo/live' },
+  { command: 'sinyal', description: 'Sinyal XAU M5/M15' },
+  { command: 'cashback', description: 'Pusat Cashback rebate IB' },
+  { command: 'ganti_ib', description: 'Ganti IB / pindah IB ke Juragan FX' },
+  { command: 'hubungkan_mt5', description: 'Hubungkan akun MT5 Exness' },
+  { command: 'kalkulator', description: 'Kalkulator lot & risiko XAU' },
+  { command: 'referral', description: 'Tautan referral Anda' },
+  { command: 'support', description: 'Bantuan & tiket support' },
+  { command: 'channel', description: 'Channel Juragan EA' },
+];
+
+/**
+ * Pasang daftar perintah + deskripsi bot (mengganti teks lama
+ * "multi-broker Exness & HFM" di profil bot). Dipanggil saat server start;
+ * kegagalan tidak boleh menjatuhkan server.
+ */
+export async function setupTelegramBotProfile(): Promise<boolean> {
+  const bot = getTelegramBot();
+  if (!bot) return false;
+  try {
+    await bot.api.setMyCommands(BOT_COMMANDS);
+    await bot.api.setMyDescription(
+      'Juragan FX Official — Forex IB Partner fokus Exness + XAU/USD. Cashback rebate IB 40–70%, Sinyal XAU M5/M15, Robot Trading demo/live, Ganti IB, dan penarikan transparan. Platform IB, bukan broker; deposit tetap di akun Exness kamu.'
+    );
+    await bot.api.setMyShortDescription(
+      'IB Partner Exness + XAU: cashback 40–70%, sinyal, robot trading demo/live.'
+    );
+    return true;
+  } catch (err) {
+    console.error('setupTelegramBotProfile failed:', err instanceof Error ? err.message : err);
+    return false;
+  }
 }
 
 export function getTelegramWebhookMiddleware() {

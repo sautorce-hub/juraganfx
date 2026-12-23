@@ -31,6 +31,7 @@ import {
   LotCalculatorView,
 } from '../components/miniapp/IbMenuViews.tsx';
 import { IbOnboardingView } from '../components/miniapp/IbOnboardingView.tsx';
+import { GantiIbView } from '../components/miniapp/GantiIbView.tsx';
 import { RobotTradingView } from '../components/miniapp/RobotTradingView.tsx';
 import { RiskGuardianView, SmartJournalView } from '../components/miniapp/JournalAndRiskView.tsx';
 import { LockedFeatureView, UpgradeMembershipModal } from '../components/miniapp/MembershipGateUi.tsx';
@@ -80,6 +81,7 @@ const UNVERIFIED_ALLOWED_VIEWS = new Set<MiniAppView>([
   'notifications',
   'terms',
   'promotions',
+  'ganti_ib',
   // Menu IB terbuka untuk non-VIP: level/rank dan kalkulator lot.
   'ib_level',
   'lot_calculator',
@@ -130,7 +132,21 @@ const ALL_MINIAPP_VIEWS: MiniAppView[] = [
   'ib_level',
   'lot_calculator',
   'robot',
+  'ganti_ib',
 ];
+
+const STARTAPP_VIEW_MAP: Record<string, MiniAppView> = {
+  home: 'home',
+  menu: 'home',
+  robot: 'robot',
+  hubungkan_mt5: 'robot',
+  ganti_ib: 'ganti_ib',
+  sinyal: 'signals',
+  cashback: 'cashback',
+  kalkulator: 'lot_calculator',
+  referral: 'referral',
+  support: 'support',
+};
 
 function parseRequestedViewFromUrl(): MiniAppView | null {
   try {
@@ -157,6 +173,7 @@ export function MiniApp({ onExitToLanding }: { onExitToLanding: () => void }) {
   const [previewLoading, setPreviewLoading] = useState(false);
 
   const [view, setView] = useState<MiniAppView>('home');
+  const [robotInitialTab, setRobotInitialTab] = useState<'bots' | 'accounts'>('bots');
   const [dashboard, setDashboard] = useState<DashboardPayload | null>(null);
   // Tema hitam-oranye adalah tampilan utama Mini App untuk semua
   // (preview disetujui user 23 Des 2026); tidak ada toggle tema lama.
@@ -260,6 +277,13 @@ export function MiniApp({ onExitToLanding }: { onExitToLanding: () => void }) {
   useEffect(() => {
     if (authState !== 'authenticated' || !dashboard) return;
     const applyUrlView = () => {
+      const startParam = getTelegramWebApp()?.initDataUnsafe?.start_param?.trim() || '';
+      const startView = STARTAPP_VIEW_MAP[startParam];
+      if (startView) {
+        if (startParam === 'hubungkan_mt5') setRobotInitialTab('accounts');
+        navigateToView(startView);
+        return;
+      }
       const reqView = parseRequestedViewFromUrl();
       if (reqView) {
         navigateToView(reqView);
@@ -637,6 +661,7 @@ export function MiniApp({ onExitToLanding }: { onExitToLanding: () => void }) {
     ib_level: 'Level & Rank',
     lot_calculator: 'Kalkulator Lot',
     robot: 'Robot Trading',
+    ganti_ib: 'Ganti IB',
   };
 
   const renderGatedView = (targetView: MiniAppView, children: React.ReactNode) => {
@@ -860,7 +885,11 @@ export function MiniApp({ onExitToLanding }: { onExitToLanding: () => void }) {
         {view === 'ib_level' && <IbLevelRankView data={dashboard} onNavigate={navigateToView} />}
         {view === 'lot_calculator' && <LotCalculatorView />}
         {view === 'robot' &&
-          renderGatedView('robot', <RobotTradingView data={dashboard} onNavigate={navigateToView} />)}
+          renderGatedView(
+            'robot',
+            <RobotTradingView data={dashboard} onNavigate={navigateToView} initialTab={robotInitialTab} />
+          )}
+        {view === 'ganti_ib' && <GantiIbView />}
         {view === 'market' && renderGatedView('market', <MarketOverviewView lang={lang} />)}
         {view === 'signals' &&
           renderGatedView('signals', <SignalsIntelligenceView lang={lang} onNavigate={navigateToView} />)}

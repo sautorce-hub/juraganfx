@@ -4630,13 +4630,13 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
     expect(candleSyncMinAgeMs('EUR/USD', 'M15')).toBe(45 * 60 * 1000);
   });
 
-  it('serves XAU/BTC quotes from Binance/PAXG without calling TwelveData', async () => {
+  it('serves XAU quote from biquote XAUUSD and BTC from Binance without calling TwelveData', async () => {
     const calls: string[] = [];
     const stubFetch = async (url: unknown) => {
       const u = String(url);
       calls.push(u);
       const okJson = (body: unknown) => ({ ok: true, status: 200, json: async () => body });
-      if (u.includes('PAXGUSDT')) return okJson({ price: '3760.00' });
+      if (u.includes('biquote.io/api/XAUUSD')) return okJson({ mid: 3760.0, bid: 3759.9, ask: 3760.1, stale: false });
       if (u.includes('BTCUSDT')) return okJson({ price: '47500' });
       if (u.includes('twelvedata.com/price')) {
         const sym = new URL(u).searchParams.get('symbol') || '';
@@ -4657,7 +4657,7 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
     try {
       const quotes = await getRealTimeQuotesForSymbols(['XAU/USD', 'BTC/USD', 'XAG/USD'], { forceRefresh: true });
       expect(quotes.get('XAU/USD')?.price).toBe(3760);
-      expect(quotes.get('XAU/USD')?.source).toContain('PAXG');
+      expect(quotes.get('XAU/USD')?.source).toContain('XAUUSD');
       expect(quotes.get('BTC/USD')?.price).toBe(47500);
       expect(quotes.get('XAG/USD')?.price).toBe(45.25);
       const tdCalls = calls.filter((u) => u.includes('twelvedata.com/price'));
@@ -4678,7 +4678,7 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
       const u = String(url);
       fetchCalls += 1;
       const okJson = (body: unknown) => ({ ok: true, status: 200, json: async () => body });
-      if (u.includes('PAXGUSDT')) return okJson({ price: '3760.00' });
+      if (u.includes('biquote.io/api/XAUUSD')) return okJson({ mid: 3760.0, stale: false });
       if (u.includes('BTCUSDT')) return okJson({ price: '47500' });
       return { ok: false, status: 404, json: async () => ({}) };
     };

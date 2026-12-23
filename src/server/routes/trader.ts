@@ -469,17 +469,17 @@ traderRouter.get('/public/xau-chart', async (req, res) => {
 
     const [candleRes, spotRes] = await Promise.all([
       fetchCandlesFromProvider('XAU/USD', timeframe, 120),
-      fetch('https://api.binance.com/api/v3/ticker/24hr?symbol=PAXGUSDT', {
+      fetch('https://biquote.io/api/XAUUSD', {
         signal: AbortSignal.timeout(4500),
       })
-        .then(async (r) => (r.ok ? ((await r.json()) as Record<string, string>) : null))
+        .then(async (r) => (r.ok ? ((await r.json()) as Record<string, number>) : null))
         .catch(() => null),
     ]);
 
     const bars = candleRes.bars || [];
     const lastBar = bars[bars.length - 1];
-    const price = spotRes?.lastPrice
-      ? Number(spotRes.lastPrice).toFixed(3)
+    const price = spotRes?.mid
+      ? Number(spotRes.mid).toFixed(3)
       : lastBar
       ? lastBar.close.toFixed(3)
       : null;
@@ -491,9 +491,9 @@ traderRouter.get('/public/xau-chart', async (req, res) => {
       source: candleRes.source,
       reason: candleRes.reason,
       price,
-      changePct24h: spotRes?.priceChangePercent ? Number(spotRes.priceChangePercent).toFixed(2) : null,
-      high24h: spotRes?.highPrice ? Number(spotRes.highPrice).toFixed(3) : null,
-      low24h: spotRes?.lowPrice ? Number(spotRes.lowPrice).toFixed(3) : null,
+      changePct24h: spotRes?.dayDiffPercent !== undefined ? Number(spotRes.dayDiffPercent).toFixed(2) : null,
+      high24h: spotRes?.high ? Number(spotRes.high).toFixed(3) : null,
+      low24h: spotRes?.low ? Number(spotRes.low).toFixed(3) : null,
       updatedAt: new Date().toISOString(),
       candles: bars.map((b) => ({
         time: b.time,

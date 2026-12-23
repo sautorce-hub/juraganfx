@@ -203,10 +203,90 @@ function mapBinanceInterval(tf: SupportedTimeframe): string {
 }
 
 const BINANCE_SYMBOL_MAP: Record<string, { pair: string; sourceLabel: string }> = {
-  'XAU/USD': { pair: 'PAXGUSDT', sourceLabel: 'Gold Spot Real-Time (PAXG Reference)' },
   'BTC/USD': { pair: 'BTCUSDT', sourceLabel: 'Binance Spot Real-Time' },
   'ETH/USD': { pair: 'ETHUSDT', sourceLabel: 'Binance Spot Real-Time' },
 };
+
+// XAU/USD candles come from a real XAUUSD OTC feed (biquote, MT5-sourced
+// bid/ask mid bars, no API key), NOT Binance PAXG: PAXG is a tokenized-gold
+// proxy that traded ~$16 under spot on 23 Dec 2026, so breakout entries and
+// settlements on it did not match the XAUUSD members trade. TwelveData
+// XAU/USD stays as fallback only (free quota 800 credits/day was exhausted
+// 879/800 on 23 Dec 2026 by the multi-instrument sync).
+export const XAU_CANDLE_SOURCE_LABEL = 'XAUUSD Spot Live (biquote MT5)';
+const REALTIME_FEED_SYMBOLS = new Set(['XAU/USD', 'BTC/USD', 'ETH/USD']);
+function hasRealtimeFeed(symbol: string): boolean {
+  return REALTIME_FEED_SYMBOLS.has(symbol);
+}
+function realtimeSourceLabel(symbol: string): string | null {
+  if (symbol === 'XAU/USD') return XAU_CANDLE_SOURCE_LABEL;
+  return BINANCE_SYMBOL_MAP[symbol]?.sourceLabel ?? null;
+}
+
+function mapBiquoteInterval(tf: SupportedTimeframe): string {
+  switch (tf) {
+    case 'M5': return '5m';
+    case 'M15': return '15m';
+    case 'M30': return '15m'; // aggregated from 15m bars below
+    case 'H1': return '1h';
+    case 'H4': return '4h';
+    case 'D1': return '1d';
+  }
+}
+
+async function fetchXauCandlesBiquote(
+  timeframe: SupportedTimeframe,
+  limit: number
+): Promise<{ bars: OhlcvBar[]; error: string | null }> {
+  try {
+    const interval = mapBiquoteInterval(timeframe);
+    const want = timeframe === 'M30' ? Math.min(384, limit * 2) : Math.min(500, Math.max(40, limit));
+    const res = await fetch(
+      `https://biquote.io/api/XAUUSD/ohlc?interval=${interval}&limit=${want}`,
+      { signal: AbortSignal.timeout(7000) }
+    );
+    if (!res.ok) return { bars: [], error: `biquote HTTP ${res.status}` };
+    const json = (await res.json()) as {
+      bars?: Array<{ openTime: string; open: number; high: number; low: number; close: number; tickVolume?: number; isOpen?: boolean }>;
+    };
+    if (!json.bars || json.bars.length === 0) return { bars: [], error: 'biquote returned no bars' };
+    // biquote returns newest first, open bar first with isOpen=true.
+    let bars: OhlcvBar[] = json.bars
+      .map((b) => ({
+        time: Math.floor(new Date(b.openTime).getTime() / 1000),
+        open: Number(b.open),
+        high: Number(b.high),
+        low: Number(b.low),
+        close: Number(b.close),
+        volume: b.tickVolume !== undefined ? Number(b.tickVolume) : null,
+        isClosed: b.isOpen !== true,
+      }))
+      .filter((b) => Number.isFinite(b.close) && b.time > 0)
+      .sort((a, b) => a.time - b.time);
+    if (timeframe === 'M30') {
+      const agg = new Map<number, OhlcvBar>();
+      for (const b of bars) {
+        const t = Math.floor(b.time / 1800) * 1800;
+        const cur = agg.get(t);
+        if (!cur) {
+          agg.set(t, { ...b, time: t });
+        } else {
+          cur.high = Math.max(cur.high, b.high);
+          cur.low = Math.min(cur.low, b.low);
+          cur.close = b.close;
+          cur.volume = (cur.volume ?? 0) + (b.volume ?? 0);
+          cur.isClosed = cur.isClosed && b.isClosed;
+        }
+      }
+      bars = Array.from(agg.values()).sort((a, b) => a.time - b.time);
+    }
+    const validated = validateOhlcvBars(bars, timeframe);
+    if (validated.validBars.length === 0) return { bars: [], error: 'biquote bars failed validation' };
+    return { bars: validated.validBars, error: null };
+  } catch (err) {
+    return { bars: [], error: err instanceof Error ? `biquote fetch failed: ${err.message}` : 'biquote fetch failed' };
+  }
+}
 
 export async function fetchCandlesFromProvider(
   symbol: string,
@@ -216,9 +296,20 @@ export async function fetchCandlesFromProvider(
   const provider = (process.env.MARKET_DATA_PROVIDER || 'twelvedata').toLowerCase();
   const apiKey = process.env.MARKET_DATA_API_KEY?.trim();
 
-  // Binance-mapped symbols (XAU via PAXG, BTC, ETH) use the free Binance
-  // spot feed directly: calling TwelveData first for them only burns the
-  // free-plan quota (8 credits/min) for data Binance serves for free.
+  // XAU/USD: real XAUUSD OTC candles from biquote first. TwelveData is
+  // fallback only, so its free-plan quota is not burned on every sync.
+  let biquoteError: string | null = null;
+  if (symbol === 'XAU/USD') {
+    const bq = await fetchXauCandlesBiquote(timeframe, limit);
+    if (bq.bars.length > 0) {
+      return { bars: bq.bars, source: XAU_CANDLE_SOURCE_LABEL, available: true };
+    }
+    biquoteError = bq.error;
+  }
+
+  // Binance-mapped symbols (BTC, ETH) use the free Binance spot feed
+  // directly: calling TwelveData first for them only burns the free-plan
+  // quota (8 credits/min) for data Binance serves for free.
   const skipTwelveData = Boolean(BINANCE_SYMBOL_MAP[symbol]);
   if (apiKey && provider === 'twelvedata' && !skipTwelveData) {
     try {
@@ -274,7 +365,7 @@ export async function fetchCandlesFromProvider(
     }
   }
 
-  // Real-time OHLCV + Volume via Binance public spot klines (XAU/USD via PAXGUSDT, BTC/USD, ETH/USD)
+  // Real-time OHLCV + Volume via Binance public spot klines (BTC/USD, ETH/USD)
   const binanceCfg = BINANCE_SYMBOL_MAP[symbol];
   let binanceError: string | null = null;
   if (binanceCfg) {
@@ -351,6 +442,7 @@ export async function fetchCandlesFromProvider(
     source: 'unconfigured',
     available: false,
     reason:
+      biquoteError ??
       binanceError ??
       `Verified OHLCV feed for ${symbol} ${timeframe} requires MARKET_DATA_API_KEY configuration.`,
   };
@@ -398,12 +490,12 @@ export async function persistMarketCandles(
       saved++;
     }
 
-    // Single-grid guarantee for Binance-mapped symbols: rows written by
-    // another provider on a different time grid (e.g. legacy TwelveData
-    // H4 rows) interleave into a zigzag series and corrupt indicators.
-    // When this symbol has a dedicated realtime feed, drop other
-    // sources' rows for this symbol/timeframe after each persist.
-    if (BINANCE_SYMBOL_MAP[symbol]?.sourceLabel === source) {
+    // Single-grid guarantee for realtime-feed symbols: rows written by
+    // another provider (e.g. legacy PAXG or TwelveData rows for XAU) sit
+    // on a different price level/grid and corrupt indicators. When this
+    // symbol has a dedicated realtime feed, drop other sources' rows for
+    // this symbol/timeframe after each persist.
+    if (realtimeSourceLabel(symbol) === source) {
       await tx
         .delete(marketCandles)
         .where(
@@ -482,7 +574,7 @@ export async function getStoredCandles(
 // pairs the scanner never evaluates (no signals; the ticker uses quotes).
 export function candleSyncMinAgeMs(symbol: string, timeframe: SupportedTimeframe): number {
   const base = TIMEFRAME_MS[timeframe];
-  return BINANCE_SYMBOL_MAP[symbol] ? base : 3 * base;
+  return hasRealtimeFeed(symbol) ? base : 3 * base;
 }
 
 export async function syncSupportedInstrumentsCandles(): Promise<{
@@ -522,13 +614,13 @@ export async function syncSupportedInstrumentsCandles(): Promise<{
   // 429 on XAG/USD aborted the whole pass, so XAU/BTC/ETH candles went
   // stale for hours and no signals could generate (stale-feed guard).
   const ordered = [...instruments].sort((a, b) => {
-    const aBin = BINANCE_SYMBOL_MAP[a.symbol] ? 0 : 1;
-    const bBin = BINANCE_SYMBOL_MAP[b.symbol] ? 0 : 1;
+    const aBin = hasRealtimeFeed(a.symbol) ? 0 : 1;
+    const bBin = hasRealtimeFeed(b.symbol) ? 0 : 1;
     return aBin - bBin;
   });
   let twelveDataPaused = false;
   for (const inst of ordered) {
-    const isBuiltInRealtime = Boolean(BINANCE_SYMBOL_MAP[inst.symbol]);
+    const isBuiltInRealtime = hasRealtimeFeed(inst.symbol);
     if (!hasApiKey && !isBuiltInRealtime) {
       continue;
     }

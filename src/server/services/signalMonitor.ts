@@ -44,11 +44,10 @@ export function getDefaultInstrumentSpec(symbol: string): InstrumentSpecInfo {
   return getDefaultSymbolMarketSpec(symbol, process.env.SIGNAL_XAU_PIP_SIZE);
 }
 
-// Symbols with a free realtime quote feed (Binance/PAXG for gold and crypto,
-// Frankfurter/ECB for FX) must never burn TwelveData quota: the free quotes
-// below serve them, and a TwelveData price for XAU would even be the wrong
-// instrument versus the PAXG candle feed. TwelveData /price is reserved for
-// symbols with no free feed (e.g. XAG/USD).
+// Symbols with a free realtime quote feed (biquote XAUUSD for gold, Binance
+// for crypto, Frankfurter/ECB for FX) must never burn TwelveData quota: the
+// free quotes below serve them. TwelveData /price is reserved for symbols
+// with no free feed (e.g. XAG/USD).
 export const FREE_REALTIME_QUOTE_SYMBOLS = new Set([
   'XAU/USD',
   'BTC/USD',
@@ -162,28 +161,26 @@ export async function getRealTimeQuotesForSymbols(
     }
 
     if (missing.includes('XAU/USD')) {
-      // XAU candles are generated from PAXG (Binance), so the live quote
-      // used to settle signals MUST be PAXG too. A Gold-API spot price
-      // is a different instrument and could close signals on moves that
-      // never happened in the candle feed. Gold-API is only a fallback
-      // when Binance is unreachable, and its source label says so.
+      // XAU candles are real XAUUSD OTC bars (biquote MT5 feed), so the
+      // live quote used to settle signals comes from the same feed (mid).
+      // Gold-API spot is only a fallback when biquote is unreachable, and
+      // its source label says so. PAXG is not used: it is a tokenized-gold
+      // proxy that can sit far from spot.
       fetchTasks.push(
         Promise.allSettled([
-          fetch('https://api.binance.com/api/v3/ticker/price?symbol=PAXGUSDT', {
-            signal: AbortSignal.timeout(3500),
-          }),
+          fetch('https://biquote.io/api/XAUUSD', { signal: AbortSignal.timeout(3500) }),
           fetch('https://api.gold-api.com/price/XAU', { signal: AbortSignal.timeout(3500) }),
-        ]).then(async ([paxgRes, goldRes]) => {
+        ]).then(async ([bqRes, goldRes]) => {
           if (freshFetched.has('XAU/USD')) return;
-          if (paxgRes.status === 'fulfilled' && paxgRes.value.ok) {
-            const p = (await paxgRes.value.json()) as { price?: string };
-            const num = p.price ? Number(p.price) : NaN;
-            if (Number.isFinite(num) && num > 0) {
+          if (bqRes.status === 'fulfilled' && bqRes.value.ok) {
+            const p = (await bqRes.value.json()) as { mid?: number; bid?: number; ask?: number; stale?: boolean; timestamp?: string };
+            const num = p.mid ? Number(p.mid) : NaN;
+            if (Number.isFinite(num) && num > 0 && p.stale !== true) {
               freshFetched.set('XAU/USD', {
                 symbol: 'XAU/USD',
                 price: num,
-                source: 'PAXG Reference (Binance)',
-                fetchedAt: new Date().toISOString(),
+                source: 'XAUUSD Spot Live (biquote MT5)',
+                fetchedAt: p.timestamp || new Date().toISOString(),
                 status: 'live',
               });
               return;
@@ -195,7 +192,7 @@ export async function getRealTimeQuotesForSymbols(
               freshFetched.set('XAU/USD', {
                 symbol: 'XAU/USD',
                 price: Number(g.price),
-                source: 'Gold-API Spot Live (fallback, differs from PAXG candle feed)',
+                source: 'Gold-API Spot Live (fallback, differs from XAUUSD candle feed)',
                 fetchedAt: g.updatedAt || new Date().toISOString(),
                 status: 'live',
               });

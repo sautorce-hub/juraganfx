@@ -152,7 +152,7 @@ export function BetaHub({
   };
   const fail = (e: unknown) => showToast(e instanceof Error ? e.message : 'Gagal, coba lagi');
 
-  // Harga XAU asli dari server: spot Gold-API, candle + bid/ask Binance PAXG.
+  // Harga XAUUSD asli dari server: quote + candle biquote MT5.
   const [xau, setXau] = useState<{
     price: number; bid: number | null; ask: number | null;
     changePct24h: number | null; source: string; timestamp: string;
@@ -828,7 +828,7 @@ export function BetaHub({
           </div>
           {candleChart ? (
             <svg viewBox={`0 0 ${candleChart.W} ${candleChart.H}`} className="mt-2 w-full" role="img"
-              aria-label={`Chart candlestick XAU ${chartTf}, candle referensi Binance PAXG/USD`}>
+              aria-label={`Chart candlestick XAUUSD ${chartTf}`}>
               {[0.25, 0.5, 0.75].map((f) => (
                 <line key={f} x1="0" x2={candleChart.plotW} y1={candleChart.H * f} y2={candleChart.H * f}
                   stroke="rgba(255,255,255,0.12)" strokeWidth="1" />
@@ -855,7 +855,7 @@ export function BetaHub({
             <p className="mt-3 text-[11px] text-white/65">{xauError ? 'Chart candle tidak tersedia saat ini.' : 'Memuat chart candlestick…'}</p>
           )}
           <p className="mt-1 text-[10px] text-white/55">
-            Candlestick {chartTf} · {xau?.candleSource || 'Binance PAXG/USD (referensi)'} · harga spot Gold-API
+            Candlestick {chartTf} · {xau?.candleSource || 'XAUUSD (biquote MT5)'}
           </p>
         </div>
 

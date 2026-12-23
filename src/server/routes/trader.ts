@@ -20,6 +20,7 @@ import {
   marketInstruments,
   marketWatchlists,
   memberships,
+  notificationReads,
   notifications,
   paymentMethods,
   promotions,
@@ -600,7 +601,9 @@ traderRouter.get('/dashboard', requireUserAuth, async (req: AuthenticatedRequest
       .orderBy(desc(notifications.createdAt))
       .limit(10);
 
-    const unreadCount = recentNotifications.filter((n) => !n.isRead).length;
+    const readBroadcast = await db.select().from(notificationReads).where(eq(notificationReads.userId, userId));
+    const readBroadcastIds = new Set(readBroadcast.map((r) => r.notificationId));
+    const unreadCount = recentNotifications.filter((n) => !n.isRead && !readBroadcastIds.has(n.id)).length;
     const rateInfo = await getLatestUsdToIdrRate();
 
     const featureAccess = await resolveFeatureAccess(req);
@@ -743,25 +746,15 @@ traderRouter.get('/dashboard', requireUserAuth, async (req: AuthenticatedRequest
         ...vipSummary,
         vipSignalAccess,
       },
-      rewardPoints: hasMembershipAccess
-        ? {
-            balance: rewardsOverview.pointsBalance,
-            lifetime: rewardsOverview.pointsLifetime,
-            claimableCount: rewardsOverview.claimableCount,
-            todayCheckinClaimed: rewardsOverview.checkin.todayClaimed,
-            streakDay: rewardsOverview.checkin.currentStreakDay,
-            activeBoosters: rewardsOverview.activeBoosters,
-            unlockedBadgesCount: rewardsOverview.achievements.filter((a) => a.unlocked).length,
-          }
-        : {
-            balance: 0,
-            lifetime: 0,
-            claimableCount: 0,
-            todayCheckinClaimed: false,
-            streakDay: 0,
-            activeBoosters: [],
-            unlockedBadgesCount: 0,
-          },
+      rewardPoints: {
+        balance: rewardsOverview.pointsBalance,
+        lifetime: rewardsOverview.pointsLifetime,
+        claimableCount: hasMembershipAccess ? rewardsOverview.claimableCount : 0,
+        todayCheckinClaimed: rewardsOverview.checkin.todayClaimed,
+        streakDay: rewardsOverview.checkin.currentStreakDay,
+        activeBoosters: rewardsOverview.activeBoosters,
+        unlockedBadgesCount: rewardsOverview.achievements.filter((a) => a.unlocked).length,
+      },
       cashbackSeries:
         isDevPreview || !(featureAccess.ibVerified || featureAccess.isVipSuperAdmin)
           ? []
@@ -1006,8 +999,7 @@ traderRouter.get(
 traderRouter.get(
   '/wallet/cashback-history',
   requireUserAuth,
-  requireVerifiedIb({ allowVipSuperAdmin: true }),
-  requireFeatureGate('cashback'),
+  requireVerifiedIb({ allowVipSuperAdmin: true, allowEarnedBalance: true }),
   async (req: AuthenticatedRequest, res, next) => {
     try {
       if (req.isDevPreview) {
@@ -1272,7 +1264,7 @@ traderRouter.get(
       return res.json({
         referralCode: req.user!.referralCode,
         referralUrl,
-        telegramConfigured: true,
+        telegramConfigured: Boolean(process.env.TELEGRAM_BOT_USERNAME?.trim()),
         qrDataUrl,
         stats: {
           totalReferred: 0,
@@ -1304,7 +1296,7 @@ traderRouter.get(
     res.json({
       referralCode: req.user!.referralCode,
       referralUrl,
-      telegramConfigured: true,
+      telegramConfigured: Boolean(process.env.TELEGRAM_BOT_USERNAME?.trim()),
       qrDataUrl,
       stats: {
         totalReferred: refs.length,
@@ -2153,11 +2145,13 @@ traderRouter.post('/academy/articles/:id/bookmark', requireUserAuth, requireFeat
 // Promotions, Memberships, Leaderboard
 traderRouter.get('/promotions', requireUserAuth, async (_req, res, next) => {
   try {
-    const list = await db
+    const rows = await db
       .select()
       .from(promotions)
       .where(eq(promotions.isActive, true))
       .orderBy(desc(promotions.createdAt));
+    const now = new Date();
+    const list = rows.filter((p) => !p.expiresAt || p.expiresAt > now);
     res.json({ promotions: list });
   } catch (err) {
     next(err);
@@ -2227,7 +2221,9 @@ traderRouter.get('/notifications', requireUserAuth, async (req: AuthenticatedReq
       .where(or(eq(notifications.userId, req.user!.id), isNull(notifications.userId)))
       .orderBy(desc(notifications.createdAt))
       .limit(50);
-    res.json({ notifications: rows });
+    const reads = await db.select().from(notificationReads).where(eq(notificationReads.userId, req.user!.id));
+    const readIds = new Set(reads.map((r) => r.notificationId));
+    res.json({ notifications: rows.map((n) => ({ ...n, isRead: n.isRead || readIds.has(n.id) })) });
   } catch (err) {
     next(err);
   }
@@ -2236,10 +2232,20 @@ traderRouter.get('/notifications', requireUserAuth, async (req: AuthenticatedReq
 traderRouter.post('/notifications/:id/read', requireUserAuth, async (req: AuthenticatedRequest, res, next) => {
   try {
     const id = Number(req.params.id);
-    await db
-      .update(notifications)
-      .set({ isRead: true })
-      .where(and(eq(notifications.id, id), eq(notifications.userId, req.user!.id)));
+    const [row] = await db.select().from(notifications).where(eq(notifications.id, id));
+    if (!row || (row.userId !== null && row.userId !== req.user!.id)) {
+      return res.status(404).json({ error: 'Notifikasi tidak ditemukan' });
+    }
+    if (row.userId === null) {
+      await db.insert(notificationReads)
+        .values({ userId: req.user!.id, notificationId: id })
+        .onConflictDoNothing();
+    } else {
+      await db
+        .update(notifications)
+        .set({ isRead: true })
+        .where(and(eq(notifications.id, id), eq(notifications.userId, req.user!.id)));
+    }
     res.json({ ok: true });
   } catch (err) {
     next(err);
@@ -2386,9 +2392,12 @@ traderRouter.patch('/profile/preferences', requireUserAuth, async (req: Authenti
   try {
     const input = prefSchema.parse(req.body);
     const [updated] = await db
-      .update(userPreferences)
-      .set({ ...input, updatedAt: new Date() })
-      .where(eq(userPreferences.userId, req.user!.id))
+      .insert(userPreferences)
+      .values({ userId: req.user!.id, ...input, updatedAt: new Date() })
+      .onConflictDoUpdate({
+        target: userPreferences.userId,
+        set: { ...input, updatedAt: new Date() },
+      })
       .returning();
     res.json({ preferences: updated });
   } catch (err) {

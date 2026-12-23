@@ -208,7 +208,7 @@ export function MarketScannerView({
             onChange={(e) => setNewInst(e.target.value)}
             className="rounded-xl bg-[#080D15] border border-slate-700 px-2.5 py-2 text-[#F8FAFC]"
           >
-            {['XAU/USD', 'EUR/USD', 'GBP/USD', 'USD/JPY', 'BTC/USD', 'ETH/USD'].map((s) => (
+            {['XAU/USD', 'EUR/USD', 'GBP/USD', 'USD/JPY'].map((s) => (
               <option key={s} value={s}>
                 {s}
               </option>
@@ -576,7 +576,7 @@ export function AiOutlookAndNewsView({
                     className="min-h-[44px] rounded-xl bg-[#080D15] border border-slate-700 px-3 py-2 text-[#F8FAFC] text-xs"
                   >
                     <option value="">Multi-Market Overview</option>
-                    {['XAU/USD', 'EUR/USD', 'GBP/USD', 'USD/JPY', 'BTC/USD', 'ETH/USD'].map((s) => (
+                    {['XAU/USD', 'EUR/USD', 'GBP/USD', 'USD/JPY'].map((s) => (
                       <option key={s} value={s}>
                         {s}
                       </option>

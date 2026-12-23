@@ -1,4 +1,4 @@
-import { and, count, eq, isNotNull } from 'drizzle-orm';
+import { and, count, eq, isNotNull, sql } from 'drizzle-orm';
 import { DEFAULT_FEATURE_GATES_CONFIG, FEATURE_GATES_SETTINGS_KEY } from '../lib/featureGates.ts';
 import { calculateSignalPriceMovement, resolveSymbolMarketSpec } from '../lib/signalMetrics.ts';
 import {
@@ -1271,6 +1271,13 @@ CREATE TABLE IF NOT EXISTS member_daily_mission_claims (
   claimed_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   UNIQUE(user_id, mission_code, mission_date)
 );
+CREATE TABLE IF NOT EXISTS notification_reads (
+  id SERIAL PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  notification_id INTEGER NOT NULL REFERENCES notifications(id) ON DELETE CASCADE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE(user_id, notification_id)
+);
 CREATE TABLE IF NOT EXISTS member_activity_events (
   id SERIAL PRIMARY KEY,
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -1939,6 +1946,11 @@ export async function bootstrapDatabase(): Promise<void> {
   }
 
   const [{ value: articleCount }] = await db.select({ value: count() }).from(articles);
+  // Exness-only: bersihkan teks HFM dari artikel lama di DB.
+  await db.update(articles).set({
+    contentId: sql`replace(replace(${articles.contentId}, 'seperti Exness dan HFM', 'Exness'), 'Exness/HFM', 'Exness')`,
+    contentEn: sql`replace(replace(${articles.contentEn}, 'such as Exness and HFM', 'Exness'), 'Exness/HFM', 'Exness')`,
+  });
   if (articleCount === 0) {
     const [riskCat] = await db.select().from(articleCategories).where(eq(articleCategories.slug, 'risk-management'));
     const [mtCat] = await db.select().from(articleCategories).where(eq(articleCategories.slug, 'mt4-mt5'));
@@ -1981,8 +1993,8 @@ export async function bootstrapDatabase(): Promise<void> {
           titleEn: 'How Transparent IB Rebate Cashback Works',
           summaryId: 'Memahami sumber dana rebate dari komisi mitra broker terkonfirmasi tanpa memengaruhi spread atau kondisi trading Anda.',
           summaryEn: 'Understand how verified IB commission rebates work without altering your broker spreads or trading execution.',
-          contentId: 'Juragan FX bertindak sebagai Introducing Broker (IB) yang menghubungkan trader dengan broker mitra seperti Exness dan HFM. Saat akun trading Anda terverifikasi berada di bawah jaringan mitra Juragan FX, broker membagikan sebagian komisi atau spread mitra kepada IB sesuai struktur komisi mereka.\n\nJuragan FX kemudian membagikan persentase yang telah ditentukan ke dalam saldo cashback Anda setelah transaksi terkonfirmasi oleh broker. Tidak ada biaya tambahan pada spread Anda, dan Anda tidak pernah disarankan melakukan over-trading demi mengejar rebate.',
-          contentEn: 'Juragan FX operates as an Introducing Broker connecting traders to partner brokers such as Exness and HFM. When your trading account is verified under the Juragan FX partner network, the broker shares a portion of its spread/commission revenue with the IB.\n\nJuragan FX credits your configured cashback share strictly after broker commission confirmation. Never over-trade solely for rebates.',
+          contentId: 'Juragan FX bertindak sebagai Introducing Broker (IB) yang menghubungkan trader dengan broker mitra Exness. Saat akun trading Anda terverifikasi berada di bawah jaringan mitra Juragan FX, broker membagikan sebagian komisi atau spread mitra kepada IB sesuai struktur komisi mereka.\n\nJuragan FX kemudian membagikan persentase yang telah ditentukan ke dalam saldo cashback Anda setelah transaksi terkonfirmasi oleh broker. Tidak ada biaya tambahan pada spread Anda, dan Anda tidak pernah disarankan melakukan over-trading demi mengejar rebate.',
+          contentEn: 'Juragan FX operates as an Introducing Broker connecting traders to partner brokers Exness. When your trading account is verified under the Juragan FX partner network, the broker shares a portion of its spread/commission revenue with the IB.\n\nJuragan FX credits your configured cashback share strictly after broker commission confirmation. Never over-trade solely for rebates.',
           coverImageUrl: '/src/assets/images/academy_risk_management_1795888681574.jpg',
           readMinutes: 4,
           isFeatured: false,
@@ -2075,8 +2087,8 @@ export async function bootstrapDatabase(): Promise<void> {
       code: 'link_first_account',
       titleId: 'Tautkan Akun Trading Pertama',
       titleEn: 'Link Your First Trading Account',
-      descriptionId: 'Hubungkan akun MT4/MT5 Exness atau HFM Anda di jaringan partner Juragan FX.',
-      descriptionEn: 'Link your Exness or HFM MT4/MT5 account under Juragan FX partner network.',
+      descriptionId: 'Hubungkan akun MT4/MT5 Exness Anda di jaringan partner Juragan FX.',
+      descriptionEn: 'Link your Exness MT4/MT5 account under Juragan FX partner network.',
       missionType: 'link_first_account',
       targetValue: '1.000000',
       rewardPoints: 150,
@@ -2152,6 +2164,8 @@ export async function bootstrapDatabase(): Promise<void> {
   ];
   for (const m of missionSeeds) {
     await db.insert(missions).values(m).onConflictDoNothing({ target: missions.code });
+    // Teks misi diperbarui ke Exness-only juga untuk DB lama.
+    await db.update(missions).set({ descriptionId: m.descriptionId, descriptionEn: m.descriptionEn }).where(eq(missions.code, m.code));
   }
 
   // Seed Reward Store Catalog (non-cash rewards active by default; wallet_usd disabled by default)
@@ -2464,7 +2478,7 @@ export async function bootstrapDatabase(): Promise<void> {
 
   // Seed Collectible Achievements & Badges
   const achievementSeeds = [
-    { code: 'verified_trader', titleId: 'Trader Terverifikasi', titleEn: 'Verified Trader', descriptionId: 'Menautkan dan memverifikasi minimal 1 akun broker Exness/HFM.', descriptionEn: 'Linked and verified at least 1 Exness or HFM broker account.', badgeIcon: 'shield-check', badgeColor: '#10B981', category: 'verification', criteriaJson: { minVerifiedAccounts: 1 }, pointsReward: 100, sortOrder: 1 },
+    { code: 'verified_trader', titleId: 'Trader Terverifikasi', titleEn: 'Verified Trader', descriptionId: 'Menautkan dan memverifikasi minimal 1 akun broker Exness.', descriptionEn: 'Linked and verified at least 1 Exness broker account.', badgeIcon: 'shield-check', badgeColor: '#10B981', category: 'verification', criteriaJson: { minVerifiedAccounts: 1 }, pointsReward: 100, sortOrder: 1 },
     { code: 'forex_student', titleId: 'Pelajar Forex', titleEn: 'Forex Student', descriptionId: 'Menyelesaikan 1 kuis edukasi Akademi Juragan FX.', descriptionEn: 'Passed 1 Juragan FX Academy educational quiz.', badgeIcon: 'book-open', badgeColor: '#38BDF8', category: 'education', criteriaJson: { minQuizzesPassed: 1 }, pointsReward: 80, sortOrder: 2 },
     { code: 'risk_master', titleId: 'Ahli Manajemen Risiko', titleEn: 'Risk Management Master', descriptionId: 'Mengaktifkan Risk Guardian dan menyelesaikan kuis manajemen risiko.', descriptionEn: 'Configured Risk Guardian limits and passed risk education quiz.', badgeIcon: 'shield', badgeColor: '#D4AF37', category: 'risk', criteriaJson: { riskConfigured: true }, pointsReward: 120, sortOrder: 3 },
     { code: 'journal_champion', titleId: 'Juara Jurnal Trading', titleEn: 'Journal Champion', descriptionId: 'Mencatat minimal 10 transaksi lengkap di Smart Trading Journal.', descriptionEn: 'Logged 10 complete trades in Smart Trading Journal.', badgeIcon: 'notebook', badgeColor: '#A78BFA', category: 'journal', criteriaJson: { minJournalEntries: 10 }, pointsReward: 150, sortOrder: 4 },
@@ -2476,6 +2490,7 @@ export async function bootstrapDatabase(): Promise<void> {
   ];
   for (const a of achievementSeeds) {
     await db.insert(achievements).values(a).onConflictDoNothing({ target: achievements.code });
+    await db.update(achievements).set({ descriptionId: a.descriptionId, descriptionEn: a.descriptionEn }).where(eq(achievements.code, a.code));
   }
   await db.update(achievements).set({ isActive: true }).where(eq(achievements.code, 'diamond_vip_badge'));
 
@@ -2540,13 +2555,13 @@ export async function bootstrapDatabase(): Promise<void> {
           questionEn: 'Where does Juragan FX cashback rebate funding originate?',
           optionsId: [
             'Dari deposit dana trader ke Juragan FX',
-            'Dari pembagian komisi IB resmi broker (Exness/HFM) atas transaksi terverifikasi',
+            'Dari pembagian komisi IB resmi broker (Exness) atas transaksi terverifikasi',
             'Dari keuntungan sinyal trading yang dijamin pasti profit',
             'Dari biaya tambahan tersembunyi di luar broker',
           ],
           optionsEn: [
             'From trader deposits held by Juragan FX',
-            'From verified broker IB commission sharing (Exness/HFM) on confirmed trades',
+            'From verified broker IB commission sharing (Exness) on confirmed trades',
             'From guaranteed signal profits',
             'From hidden fees charged to traders',
           ],
@@ -2594,6 +2609,7 @@ export async function bootstrapDatabase(): Promise<void> {
   ];
   for (const q of quizSeeds) {
     await db.insert(educationalQuizzes).values(q).onConflictDoNothing({ target: educationalQuizzes.slug });
+    await db.update(educationalQuizzes).set({ questionsJson: q.questionsJson }).where(eq(educationalQuizzes.slug, q.slug));
   }
 
   // Seed Telegram VIP Community Channels / Groups

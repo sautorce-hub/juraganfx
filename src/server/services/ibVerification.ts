@@ -177,7 +177,7 @@ export async function isUserIbVerified(
   const availableBalanceUsd = Number(wallet?.availableBalance || 0);
   const reservedBalanceUsd = Number(wallet?.reservedBalance || 0);
   const pendingBalanceUsd = Number(wallet?.pendingBalance || 0);
-  const hasEarnedBalance = availableBalanceUsd > 0 || reservedBalanceUsd > 0;
+  const hasEarnedBalance = availableBalanceUsd > 0 || reservedBalanceUsd > 0 || pendingBalanceUsd > 0;
 
   let derivedStatus: IbVerificationStatus = 'unverified';
   if (verifiedAccountsCount > 0) {

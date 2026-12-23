@@ -537,13 +537,18 @@ export function PromotionsAndMembershipView({ lang }: { lang: Lang }) {
     }>
   >([]);
 
+  const [promoError, setPromoError] = useState('');
   useEffect(() => {
-    Promise.all([
+    Promise.allSettled([
       apiRequest<{ memberships: VipTierRecord[] }>('/api/memberships'),
       apiRequest<{ promotions: typeof promos }>('/api/promotions'),
     ]).then(([m, p]) => {
-      setTiers(m.memberships);
-      setPromos(p.promotions);
+      if (m.status === 'fulfilled') setTiers(m.value.memberships);
+      if (p.status === 'fulfilled') setPromos(p.value.promotions);
+      const failed = [m, p].find((r) => r.status === 'rejected');
+      if (failed && failed.status === 'rejected') {
+        setPromoError(failed.reason instanceof Error ? failed.reason.message : 'Gagal memuat promosi.');
+      }
     });
   }, []);
 
@@ -559,7 +564,7 @@ export function PromotionsAndMembershipView({ lang }: { lang: Lang }) {
               <div className="flex items-center justify-between">
                 <span className="text-sm font-bold text-[#D4AF37]">{t.name}</span>
                 <span className="text-xs font-mono-num text-[#F8FAFC] tabular-nums">
-                  +{Number(t.cashbackBonusPct).toFixed(1)}% Cashback Tier
+                  Bonus tier +{Number(t.cashbackBonusPct).toFixed(1)}% (total mengikuti ladder rebate)
                 </span>
               </div>
               <div className="text-[11px] text-[#94A3B8] tabular-nums">
@@ -581,6 +586,7 @@ export function PromotionsAndMembershipView({ lang }: { lang: Lang }) {
         <h2 className="text-base font-bold text-[#F8FAFC]">
           {lang === 'id' ? 'Promosi Aktif' : 'Active Promotions'}
         </h2>
+        {promoError && <p className="text-xs text-[#EF4444]">{promoError}</p>}
         {promos.length === 0 ? (
           <div className="rounded-2xl bg-[#17212F] border border-slate-800 p-6 text-center text-xs text-[#94A3B8]">
             {lang === 'id' ? 'Belum ada promosi aktif saat ini.' : 'No active promotions right now.'}
@@ -607,11 +613,12 @@ export function PromotionsAndMembershipView({ lang }: { lang: Lang }) {
 // 6. Leaderboard
 export function LeaderboardView({ lang }: { lang: Lang }) {
   const [rows, setRows] = useState<Array<{ rank: number; displayName: string; totalLots: string; totalCashbackUsd: string }>>([]);
+  const [lbError, setLbError] = useState('');
 
   useEffect(() => {
     apiRequest<{ leaderboard: typeof rows }>('/api/leaderboard')
       .then((r) => setRows(r.leaderboard))
-      .catch(() => {});
+      .catch((err) => setLbError(err instanceof Error ? err.message : 'Leaderboard terkunci.'));
   }, []);
 
   return (
@@ -621,7 +628,9 @@ export function LeaderboardView({ lang }: { lang: Lang }) {
           ? 'Peringkat disusun berdasarkan total cashback terverifikasi di PostgreSQL (identitas disamarkan demi privasi).'
           : 'Ranked strictly by verified cashback totals in PostgreSQL (trader identities anonymized).'}
       </div>
-      {rows.length === 0 ? (
+      {lbError ? (
+        <div className="rounded-2xl bg-[#17212F] border border-slate-800 p-8 text-center text-xs text-[#94A3B8]">{lbError}</div>
+      ) : rows.length === 0 ? (
         <div className="rounded-2xl bg-[#17212F] border border-slate-800 p-8 text-center text-xs text-[#94A3B8]">
           {lang === 'id' ? 'Belum ada peringkat tercatat.' : 'No verified leaderboard entries yet.'}
         </div>
@@ -661,11 +670,17 @@ export function SupportView({ lang }: { lang: Lang }) {
     messages: Array<{ id: number; senderType: string; message: string; attachmentUrl: string | null; createdAt: string }>;
   } | null>(null);
   const [replyText, setReplyText] = useState('');
+  const [supportError, setSupportError] = useState('');
 
   const load = async () => {
-    const res = await apiRequest<{ tickets: typeof tickets; telegramSupportHandle: string }>('/api/support/tickets');
-    setTickets(res.tickets);
-    setTgHandle(res.telegramSupportHandle);
+    try {
+      const res = await apiRequest<{ tickets: typeof tickets; telegramSupportHandle: string }>('/api/support/tickets');
+      setTickets(res.tickets);
+      setTgHandle(res.telegramSupportHandle);
+      setSupportError('');
+    } catch (err) {
+      setSupportError(err instanceof Error ? err.message : 'Gagal memuat tiket.');
+    }
   };
 
   useEffect(() => {
@@ -674,8 +689,14 @@ export function SupportView({ lang }: { lang: Lang }) {
 
   const handleFile = (file?: File) => {
     if (!file) return;
-    if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) return;
-    if (file.size > 1_000_000) return;
+    if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
+      setSupportError(lang === 'id' ? 'Lampiran harus gambar PNG/JPG/WebP.' : 'Attachment must be PNG/JPG/WebP.');
+      return;
+    }
+    if (file.size > 1_000_000) {
+      setSupportError(lang === 'id' ? 'Lampiran maksimal 1MB.' : 'Attachment max 1MB.');
+      return;
+    }
     const reader = new FileReader();
     reader.onload = () => setAttachmentDataUrl(String(reader.result || ''));
     reader.readAsDataURL(file);
@@ -683,6 +704,11 @@ export function SupportView({ lang }: { lang: Lang }) {
 
   const submitTicket = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (subject.trim().length < 3 || message.trim().length < 3) {
+      setSupportError(lang === 'id' ? 'Subjek dan pesan minimal 3 karakter.' : 'Subject and message need at least 3 characters.');
+      return;
+    }
+    try {
     await apiRequest('/api/support/tickets', {
       method: 'POST',
       body: JSON.stringify({
@@ -697,30 +723,46 @@ export function SupportView({ lang }: { lang: Lang }) {
     setSubject('');
     setMessage('');
     setAttachmentDataUrl('');
+    setSupportError('');
     load();
+    } catch (err) {
+      setSupportError(err instanceof Error ? err.message : 'Gagal mengirim tiket.');
+    }
   };
 
   const openTicket = async (id: number) => {
-    const res = await apiRequest<NonNullable<typeof activeTicket>>(`/api/support/tickets/${id}`);
-    setActiveTicket(res);
+    try {
+      const res = await apiRequest<NonNullable<typeof activeTicket>>(`/api/support/tickets/${id}`);
+      setActiveTicket(res);
+    } catch (err) {
+      setSupportError(err instanceof Error ? err.message : 'Gagal membuka tiket.');
+    }
   };
 
   const sendReply = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!activeTicket) return;
-    await apiRequest(`/api/support/tickets/${activeTicket.ticket.id}/messages`, {
-      method: 'POST',
-      body: JSON.stringify({ message: replyText }),
-    });
-    setReplyText('');
-    openTicket(activeTicket.ticket.id);
+    if (!activeTicket || replyText.trim().length < 1) return;
+    try {
+      await apiRequest(`/api/support/tickets/${activeTicket.ticket.id}/messages`, {
+        method: 'POST',
+        body: JSON.stringify({ message: replyText }),
+      });
+      setReplyText('');
+      openTicket(activeTicket.ticket.id);
+    } catch (err) {
+      setSupportError(err instanceof Error ? err.message : 'Gagal mengirim balasan.');
+    }
   };
 
   return (
     <div className="space-y-4">
       <div className="rounded-2xl bg-[#17212F] border border-slate-800 p-4 flex items-center justify-between gap-3">
         <div className="text-xs">
-          <div className="font-semibold text-[#F8FAFC]">Telegram Support: {tgHandle}</div>
+          <div className="font-semibold text-[#F8FAFC]">
+            Telegram Support:{' '}
+            <a href={`https://t.me/${tgHandle.replace(/^@/, '')}`} target="_blank" rel="noreferrer" className="text-[#D4AF37] underline">{tgHandle}</a>
+          </div>
+          {supportError && <p className="text-[#EF4444] mt-1">{supportError}</p>}
           <div className="text-[#94A3B8]">
             {lang === 'id' ? 'Atau buat tiket resmi di bawah ini.' : 'Or open an audited support ticket below.'}
           </div>
@@ -871,9 +913,15 @@ export function NotificationsView({ lang, onRead }: { lang: Lang; onRead: () => 
       .catch(() => setSignalEvents([]));
   }, []);
 
+  const [notifError, setNotifError] = useState('');
   const load = async () => {
-    const res = await apiRequest<{ notifications: typeof list }>('/api/notifications');
-    setList(res.notifications);
+    try {
+      const res = await apiRequest<{ notifications: typeof list }>('/api/notifications');
+      setList(res.notifications);
+      setNotifError('');
+    } catch (err) {
+      setNotifError(err instanceof Error ? err.message : 'Gagal memuat notifikasi.');
+    }
   };
 
   useEffect(() => {
@@ -948,6 +996,7 @@ export function NotificationsView({ lang, onRead }: { lang: Lang; onRead: () => 
           })}
         </div>
       )}
+      {notifError && <p className="text-xs text-[#EF4444]">{notifError}</p>}
       {list.length === 0 ? (
         <div className="rounded-2xl bg-[#17212F] border border-slate-800 p-8 text-center text-xs text-[#94A3B8]">
           {lang === 'id' ? 'Tidak ada notifikasi.' : 'No notifications.'}
@@ -958,9 +1007,13 @@ export function NotificationsView({ lang, onRead }: { lang: Lang; onRead: () => 
             key={n.id}
             onClick={async () => {
               if (!n.isRead) {
-                await apiRequest(`/api/notifications/${n.id}/read`, { method: 'POST' });
-                load();
-                onRead();
+                try {
+                  await apiRequest(`/api/notifications/${n.id}/read`, { method: 'POST' });
+                  load();
+                  onRead();
+                } catch (err) {
+                  setNotifError(err instanceof Error ? err.message : 'Gagal menandai dibaca.');
+                }
               }
             }}
             className={`cursor-pointer rounded-2xl border p-4 space-y-1 text-xs ${
@@ -1009,8 +1062,13 @@ export function ProfileTab({
   }, [data.user.email, data.user.phone]);
 
   const requestDeletion = async () => {
-    const res = await apiRequest<{ message: string }>('/api/profile/deletion-request', { method: 'POST' });
-    setDelMsg(res.message);
+    if (!window.confirm(lang === 'id' ? 'Kirim permintaan penghapusan akun? Tim akan memprosesnya.' : 'Send account deletion request?')) return;
+    try {
+      const res = await apiRequest<{ message: string }>('/api/profile/deletion-request', { method: 'POST' });
+      setDelMsg(res.message);
+    } catch (err) {
+      setDelMsg(err instanceof Error ? err.message : 'Gagal mengirim permintaan.');
+    }
   };
 
   const saveContact = async (e: React.FormEvent) => {
@@ -1352,6 +1410,7 @@ export function ProfileTab({
               ['notifyReferral', lang === 'id' ? 'Reward Referral' : 'Referral Rewards'],
               ['notifySignals', lang === 'id' ? 'Analisis Trading Baru' : 'New Trading Analysis'],
               ['notifyAnnouncements', lang === 'id' ? 'Pengumuman Platform' : 'Platform Announcements'],
+              ['notifyEconomic', lang === 'id' ? 'Berita Ekonomi' : 'Economic News'],
             ] as const
           ).map(([key, label]) => (
             <label key={key} className="flex items-center justify-between py-1 text-[#94A3B8]">

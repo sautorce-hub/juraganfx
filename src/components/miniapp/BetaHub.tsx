@@ -77,7 +77,7 @@ const FEATURE_GATE_MAP: Record<FeatureId, FeatureGateKey | null> = {
   personal: 'vip_club',
   terminal: 'signals_basic',
   assistant: 'ai_outlook',
-  notif: 'rewards_loyalty',
+  notif: null,
   gamify: 'rewards_loyalty',
   walletx: 'withdrawals',
   onboarding: null,
@@ -135,7 +135,11 @@ export function BetaHub({
   data: DashboardPayload;
   onNavigate: (v: MiniAppView) => void;
 }) {
-  const [theme, setTheme] = useState(THEMES[0]);
+  const [theme, setThemeState] = useState(() => THEMES.find((t) => t.id === localStorage.getItem('jfx-theme')) || THEMES[0]);
+  const setTheme = (t: (typeof THEMES)[number]) => {
+    setThemeState(t);
+    try { localStorage.setItem('jfx-theme', t.id); } catch { /* abaikan */ }
+  };
   const [open, setOpen] = useState<FeatureId | null>(null);
   const [showMoreMenu, setShowMoreMenu] = useState(false);
   const [showMoreFeatures, setShowMoreFeatures] = useState(false);
@@ -266,6 +270,10 @@ export function BetaHub({
         setNotifPrefs(p.prefs); setMyNotifs(n.notifications);
       } else if (id === 'calendar') {
         await apiRequest('/api/member/activity', { method: 'POST', body: JSON.stringify({ action: 'calendar_opened' }) }).catch(() => null);
+      } else if (id === 'signalroom') {
+        await apiRequest('/api/member/activity', { method: 'POST', body: JSON.stringify({ action: 'signals_opened' }) }).catch(() => null);
+      } else if (id === 'personal' || id === 'gamify') {
+        await apiRequest('/api/member/activity', { method: 'POST', body: JSON.stringify({ action: 'rewards_opened' }) }).catch(() => null);
       }
     } catch (e) { fail(e); }
   };
@@ -288,7 +296,10 @@ export function BetaHub({
     return gate.allowed ? null : gate;
   };
   const featureGate = (id: FeatureId) => gateOf(FEATURE_GATE_MAP[id]);
-  const menuGate = (target: MiniAppView) => gateOf(VIEW_GATE_MAP[target]);
+  const menuGate = (target: MiniAppView) => {
+    if (target === 'wallet' && data.featureAccess?.hasEarnedBalance) return null;
+    return gateOf(VIEW_GATE_MAP[target]);
+  };
 
   const togglePanel = (id: FeatureId) => {
     const next = open === id ? null : id;
@@ -446,7 +457,7 @@ export function BetaHub({
       case 'signalroom':
         return panel('Signal Room VIP', (
           <div className="space-y-2 text-sm">
-            <p className="text-white/85">Sinyal XAU <b>aktif</b> hanya di timeframe <b>M5 dan M15</b> (bias tren M15, entry pullback M5). Riwayat direset mulai dari nol pada 22 Des 2026. Logika ini belum terbukti menguntungkan, jadi hasil berjalan ditampilkan apa adanya. Tidak ada sinyal karangan di sini.</p>
+            <p className="text-white/85">Sinyal XAU <b>live-test breakout</b> hanya di timeframe <b>M5 dan M15</b>, jam aktif 14:00–04:00 WIB. Logika ini belum terbukti menguntungkan (backtest minus), jadi hasil berjalan ditampilkan apa adanya. Tidak ada sinyal karangan di sini.</p>
             <button className={btn} onClick={() => onNavigate('signals')}>Lihat sinyal & riwayat asli</button>
           </div>
         ));
@@ -481,7 +492,7 @@ export function BetaHub({
         return panel('Misi Trading Harian', (
           <div className="space-y-2 text-sm">
             <p className="text-white/80">Selesaikan misi hari ini, klaim poinnya masuk ke JFX Points aslimu. Sekali per hari per misi.</p>
-            {missions.length === 0 && <p className="text-white/65 text-xs">Memuat misi hari ini…</p>}
+            {missions.length === 0 && <p className="text-white/65 text-xs">Misi belum termuat. Tutup panel ini lalu buka lagi untuk memuat ulang.</p>}
             {missions.map((m) => (
               <div key={m.code} className="flex items-center justify-between bg-white/8 rounded-2xl px-3 py-2">
                 <span>{m.done ? '✅' : '⏳'} {m.name} · +{m.pts} poin</span>
@@ -635,7 +646,7 @@ export function BetaHub({
                 ['Rebate saya berapa?', () => `Tier kamu ${data.user.membershipTier}. Saldo dompet $${balance.toFixed(2)}, cashback seumur hidup $${lifetime.toFixed(2)}. Ladder: Bronze 40%, Silver 50%, Gold 60%, Platinum 65%, Diamond 70% dari komisi partner terkonfirmasi.`],
                 ['Poin saya?', () => `Kamu punya ${points} JFX Points, streak check-in ${streak} hari. Tambah poin lewat misi harian dan Pusat Reward.`],
                 ['Cara jadi VIP?', () => 'VIP didapat lewat registrasi dan verifikasi akun Exness di bawah jaringan IB Juragan FX, tanpa bayar.'],
-                ['Sinyal aktif?', () => 'Sinyal XAU aktif hanya M5 dan M15 sejak 22 Des 2026, riwayat mulai dari nol. Logikanya belum terbukti menguntungkan, hasilnya ditampilkan apa adanya di menu Sinyal.'],
+                ['Sinyal aktif?', () => 'Sinyal XAU live-test breakout hanya M5 dan M15, jam aktif 14:00–04:00 WIB. Logikanya belum terbukti menguntungkan, hasilnya ditampilkan apa adanya di menu Sinyal.'],
               ].map(([q, a]) => (
                 <button key={q as string} className={btnGhost} onClick={() => setAiAnswer((a as () => string)())}>{q as string}</button>
               ))}

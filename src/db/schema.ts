@@ -1526,6 +1526,17 @@ export const memberDailyMissionClaims = pgTable(
   (table) => [uniqueIndex('member_daily_mission_uniq').on(table.userId, table.missionCode, table.missionDate)]
 );
 
+export const notificationReads = pgTable(
+  'notification_reads',
+  {
+    id: serial('id').primaryKey(),
+    userId: integer('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    notificationId: integer('notification_id').notNull().references(() => notifications.id, { onDelete: 'cascade' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [uniqueIndex('notification_reads_uniq').on(table.userId, table.notificationId)]
+);
+
 export const memberActivityEvents = pgTable(
   'member_activity_events',
   {

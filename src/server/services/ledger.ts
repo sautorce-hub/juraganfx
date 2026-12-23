@@ -451,6 +451,12 @@ export async function submitWithdrawalRequest(params: {
         403
       );
     }
+    if (payoutAccount.paymentMethodId !== params.paymentMethodId) {
+      throw new LedgerError(
+        'Metode penarikan harus sama dengan metode akun payout terverifikasi yang dipilih.',
+        400
+      );
+    }
     if (
       payoutAccount.accountNumber !== params.accountNumber ||
       payoutAccount.accountHolderName !== params.accountHolderName

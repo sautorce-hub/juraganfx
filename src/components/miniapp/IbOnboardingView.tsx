@@ -162,6 +162,7 @@ export function IbOnboardingView({
 }) {
   const [payload, setPayload] = useState<OnboardingPayload | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
   const [activeChoice, setActiveChoice] = useState<OnboardingChoice>('overview');
   const detailRef = useRef<HTMLDivElement>(null);
   const isFirstChoiceRender = useRef(true);
@@ -200,8 +201,9 @@ export function IbOnboardingView({
           setAccountTypeName(firstType.name);
         }
       }
-    } catch {
-      // Handled silently on empty initial view
+      setLoadError('');
+    } catch (err) {
+      setLoadError(err instanceof Error ? err.message : 'Gagal memuat data aktivasi IB.');
     } finally {
       setLoading(false);
     }
@@ -316,6 +318,14 @@ export function IbOnboardingView({
 
   return (
     <div className="px-4 py-4 space-y-4">
+      {loadError && (
+        <div className="rounded-2xl border border-[#EF4444]/40 bg-[#EF4444]/10 p-4 text-xs text-[#FCA5A5] flex items-center justify-between gap-3">
+          <span>{loadError}</span>
+          <button onClick={() => void loadOnboarding()} className="px-3 py-1.5 rounded-lg bg-white text-[#1d2a8f] font-bold shrink-0">
+            {lang === 'id' ? 'Coba Lagi' : 'Retry'}
+          </button>
+        </div>
+      )}
       {/* Premium Dark & Gold Onboarding Hero */}
       <div className="jfx-glass-gold rounded-3xl p-5 border border-[#D4AF37]/40 space-y-3 relative overflow-hidden">
         <div className="flex items-start justify-between gap-3">

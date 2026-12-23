@@ -113,10 +113,11 @@ export function VipClubView({
   const [upgradeData, setUpgradeData] = useState<VipUpgradeOptionsPayload | null>(null);
   const [selectedTierSlug, setSelectedTierSlug] = useState<string>('');
   const [upgradeFeedback, setUpgradeFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [loadError, setLoadError] = useState('');
 
   const loadVipAndUpgrade = async () => {
     const [vipRes, upgRes] = await Promise.all([
-      apiRequest<VipSummaryPayload>('/api/vip').catch(() => null),
+      apiRequest<VipSummaryPayload>('/api/vip').catch((e) => { setLoadError(e instanceof Error ? e.message : 'Gagal memuat VIP Club.'); return null; }),
       apiRequest<VipUpgradeOptionsPayload>('/api/vip/upgrade-options').catch(() => null),
     ]);
     if (vipRes) setVip(vipRes);
@@ -136,11 +137,22 @@ export function VipClubView({
     loadVipAndUpgrade().finally(() => setLoading(false));
   }, [featureAccess?.isVipSuperAdmin, featureAccess?.ibVerified, featureAccess?.hasActiveMembership]);
 
-  if (loading || !vip) {
+  if (loading) {
     return (
       <div className="space-y-4">
         <div className="h-48 rounded-2xl jfx-skeleton" />
         <div className="h-64 rounded-2xl jfx-skeleton" />
+      </div>
+    );
+  }
+  if (!vip) {
+    return (
+      <div className="rounded-2xl jfx-glass p-5 text-xs text-[#CBD5E1] space-y-3">
+        <p>{loadError || (lang === 'id' ? 'Data VIP Club belum termuat.' : 'VIP Club data not loaded.')}</p>
+        <button onClick={() => { setLoading(true); loadVipAndUpgrade().finally(() => setLoading(false)); }}
+          className="px-3.5 py-2 rounded-xl bg-[#D4AF37] text-[#080D15] font-bold">
+          {lang === 'id' ? 'Coba Lagi' : 'Retry'}
+        </button>
       </div>
     );
   }

@@ -4,6 +4,7 @@ import { db } from '../../db/index.ts';
 import {
   achievements,
   appSettings,
+  articles,
   auditLogs,
   bookmarks,
   cashbackTransactions,
@@ -796,8 +797,9 @@ export async function getUserEffectiveTier(tx: DbOrTx, userId: number) {
   }
 
   const allTiers = await tx.select().from(memberships).where(eq(memberships.isActive, true)).orderBy(asc(memberships.rank));
+  const membershipUnexpired = !user.membershipExpiresAt || user.membershipExpiresAt > now;
   let matched =
-    (user.membershipId ? allTiers.find((t) => t.id === user.membershipId) : undefined) ||
+    (user.membershipId && membershipUnexpired ? allTiers.find((t) => t.id === user.membershipId) : undefined) ||
     (realIbVerified ? allTiers[0] : undefined);
 
   if (!matched) {
@@ -1674,6 +1676,10 @@ export async function submitEducationalQuiz(userId: number, quizId: number, answ
 export async function completeArticleReading(userId: number, articleId: number) {
   return db.transaction(async (tx) => {
     await assertVipOrIbAccessTx(tx, userId);
+    const [article] = await tx.select().from(articles).where(eq(articles.id, articleId));
+    if (!article || article.status !== 'published') {
+      throw new LedgerError('Artikel tidak ditemukan', 404);
+    }
     const existing = await tx
       .select()
       .from(bookmarks)
@@ -1856,6 +1862,12 @@ export async function cancelAndRefundRedemption(
     if (!red) throw new LedgerError('Redemption not found', 404);
     if (red.status === 'cancelled' || red.status === 'refunded' || red.refundedPoints > 0) {
       throw new LedgerError('Penukaran ini sudah dibatalkan/direfund sebelumnya', 409);
+    }
+    if (!adminId && red.status !== 'active' && red.status !== 'pending') {
+      throw new LedgerError('Penukaran yang sudah dipakai/selesai tidak bisa dibatalkan', 409);
+    }
+    if (!adminId && red.expiresAt && red.expiresAt <= new Date()) {
+      throw new LedgerError('Penukaran sudah kedaluwarsa dan tidak bisa direfund', 409);
     }
     if (red.rewardType === 'wallet_usd') {
       throw new LedgerError('Wallet USD credit conversions cannot be refunded automatically via points', 400);

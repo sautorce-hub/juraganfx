@@ -16,8 +16,8 @@ import { EquityCurveChart } from '../../EquityCurveChart.tsx';
 interface Props {
   perf: PerformanceStatsPayload | null;
   perfLoading: boolean;
-  aiPair: 'XAU/USD' | 'BTC/USD';
-  onAiPairChange: (pair: 'XAU/USD' | 'BTC/USD') => void;
+  aiPair: 'XAU/USD';
+  onAiPairChange: (pair: 'XAU/USD') => void;
   aiSummary: PairAiMarketSummaryDto | null;
   aiLoading: boolean;
   aiRefreshing: boolean;

@@ -23,12 +23,13 @@ import { dispatchTelegramNotification } from './telegram.ts';
  * terikat user login. Tidak ada angka contoh di sini.
  */
 
+// Semua misi bisa diselesaikan member Bronze (panel misi digerbang Bronze),
+// tidak ada misi yang butuh fitur Silver/Platinum.
 export const DAILY_MISSIONS = [
   { code: 'login_today', name: 'Login hari ini', pts: 10 },
-  { code: 'open_calendar', name: 'Buka kalender ekonomi', pts: 10 },
   { code: 'checkin_today', name: 'Check-in reward hari ini', pts: 15 },
-  { code: 'journal_today', name: 'Catat 1 trade di jurnal', pts: 20 },
-  { code: 'poll_today', name: 'Ikut polling arah XAU', pts: 10 },
+  { code: 'signals_today', name: 'Buka Signal Room XAU', pts: 10 },
+  { code: 'rewards_today', name: 'Buka Beranda Personal/Gamifikasi', pts: 10 },
   { code: 'paper_today', name: 'Buka 1 posisi latihan (paper)', pts: 15 },
 ] as const;
 
@@ -42,9 +43,11 @@ async function missionDone(userId: number, code: string, todayStr: string): Prom
   switch (code) {
     case 'login_today':
       return true; // klaim hanya bisa dilakukan user yang sedang login
-    case 'open_calendar': {
+    case 'signals_today':
+    case 'rewards_today': {
+      const action = code === 'signals_today' ? 'signals_opened' : 'rewards_opened';
       const rows = await db.select().from(memberActivityEvents)
-        .where(and(eq(memberActivityEvents.userId, userId), eq(memberActivityEvents.action, 'calendar_opened'), eq(memberActivityEvents.eventDate, todayStr)));
+        .where(and(eq(memberActivityEvents.userId, userId), eq(memberActivityEvents.action, action), eq(memberActivityEvents.eventDate, todayStr)));
       return rows.length > 0;
     }
     case 'checkin_today': {
@@ -121,7 +124,7 @@ export async function claimDailyMission(userId: number, code: string) {
 }
 
 export async function recordMemberActivity(userId: number, action: string) {
-  const allowed = new Set(['calendar_opened']);
+  const allowed = new Set(['calendar_opened', 'signals_opened', 'rewards_opened']);
   if (!allowed.has(action)) throw new LedgerError('Aksi tidak dikenal', 400);
   const { todayStr } = getWibTimeContext();
   await db.insert(memberActivityEvents)

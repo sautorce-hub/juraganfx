@@ -94,7 +94,7 @@ interface VipChatMessagesPayload {
   onlineUsers: VipChatOnlineUser[];
 }
 
-const INSTRUMENT_TAGS = ['XAU/USD', 'EUR/USD', 'GBP/USD', 'USD/JPY', 'BTC/USD', 'MACRO', 'RISK'] as const;
+const INSTRUMENT_TAGS = ['XAU/USD', 'EUR/USD', 'GBP/USD', 'USD/JPY', 'MACRO', 'RISK'] as const;
 
 export function VipChatView({
   lang,

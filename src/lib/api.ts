@@ -47,10 +47,24 @@ export async function apiRequest<T>(
     reqHeaders.set('Authorization', `Bearer ${adminToken}`);
   }
 
-  const res = await fetch(path, {
-    ...rest,
-    headers: reqHeaders,
-  });
+  // Timeout supaya panel tidak menggantung loading selamanya saat jaringan/API macet.
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 60000);
+  let res: Response;
+  try {
+    res = await fetch(path, {
+      ...rest,
+      headers: reqHeaders,
+      signal: rest.signal ?? controller.signal,
+    });
+  } catch (err) {
+    if (err instanceof Error && err.name === 'AbortError' && !rest.signal) {
+      throw new ApiError('Koneksi timeout, coba lagi sebentar.', 0, 'timeout');
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
 
   const contentType = res.headers.get('content-type') || '';
   if (!contentType.includes('application/json')) {

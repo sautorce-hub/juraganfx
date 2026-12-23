@@ -124,30 +124,32 @@ export function WalletTab({
   const [submitting, setSubmitting] = useState(false);
 
   const loadAll = async () => {
-    try {
-      setLoadError('');
-      const [wRes, pmRes, paRes, wdRes, lRes, cbRes] = await Promise.all([
-        apiRequest<{ wallet: typeof wallet }>('/api/wallet'),
-        apiRequest<{ paymentMethods: PaymentMethod[] }>('/api/payment-methods'),
-        apiRequest<{ accounts: PayoutAccount[] }>('/api/payout-accounts'),
-        apiRequest<{ withdrawals: WithdrawalRow[] }>('/api/withdrawals'),
-        apiRequest<{ entries: LedgerEntry[] }>(
-          `/api/wallet/ledger?category=${encodeURIComponent(catFilter)}&search=${encodeURIComponent(search)}`
-        ),
-        apiRequest<{ transactions: CashbackTx[] }>('/api/wallet/cashback-history'),
-      ]);
-      setWallet(wRes.wallet);
-      setMethods(pmRes.paymentMethods);
-      if (!selectedMethodId && pmRes.paymentMethods[0]) {
-        setSelectedMethodId(pmRes.paymentMethods[0].id);
-      }
-      setSavedAccounts(paRes.accounts);
-      setWithdrawals(wdRes.withdrawals);
-      setLedger(lRes.entries);
-      setCashbacks(cbRes.transactions);
-    } catch (err) {
-      setLoadError(err instanceof Error ? err.message : 'Akses Dompet terkunci hingga verifikasi IB.');
-    }
+    // allSettled: satu endpoint terkunci tidak boleh mengosongkan seluruh dompet.
+    const [wRes, pmRes, paRes, wdRes, lRes, cbRes] = await Promise.allSettled([
+      apiRequest<{ wallet: typeof wallet }>('/api/wallet'),
+      apiRequest<{ paymentMethods: PaymentMethod[] }>('/api/payment-methods'),
+      apiRequest<{ accounts: PayoutAccount[] }>('/api/payout-accounts'),
+      apiRequest<{ withdrawals: WithdrawalRow[] }>('/api/withdrawals'),
+      apiRequest<{ entries: LedgerEntry[] }>(
+        `/api/wallet/ledger?category=${encodeURIComponent(catFilter)}&search=${encodeURIComponent(search)}`
+      ),
+      apiRequest<{ transactions: CashbackTx[] }>('/api/wallet/cashback-history'),
+    ]);
+    const errors: string[] = [];
+    const take = <T,>(r: PromiseSettledResult<T>, apply: (v: T) => void) => {
+      if (r.status === 'fulfilled') apply(r.value);
+      else errors.push(r.reason instanceof Error ? r.reason.message : 'Sebagian data dompet gagal dimuat.');
+    };
+    take(wRes, (v) => setWallet(v.wallet));
+    take(pmRes, (v) => {
+      setMethods(v.paymentMethods);
+      if (!selectedMethodId && v.paymentMethods[0]) setSelectedMethodId(v.paymentMethods[0].id);
+    });
+    take(paRes, (v) => setSavedAccounts(v.accounts));
+    take(wdRes, (v) => setWithdrawals(v.withdrawals));
+    take(lRes, (v) => setLedger(v.entries));
+    take(cbRes, (v) => setCashbacks(v.transactions));
+    setLoadError(wRes.status === 'rejected' ? errors[0] || 'Akses Dompet terkunci hingga verifikasi IB.' : '');
   };
 
   useEffect(() => {
@@ -155,7 +157,9 @@ export function WalletTab({
   }, [initialSubTab]);
 
   useEffect(() => {
-    void loadAll();
+    const t = setTimeout(() => void loadAll(), search ? 400 : 0);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [catFilter, search]);
 
   const selectedMethod = methods.find((m) => m.id === selectedMethodId) || methods[0];
@@ -196,6 +200,7 @@ export function WalletTab({
           }),
         });
         savedId = created.account.id;
+        setSelectedSavedId(created.account.id);
         // New accounts require manual admin verification before they
         // can receive withdrawals: stop here and let the member know.
         setWdError(
@@ -244,13 +249,25 @@ export function WalletTab({
 
   const handleCancelWithdrawal = async (id: number) => {
     hapticTap();
-    await apiRequest(`/api/withdrawals/${id}/cancel`, { method: 'POST' });
-    await loadAll();
-    onBalanceChanged();
+    try {
+      await apiRequest(`/api/withdrawals/${id}/cancel`, { method: 'POST' });
+      await loadAll();
+      onBalanceChanged();
+    } catch (err) {
+      setLoadError(err instanceof Error ? err.message : 'Gagal membatalkan penarikan.');
+    }
   };
 
   const handleDownloadStatement = async () => {
-    const csv = await apiRequest<string>('/api/wallet/ledger?format=csv');
+    let csv: string;
+    try {
+      csv = await apiRequest<string>(
+        `/api/wallet/ledger?format=csv&category=${encodeURIComponent(catFilter)}&search=${encodeURIComponent(search)}`
+      );
+    } catch (err) {
+      setLoadError(err instanceof Error ? err.message : 'Gagal mengunduh statement.');
+      return;
+    }
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -407,8 +424,12 @@ export function WalletTab({
                 </div>
                 <button
                   onClick={async () => {
-                    await apiRequest(`/api/payout-accounts/${sa.id}`, { method: 'DELETE' });
-                    loadAll();
+                    try {
+                      await apiRequest(`/api/payout-accounts/${sa.id}`, { method: 'DELETE' });
+                      await loadAll();
+                    } catch (err) {
+                      setLoadError(err instanceof Error ? err.message : 'Gagal menghapus akun payout.');
+                    }
                   }}
                   className="p-2 text-[#94A3B8] hover:text-[#EF4444]"
                 >
@@ -533,6 +554,8 @@ export function WalletTab({
               <option value="withdrawal_reservation">Withdrawal Reserve</option>
               <option value="withdrawal_completion">Withdrawal Complete</option>
               <option value="withdrawal_reversal">Withdrawal Release</option>
+              <option value="cashback_reversal">Cashback Reversal</option>
+              <option value="admin_adjustment">Admin Adjustment</option>
             </select>
             <button
               onClick={handleDownloadStatement}
@@ -770,9 +793,13 @@ export function ReferralTab({ lang }: { lang: Lang }) {
 
   const handleCopy = async () => {
     hapticTap();
-    await navigator.clipboard.writeText(referralUrl);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+    try {
+      await navigator.clipboard.writeText(referralUrl);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      setRefError(lang === 'id' ? 'Gagal menyalin otomatis, salin link di atas secara manual.' : 'Copy failed, copy the link above manually.');
+    }
   };
 
   return (
@@ -855,6 +882,24 @@ export function ReferralTab({ lang }: { lang: Lang }) {
           </div>
         </div>
       </div>
+
+      {(data.referrals.length > 0 || data.rewards.length > 0) && (
+        <div className="rounded-2xl bg-[#17212F] border border-slate-800 p-4 space-y-2 text-xs">
+          <div className="font-semibold text-[#F8FAFC]">{lang === 'id' ? 'Referral & Reward Terakhir' : 'Recent Referrals & Rewards'}</div>
+          {data.referrals.slice(0, 10).map((r) => (
+            <div key={`ref-${r.id}`} className="flex justify-between text-[#94A3B8]">
+              <span>Referral #{r.id} · {r.status}</span>
+              <span>{new Date(r.createdAt).toLocaleDateString('id-ID')}</span>
+            </div>
+          ))}
+          {data.rewards.slice(0, 10).map((r) => (
+            <div key={`rew-${r.id}`} className="flex justify-between text-[#94A3B8]">
+              <span>Reward ${Number(r.rewardUsd).toFixed(2)} · {r.status}</span>
+              <span>{new Date(r.createdAt).toLocaleDateString('id-ID')}</span>
+            </div>
+          ))}
+        </div>
+      )}
 
       <div className="rounded-2xl bg-[#17212F] border border-slate-800 p-4 space-y-2 text-xs text-[#94A3B8]">
         <div className="font-semibold text-[#F8FAFC]">

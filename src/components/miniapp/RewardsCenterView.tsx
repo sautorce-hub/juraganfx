@@ -210,7 +210,7 @@ export function RewardsCenterView({
 
   const handleShareMission = async (code: string) => {
     hapticTap('medium');
-    const shareUrl = `${window.location.origin}/?ref=${encodeURIComponent(referralCode)}`;
+    const shareUrl = `https://t.me/juraganfxvip_bot/app?startapp=ref_${encodeURIComponent(referralCode)}`;
     shareOnTelegram(
       shareUrl,
       'Gabung Juragan FX sekarang untuk cashback rebate Exness transparan!'
@@ -309,13 +309,18 @@ export function RewardsCenterView({
   const handleSubmitQuiz = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!activeQuiz || busyKey) return;
-    const ordered = activeQuiz.questions.map((_, i) => quizAnswers[i] ?? 0);
+    if (activeQuiz.questions.some((_, i) => quizAnswers[i] === undefined)) {
+      showToast('err', lang === 'id' ? 'Jawab semua soal dulu sebelum mengirim.' : 'Answer every question first.');
+      return;
+    }
+    const ordered = activeQuiz.questions.map((_, i) => quizAnswers[i]);
     setBusyKey(`quiz:${activeQuiz.id}`);
     try {
-      const res = await apiRequest<{ passed: boolean; scorePct: number; pointsAwarded: number }>(
+      const raw = await apiRequest<{ attempt: { passed: boolean; scorePct: number; pointsAwarded: number } }>(
         `/api/rewards/quizzes/${activeQuiz.id}/submit`,
         { method: 'POST', body: JSON.stringify({ answers: ordered }) }
       );
+      const res = raw.attempt;
       hapticResult(res.passed ? 'success' : 'error');
       setActiveQuiz(null);
       setQuizAnswers({});
@@ -351,6 +356,7 @@ export function RewardsCenterView({
         )}
 
         <div className="rounded-2xl jfx-glass-gold border border-[#D4AF37]/40 p-5 space-y-3 text-xs">
+          {gateError && <p className="text-[#FCA5A5]">{gateError}</p>}
           <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-bold">
             <span className="px-2 py-0.5 rounded-md border border-[#D4AF37]/40 bg-[#D4AF37]/10 text-[#F3D97E]">
               Membership: {isExpired ? (lang === 'id' ? 'Kedaluwarsa' : 'Expired') : lang === 'id' ? 'Belum Aktif' : 'Inactive'}
@@ -532,7 +538,7 @@ export function RewardsCenterView({
                     ? 'Temporary VIP Pass'
                     : b.rewardType === 'journal_upgrade'
                     ? 'Smart Journal Trial'
-                    : 'VIP AI Signal Pass'}
+                    : b.rewardType === 'educational_resource' ? 'Modul Edukasi' : b.rewardType === 'template_pack' ? 'Template Trading' : 'Reward Aktif'}
                 </span>
                 {b.expiresAt && (
                   <span className="text-[10px] text-[#94A3B8]">
@@ -785,6 +791,18 @@ export function RewardsCenterView({
                   >
                     {lang === 'id' ? 'Undang Teman →' : 'Invite Friends →'}
                   </button>
+                ) : m.missionType === 'complete_profile' ? (
+                  <button onClick={() => onNavigate('profile')} className="px-3.5 py-2 rounded-xl bg-[#080D15]/80 border border-slate-700 text-[#F8FAFC] text-xs font-semibold">
+                    {lang === 'id' ? 'Lengkapi Profil →' : 'Complete Profile →'}
+                  </button>
+                ) : m.missionType === 'complete_quiz' ? (
+                  <button onClick={() => setTab('quizzes')} className="px-3.5 py-2 rounded-xl bg-[#080D15]/80 border border-slate-700 text-[#F8FAFC] text-xs font-semibold">
+                    {lang === 'id' ? 'Kerjakan Kuis →' : 'Take Quiz →'}
+                  </button>
+                ) : m.missionType === 'journal_entries' ? (
+                  <button onClick={() => onNavigate('journal')} className="px-3.5 py-2 rounded-xl bg-[#080D15]/80 border border-slate-700 text-[#F8FAFC] text-xs font-semibold">
+                    {lang === 'id' ? 'Buka Jurnal →' : 'Open Journal →'}
+                  </button>
                 ) : (
                   <span className="text-[11px] text-[#94A3B8]">
                     {lang === 'id' ? 'Trading aktif otomatis terhitung' : 'Active verified lots auto-track'}
@@ -927,6 +945,24 @@ export function RewardsCenterView({
             );
           })}
 
+          {data.recentRedemptions?.some((r) => r.status === 'active' && (r.rewardType === 'educational_resource' || r.rewardType === 'template_pack')) && (
+            <div className="rounded-2xl jfx-glass p-4 space-y-2 text-xs text-[#CBD5E1]">
+              <h4 className="text-xs font-bold text-[#F8FAFC]">Materi & Template Terbuka</h4>
+              {data.recentRedemptions.some((r) => r.status === 'active' && r.rewardType === 'educational_resource') && (
+                <div className="space-y-1">
+                  <p className="font-bold text-[#F8FAFC]">Modul Riset Price Action & Likuiditas</p>
+                  <p>1. Struktur pasar M15: tandai swing high/low terakhir, bias hanya searah struktur. 2. Likuiditas: area stop di atas high/di bawah low sering disapu sebelum arah asli. 3. Entry hanya setelah konfirmasi candle M5 searah bias, bukan mengejar harga. 4. Risiko per trade maks 1% modal, SL di luar struktur, TP minimal 1:1. 5. Catat semua trade di Jurnal dan evaluasi mingguan.</p>
+                </div>
+              )}
+              {data.recentRedemptions.some((r) => r.status === 'active' && r.rewardType === 'template_pack') && (
+                <div className="space-y-1">
+                  <p className="font-bold text-[#F8FAFC]">Template Rencana Trading Multi-Sesi</p>
+                  <p>Checklist pre-trade: bias M15 jelas · level kunci ditandai · risiko dihitung · tidak ada berita berdampak tinggi 30 menit ke depan · emosi tenang. Evaluasi mingguan: total pips, kepatuhan rencana, kesalahan terbesar, 1 perbaikan minggu depan. Aturan drawdown: berhenti hari itu setelah -3R.</p>
+                </div>
+              )}
+            </div>
+          )}
+
           {data.recentRedemptions && data.recentRedemptions.length > 0 && (
             <div className="rounded-2xl jfx-glass p-4 space-y-2">
               <h4 className="text-xs font-bold text-[#F8FAFC]">
@@ -1024,7 +1060,7 @@ export function RewardsCenterView({
                         <label
                           key={oi}
                           className={`flex items-center gap-2 p-2 rounded-lg border cursor-pointer ${
-                            (quizAnswers[qi] ?? 0) === oi
+                            quizAnswers[qi] === oi
                               ? 'border-[#D4AF37] bg-[#D4AF37]/10 text-[#F8FAFC]'
                               : 'border-slate-800 text-[#94A3B8]'
                           }`}
@@ -1032,7 +1068,7 @@ export function RewardsCenterView({
                           <input
                             type="radio"
                             name={`q-${qi}`}
-                            checked={(quizAnswers[qi] ?? 0) === oi}
+                            checked={quizAnswers[qi] === oi}
                             onChange={() => setQuizAnswers((prev) => ({ ...prev, [qi]: oi }))}
                             className="accent-[#D4AF37]"
                           />

@@ -124,10 +124,7 @@ export function SignalsIntelligenceView({ lang, onNavigate }: Props) {
 
   const [signals, setSignals] = useState<TradingSignalItem[]>([]);
   const [perf, setPerf] = useState<PerformanceStatsPayload | null>(null);
-  const [availableInstruments, setAvailableInstruments] = useState<string[]>([
-    'XAU/USD',
-    'BTC/USD',
-  ]);
+  const [availableInstruments, setAvailableInstruments] = useState<string[]>(['XAU/USD']);
   const [marketHealth, setMarketHealth] = useState<MarketFeedHealth | null>(null);
   const [scannerTelemetry, setScannerTelemetry] = useState<ScannerTelemetryDto | null>(null);
   const [sessionStatus, setSessionStatus] = useState<Record<string, { open: boolean; rule: string }> | null>(null);
@@ -142,7 +139,7 @@ export function SignalsIntelligenceView({ lang, onNavigate }: Props) {
   const [perfLoading, setPerfLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const [aiPair, setAiPair] = useState<'XAU/USD' | 'BTC/USD'>('XAU/USD');
+  const [aiPair, setAiPair] = useState<'XAU/USD'>('XAU/USD');
   const [aiSummary, setAiSummary] = useState<PairAiMarketSummaryDto | null>(null);
   const [aiLoading, setAiLoading] = useState(false);
   const [aiRefreshing, setAiRefreshing] = useState(false);
@@ -250,7 +247,7 @@ export function SignalsIntelligenceView({ lang, onNavigate }: Props) {
   );
 
   const loadAiMarketSummary = useCallback(
-    async (pair: 'XAU/USD' | 'BTC/USD', forceRefresh = false) => {
+    async (pair: 'XAU/USD', forceRefresh = false) => {
       if (forceRefresh) setAiRefreshing(true);
       else setAiLoading(true);
       try {

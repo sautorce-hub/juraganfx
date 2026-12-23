@@ -350,7 +350,7 @@ export function ExclusiveIndicatorsView({
   const analysis = chartData?.analysis || null;
   const dec = chartData?.decimals ?? 2;
   const health = chartData?.marketHealth || matrixData.marketHealth;
-  const symbols = matrixData.availableSymbols?.length ? matrixData.availableSymbols : ['XAU/USD', 'BTC/USD', 'ETH/USD'];
+  const symbols = (matrixData.availableSymbols?.length ? matrixData.availableSymbols : ['XAU/USD']).filter((x) => x === 'XAU/USD');
   const rsiPct = snap?.rsi14 !== null && snap?.rsi14 !== undefined ? Math.max(0, Math.min(100, snap.rsi14)) : 50;
 
   return (

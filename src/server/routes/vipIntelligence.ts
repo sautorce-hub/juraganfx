@@ -893,7 +893,7 @@ vipIntelligenceRouter.post(
 vipIntelligenceRouter.post(
   '/rewards/articles/:id/complete',
   requireUserAuth,
-  requireFeatureGate('rewards_loyalty'),
+  requireFeatureGate('vip_community'),
   async (req: AuthenticatedRequest, res, next) => {
     try {
       if (req.isDevPreview) {

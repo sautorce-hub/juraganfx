@@ -71,13 +71,13 @@ export function SignalAnalyticsView({
   return (
     <div className="space-y-5">
       {/* Quantitative Summary & Export */}
-      <div className="rounded-2xl bg-[#111927] border border-slate-800/80 p-4 sm:p-5 space-y-4">
+      <div className="rounded-2xl bg-[#14110E] border border-[#241C15]/80 p-4 sm:p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h3 className="text-sm font-bold text-[#F8FAFC]">
+            <h3 className="text-sm font-bold text-[#FFF8F0]">
               {lang === 'id' ? 'Statistik Kuantitatif & Performa Pair' : 'Quantitative & Pair Performance'}
             </h3>
-            <p className="text-[11px] text-slate-400 mt-0.5">
+            <p className="text-[11px] text-[#B8A99A] mt-0.5">
               {lang === 'id'
                 ? 'Statistik pips sinyal selesai · Harian reset 00:00 WIB · Mingguan reset Senin 00:00 WIB'
                 : 'Settled-signal pips statistics · Daily resets 00:00 WIB · Weekly resets Mon 00:00 WIB'}
@@ -86,63 +86,63 @@ export function SignalAnalyticsView({
           <button
             type="button"
             onClick={onExportCsv}
-            className="min-h-[44px] px-3.5 rounded-xl bg-[#0B111C] border border-slate-800 hover:border-slate-700 text-xs font-medium text-slate-200 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+            className="min-h-[44px] px-3.5 rounded-xl bg-[#0D0B09] border border-[#241C15] hover:border-[#3A2E22] text-xs font-medium text-[#EDE4D8] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
           >
-            <Download className="w-3.5 h-3.5 text-[#D4AF37]" />
+            <Download className="w-3.5 h-3.5 text-[#F97316]" />
             <span>Export CSV</span>
           </button>
         </div>
 
         {perfLoading && !s ? (
-          <div className="h-28 rounded-xl bg-[#0B111C] animate-pulse" />
+          <div className="h-28 rounded-xl bg-[#0D0B09] animate-pulse" />
         ) : s ? (
           <>
             <div className="grid grid-cols-2 lg:grid-cols-3 gap-2.5 text-xs font-mono-num tabular-nums">
-              <div className="p-3 rounded-xl bg-[#0B111C] border border-slate-800/70">
-                <div className="text-[10px] text-slate-400">Weekly W / L / BE</div>
-                <div className="text-sm font-bold text-[#F8FAFC] mt-1">
+              <div className="p-3 rounded-xl bg-[#0D0B09] border border-[#241C15]/70">
+                <div className="text-[10px] text-[#B8A99A]">Weekly W / L / BE</div>
+                <div className="text-sm font-bold text-[#FFF8F0] mt-1">
                   {s.weeklyWins ?? 0}W / {s.weeklyLosses ?? 0}L / {s.weeklyBreakEvenCount ?? 0} BE
                 </div>
               </div>
-              <div className="p-3 rounded-xl bg-[#0B111C] border border-slate-800/70">
-                <div className="text-[10px] text-slate-400">Total W / L / BE</div>
-                <div className="text-sm font-bold text-[#F8FAFC] mt-1">
+              <div className="p-3 rounded-xl bg-[#0D0B09] border border-[#241C15]/70">
+                <div className="text-[10px] text-[#B8A99A]">Total W / L / BE</div>
+                <div className="text-sm font-bold text-[#FFF8F0] mt-1">
                   {s.wins}W / {s.losses}L / {s.breakEvenCount ?? 0} BE
                 </div>
               </div>
-              <div className="p-3 rounded-xl bg-[#0B111C] border border-slate-800/70">
-                <div className="text-[10px] text-slate-400">
+              <div className="p-3 rounded-xl bg-[#0D0B09] border border-[#241C15]/70">
+                <div className="text-[10px] text-[#B8A99A]">
                   {lang === 'id' ? 'Pips Hari Ini (WIB)' : 'Pips Today (WIB)'}
                 </div>
                 <div className={`text-sm font-bold mt-1 ${getPnlSemanticColor(s.dailyRealizedPips ?? 0)}`}>
                   {formatSignalPnlText(s.dailyRealizedPips ?? 0)}
                 </div>
-                <div className="text-[10px] text-slate-400 mt-0.5">
+                <div className="text-[10px] text-[#B8A99A] mt-0.5">
                   {s.dailyWins ?? 0}W / {s.dailyLosses ?? 0}L / {s.dailyBreakEvenCount ?? 0} BE
                 </div>
               </div>
-              <div className="p-3 rounded-xl bg-[#0B111C] border border-slate-800/70">
-                <div className="text-[10px] text-slate-400">Total Pips</div>
+              <div className="p-3 rounded-xl bg-[#0D0B09] border border-[#241C15]/70">
+                <div className="text-[10px] text-[#B8A99A]">Total Pips</div>
                 <div className={`text-sm font-bold mt-1 ${getPnlSemanticColor(s.totalRealizedPips ?? 0)}`}>
                   {formatSignalPnlText(s.totalRealizedPips ?? 0)}
                 </div>
-                <div className="text-[10px] text-slate-400 mt-0.5">
+                <div className="text-[10px] text-[#B8A99A] mt-0.5">
                   PF {s.profitFactor >= 99 ? '∞' : s.profitFactor.toFixed(2)}
                 </div>
               </div>
-              <div className="p-3 rounded-xl bg-[#0B111C] border border-slate-800/70">
-                <div className="text-[10px] text-slate-400">TP1 / TP2 / TP3 Hit Rate</div>
+              <div className="p-3 rounded-xl bg-[#0D0B09] border border-[#241C15]/70">
+                <div className="text-[10px] text-[#B8A99A]">TP1 / TP2 / TP3 Hit Rate</div>
                 <div className="text-sm font-bold text-[#10B981] mt-1">
                   {s.tp1HitRatePct.toFixed(0)}% / {s.tp2HitRatePct.toFixed(0)}% / {s.tp3HitRatePct.toFixed(0)}%
                 </div>
               </div>
-              <div className="p-3 rounded-xl bg-[#0B111C] border border-slate-800/70">
-                <div className="text-[10px] text-slate-400">Expectancy &amp; Max DD</div>
-                <div className="text-sm font-bold text-[#D4AF37] mt-1">
+              <div className="p-3 rounded-xl bg-[#0D0B09] border border-[#241C15]/70">
+                <div className="text-[10px] text-[#B8A99A]">Expectancy &amp; Max DD</div>
+                <div className="text-sm font-bold text-[#F97316] mt-1">
                   {s.expectancyR >= 0 ? '+' : ''}
                   {s.expectancyR.toFixed(2)}R / -{s.maxDrawdownR.toFixed(2)}R
                 </div>
-                <div className="text-[10px] text-slate-400 mt-0.5">
+                <div className="text-[10px] text-[#B8A99A] mt-0.5">
                   {expectancyPips >= 0 ? '+' : ''}
                   {expectancyPips.toFixed(1)} pips · DD -{maxDrawdownPips.toFixed(1)} pips
                 </div>
@@ -150,12 +150,12 @@ export function SignalAnalyticsView({
             </div>
 
             {equityPoints.length >= 2 && (
-              <div className="rounded-2xl bg-[#0B111C] border border-slate-800/70 p-4 space-y-2">
+              <div className="rounded-2xl bg-[#0D0B09] border border-[#241C15]/70 p-4 space-y-2">
                 <div className="flex items-baseline justify-between gap-3">
-                  <div className="text-xs font-semibold text-[#F8FAFC]">
+                  <div className="text-xs font-semibold text-[#FFF8F0]">
                     {lang === 'id' ? 'Kurva Pips Kumulatif' : 'Cumulative Pips Curve'}
                   </div>
-                  <div className="text-[11px] text-slate-400">
+                  <div className="text-[11px] text-[#B8A99A]">
                     {lang === 'id' ? 'Sinyal selesai, urut waktu tutup' : 'Settled signals, by close time'}
                   </div>
                 </div>
@@ -168,7 +168,7 @@ export function SignalAnalyticsView({
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs font-mono-num tabular-nums">
                   <thead>
-                    <tr className="border-b border-slate-800 text-[10px] text-slate-400">
+                    <tr className="border-b border-[#241C15] text-[10px] text-[#B8A99A]">
                       <th className="py-2 pr-3 font-medium">Pair</th>
                       <th className="py-2 px-2 font-medium">W / L / BE</th>
                       <th className="py-2 px-2 font-medium">{lang === 'id' ? 'Harian' : 'Daily'}</th>
@@ -176,11 +176,11 @@ export function SignalAnalyticsView({
                       <th className="py-2 pl-2 text-right font-medium">Total P/L</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-800/60">
+                  <tbody className="divide-y divide-[#241C15]/60">
                     {perf.byPair.map((row) => (
                       <tr key={row.pair}>
-                        <td className="py-2.5 pr-3 font-bold text-[#F8FAFC] whitespace-nowrap">{row.pair}</td>
-                        <td className="py-2.5 px-2 text-slate-300 whitespace-nowrap">
+                        <td className="py-2.5 pr-3 font-bold text-[#FFF8F0] whitespace-nowrap">{row.pair}</td>
+                        <td className="py-2.5 px-2 text-[#D6C9BB] whitespace-nowrap">
                           {row.wins} / {row.losses} / {row.breakEvens ?? 0}
                         </td>
                         <td className={`py-2.5 px-2 font-semibold whitespace-nowrap ${getPnlSemanticColor(row.dailyRealizedPips)}`}>
@@ -207,8 +207,8 @@ export function SignalAnalyticsView({
 
             {/* Timeframe Breakdown strictly M5 → M15 */}
             <div className="space-y-2">
-              <div className="flex items-center justify-between text-[11px] text-slate-400">
-                <span className="font-semibold text-slate-300">
+              <div className="flex items-center justify-between text-[11px] text-[#B8A99A]">
+                <span className="font-semibold text-[#D6C9BB]">
                   {lang === 'id' ? 'Statistik Timeframe (M5 → M15)' : 'Timeframe Statistics (M5 → M15)'}
                 </span>
                 <span className="font-mono-num">{SIGNAL_TIMEFRAME_ORDER.join(' → ')}</span>
@@ -217,18 +217,18 @@ export function SignalAnalyticsView({
                 {canonicalTimeframes.map((tf) => (
                   <div
                     key={tf.timeframe}
-                    className="rounded-xl bg-[#0B111C] border border-slate-800/70 p-2.5 text-xs font-mono-num tabular-nums"
+                    className="rounded-xl bg-[#0D0B09] border border-[#241C15]/70 p-2.5 text-xs font-mono-num tabular-nums"
                   >
                     <div className="flex items-center justify-between gap-1">
-                      <span className="font-bold text-[#F8FAFC]">{tf.timeframe}</span>
+                      <span className="font-bold text-[#FFF8F0]">{tf.timeframe}</span>
                       <span className={`font-semibold ${getPnlSemanticColor(tf.netPips ?? 0)}`}>
                         {formatSignalPnlText(tf.netPips ?? 0)}
                       </span>
                     </div>
-                    <div className="text-[11px] text-slate-300 mt-1">
+                    <div className="text-[11px] text-[#D6C9BB] mt-1">
                       {tf.wins}W · {tf.losses}L · {tf.breakEvens ?? 0} BE
                     </div>
-                    <div className="text-[10px] text-slate-400 mt-0.5">
+                    <div className="text-[10px] text-[#B8A99A] mt-0.5">
                       {tf.netR >= 0 ? '+' : ''}
                       {tf.netR.toFixed(2)}R ·{' '}
                       {tf.netPips !== undefined
@@ -241,18 +241,18 @@ export function SignalAnalyticsView({
             </div>
           </>
         ) : (
-          <div className="text-xs text-slate-400 py-4 text-center">
+          <div className="text-xs text-[#B8A99A] py-4 text-center">
             {lang === 'id' ? 'Belum ada data statistik tersedia.' : 'No performance statistics available yet.'}
           </div>
         )}
       </div>
 
       {/* AI Market Summary */}
-      <div className="rounded-2xl bg-[#111927] border border-slate-800/80 p-4 sm:p-5 space-y-3">
+      <div className="rounded-2xl bg-[#14110E] border border-[#241C15]/80 p-4 sm:p-5 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <Bot className="w-4 h-4 text-[#D4AF37]" />
-            <h3 className="text-sm font-bold text-[#F8FAFC]">
+            <Bot className="w-4 h-4 text-[#F97316]" />
+            <h3 className="text-sm font-bold text-[#FFF8F0]">
               {lang === 'id' ? 'Ringkasan Market AI' : 'AI Market Summary'}
             </h3>
           </div>
@@ -264,8 +264,8 @@ export function SignalAnalyticsView({
                 onClick={() => onAiPairChange(pair)}
                 className={`min-h-[40px] px-3 rounded-lg text-xs font-mono-num font-semibold border transition-colors whitespace-nowrap shrink-0 ${
                   aiPair === pair
-                    ? 'bg-[#D4AF37] text-[#0B111C] border-[#D4AF37]'
-                    : 'bg-[#0B111C] text-slate-300 border-slate-800 hover:border-slate-700'
+                    ? 'bg-[#F97316] text-[#0D0B09] border-[#F97316]'
+                    : 'bg-[#0D0B09] text-[#D6C9BB] border-[#241C15] hover:border-[#3A2E22]'
                 }`}
               >
                 {pair}
@@ -276,9 +276,9 @@ export function SignalAnalyticsView({
               onClick={onRefreshAiSummary}
               disabled={aiRefreshing}
               aria-label="Refresh AI summary"
-              className="min-h-[40px] min-w-[40px] px-2.5 rounded-lg bg-[#0B111C] border border-slate-800 text-slate-300 hover:text-white inline-flex items-center justify-center shrink-0"
+              className="min-h-[40px] min-w-[40px] px-2.5 rounded-lg bg-[#0D0B09] border border-[#241C15] text-[#D6C9BB] hover:text-white inline-flex items-center justify-center shrink-0"
             >
-              <RefreshCw className={`w-3.5 h-3.5 ${aiRefreshing ? 'animate-spin text-[#D4AF37]' : ''}`} />
+              <RefreshCw className={`w-3.5 h-3.5 ${aiRefreshing ? 'animate-spin text-[#F97316]' : ''}`} />
             </button>
           </div>
         </div>
@@ -297,11 +297,11 @@ export function SignalAnalyticsView({
         )}
 
         {aiLoading && !aiSummary ? (
-          <div className="h-24 rounded-xl bg-[#0B111C] animate-pulse" />
+          <div className="h-24 rounded-xl bg-[#0D0B09] animate-pulse" />
         ) : aiSummary ? (
           <div className="space-y-3 text-xs">
             <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono-num tabular-nums">
-              <span className="text-slate-300">
+              <span className="text-[#D6C9BB]">
                 Bias:{' '}
                 <strong
                   className={
@@ -309,13 +309,13 @@ export function SignalAnalyticsView({
                       ? 'text-[#10B981]'
                       : aiSummary.aiMarketBias === 'Bearish'
                       ? 'text-[#EF4444]'
-                      : 'text-slate-300'
+                      : 'text-[#D6C9BB]'
                   }
                 >
                   {aiSummary.aiMarketBias}
                 </strong>
               </span>
-              <span className="text-slate-400">
+              <span className="text-[#B8A99A]">
                 {aiSummary.isAiGenerated && aiSummary.model ? `${aiSummary.model} · ` : ''}
                 {aiSummary.aiConfidenceScore !== null ? `Confidence ${aiSummary.aiConfidenceScore}/100 · ` : ''}
                 {formatSignalDateTimeWib(aiSummary.analyzedAt)}
@@ -327,23 +327,23 @@ export function SignalAnalyticsView({
                 {sortSignalTimeframes(aiSummary.timeframes).map((row) => (
                   <div
                     key={row.timeframe}
-                    className="rounded-xl bg-[#0B111C] border border-slate-800/70 px-2.5 py-2"
+                    className="rounded-xl bg-[#0D0B09] border border-[#241C15]/70 px-2.5 py-2"
                   >
                     <div className="flex items-center justify-between">
-                      <span className="font-bold text-[#F8FAFC]">{row.timeframe}</span>
+                      <span className="font-bold text-[#FFF8F0]">{row.timeframe}</span>
                       <span
                         className={
                           row.bias === 'Bullish'
                             ? 'text-[#10B981]'
                             : row.bias === 'Bearish'
                             ? 'text-[#EF4444]'
-                            : 'text-slate-400'
+                            : 'text-[#B8A99A]'
                         }
                       >
                         {row.bias}
                       </span>
                     </div>
-                    <div className="text-[10px] text-slate-400 mt-0.5 truncate">
+                    <div className="text-[10px] text-[#B8A99A] mt-0.5 truncate">
                       RSI {row.rsi14 !== null ? row.rsi14.toFixed(1) : '—'} · ADX{' '}
                       {row.adx14 !== null ? row.adx14.toFixed(1) : '—'}
                     </div>
@@ -352,39 +352,39 @@ export function SignalAnalyticsView({
               </div>
             )}
 
-            <p className="text-slate-300 leading-relaxed">{aiSummary.summary}</p>
+            <p className="text-[#D6C9BB] leading-relaxed">{aiSummary.summary}</p>
             {aiSummary.entryZoneNote && (
-              <div className="rounded-xl bg-[#0B111C] border border-slate-800/80 px-3 py-2 text-[11px] text-slate-300">
-                <span className="text-[#D4AF37] font-semibold mr-1.5">Zone:</span>
+              <div className="rounded-xl bg-[#0D0B09] border border-[#241C15]/80 px-3 py-2 text-[11px] text-[#D6C9BB]">
+                <span className="text-[#F97316] font-semibold mr-1.5">Zone:</span>
                 {aiSummary.entryZoneNote}
               </div>
             )}
           </div>
         ) : (
-          <p className="text-xs text-slate-400">
+          <p className="text-xs text-[#B8A99A]">
             {lang === 'id' ? 'Ringkasan market belum tersedia.' : 'Market summary currently unavailable.'}
           </p>
         )}
       </div>
 
       {/* Scanner WAIT / Filtered Setups (M5–M15 strictly) */}
-      <div className="rounded-2xl bg-[#111927] border border-slate-800/80 p-4 sm:p-5 space-y-3">
+      <div className="rounded-2xl bg-[#14110E] border border-[#241C15]/80 p-4 sm:p-5 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <Sparkles className="w-4 h-4 text-sky-400" />
-            <h3 className="text-sm font-bold text-[#F8FAFC]">
+            <Sparkles className="w-4 h-4 text-orange-400" />
+            <h3 className="text-sm font-bold text-[#FFF8F0]">
               {lang === 'id' ? 'Pantauan Setup (WAIT / Filtered)' : 'Watchlist Setups (WAIT / Filtered)'}
             </h3>
           </div>
           {scannerTelemetry?.lastScanAt && (
-            <span className="text-[11px] font-mono-num tabular-nums text-slate-400">
+            <span className="text-[11px] font-mono-num tabular-nums text-[#B8A99A]">
               {formatSignalDateTimeWib(scannerTelemetry.lastScanAt)}
             </span>
           )}
         </div>
 
         {sortedWaitSetups.length === 0 && canonicalRejectedSetups.length === 0 ? (
-          <p className="text-xs text-slate-400">
+          <p className="text-xs text-[#B8A99A]">
             {lang === 'id'
               ? 'Belum ada setup WAIT / Filtered tercatat pada siklus pemindaian terbaru.'
               : 'No WAIT / Filtered setups recorded in the latest scan cycle.'}
@@ -394,19 +394,19 @@ export function SignalAnalyticsView({
             {sortedWaitSetups.slice(0, 6).map((w) => (
               <div
                 key={`${w.symbol}-${w.timeframe}`}
-                className="rounded-xl bg-[#0B111C] border border-slate-800/70 p-3 text-xs space-y-1"
+                className="rounded-xl bg-[#0D0B09] border border-[#241C15]/70 p-3 text-xs space-y-1"
               >
                 <div className="flex items-center justify-between font-mono-num tabular-nums gap-2">
-                  <span className="font-bold text-[#F8FAFC]">
+                  <span className="font-bold text-[#FFF8F0]">
                     {w.symbol} · {w.timeframe}
                   </span>
-                  <span className="text-slate-400">Conf {w.confidenceScore}%</span>
+                  <span className="text-[#B8A99A]">Conf {w.confidenceScore}%</span>
                 </div>
-                <p className="text-[11px] text-slate-300 line-clamp-2">
+                <p className="text-[11px] text-[#D6C9BB] line-clamp-2">
                   {w.waitReasons[0] || w.reasons[0] || 'Menunggu konfirmasi struktur.'}
                 </p>
                 {w.idealEntryZone && (
-                  <p className="text-[10px] text-[#D4AF37] font-mono-num">
+                  <p className="text-[10px] text-[#F97316] font-mono-num">
                     Ideal Zone: {w.idealEntryZone}
                   </p>
                 )}
@@ -415,10 +415,10 @@ export function SignalAnalyticsView({
             {canonicalRejectedSetups.slice(0, 4).map((r) => (
               <div
                 key={r.recordId}
-                className="rounded-xl bg-[#0B111C] border border-slate-800/70 p-3 text-xs space-y-1"
+                className="rounded-xl bg-[#0D0B09] border border-[#241C15]/70 p-3 text-xs space-y-1"
               >
                 <div className="flex items-center justify-between font-mono-num gap-2">
-                  <span className="font-bold text-[#F8FAFC] flex items-center gap-1">
+                  <span className="font-bold text-[#FFF8F0] flex items-center gap-1">
                     <ShieldAlert className="w-3.5 h-3.5 text-amber-400 shrink-0" />
                     <span>
                       {r.symbol} · {r.timeframe}
@@ -426,7 +426,7 @@ export function SignalAnalyticsView({
                   </span>
                   <span className="text-amber-300 text-[10px] font-semibold">{r.aiValidation}</span>
                 </div>
-                <p className="text-[11px] text-slate-300 line-clamp-2">{r.rejectionReason}</p>
+                <p className="text-[11px] text-[#D6C9BB] line-clamp-2">{r.rejectionReason}</p>
               </div>
             ))}
           </div>

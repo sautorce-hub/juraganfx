@@ -19,7 +19,7 @@ function renderSymbolBreakdown(
 ) {
   if (rows.length === 0) {
     return (
-      <div className="text-xs font-mono-num text-slate-500 mt-1.5">
+      <div className="text-xs font-mono-num text-[#8A7B6B] mt-1.5">
         {lang === 'id' ? 'Belum ada hasil final' : 'No settled results'}
       </div>
     );
@@ -39,7 +39,7 @@ function renderSymbolBreakdown(
             key={`${mode}-${row.pair}`}
             className="flex items-center justify-between gap-2 text-xs font-mono-num tabular-nums min-w-0"
           >
-            <span className="text-slate-300 truncate">{row.pair}</span>
+            <span className="text-[#D6C9BB] truncate">{row.pair}</span>
             <span className={`font-semibold shrink-0 ${getPnlSemanticColor(val)}`}>
               {val === null || val === undefined
                 ? 'Unavailable'
@@ -49,7 +49,7 @@ function renderSymbolBreakdown(
         );
       })}
       {rows.length > 3 && (
-        <div className="text-[10px] text-slate-500 font-mono-num">
+        <div className="text-[10px] text-[#8A7B6B] font-mono-num">
           +{rows.length - 3} {lang === 'id' ? 'pair lainnya' : 'more pairs'}
         </div>
       )}
@@ -69,11 +69,11 @@ export function SignalSummaryCards({
         {[0, 1, 2, 3].map((idx) => (
           <div
             key={idx}
-            className="rounded-2xl bg-[#111927] border border-slate-800/80 p-4 animate-pulse space-y-2.5"
+            className="rounded-2xl bg-[#14110E] border border-[#241C15]/80 p-4 animate-pulse space-y-2.5"
           >
-            <div className="h-3 w-20 bg-slate-800 rounded" />
-            <div className="h-6 w-16 bg-slate-800 rounded" />
-            <div className="h-3 w-28 bg-slate-800/80 rounded" />
+            <div className="h-3 w-20 bg-[#241C15] rounded" />
+            <div className="h-6 w-16 bg-[#241C15] rounded" />
+            <div className="h-3 w-28 bg-[#241C15]/80 rounded" />
           </div>
         ))}
       </div>
@@ -100,30 +100,30 @@ export function SignalSummaryCards({
   return (
     <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
       {/* 1. Active Signals */}
-      <div className="rounded-2xl bg-[#111927] border border-slate-800/80 p-3.5 sm:p-4 flex flex-col justify-between min-w-0">
+      <div className="rounded-2xl bg-[#14110E] border border-[#241C15]/80 p-3.5 sm:p-4 flex flex-col justify-between min-w-0">
         <div className="flex items-center justify-between gap-2">
-          <span className="text-[11px] font-medium tracking-wide text-slate-400 truncate">
+          <span className="text-[11px] font-medium tracking-wide text-[#B8A99A] truncate">
             {lang === 'id' ? 'Signal Aktif' : 'Active Signals'}
           </span>
-          <Activity className="w-3.5 h-3.5 text-[#D4AF37] shrink-0" />
+          <Activity className="w-3.5 h-3.5 text-[#F97316] shrink-0" />
         </div>
         <div className="mt-2 flex items-baseline gap-2 min-w-0">
-          <span className="text-2xl font-bold font-mono-num tabular-nums text-[#F8FAFC]">
+          <span className="text-2xl font-bold font-mono-num tabular-nums text-[#FFF8F0]">
             {activeCount}
           </span>
-          <span className="text-[11px] text-slate-400 truncate">
+          <span className="text-[11px] text-[#B8A99A] truncate">
             {activePairsCount > 0 ? `${activePairsCount} pair` : 'Live monitor'}
           </span>
         </div>
-        <div className="mt-1.5 pt-1.5 border-t border-slate-800/70 text-[10px] text-slate-500 font-mono-num tabular-nums truncate">
+        <div className="mt-1.5 pt-1.5 border-t border-[#241C15]/70 text-[10px] text-[#8A7B6B] font-mono-num tabular-nums truncate">
           {s ? `${s.totalSignals} ${lang === 'id' ? 'total sinyal' : 'total signals'}` : 'M5 → M15'}
         </div>
       </div>
 
       {/* 2. Daily Pips (settled today, WIB) */}
-      <div className="rounded-2xl bg-[#111927] border border-slate-800/80 p-3.5 sm:p-4 flex flex-col justify-between min-w-0">
+      <div className="rounded-2xl bg-[#14110E] border border-[#241C15]/80 p-3.5 sm:p-4 flex flex-col justify-between min-w-0">
         <div className="flex items-center justify-between gap-2">
-          <span className="text-[11px] font-medium tracking-wide text-slate-400 truncate">
+          <span className="text-[11px] font-medium tracking-wide text-[#B8A99A] truncate">
             {lang === 'id' ? 'Pips Hari Ini (WIB)' : 'Pips Today (WIB)'}
           </span>
           <Award className="w-3.5 h-3.5 text-[#10B981] shrink-0" />
@@ -136,21 +136,21 @@ export function SignalSummaryCards({
           </span>
         </div>
         {renderSymbolBreakdown(byPair, 'daily', lang)}
-        <div className="mt-1.5 pt-1.5 border-t border-slate-800/70 text-[10px] font-mono-num tabular-nums text-slate-400 truncate">
+        <div className="mt-1.5 pt-1.5 border-t border-[#241C15]/70 text-[10px] font-mono-num tabular-nums text-[#B8A99A] truncate">
           {lang === 'id' ? 'Hari ini' : 'Today'} {dayWins}W · {dayLosses}L · {dayBe} BE
         </div>
       </div>
 
       {/* 3. Weekly P/L per Pair (Reset Mon 00:00 WIB) */}
-      <div className="rounded-2xl bg-[#111927] border border-slate-800/80 p-3.5 sm:p-4 flex flex-col justify-between min-w-0">
+      <div className="rounded-2xl bg-[#14110E] border border-[#241C15]/80 p-3.5 sm:p-4 flex flex-col justify-between min-w-0">
         <div className="flex items-center justify-between gap-2">
-          <span className="text-[11px] font-medium tracking-wide text-slate-400 truncate">
+          <span className="text-[11px] font-medium tracking-wide text-[#B8A99A] truncate">
             Weekly P/L
           </span>
-          <CalendarRange className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+          <CalendarRange className="w-3.5 h-3.5 text-orange-400 shrink-0" />
         </div>
         {renderSymbolBreakdown(byPair, 'weekly', lang)}
-        <div className="mt-2 pt-1.5 border-t border-slate-800/70 flex items-center justify-between gap-1 text-[10px] font-mono-num tabular-nums text-slate-500">
+        <div className="mt-2 pt-1.5 border-t border-[#241C15]/70 flex items-center justify-between gap-1 text-[10px] font-mono-num tabular-nums text-[#8A7B6B]">
           <span className="truncate">{lang === 'id' ? 'Sen 00:00 WIB' : 'Mon 00:00 WIB'}</span>
           <span className="shrink-0">
             {wkWins}W/{wkLosses}L/{wkBe}BE
@@ -159,12 +159,12 @@ export function SignalSummaryCards({
       </div>
 
       {/* 4. Total Pips (cumulative) + per Pair */}
-      <div className="rounded-2xl bg-[#111927] border border-slate-800/80 p-3.5 sm:p-4 flex flex-col justify-between min-w-0">
+      <div className="rounded-2xl bg-[#14110E] border border-[#241C15]/80 p-3.5 sm:p-4 flex flex-col justify-between min-w-0">
         <div className="flex items-center justify-between gap-2">
-          <span className="text-[11px] font-medium tracking-wide text-slate-400 truncate">
+          <span className="text-[11px] font-medium tracking-wide text-[#B8A99A] truncate">
             Total Pips
           </span>
-          <TrendingUp className="w-3.5 h-3.5 text-[#D4AF37] shrink-0" />
+          <TrendingUp className="w-3.5 h-3.5 text-[#F97316] shrink-0" />
         </div>
         <div className="mt-2 flex items-baseline gap-2 min-w-0">
           <span
@@ -174,7 +174,7 @@ export function SignalSummaryCards({
           </span>
         </div>
         {renderSymbolBreakdown(byPair, 'total', lang)}
-        <div className="mt-2 pt-1.5 border-t border-slate-800/70 flex items-center justify-between gap-1 text-[10px] font-mono-num tabular-nums text-slate-500">
+        <div className="mt-2 pt-1.5 border-t border-[#241C15]/70 flex items-center justify-between gap-1 text-[10px] font-mono-num tabular-nums text-[#8A7B6B]">
           <span className="truncate">
             {wins}W · {losses}L · {breakEvens} BE
           </span>

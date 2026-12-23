@@ -75,20 +75,20 @@ export function SignalConfluenceBreakdown({ signal, lang }: { signal: TradingSig
   }
 
   const toneCls: Record<string, string> = {
-    gold: 'border-[#D4AF37]/40 bg-[#D4AF37]/10 text-[#F3D97E]',
+    gold: 'border-[#F97316]/40 bg-[#F97316]/10 text-[#FFB25E]',
     green: 'border-[#10B981]/40 bg-[#10B981]/10 text-[#10B981]',
     red: 'border-[#EF4444]/40 bg-[#EF4444]/10 text-[#EF4444]',
-    slate: 'border-slate-700 bg-[#0B111C] text-slate-300',
+    slate: 'border-[#3A2E22] bg-[#0D0B09] text-[#D6C9BB]',
   };
 
   return (
-    <div className="rounded-2xl bg-[#111927] border border-slate-800/80 p-3.5 space-y-3">
+    <div className="rounded-2xl bg-[#14110E] border border-[#241C15]/80 p-3.5 space-y-3">
       <div className="flex items-center justify-between gap-3">
-        <div className="text-xs font-semibold text-[#F8FAFC]">
+        <div className="text-xs font-semibold text-[#FFF8F0]">
           {lang === 'id' ? 'Kenapa Sinyal Ini Terbit' : 'Why This Signal Was Published'}
         </div>
         {score !== null && (
-          <span className="text-[11px] font-mono-num font-bold text-[#F3D97E] shrink-0">
+          <span className="text-[11px] font-mono-num font-bold text-[#FFB25E] shrink-0">
             Confluence {score}/100
           </span>
         )}
@@ -96,9 +96,9 @@ export function SignalConfluenceBreakdown({ signal, lang }: { signal: TradingSig
 
       {score !== null && (
         <div>
-          <div className="relative h-2 rounded-full bg-[#0B111C] border border-slate-800 overflow-visible">
+          <div className="relative h-2 rounded-full bg-[#0D0B09] border border-[#241C15] overflow-visible">
             <div
-              className="absolute inset-y-0 left-0 rounded-full bg-gradient-to-r from-[#B89B5E] to-[#F3D97E]"
+              className="absolute inset-y-0 left-0 rounded-full bg-gradient-to-r from-[#C2703D] to-[#FFB25E]"
               style={{ width: `${Math.max(0, Math.min(100, score))}%` }}
             />
             <span
@@ -107,7 +107,7 @@ export function SignalConfluenceBreakdown({ signal, lang }: { signal: TradingSig
               title={`Threshold ${threshold}`}
             />
           </div>
-          <div className="flex justify-between text-[10px] text-slate-500 mt-1 font-mono-num">
+          <div className="flex justify-between text-[10px] text-[#8A7B6B] mt-1 font-mono-num">
             <span>0</span>
             <span>
               {lang === 'id' ? 'Ambang lolos' : 'Pass threshold'} {threshold}
@@ -128,10 +128,10 @@ export function SignalConfluenceBreakdown({ signal, lang }: { signal: TradingSig
       )}
 
       {reasons.length > 0 && (
-        <ul className="space-y-1 text-xs text-slate-300 leading-relaxed list-none">
+        <ul className="space-y-1 text-xs text-[#D6C9BB] leading-relaxed list-none">
           {reasons.map((reason) => (
             <li key={reason} className="flex gap-1.5">
-              <span className="text-[#D4AF37] shrink-0">•</span>
+              <span className="text-[#F97316] shrink-0">•</span>
               <span>{reason}</span>
             </li>
           ))}
@@ -141,7 +141,7 @@ export function SignalConfluenceBreakdown({ signal, lang }: { signal: TradingSig
       {factors.length > 0 && (
         <div className="space-y-1">
           <div className="text-[11px] font-semibold text-[#10B981]">{lang === 'id' ? 'Faktor pendukung AI' : 'AI supporting factors'}</div>
-          <ul className="space-y-1 text-xs text-slate-300 leading-relaxed list-none">
+          <ul className="space-y-1 text-xs text-[#D6C9BB] leading-relaxed list-none">
             {factors.map((factor) => (
               <li key={factor} className="flex gap-1.5">
                 <span className="text-[#10B981] shrink-0">+</span>
@@ -155,7 +155,7 @@ export function SignalConfluenceBreakdown({ signal, lang }: { signal: TradingSig
       {risks.length > 0 && (
         <div className="space-y-1">
           <div className="text-[11px] font-semibold text-[#EF4444]">{lang === 'id' ? 'Risiko utama' : 'Main risks'}</div>
-          <ul className="space-y-1 text-xs text-slate-300 leading-relaxed list-none">
+          <ul className="space-y-1 text-xs text-[#D6C9BB] leading-relaxed list-none">
             {risks.map((risk) => (
               <li key={risk} className="flex gap-1.5">
                 <span className="text-[#EF4444] shrink-0">!</span>

@@ -35,7 +35,7 @@ function getAiValidationBadgeStyle(decision: SignalAiMetadata['aiValidation']): 
     case 'WAITING':
       return { label: 'AI WAITING', cls: 'bg-amber-500/15 border-amber-400/35 text-amber-300' };
     default:
-      return { label: 'AI UNAVAILABLE', cls: 'bg-slate-800 border-slate-700 text-slate-400' };
+      return { label: 'AI UNAVAILABLE', cls: 'bg-[#241C15] border-[#3A2E22] text-[#B8A99A]' };
   }
 }
 
@@ -87,13 +87,13 @@ export function SignalDetailModal({ detail, lang, onClose }: Props) {
     const ov = activeOverlays;
     const out: LineSeriesOverlay[] = [];
     if (ov.ema20?.length) {
-      out.push({ id: 'ema20', label: 'EMA 20', color: '#38BDF8', lineWidth: 2, data: ov.ema20 });
+      out.push({ id: 'ema20', label: 'EMA 20', color: '#FB923C', lineWidth: 2, data: ov.ema20 });
     }
     if (ov.ema50?.length) {
       out.push({ id: 'ema50', label: 'EMA 50', color: '#F59E0B', lineWidth: 2, data: ov.ema50 });
     }
     if (ov.ema200?.length) {
-      out.push({ id: 'ema200', label: 'EMA 200', color: '#A855F7', lineWidth: 1, data: ov.ema200 });
+      out.push({ id: 'ema200', label: 'EMA 200', color: '#F97316', lineWidth: 1, data: ov.ema200 });
     }
     if (ov.bbUpper?.length) {
       out.push({
@@ -151,7 +151,7 @@ export function SignalDetailModal({ detail, lang, onClose }: Props) {
     if (entryMin && Number.isFinite(entryMin)) {
       lines.push({
         price: entryMax && Number.isFinite(entryMax) ? (entryMin + entryMax) / 2 : entryMin,
-        color: '#D4AF37',
+        color: '#F97316',
         title: 'ENTRY',
       });
     }
@@ -165,7 +165,7 @@ export function SignalDetailModal({ detail, lang, onClose }: Props) {
       lines.push({ price: Number(sig.tp2Num), color: '#34D399', title: 'TP2', dashed: true });
     }
     if (sig.tp3Num && Number.isFinite(Number(sig.tp3Num))) {
-      lines.push({ price: Number(sig.tp3Num), color: '#38BDF8', title: 'TP3', dashed: true });
+      lines.push({ price: Number(sig.tp3Num), color: '#FB923C', title: 'TP3', dashed: true });
     }
     return lines;
   }, [sig]);
@@ -192,12 +192,12 @@ export function SignalDetailModal({ detail, lang, onClose }: Props) {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="w-full sm:max-w-3xl max-h-[94dvh] sm:max-h-[90dvh] rounded-t-2xl sm:rounded-2xl bg-[#0E1522] border border-slate-800 flex flex-col overflow-hidden shadow-2xl">
+      <div className="w-full sm:max-w-3xl max-h-[94dvh] sm:max-h-[90dvh] rounded-t-2xl sm:rounded-2xl bg-[#14100C] border border-[#241C15] flex flex-col overflow-hidden shadow-2xl">
         {/* Sticky Header */}
-        <div className="px-4 sm:px-5 py-3.5 border-b border-slate-800/80 bg-[#0E1522] flex items-center justify-between gap-3 shrink-0">
+        <div className="px-4 sm:px-5 py-3.5 border-b border-[#241C15]/80 bg-[#14100C] flex items-center justify-between gap-3 shrink-0">
           <div className="min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
-              <h3 className="text-base sm:text-lg font-bold text-[#F8FAFC]">{sig.instrument}</h3>
+              <h3 className="text-base sm:text-lg font-bold text-[#FFF8F0]">{sig.instrument}</h3>
               <span
                 className={`text-xs font-bold uppercase ${
                   isBuy ? 'text-[#10B981]' : 'text-[#EF4444]'
@@ -205,7 +205,7 @@ export function SignalDetailModal({ detail, lang, onClose }: Props) {
               >
                 {sig.direction}
               </span>
-              <span className="text-xs font-mono-num text-slate-300">{sig.timeframe}</span>
+              <span className="text-xs font-mono-num text-[#D6C9BB]">{sig.timeframe}</span>
               <SignalStatusBadge
                 status={sig.status}
                 displayStatus={sig.displayStatus}
@@ -215,7 +215,7 @@ export function SignalDetailModal({ detail, lang, onClose }: Props) {
                 compact
               />
             </div>
-            <p className="text-[11px] text-slate-400 mt-0.5 truncate font-mono-num tabular-nums">
+            <p className="text-[11px] text-[#B8A99A] mt-0.5 truncate font-mono-num tabular-nums">
               {formatStrategyName(sig.strategyCode, lang)} · {formatSignalDateTimeWib(sig.publishedAt)}
             </p>
           </div>
@@ -224,7 +224,7 @@ export function SignalDetailModal({ detail, lang, onClose }: Props) {
             type="button"
             onClick={onClose}
             aria-label={lang === 'id' ? 'Tutup detail' : 'Close detail'}
-            className="min-h-[44px] min-w-[44px] rounded-xl border border-slate-800 bg-[#111927] text-slate-300 hover:text-white hover:border-slate-700 flex items-center justify-center shrink-0"
+            className="min-h-[44px] min-w-[44px] rounded-xl border border-[#241C15] bg-[#14110E] text-[#D6C9BB] hover:text-white hover:border-[#3A2E22] flex items-center justify-center shrink-0"
           >
             <X className="w-4 h-4" />
           </button>
@@ -233,16 +233,16 @@ export function SignalDetailModal({ detail, lang, onClose }: Props) {
         {/* Single-Column Scrollable Content */}
         <div ref={scrollContainerRef} className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4">
           {/* P/L & Price Overview Strip */}
-          <div className="rounded-2xl bg-[#111927] border border-slate-800/80 p-3.5 sm:p-4 flex items-center justify-between gap-4 flex-wrap">
+          <div className="rounded-2xl bg-[#14110E] border border-[#241C15]/80 p-3.5 sm:p-4 flex items-center justify-between gap-4 flex-wrap">
             <div className="space-y-1 min-w-0">
-              <div className="text-[11px] text-slate-400 tracking-wide">
+              <div className="text-[11px] text-[#B8A99A] tracking-wide">
                 {isOpen
                   ? lang === 'id'
                     ? 'Entry → Harga Sekarang'
                     : 'Entry → Spot Price'
                   : 'Entry → Exit'}
               </div>
-              <div className="text-sm sm:text-base font-bold font-mono-num tabular-nums text-[#F8FAFC]">
+              <div className="text-sm sm:text-base font-bold font-mono-num tabular-nums text-[#FFF8F0]">
                 {sig.entryRange}
                 {isOpen
                   ? sig.currentPrice
@@ -255,7 +255,7 @@ export function SignalDetailModal({ detail, lang, onClose }: Props) {
             </div>
 
             <div className="text-right">
-              <div className="text-[11px] text-slate-400 tracking-wide">
+              <div className="text-[11px] text-[#B8A99A] tracking-wide">
                 {isOpen
                   ? lang === 'id'
                     ? 'P/L Berjalan'
@@ -290,27 +290,27 @@ export function SignalDetailModal({ detail, lang, onClose }: Props) {
 
           {/* Complete Timestamp Breakdown (Always visible immediately) */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px] font-mono-num tabular-nums">
-            <div className="p-2.5 rounded-xl bg-[#111927] border border-slate-800/80">
-              <span className="text-slate-400 block text-[10px]">
+            <div className="p-2.5 rounded-xl bg-[#14110E] border border-[#241C15]/80">
+              <span className="text-[#B8A99A] block text-[10px]">
                 {lang === 'id' ? 'Waktu Dibuat' : 'Created'}
               </span>
-              <span className="text-slate-200 font-semibold mt-0.5 block">
+              <span className="text-[#EDE4D8] font-semibold mt-0.5 block">
                 {formatSignalDateTimeWib(sig.publishedAt)}
               </span>
             </div>
-            <div className="p-2.5 rounded-xl bg-[#111927] border border-slate-800/80">
-              <span className="text-slate-400 block text-[10px]">
+            <div className="p-2.5 rounded-xl bg-[#14110E] border border-[#241C15]/80">
+              <span className="text-[#B8A99A] block text-[10px]">
                 {lang === 'id' ? 'Waktu Entry' : 'Entry Time'}
               </span>
-              <span className="text-slate-200 font-semibold mt-0.5 block">
+              <span className="text-[#EDE4D8] font-semibold mt-0.5 block">
                 {formatSignalDateTimeWib(entryTimeIso)}
               </span>
             </div>
-            <div className="p-2.5 rounded-xl bg-[#111927] border border-slate-800/80">
-              <span className="text-slate-400 block text-[10px]">
+            <div className="p-2.5 rounded-xl bg-[#14110E] border border-[#241C15]/80">
+              <span className="text-[#B8A99A] block text-[10px]">
                 {lang === 'id' ? 'Waktu Ditutup' : 'Closed Time'}
               </span>
-              <span className="text-slate-200 font-semibold mt-0.5 block">
+              <span className="text-[#EDE4D8] font-semibold mt-0.5 block">
                 {sig.closedAt
                   ? formatSignalDateTimeWib(sig.closedAt)
                   : isOpen
@@ -320,12 +320,12 @@ export function SignalDetailModal({ detail, lang, onClose }: Props) {
                   : '—'}
               </span>
             </div>
-            <div className="p-2.5 rounded-xl bg-[#111927] border border-slate-800/80">
-              <span className="text-slate-400 block text-[10px]">
+            <div className="p-2.5 rounded-xl bg-[#14110E] border border-[#241C15]/80">
+              <span className="text-[#B8A99A] block text-[10px]">
                 {lang === 'id' ? 'Durasi' : 'Duration'}
               </span>
-              <span className="text-slate-200 font-semibold mt-0.5 inline-flex items-center gap-1">
-                <Clock className="w-3 h-3 text-slate-400 shrink-0" />
+              <span className="text-[#EDE4D8] font-semibold mt-0.5 inline-flex items-center gap-1">
+                <Clock className="w-3 h-3 text-[#B8A99A] shrink-0" />
                 <span>{formatDurationWindow(sig.durationMinutes, sig.maxDurationMinutes, lang)}</span>
               </span>
             </div>
@@ -343,8 +343,8 @@ export function SignalDetailModal({ detail, lang, onClose }: Props) {
                   onClick={() => void loadChartTf(tf)}
                   className={`px-2.5 py-1 rounded-md text-[11px] font-bold font-mono-num border transition-colors ${
                     chartTf === tf
-                      ? 'bg-[#D4AF37]/15 border-[#D4AF37]/50 text-[#F3D97E]'
-                      : 'bg-[#0B111C] border-slate-800 text-slate-400 hover:text-slate-200'
+                      ? 'bg-[#F97316]/15 border-[#F97316]/50 text-[#FFB25E]'
+                      : 'bg-[#0D0B09] border-[#241C15] text-[#B8A99A] hover:text-[#EDE4D8]'
                   }`}
                 >
                   {tf}
@@ -355,31 +355,31 @@ export function SignalDetailModal({ detail, lang, onClose }: Props) {
               type="button"
               onClick={() => setChartExpanded((v) => !v)}
               aria-label={chartExpanded ? 'Tutup layar penuh' : 'Buka chart layar penuh'}
-              className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-slate-800 bg-[#0B111C] text-[11px] font-semibold text-slate-300 hover:text-white"
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-[#241C15] bg-[#0D0B09] text-[11px] font-semibold text-[#D6C9BB] hover:text-white"
             >
               {chartExpanded ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
               {chartExpanded ? (lang === 'id' ? 'Kecilkan' : 'Minimize') : (lang === 'id' ? 'Layar penuh' : 'Fullscreen')}
             </button>
           </div>
-          <div className={chartExpanded ? 'fixed inset-0 z-[80] bg-[#070B12] p-3 overflow-y-auto space-y-3' : ''}>
+          <div className={chartExpanded ? 'fixed inset-0 z-[80] bg-[#050505] p-3 overflow-y-auto space-y-3' : ''}>
             {chartExpanded && (
-              <div className="flex items-center justify-between gap-2 sticky top-0 bg-[#070B12] py-1 z-10">
-                <span className="text-xs font-bold text-[#F8FAFC] font-mono-num">
+              <div className="flex items-center justify-between gap-2 sticky top-0 bg-[#050505] py-1 z-10">
+                <span className="text-xs font-bold text-[#FFF8F0] font-mono-num">
                   {sig.instrument} ({chartTf})
                 </span>
                 <button
                   type="button"
                   onClick={() => setChartExpanded(false)}
-                  className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-slate-700 text-[11px] font-semibold text-slate-200"
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-[#3A2E22] text-[11px] font-semibold text-[#EDE4D8]"
                 >
                   <X className="w-3.5 h-3.5" /> {lang === 'id' ? 'Tutup' : 'Close'}
                 </button>
               </div>
             )}
           {detail.loading || chartOverride?.loading ? (
-            <div className="h-[280px] rounded-xl bg-[#0B111C] border border-slate-800 flex flex-col items-center justify-center gap-2">
-              <div className="w-7 h-7 rounded-full border-2 border-[#D4AF37]/30 border-t-[#D4AF37] animate-spin" />
-              <span className="text-xs text-slate-400">
+            <div className="h-[280px] rounded-xl bg-[#0D0B09] border border-[#241C15] flex flex-col items-center justify-center gap-2">
+              <div className="w-7 h-7 rounded-full border-2 border-[#F97316]/30 border-t-[#F97316] animate-spin" />
+              <span className="text-xs text-[#B8A99A]">
                 {lang === 'id' ? 'Memuat chart & level...' : 'Loading chart & levels...'}
               </span>
             </div>
@@ -404,52 +404,52 @@ export function SignalDetailModal({ detail, lang, onClose }: Props) {
 
           {/* Key Levels Grid */}
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 text-xs font-mono-num tabular-nums">
-            <div className="p-3 rounded-xl bg-[#111927] border border-slate-800/80">
-              <div className="text-slate-400 text-[10px]">Entry Zone</div>
-              <div className="text-[#F8FAFC] font-bold mt-0.5">{sig.entryRange}</div>
+            <div className="p-3 rounded-xl bg-[#14110E] border border-[#241C15]/80">
+              <div className="text-[#B8A99A] text-[10px]">Entry Zone</div>
+              <div className="text-[#FFF8F0] font-bold mt-0.5">{sig.entryRange}</div>
             </div>
-            <div className="p-3 rounded-xl bg-[#111927] border border-slate-800/80">
-              <div className="text-slate-400 text-[10px]">Stop Loss &amp; BE</div>
+            <div className="p-3 rounded-xl bg-[#14110E] border border-[#241C15]/80">
+              <div className="text-[#B8A99A] text-[10px]">Stop Loss &amp; BE</div>
               <div className="text-[#EF4444] font-bold mt-0.5">{sig.stopLoss}</div>
               {sig.beActive && sig.effectiveStopLoss !== null && sig.effectiveStopLoss !== undefined ? (
-                <div className="text-[10px] text-sky-300 font-semibold mt-0.5 flex items-center gap-1">
+                <div className="text-[10px] text-orange-300 font-semibold mt-0.5 flex items-center gap-1">
                   <ShieldCheck className="w-3 h-3 shrink-0" />
                   <span>BE: {Number(sig.effectiveStopLoss).toFixed(dec)}</span>
                 </div>
               ) : sig.beTriggerPrice !== null && sig.beTriggerPrice !== undefined ? (
-                <div className="text-[10px] text-slate-400 mt-0.5">
+                <div className="text-[10px] text-[#B8A99A] mt-0.5">
                   Auto BE @ {Number(sig.beTriggerPrice).toFixed(dec)}
                 </div>
               ) : null}
             </div>
-            <div className="p-3 rounded-xl bg-[#111927] border border-slate-800/80">
-              <div className="text-slate-400 text-[10px]">TP1 / TP2 / TP3</div>
+            <div className="p-3 rounded-xl bg-[#14110E] border border-[#241C15]/80">
+              <div className="text-[#B8A99A] text-[10px]">TP1 / TP2 / TP3</div>
               <div className="text-[#10B981] font-bold mt-0.5">
                 {sig.tp1}
                 {sig.tp2 ? ` / ${sig.tp2}` : ''}
                 {sig.tp3 ? ` / ${sig.tp3}` : ''}
               </div>
             </div>
-            <div className="p-3 rounded-xl bg-[#111927] border border-slate-800/80">
-              <div className="text-slate-400 text-[10px]">MFE / MAE / R:R</div>
-              <div className="text-[#D4AF37] font-bold mt-0.5">
+            <div className="p-3 rounded-xl bg-[#14110E] border border-[#241C15]/80">
+              <div className="text-[#B8A99A] text-[10px]">MFE / MAE / R:R</div>
+              <div className="text-[#F97316] font-bold mt-0.5">
                 +{Number(sig.mfeR || 0).toFixed(2)}R / -{Number(sig.maeR || 0).toFixed(2)}R ·{' '}
                 {sig.riskReward}
               </div>
             </div>
-            <div className="p-3 rounded-xl bg-[#111927] border border-slate-800/80">
-              <div className="text-slate-400 text-[10px]">
+            <div className="p-3 rounded-xl bg-[#14110E] border border-[#241C15]/80">
+              <div className="text-[#B8A99A] text-[10px]">
                 {lang === 'id' ? 'Lot Konservatif' : 'Conservative Lot'}
               </div>
-              <div className="text-[#F8FAFC] font-semibold text-[11px] mt-0.5">
+              <div className="text-[#FFF8F0] font-semibold text-[11px] mt-0.5">
                 {sig.lotBasis || 'Estimasi (0.5%–1.0% Risk)'}
               </div>
             </div>
-            <div className="p-3 rounded-xl bg-[#111927] border border-slate-800/80">
-              <div className="text-slate-400 text-[10px]">
+            <div className="p-3 rounded-xl bg-[#14110E] border border-[#241C15]/80">
+              <div className="text-[#B8A99A] text-[10px]">
                 {lang === 'id' ? 'Hasil Realisasi (R)' : 'Realized Return (R)'}
               </div>
-              <div className="text-[#F8FAFC] font-bold mt-0.5">
+              <div className="text-[#FFF8F0] font-bold mt-0.5">
                 {sig.realizedR !== null && sig.realizedR !== undefined
                   ? `${Number(sig.realizedR) >= 0 ? '+' : ''}${Number(sig.realizedR).toFixed(2)}R`
                   : isOpen
@@ -464,33 +464,33 @@ export function SignalDetailModal({ detail, lang, onClose }: Props) {
           {/* Technical Indicators */}
           {sig.indicatorsJson && (
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs font-mono-num tabular-nums">
-              <div className="p-2.5 rounded-xl bg-[#111927] border border-slate-800/80">
-                <span className="text-slate-400 block text-[10px]">RSI (14)</span>
-                <span className="font-bold text-[#F8FAFC]">
+              <div className="p-2.5 rounded-xl bg-[#14110E] border border-[#241C15]/80">
+                <span className="text-[#B8A99A] block text-[10px]">RSI (14)</span>
+                <span className="font-bold text-[#FFF8F0]">
                   {typeof ind.rsi14 === 'number' ? ind.rsi14.toFixed(2) : '—'}
                 </span>
               </div>
-              <div className="p-2.5 rounded-xl bg-[#111927] border border-slate-800/80">
-                <span className="text-slate-400 block text-[10px]">ADX (14)</span>
-                <span className="font-bold text-[#F8FAFC]">
+              <div className="p-2.5 rounded-xl bg-[#14110E] border border-[#241C15]/80">
+                <span className="text-[#B8A99A] block text-[10px]">ADX (14)</span>
+                <span className="font-bold text-[#FFF8F0]">
                   {adxObj?.adx !== undefined ? Number(adxObj.adx).toFixed(2) : '—'}
                 </span>
               </div>
-              <div className="p-2.5 rounded-xl bg-[#111927] border border-slate-800/80">
-                <span className="text-slate-400 block text-[10px]">ATR (14)</span>
-                <span className="font-bold text-[#F8FAFC]">
+              <div className="p-2.5 rounded-xl bg-[#14110E] border border-[#241C15]/80">
+                <span className="text-[#B8A99A] block text-[10px]">ATR (14)</span>
+                <span className="font-bold text-[#FFF8F0]">
                   {typeof ind.atr14 === 'number' ? ind.atr14.toFixed(dec) : '—'}
                 </span>
               </div>
-              <div className="p-2.5 rounded-xl bg-[#111927] border border-slate-800/80">
-                <span className="text-slate-400 block text-[10px]">EMA 20 / EMA 50</span>
-                <span className="font-bold text-[#F8FAFC]">
+              <div className="p-2.5 rounded-xl bg-[#14110E] border border-[#241C15]/80">
+                <span className="text-[#B8A99A] block text-[10px]">EMA 20 / EMA 50</span>
+                <span className="font-bold text-[#FFF8F0]">
                   {typeof ind.ema20 === 'number' ? ind.ema20.toFixed(dec) : '—'} /{' '}
                   {typeof ind.ema50 === 'number' ? ind.ema50.toFixed(dec) : '—'}
                 </span>
               </div>
-              <div className="p-2.5 rounded-xl bg-[#111927] border border-slate-800/80">
-                <span className="text-slate-400 block text-[10px]">MACD Hist</span>
+              <div className="p-2.5 rounded-xl bg-[#14110E] border border-[#241C15]/80">
+                <span className="text-[#B8A99A] block text-[10px]">MACD Hist</span>
                 <span
                   className={`font-bold ${
                     (macdObj?.histogram ?? 0) >= 0 ? 'text-[#10B981]' : 'text-[#EF4444]'
@@ -501,9 +501,9 @@ export function SignalDetailModal({ detail, lang, onClose }: Props) {
                     : '—'}
                 </span>
               </div>
-              <div className="p-2.5 rounded-xl bg-[#111927] border border-slate-800/80">
-                <span className="text-slate-400 block text-[10px]">Stochastic (%K / %D)</span>
-                <span className="font-bold text-[#F8FAFC]">
+              <div className="p-2.5 rounded-xl bg-[#14110E] border border-[#241C15]/80">
+                <span className="text-[#B8A99A] block text-[10px]">Stochastic (%K / %D)</span>
+                <span className="font-bold text-[#FFF8F0]">
                   {stochObj?.k !== undefined ? Number(stochObj.k).toFixed(1) : '—'} /{' '}
                   {stochObj?.d !== undefined ? Number(stochObj.d).toFixed(1) : '—'}
                 </span>
@@ -513,10 +513,10 @@ export function SignalDetailModal({ detail, lang, onClose }: Props) {
 
           {/* AI Audit */}
           {detAi && (
-            <div className="rounded-2xl bg-[#111927] border border-slate-800/80 p-3.5 space-y-2 text-xs">
+            <div className="rounded-2xl bg-[#14110E] border border-[#241C15]/80 p-3.5 space-y-2 text-xs">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2 font-bold text-[#F8FAFC]">
-                  <Bot className="w-4 h-4 text-[#D4AF37]" />
+                <div className="flex items-center gap-2 font-bold text-[#FFF8F0]">
+                  <Bot className="w-4 h-4 text-[#F97316]" />
                   <span>{lang === 'id' ? 'Audit Validasi AI' : 'AI Validation Audit'}</span>
                   <span
                     className={`px-2 py-0.5 rounded-md border text-[10px] font-bold ${
@@ -527,22 +527,22 @@ export function SignalDetailModal({ detail, lang, onClose }: Props) {
                   </span>
                 </div>
                 {(detAi.aiConfidenceScore !== null || (detAi.isAiGenerated && detAi.model)) && (
-                  <span className="font-mono-num text-[11px] text-[#F3D97E]">
+                  <span className="font-mono-num text-[11px] text-[#FFB25E]">
                     {detAi.isAiGenerated && detAi.model ? `${detAi.model}${detAi.aiConfidenceScore !== null ? ' · ' : ''}` : ''}
                     {detAi.aiConfidenceScore !== null ? `Confidence ${detAi.aiConfidenceScore}/100` : ''}
                   </span>
                 )}
               </div>
-              <p className="text-slate-300 leading-relaxed">{detAi.aiSummary}</p>
+              <p className="text-[#D6C9BB] leading-relaxed">{detAi.aiSummary}</p>
             </div>
           )}
 
           {/* Rationale */}
-          <div className="rounded-2xl bg-[#111927] border border-slate-800/80 p-3.5 space-y-1.5 text-xs">
-            <div className="font-semibold text-[#F8FAFC]">
+          <div className="rounded-2xl bg-[#14110E] border border-[#241C15]/80 p-3.5 space-y-1.5 text-xs">
+            <div className="font-semibold text-[#FFF8F0]">
               {lang === 'id' ? 'Analisis & Alasan Setup' : 'Trade Rationale'}
             </div>
-            <p className="text-slate-300 leading-relaxed">{sig.analysis}</p>
+            <p className="text-[#D6C9BB] leading-relaxed">{sig.analysis}</p>
             {sig.invalidationConditions && (
               <p className="text-[11px] text-[#EF4444]">
                 {lang === 'id' ? 'Invalidasi: ' : 'Invalidation: '}
@@ -553,23 +553,23 @@ export function SignalDetailModal({ detail, lang, onClose }: Props) {
 
           {/* Lifecycle Audit Log */}
           {detail.history.length > 0 && (
-            <div className="rounded-2xl bg-[#111927] border border-slate-800/80 p-3.5 space-y-2">
-              <div className="text-xs font-semibold text-[#F8FAFC]">
+            <div className="rounded-2xl bg-[#14110E] border border-[#241C15]/80 p-3.5 space-y-2">
+              <div className="text-xs font-semibold text-[#FFF8F0]">
                 {lang === 'id' ? 'Riwayat Status' : 'Lifecycle Log'}
               </div>
               <div className="space-y-1.5 max-h-40 overflow-y-auto text-[11px]">
                 {detail.history.map((h) => (
                   <div
                     key={h.id}
-                    className="flex items-start justify-between gap-3 py-1 border-b border-slate-800/60 last:border-b-0"
+                    className="flex items-start justify-between gap-3 py-1 border-b border-[#241C15]/60 last:border-b-0"
                   >
                     <div className="min-w-0">
-                      <span className="font-mono-num text-[#D4AF37] font-semibold uppercase mr-2">
+                      <span className="font-mono-num text-[#F97316] font-semibold uppercase mr-2">
                         {h.newStatus}
                       </span>
-                      <span className="text-slate-300">{h.changeNote}</span>
+                      <span className="text-[#D6C9BB]">{h.changeNote}</span>
                     </div>
-                    <span className="text-slate-400 font-mono-num tabular-nums shrink-0">
+                    <span className="text-[#B8A99A] font-mono-num tabular-nums shrink-0">
                       {formatSignalDateTimeWib(h.createdAt)}
                     </span>
                   </div>

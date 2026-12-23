@@ -355,21 +355,21 @@ export function RewardsCenterView({
           </div>
         )}
 
-        <div className="rounded-2xl jfx-glass-gold border border-[#D4AF37]/40 p-5 space-y-3 text-xs">
+        <div className="rounded-2xl jfx-glass-gold border border-[#F97316]/40 p-5 space-y-3 text-xs">
           {gateError && <p className="text-[#FCA5A5]">{gateError}</p>}
           <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-bold">
-            <span className="px-2 py-0.5 rounded-md border border-[#D4AF37]/40 bg-[#D4AF37]/10 text-[#F3D97E]">
+            <span className="px-2 py-0.5 rounded-md border border-[#F97316]/40 bg-[#F97316]/10 text-[#FFB25E]">
               Membership: {isExpired ? (lang === 'id' ? 'Kedaluwarsa' : 'Expired') : lang === 'id' ? 'Belum Aktif' : 'Inactive'}
             </span>
-            <span className="px-2 py-0.5 rounded-md border border-slate-700 bg-[#080D15] text-[#94A3B8]">
+            <span className="px-2 py-0.5 rounded-md border border-[#3A2E22] bg-[#0A0908] text-[#B8A99A]">
               Broker: {brokerOk ? (lang === 'id' ? 'Terhubung' : 'Connected') : lang === 'id' ? 'Belum Terhubung' : 'Not Connected'}
             </span>
-            <span className="px-2 py-0.5 rounded-md border border-slate-700 bg-[#080D15] text-[#94A3B8]">
+            <span className="px-2 py-0.5 rounded-md border border-[#3A2E22] bg-[#0A0908] text-[#B8A99A]">
               IB: {ibOk ? (lang === 'id' ? 'Terverifikasi' : 'Verified') : lang === 'id' ? 'Belum Terverifikasi' : 'Unverified'}
             </span>
           </div>
 
-          <h3 className="text-base font-bold text-[#F8FAFC]">
+          <h3 className="text-base font-bold text-[#FFF8F0]">
             {isExpired
               ? lang === 'id'
                 ? 'Aktifkan Membership VIP via IB untuk Membuka Misi, Check-In & Reward Store'
@@ -378,34 +378,34 @@ export function RewardsCenterView({
               ? 'Aktifkan Membership VIP via Pendaftaran IB'
               : 'Activate VIP Membership via IB Registration'}
           </h3>
-          <p className="text-[#CBD5E1] leading-relaxed">
+          <p className="text-[#EDE4D8] leading-relaxed">
             {lang === 'id'
               ? 'Setelah akun broker IB Anda terverifikasi, Daily Check-In, Misi Harian & Mingguan, Kuis Akademi, dan penukaran booster/voucher di Reward Store langsung aktif sesuai tier volume lot Anda.'
               : 'Once your IB broker account is verified, Daily Check-In, Daily/Weekly Missions, Academy Quizzes, and Reward Store boosters/vouchers unlock according to your lot-volume tier.'}
           </p>
 
           <div className="grid grid-cols-3 gap-2 pt-1 text-[11px]">
-            <div className="rounded-xl bg-[#080D15]/80 border border-slate-800 p-2.5">
-              <Calendar className="w-4 h-4 text-[#D4AF37] mb-1" />
-              <div className="font-bold text-[#F8FAFC]">Daily Check-In</div>
-              <div className="text-[10px] text-[#94A3B8]">+10 s/d +100 Pts/hari</div>
+            <div className="rounded-xl bg-[#0A0908]/80 border border-[#241C15] p-2.5">
+              <Calendar className="w-4 h-4 text-[#F97316] mb-1" />
+              <div className="font-bold text-[#FFF8F0]">Daily Check-In</div>
+              <div className="text-[10px] text-[#B8A99A]">+10 s/d +100 Pts/hari</div>
             </div>
-            <div className="rounded-xl bg-[#080D15]/80 border border-slate-800 p-2.5">
+            <div className="rounded-xl bg-[#0A0908]/80 border border-[#241C15] p-2.5">
               <Target className="w-4 h-4 text-[#10B981] mb-1" />
-              <div className="font-bold text-[#F8FAFC]">{lang === 'id' ? 'Misi & Kuis' : 'Missions & Quiz'}</div>
-              <div className="text-[10px] text-[#94A3B8]">+100 s/d +250 Pts</div>
+              <div className="font-bold text-[#FFF8F0]">{lang === 'id' ? 'Misi & Kuis' : 'Missions & Quiz'}</div>
+              <div className="text-[10px] text-[#B8A99A]">+100 s/d +250 Pts</div>
             </div>
-            <div className="rounded-xl bg-[#080D15]/80 border border-slate-800 p-2.5">
-              <Store className="w-4 h-4 text-sky-400 mb-1" />
-              <div className="font-bold text-[#F8FAFC]">Reward Store</div>
-              <div className="text-[10px] text-[#94A3B8]">{lang === 'id' ? 'Booster & Voucher' : 'Boosters & Vouchers'}</div>
+            <div className="rounded-xl bg-[#0A0908]/80 border border-[#241C15] p-2.5">
+              <Store className="w-4 h-4 text-orange-400 mb-1" />
+              <div className="font-bold text-[#FFF8F0]">Reward Store</div>
+              <div className="text-[10px] text-[#B8A99A]">{lang === 'id' ? 'Booster & Voucher' : 'Boosters & Vouchers'}</div>
             </div>
           </div>
 
           <div className="flex flex-wrap gap-2 pt-1">
             <button
               onClick={() => onNavigate('onboarding')}
-              className="px-4 py-2 rounded-xl bg-gradient-to-r from-[#D4AF37] to-[#B6891B] text-[#070B12] font-bold"
+              className="px-4 py-2 rounded-xl bg-gradient-to-r from-[#F97316] to-[#EA580C] text-[#050505] font-bold"
             >
               {isExpired
                 ? lang === 'id'
@@ -417,7 +417,7 @@ export function RewardsCenterView({
             </button>
             <button
               onClick={() => onNavigate('onboarding')}
-              className="px-3.5 py-2 rounded-xl bg-[#080D15] border border-slate-700 text-[#CBD5E1] font-semibold"
+              className="px-3.5 py-2 rounded-xl bg-[#0A0908] border border-[#3A2E22] text-[#EDE4D8] font-semibold"
             >
               {lang === 'id' ? 'Atau Hubungkan Broker (Opsional)' : 'Or Connect Broker (Optional)'}
             </button>
@@ -471,8 +471,8 @@ export function RewardsCenterView({
           <span
             className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border font-medium ${
               brokerConnected
-                ? 'bg-sky-500/15 border-sky-400/35 text-sky-200'
-                : 'bg-[#0B111C] border-slate-700 text-[#94A3B8]'
+                ? 'bg-orange-500/15 border-orange-400/35 text-orange-200'
+                : 'bg-[#0D0B09] border-[#3A2E22] text-[#B8A99A]'
             }`}
           >
             {brokerConnected
@@ -490,20 +490,20 @@ export function RewardsCenterView({
       <div className="rounded-2xl jfx-glass-gold p-5 space-y-4">
         <div className="flex items-start justify-between gap-4">
           <div>
-            <div className="inline-flex items-center gap-1.5 text-xs text-[#94A3B8]">
-              <Coins className="w-4 h-4 text-[#D4AF37]" />
+            <div className="inline-flex items-center gap-1.5 text-xs text-[#B8A99A]">
+              <Coins className="w-4 h-4 text-[#F97316]" />
               <span>{lang === 'id' ? 'Saldo JFX Points' : 'JFX Points Balance'}</span>
             </div>
-            <div className="text-3xl font-extrabold font-mono-num text-[#F8FAFC] mt-1 tabular-nums">
-              {data.pointsBalance.toLocaleString()} <span className="text-sm text-[#D4AF37]">Pts</span>
+            <div className="text-3xl font-extrabold font-mono-num text-[#FFF8F0] mt-1 tabular-nums">
+              {data.pointsBalance.toLocaleString()} <span className="text-sm text-[#F97316]">Pts</span>
             </div>
-            <div className="text-[11px] text-[#94A3B8] mt-0.5 tabular-nums">
+            <div className="text-[11px] text-[#B8A99A] mt-0.5 tabular-nums">
               {lang === 'id' ? 'Total perolehan:' : 'Lifetime:'}{' '}
-              <span className="font-mono-num text-[#F8FAFC]">{data.pointsLifetime.toLocaleString()} Pts</span>
+              <span className="font-mono-num text-[#FFF8F0]">{data.pointsLifetime.toLocaleString()} Pts</span>
               {' · '}
               <button
                 onClick={() => onNavigate('badges')}
-                className="text-[#F3D97E] hover:underline font-semibold"
+                className="text-[#FFB25E] hover:underline font-semibold"
               >
                 {unlockedBadgesCount}/{(data.achievements || []).length} {lang === 'id' ? 'Lencana' : 'Badges'}
               </button>
@@ -515,7 +515,7 @@ export function RewardsCenterView({
               hapticTap();
               setTab('store');
             }}
-            className="px-3.5 py-2 rounded-xl bg-[#D4AF37] text-[#080D15] text-xs font-bold flex items-center gap-1.5 shrink-0 jfx-shimmer"
+            className="px-3.5 py-2 rounded-xl bg-[#F97316] text-[#0A0908] text-xs font-bold flex items-center gap-1.5 shrink-0 jfx-shimmer"
           >
             <Store className="w-3.5 h-3.5" />
             <span>{lang === 'id' ? 'Tukar Poin' : 'Redeem'}</span>
@@ -541,7 +541,7 @@ export function RewardsCenterView({
                     : b.rewardType === 'educational_resource' ? 'Modul Edukasi' : b.rewardType === 'template_pack' ? 'Template Trading' : 'Reward Aktif'}
                 </span>
                 {b.expiresAt && (
-                  <span className="text-[10px] text-[#94A3B8]">
+                  <span className="text-[10px] text-[#B8A99A]">
                     · s/d {new Date(b.expiresAt).toLocaleDateString()}
                   </span>
                 )}
@@ -555,14 +555,14 @@ export function RewardsCenterView({
       <div className="rounded-2xl jfx-glass p-4 space-y-3.5">
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-2">
-            <div className="w-8 h-8 rounded-xl bg-[#D4AF37]/15 border border-[#D4AF37]/40 flex items-center justify-center text-[#D4AF37]">
+            <div className="w-8 h-8 rounded-xl bg-[#F97316]/15 border border-[#F97316]/40 flex items-center justify-center text-[#F97316]">
               <Flame className="w-4 h-4" />
             </div>
             <div>
-              <h3 className="text-sm font-bold text-[#F8FAFC]">
+              <h3 className="text-sm font-bold text-[#FFF8F0]">
                 {lang === 'id' ? 'Daily Check-In Streak 7 Hari' : '7-Day Daily Check-In Streak'}
               </h3>
-              <p className="text-[11px] text-[#94A3B8] tabular-nums">
+              <p className="text-[11px] text-[#B8A99A] tabular-nums">
                 {lang === 'id'
                   ? `Streak: Hari ke-${data.checkin.currentStreakDay || 0} · Bonus Hari ke-7`
                   : `Streak: Day ${data.checkin.currentStreakDay || 0} · Mega bonus Day 7`}
@@ -574,7 +574,7 @@ export function RewardsCenterView({
             {data.checkin.monthlyCalendar && (
               <button
                 onClick={() => setShowCalendar((s) => !s)}
-                className="p-2 rounded-xl bg-[#080D15] border border-slate-700 text-[#94A3B8] hover:text-[#F3D97E]"
+                className="p-2 rounded-xl bg-[#0A0908] border border-[#3A2E22] text-[#B8A99A] hover:text-[#FFB25E]"
                 title="Monthly Calendar"
               >
                 <Calendar className="w-4 h-4" />
@@ -584,7 +584,7 @@ export function RewardsCenterView({
               <button
                 onClick={handleCheckin}
                 disabled={busyKey === 'checkin'}
-                className="relative px-3.5 py-2 rounded-xl bg-[#D4AF37] text-[#080D15] text-xs font-bold shrink-0 jfx-badge-pulse disabled:opacity-50"
+                className="relative px-3.5 py-2 rounded-xl bg-[#F97316] text-[#0A0908] text-xs font-bold shrink-0 jfx-badge-pulse disabled:opacity-50"
               >
                 {busyKey === 'checkin' ? '...' : lang === 'id' ? 'Klaim' : 'Claim'}
               </button>
@@ -607,25 +607,25 @@ export function RewardsCenterView({
                 onClick={() => isAvail && handleCheckin()}
                 className={`rounded-xl p-2 text-center border transition-all flex flex-col items-center justify-between min-h-[72px] ${
                   isAvail
-                    ? 'cursor-pointer bg-[#D4AF37]/20 border-[#D4AF37] shadow-[0_0_16px_-4px_rgba(212,175,55,0.45)]'
+                    ? 'cursor-pointer bg-[#F97316]/20 border-[#F97316] shadow-[0_0_16px_-4px_rgba(212,175,55,0.45)]'
                     : isClaimed
                     ? 'bg-[#10B981]/12 border-[#10B981]/40'
                     : slot.isMegaBonus
-                    ? 'bg-[#2B2210]/70 border-[#D4AF37]/40'
-                    : 'bg-[#080D15]/70 border-slate-800'
+                    ? 'bg-[#2B2210]/70 border-[#F97316]/40'
+                    : 'bg-[#0A0908]/70 border-[#241C15]'
                 }`}
               >
-                <span className="text-[10px] font-semibold text-[#94A3B8]">H{slot.day}</span>
+                <span className="text-[10px] font-semibold text-[#B8A99A]">H{slot.day}</span>
                 {isClaimed ? (
                   <CheckCircle2 className="w-4 h-4 text-[#10B981]" />
                 ) : slot.isMegaBonus ? (
-                  <Sparkles className="w-4 h-4 text-[#F3D97E]" />
+                  <Sparkles className="w-4 h-4 text-[#FFB25E]" />
                 ) : (
-                  <Gift className={`w-4 h-4 ${isAvail ? 'text-[#F3D97E]' : 'text-[#94A3B8]'}`} />
+                  <Gift className={`w-4 h-4 ${isAvail ? 'text-[#FFB25E]' : 'text-[#B8A99A]'}`} />
                 )}
                 <span
                   className={`text-[11px] font-mono-num font-bold tabular-nums ${
-                    isClaimed ? 'text-[#10B981]' : isAvail || slot.isMegaBonus ? 'text-[#F3D97E]' : 'text-[#F8FAFC]'
+                    isClaimed ? 'text-[#10B981]' : isAvail || slot.isMegaBonus ? 'text-[#FFB25E]' : 'text-[#FFF8F0]'
                   }`}
                 >
                   +{slot.points}
@@ -636,8 +636,8 @@ export function RewardsCenterView({
         </div>
 
         {showCalendar && data.checkin.monthlyCalendar && (
-          <div className="pt-3 border-t border-slate-800 space-y-2">
-            <div className="flex items-center justify-between text-[11px] text-[#94A3B8]">
+          <div className="pt-3 border-t border-[#241C15] space-y-2">
+            <div className="flex items-center justify-between text-[11px] text-[#B8A99A]">
               <span>Kalender Kehadiran · {data.checkin.monthKey} (WIB)</span>
               <span>
                 {data.checkin.monthlyCalendar.filter((d) => d.claimed).length} /{' '}
@@ -652,8 +652,8 @@ export function RewardsCenterView({
                     d.claimed
                       ? 'bg-[#10B981]/15 border-[#10B981]/40 text-[#10B981] font-bold'
                       : d.isToday
-                      ? 'bg-[#D4AF37]/15 border-[#D4AF37] text-[#F3D97E]'
-                      : 'bg-[#080D15]/70 border-slate-800/80 text-[#94A3B8]'
+                      ? 'bg-[#F97316]/15 border-[#F97316] text-[#FFB25E]'
+                      : 'bg-[#0A0908]/70 border-[#241C15]/80 text-[#B8A99A]'
                   }`}
                 >
                   {d.day}
@@ -665,7 +665,7 @@ export function RewardsCenterView({
       </div>
 
       {/* Sub-navigation Tabs */}
-      <div className="grid grid-cols-4 gap-1 p-1 rounded-xl bg-[#0B111C] border border-slate-800/80">
+      <div className="grid grid-cols-4 gap-1 p-1 rounded-xl bg-[#0D0B09] border border-[#241C15]/80">
         {(
           [
             ['missions', lang === 'id' ? 'Misi' : 'Missions', <Target className="w-3.5 h-3.5" />],
@@ -681,7 +681,7 @@ export function RewardsCenterView({
               setTab(id);
             }}
             className={`py-2 px-1.5 rounded-lg text-[11px] font-semibold flex items-center justify-center gap-1 transition-colors ${
-              tab === id ? 'bg-[#D4AF37] text-[#080D15]' : 'text-[#94A3B8] hover:text-[#F8FAFC]'
+              tab === id ? 'bg-[#F97316] text-[#0A0908]' : 'text-[#B8A99A] hover:text-[#FFF8F0]'
             }`}
           >
             {icon}
@@ -694,8 +694,8 @@ export function RewardsCenterView({
       {tab === 'missions' && (
         <div className="space-y-3 jfx-tab-enter">
           <div className="rounded-xl jfx-glass p-3 flex items-center justify-between gap-2 text-xs">
-            <div className="flex items-center gap-2 text-[#94A3B8]">
-              <BookOpen className="w-4 h-4 text-[#D4AF37] shrink-0" />
+            <div className="flex items-center gap-2 text-[#B8A99A]">
+              <BookOpen className="w-4 h-4 text-[#F97316] shrink-0" />
               <span>
                 {lang === 'id'
                   ? 'Baca artikel Trading Academy sampai selesai untuk bonus JFX Points!'
@@ -704,7 +704,7 @@ export function RewardsCenterView({
             </div>
             <button
               onClick={() => onNavigate('academy')}
-              className="px-2.5 py-1 rounded-lg bg-[#D4AF37]/15 border border-[#D4AF37]/40 text-[#F3D97E] font-bold shrink-0"
+              className="px-2.5 py-1 rounded-lg bg-[#F97316]/15 border border-[#F97316]/40 text-[#FFB25E] font-bold shrink-0"
             >
               Academy →
             </button>
@@ -718,35 +718,35 @@ export function RewardsCenterView({
               <div className="flex items-start justify-between gap-3">
                 <div className="space-y-1 min-w-0">
                   <div className="flex items-center gap-2 flex-wrap">
-                    <h4 className="text-sm font-bold text-[#F8FAFC]">
+                    <h4 className="text-sm font-bold text-[#FFF8F0]">
                       {lang === 'id' ? m.titleId : m.titleEn}
                     </h4>
-                    <span className="px-2 py-0.5 rounded-md bg-[#080D15]/80 border border-slate-700 text-[10px] uppercase text-[#94A3B8]">
+                    <span className="px-2 py-0.5 rounded-md bg-[#0A0908]/80 border border-[#3A2E22] text-[10px] uppercase text-[#B8A99A]">
                       {m.periodType}
                     </span>
                   </div>
-                  <p className="text-xs text-[#94A3B8]">{lang === 'id' ? m.descriptionId : m.descriptionEn}</p>
+                  <p className="text-xs text-[#B8A99A]">{lang === 'id' ? m.descriptionId : m.descriptionEn}</p>
                 </div>
 
-                <div className="px-2.5 py-1 rounded-lg bg-[#D4AF37]/15 border border-[#D4AF37]/40 text-xs font-mono-num font-bold text-[#F3D97E] shrink-0 tabular-nums">
+                <div className="px-2.5 py-1 rounded-lg bg-[#F97316]/15 border border-[#F97316]/40 text-xs font-mono-num font-bold text-[#FFB25E] shrink-0 tabular-nums">
                   +{m.rewardPoints} Pts
                 </div>
               </div>
 
               <div className="space-y-1.5">
-                <div className="flex items-center justify-between text-[11px] text-[#94A3B8] tabular-nums">
+                <div className="flex items-center justify-between text-[11px] text-[#B8A99A] tabular-nums">
                   <span>{lang === 'id' ? 'Progres' : 'Progress'}</span>
-                  <span className="font-mono-num font-semibold text-[#F8FAFC]">
+                  <span className="font-mono-num font-semibold text-[#FFF8F0]">
                     {Number(m.currentValue).toFixed(m.missionType === 'trading_volume' ? 2 : 0)} /{' '}
                     {Number(m.targetValue).toFixed(m.missionType === 'trading_volume' ? 2 : 0)} ({m.progressPct}%)
                   </span>
                 </div>
-                <div className="h-2 rounded-full bg-slate-800 overflow-hidden">
+                <div className="h-2 rounded-full bg-[#241C15] overflow-hidden">
                   <div
                     className={`h-full rounded-full transition-all duration-500 ${
                       m.claimed
                         ? 'bg-[#10B981]'
-                        : 'bg-gradient-to-r from-[#B8891F] via-[#D4AF37] to-[#F3D97E]'
+                        : 'bg-gradient-to-r from-[#EA580C] via-[#F97316] to-[#FFB25E]'
                     }`}
                     style={{ width: `${m.progressPct}%` }}
                   />
@@ -763,7 +763,7 @@ export function RewardsCenterView({
                   <button
                     onClick={() => handleClaimMission(m.code)}
                     disabled={busyKey === `claim:${m.code}`}
-                    className="px-4 py-2 rounded-xl bg-[#D4AF37] text-[#080D15] text-xs font-bold flex items-center gap-1.5 jfx-badge-pulse disabled:opacity-50"
+                    className="px-4 py-2 rounded-xl bg-[#F97316] text-[#0A0908] text-xs font-bold flex items-center gap-1.5 jfx-badge-pulse disabled:opacity-50"
                   >
                     <Award className="w-3.5 h-3.5" />
                     <span>{lang === 'id' ? 'Klaim Poin' : 'Claim Points'}</span>
@@ -772,7 +772,7 @@ export function RewardsCenterView({
                   <button
                     onClick={() => handleShareMission(m.code)}
                     disabled={busyKey === `share:${m.code}`}
-                    className="px-3.5 py-2 rounded-xl bg-[#080D15]/80 border border-[#D4AF37]/50 text-[#D4AF37] text-xs font-bold flex items-center gap-1.5"
+                    className="px-3.5 py-2 rounded-xl bg-[#0A0908]/80 border border-[#F97316]/50 text-[#F97316] text-xs font-bold flex items-center gap-1.5"
                   >
                     <Share2 className="w-3.5 h-3.5" />
                     <span>{lang === 'id' ? 'Bagikan ke Telegram' : 'Share to Telegram'}</span>
@@ -780,31 +780,31 @@ export function RewardsCenterView({
                 ) : m.missionType === 'link_first_account' ? (
                   <button
                     onClick={() => onNavigate('accounts')}
-                    className="px-3.5 py-2 rounded-xl bg-[#080D15]/80 border border-slate-700 text-[#F8FAFC] text-xs font-semibold"
+                    className="px-3.5 py-2 rounded-xl bg-[#0A0908]/80 border border-[#3A2E22] text-[#FFF8F0] text-xs font-semibold"
                   >
                     {lang === 'id' ? 'Tautkan Akun →' : 'Link Account →'}
                   </button>
                 ) : m.missionType === 'invite_referral' ? (
                   <button
                     onClick={() => onNavigate('referral')}
-                    className="px-3.5 py-2 rounded-xl bg-[#080D15]/80 border border-slate-700 text-[#F8FAFC] text-xs font-semibold"
+                    className="px-3.5 py-2 rounded-xl bg-[#0A0908]/80 border border-[#3A2E22] text-[#FFF8F0] text-xs font-semibold"
                   >
                     {lang === 'id' ? 'Undang Teman →' : 'Invite Friends →'}
                   </button>
                 ) : m.missionType === 'complete_profile' ? (
-                  <button onClick={() => onNavigate('profile')} className="px-3.5 py-2 rounded-xl bg-[#080D15]/80 border border-slate-700 text-[#F8FAFC] text-xs font-semibold">
+                  <button onClick={() => onNavigate('profile')} className="px-3.5 py-2 rounded-xl bg-[#0A0908]/80 border border-[#3A2E22] text-[#FFF8F0] text-xs font-semibold">
                     {lang === 'id' ? 'Lengkapi Profil →' : 'Complete Profile →'}
                   </button>
                 ) : m.missionType === 'complete_quiz' ? (
-                  <button onClick={() => setTab('quizzes')} className="px-3.5 py-2 rounded-xl bg-[#080D15]/80 border border-slate-700 text-[#F8FAFC] text-xs font-semibold">
+                  <button onClick={() => setTab('quizzes')} className="px-3.5 py-2 rounded-xl bg-[#0A0908]/80 border border-[#3A2E22] text-[#FFF8F0] text-xs font-semibold">
                     {lang === 'id' ? 'Kerjakan Kuis →' : 'Take Quiz →'}
                   </button>
                 ) : m.missionType === 'journal_entries' ? (
-                  <button onClick={() => onNavigate('journal')} className="px-3.5 py-2 rounded-xl bg-[#080D15]/80 border border-slate-700 text-[#F8FAFC] text-xs font-semibold">
+                  <button onClick={() => onNavigate('journal')} className="px-3.5 py-2 rounded-xl bg-[#0A0908]/80 border border-[#3A2E22] text-[#FFF8F0] text-xs font-semibold">
                     {lang === 'id' ? 'Buka Jurnal →' : 'Open Journal →'}
                   </button>
                 ) : (
-                  <span className="text-[11px] text-[#94A3B8]">
+                  <span className="text-[11px] text-[#B8A99A]">
                     {lang === 'id' ? 'Trading aktif otomatis terhitung' : 'Active verified lots auto-track'}
                   </span>
                 )}
@@ -818,15 +818,15 @@ export function RewardsCenterView({
       {tab === 'quizzes' && (
         <div className="space-y-3 jfx-tab-enter">
           {!data.quizzes || data.quizzes.length === 0 ? (
-            <div className="rounded-2xl jfx-glass p-6 text-center text-xs text-[#94A3B8]">
+            <div className="rounded-2xl jfx-glass p-6 text-center text-xs text-[#B8A99A]">
               {lang === 'id' ? 'Belum ada kuis edukasi tersedia.' : 'No educational quizzes available yet.'}
             </div>
           ) : (
             data.quizzes.map((q) => (
               <div key={q.id} className="rounded-2xl jfx-glass p-4 flex items-center justify-between gap-3">
                 <div className="space-y-1">
-                  <div className="text-sm font-bold text-[#F8FAFC]">{lang === 'id' ? q.titleId : q.titleEn}</div>
-                  <div className="text-[11px] text-[#94A3B8]">
+                  <div className="text-sm font-bold text-[#FFF8F0]">{lang === 'id' ? q.titleId : q.titleEn}</div>
+                  <div className="text-[11px] text-[#B8A99A]">
                     {q.questionCount} soal · Lulus {q.passingScorePct}% · +{q.rewardPoints} JFX Pts
                   </div>
                   {q.bestScore > 0 && (
@@ -843,7 +843,7 @@ export function RewardsCenterView({
                   className={`px-3.5 py-2 rounded-xl text-xs font-bold shrink-0 ${
                     q.passed
                       ? 'bg-[#10B981]/15 border border-[#10B981]/40 text-[#10B981]'
-                      : 'bg-[#D4AF37] text-[#080D15]'
+                      : 'bg-[#F97316] text-[#0A0908]'
                   }`}
                 >
                   {q.passed ? (lang === 'id' ? 'Ulangi' : 'Retake') : lang === 'id' ? 'Mulai Kuis' : 'Start Quiz'}
@@ -858,8 +858,8 @@ export function RewardsCenterView({
       {tab === 'store' && (
         <div className="space-y-3 jfx-tab-enter">
           {!data.cashConversionEnabled && (
-            <div className="rounded-xl jfx-glass p-3 flex items-start gap-2 text-[11px] text-[#94A3B8]">
-              <Info className="w-4 h-4 text-[#D4AF37] shrink-0 mt-0.5" />
+            <div className="rounded-xl jfx-glass p-3 flex items-start gap-2 text-[11px] text-[#B8A99A]">
+              <Info className="w-4 h-4 text-[#F97316] shrink-0 mt-0.5" />
               <span>
                 {lang === 'id'
                   ? 'JFX Points bersifat poin loyalitas non-tunai untuk voucher akses VIP, booster, edukasi, template jurnal & fitur platform.'
@@ -874,7 +874,7 @@ export function RewardsCenterView({
                 key={cat}
                 onClick={() => setStoreCategory(cat)}
                 className={`px-2.5 py-1 rounded-lg text-[11px] font-medium capitalize whitespace-nowrap ${
-                  storeCategory === cat ? 'bg-[#D4AF37] text-[#080D15] font-bold' : 'bg-[#080D15] text-[#94A3B8]'
+                  storeCategory === cat ? 'bg-[#F97316] text-[#0A0908] font-bold' : 'bg-[#0A0908] text-[#B8A99A]'
                 }`}
               >
                 {cat.replace('_', ' ')}
@@ -894,16 +894,16 @@ export function RewardsCenterView({
                 <div className="space-y-1 min-w-0">
                   <div className="flex items-center gap-2">
                     {item.rewardType === 'cashback_booster' ? (
-                      <Zap className="w-4 h-4 text-[#D4AF37] shrink-0" />
+                      <Zap className="w-4 h-4 text-[#F97316] shrink-0" />
                     ) : item.rewardType.includes('vip') ? (
-                      <Crown className="w-4 h-4 text-[#F3D97E] shrink-0" />
+                      <Crown className="w-4 h-4 text-[#FFB25E] shrink-0" />
                     ) : (
                       <Coins className="w-4 h-4 text-[#10B981] shrink-0" />
                     )}
-                    <h4 className="text-sm font-bold text-[#F8FAFC] truncate">{title}</h4>
+                    <h4 className="text-sm font-bold text-[#FFF8F0] truncate">{title}</h4>
                   </div>
-                  <p className="text-xs text-[#94A3B8]">{lang === 'id' ? item.descriptionId : item.descriptionEn}</p>
-                  <div className="text-[11px] font-mono-num text-[#D4AF37] font-semibold tabular-nums">
+                  <p className="text-xs text-[#B8A99A]">{lang === 'id' ? item.descriptionId : item.descriptionEn}</p>
+                  <div className="text-[11px] font-mono-num text-[#F97316] font-semibold tabular-nums">
                     {item.pointsCost.toLocaleString()} Pts
                     {item.durationDays > 0 && ` · ${item.durationDays} ${lang === 'id' ? 'Hari' : 'Days'}`}
                     {item.minMembershipTier && item.minMembershipTier !== 'bronze' && ` · Min ${item.minMembershipTier.toUpperCase()}`}
@@ -923,8 +923,8 @@ export function RewardsCenterView({
                   disabled={!affordable || outOfStock || busyKey === `redeem:${item.id}`}
                   className={`px-3.5 py-2 rounded-xl text-xs font-bold shrink-0 transition-colors ${
                     affordable && !outOfStock
-                      ? 'bg-[#D4AF37] text-[#080D15] hover:bg-[#E5C76B]'
-                      : 'bg-slate-800 text-[#94A3B8] opacity-60 cursor-not-allowed'
+                      ? 'bg-[#F97316] text-[#0A0908] hover:bg-[#FFB25E]'
+                      : 'bg-[#241C15] text-[#B8A99A] opacity-60 cursor-not-allowed'
                   }`}
                 >
                   {busyKey === `redeem:${item.id}`
@@ -946,17 +946,17 @@ export function RewardsCenterView({
           })}
 
           {data.recentRedemptions?.some((r) => r.status === 'active' && (r.rewardType === 'educational_resource' || r.rewardType === 'template_pack')) && (
-            <div className="rounded-2xl jfx-glass p-4 space-y-2 text-xs text-[#CBD5E1]">
-              <h4 className="text-xs font-bold text-[#F8FAFC]">Materi & Template Terbuka</h4>
+            <div className="rounded-2xl jfx-glass p-4 space-y-2 text-xs text-[#EDE4D8]">
+              <h4 className="text-xs font-bold text-[#FFF8F0]">Materi & Template Terbuka</h4>
               {data.recentRedemptions.some((r) => r.status === 'active' && r.rewardType === 'educational_resource') && (
                 <div className="space-y-1">
-                  <p className="font-bold text-[#F8FAFC]">Modul Riset Price Action & Likuiditas</p>
+                  <p className="font-bold text-[#FFF8F0]">Modul Riset Price Action & Likuiditas</p>
                   <p>1. Struktur pasar M15: tandai swing high/low terakhir, bias hanya searah struktur. 2. Likuiditas: area stop di atas high/di bawah low sering disapu sebelum arah asli. 3. Entry hanya setelah konfirmasi candle M5 searah bias, bukan mengejar harga. 4. Risiko per trade maks 1% modal, SL di luar struktur, TP minimal 1:1. 5. Catat semua trade di Jurnal dan evaluasi mingguan.</p>
                 </div>
               )}
               {data.recentRedemptions.some((r) => r.status === 'active' && r.rewardType === 'template_pack') && (
                 <div className="space-y-1">
-                  <p className="font-bold text-[#F8FAFC]">Template Rencana Trading Multi-Sesi</p>
+                  <p className="font-bold text-[#FFF8F0]">Template Rencana Trading Multi-Sesi</p>
                   <p>Checklist pre-trade: bias M15 jelas · level kunci ditandai · risiko dihitung · tidak ada berita berdampak tinggi 30 menit ke depan · emosi tenang. Evaluasi mingguan: total pips, kepatuhan rencana, kesalahan terbesar, 1 perbaikan minggu depan. Aturan drawdown: berhenti hari itu setelah -3R.</p>
                 </div>
               )}
@@ -965,23 +965,23 @@ export function RewardsCenterView({
 
           {data.recentRedemptions && data.recentRedemptions.length > 0 && (
             <div className="rounded-2xl jfx-glass p-4 space-y-2">
-              <h4 className="text-xs font-bold text-[#F8FAFC]">
+              <h4 className="text-xs font-bold text-[#FFF8F0]">
                 {lang === 'id' ? 'Riwayat Penukaran Reward' : 'Recent Store Redemptions'}
               </h4>
-              <div className="divide-y divide-slate-800 text-xs">
+              <div className="divide-y divide-[#241C15] text-xs">
                 {data.recentRedemptions.map((r) => (
                   <div key={r.id} className="py-2 flex items-center justify-between gap-2">
                     <div>
-                      <div className="font-semibold text-[#F8FAFC]">{r.rewardType}</div>
-                      <div className="text-[11px] text-[#94A3B8] font-mono-num">
-                        -{r.pointsSpent} Pts · <span className="uppercase text-[#D4AF37]">{r.status}</span>
+                      <div className="font-semibold text-[#FFF8F0]">{r.rewardType}</div>
+                      <div className="text-[11px] text-[#B8A99A] font-mono-num">
+                        -{r.pointsSpent} Pts · <span className="uppercase text-[#F97316]">{r.status}</span>
                       </div>
                     </div>
                     {(r.status === 'active' || r.status === 'pending') && (
                       <button
                         onClick={() => handleCancelRedemption(r.id)}
                         disabled={busyKey === `cancel:${r.id}`}
-                        className="px-2.5 py-1 rounded-lg bg-[#080D15] border border-slate-700 text-[11px] text-[#94A3B8] hover:text-[#EF4444] inline-flex items-center gap-1"
+                        className="px-2.5 py-1 rounded-lg bg-[#0A0908] border border-[#3A2E22] text-[11px] text-[#B8A99A] hover:text-[#EF4444] inline-flex items-center gap-1"
                       >
                         <RotateCcw className="w-3 h-3" />
                         <span>{lang === 'id' ? 'Batalkan' : 'Refund'}</span>
@@ -997,9 +997,9 @@ export function RewardsCenterView({
 
       {/* Points History */}
       {tab === 'history' && (
-        <div className="rounded-2xl jfx-glass divide-y divide-slate-800/80 jfx-tab-enter">
+        <div className="rounded-2xl jfx-glass divide-y divide-[#241C15]/80 jfx-tab-enter">
           {data.pointHistory.length === 0 ? (
-            <p className="p-6 text-center text-xs text-[#94A3B8]">
+            <p className="p-6 text-center text-xs text-[#B8A99A]">
               {lang === 'id'
                 ? 'Belum ada riwayat poin. Mulai dengan Daily Check-In di atas!'
                 : 'No points history yet. Start with your Daily Check-In above!'}
@@ -1008,8 +1008,8 @@ export function RewardsCenterView({
             data.pointHistory.map((tx) => (
               <div key={tx.id} className="p-3.5 flex items-center justify-between gap-3 text-xs">
                 <div className="min-w-0">
-                  <div className="font-semibold text-[#F8FAFC] truncate">{tx.description}</div>
-                  <div className="text-[11px] text-[#94A3B8] mt-0.5">
+                  <div className="font-semibold text-[#FFF8F0] truncate">{tx.description}</div>
+                  <div className="text-[11px] text-[#B8A99A] mt-0.5">
                     {tx.category} · {new Date(tx.createdAt).toLocaleString()}
                   </div>
                 </div>
@@ -1018,7 +1018,7 @@ export function RewardsCenterView({
                     {tx.direction === 'credit' ? '+' : '-'}
                     {tx.points} Pts
                   </div>
-                  <div className="text-[10px] text-[#94A3B8]">Bal {tx.balanceAfter}</div>
+                  <div className="text-[10px] text-[#B8A99A]">Bal {tx.balanceAfter}</div>
                 </div>
               </div>
             ))
@@ -1031,18 +1031,18 @@ export function RewardsCenterView({
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
           <form
             onSubmit={handleSubmitQuiz}
-            className="w-full max-w-lg rounded-2xl bg-[#111827] border border-[#D4AF37]/40 p-5 space-y-4 max-h-[88dvh] overflow-y-auto text-xs"
+            className="w-full max-w-lg rounded-2xl bg-[#14110E] border border-[#F97316]/40 p-5 space-y-4 max-h-[88dvh] overflow-y-auto text-xs"
           >
             <div className="flex items-start justify-between gap-3">
               <div>
-                <h3 className="text-sm font-bold text-[#F8FAFC]">
+                <h3 className="text-sm font-bold text-[#FFF8F0]">
                   {lang === 'id' ? activeQuiz.titleId : activeQuiz.titleEn}
                 </h3>
-                <p className="text-[11px] text-[#D4AF37]">
+                <p className="text-[11px] text-[#F97316]">
                   Passing {activeQuiz.passingScorePct}% · +{activeQuiz.rewardPoints} JFX Pts
                 </p>
               </div>
-              <button type="button" onClick={() => setActiveQuiz(null)} className="text-[#94A3B8]">
+              <button type="button" onClick={() => setActiveQuiz(null)} className="text-[#B8A99A]">
                 <X className="w-4 h-4" />
               </button>
             </div>
@@ -1051,8 +1051,8 @@ export function RewardsCenterView({
               {activeQuiz.questions.map((q, qi) => {
                 const opts = lang === 'id' ? q.optionsId : q.optionsEn;
                 return (
-                  <div key={q.id} className="space-y-2 rounded-xl bg-[#080D15] border border-slate-800 p-3">
-                    <div className="font-semibold text-[#F8FAFC]">
+                  <div key={q.id} className="space-y-2 rounded-xl bg-[#0A0908] border border-[#241C15] p-3">
+                    <div className="font-semibold text-[#FFF8F0]">
                       {qi + 1}. {lang === 'id' ? q.questionId : q.questionEn}
                     </div>
                     <div className="space-y-1.5">
@@ -1061,8 +1061,8 @@ export function RewardsCenterView({
                           key={oi}
                           className={`flex items-center gap-2 p-2 rounded-lg border cursor-pointer ${
                             quizAnswers[qi] === oi
-                              ? 'border-[#D4AF37] bg-[#D4AF37]/10 text-[#F8FAFC]'
-                              : 'border-slate-800 text-[#94A3B8]'
+                              ? 'border-[#F97316] bg-[#F97316]/10 text-[#FFF8F0]'
+                              : 'border-[#241C15] text-[#B8A99A]'
                           }`}
                         >
                           <input
@@ -1070,7 +1070,7 @@ export function RewardsCenterView({
                             name={`q-${qi}`}
                             checked={quizAnswers[qi] === oi}
                             onChange={() => setQuizAnswers((prev) => ({ ...prev, [qi]: oi }))}
-                            className="accent-[#D4AF37]"
+                            className="accent-[#F97316]"
                           />
                           <span>{opt}</span>
                         </label>
@@ -1084,7 +1084,7 @@ export function RewardsCenterView({
             <button
               type="submit"
               disabled={busyKey === `quiz:${activeQuiz.id}`}
-              className="w-full h-10 rounded-xl bg-[#D4AF37] text-[#080D15] font-bold"
+              className="w-full h-10 rounded-xl bg-[#F97316] text-[#0A0908] font-bold"
             >
               {busyKey === `quiz:${activeQuiz.id}` ? '...' : lang === 'id' ? 'Kirim Jawaban Kuis' : 'Submit Quiz'}
             </button>

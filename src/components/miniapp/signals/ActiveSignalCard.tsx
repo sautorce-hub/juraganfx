@@ -82,10 +82,10 @@ export function ActiveSignalCard({ signal, lang, onSelect, onUnlockRequest }: Pr
           onSelect(signal);
         }
       }}
-      className={`w-full text-left rounded-2xl bg-[#111927] border transition-colors overflow-hidden ${
+      className={`w-full text-left rounded-2xl bg-[#14110E] border transition-colors overflow-hidden ${
         isVip
-          ? 'border-[#D4AF37]/30 hover:border-[#D4AF37]/55'
-          : 'border-slate-800/90 hover:border-slate-700'
+          ? 'border-[#F97316]/30 hover:border-[#F97316]/55'
+          : 'border-[#241C15]/90 hover:border-[#3A2E22]'
       }`}
     >
       <div className="p-4 space-y-3.5">
@@ -93,7 +93,7 @@ export function ActiveSignalCard({ signal, lang, onSelect, onUnlockRequest }: Pr
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
-              <h3 className="text-base font-bold text-[#F8FAFC] tracking-tight">
+              <h3 className="text-base font-bold text-[#FFF8F0] tracking-tight">
                 {signal.instrument}
               </h3>
               <span
@@ -108,9 +108,9 @@ export function ActiveSignalCard({ signal, lang, onSelect, onUnlockRequest }: Pr
                 )}
                 {signal.direction}
               </span>
-              <span className="text-xs font-mono-num text-slate-300">{signal.timeframe}</span>
+              <span className="text-xs font-mono-num text-[#D6C9BB]">{signal.timeframe}</span>
               {isVip && (
-                <span className="text-[10px] font-bold uppercase tracking-wider text-[#D4AF37]">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-[#F97316]">
                   VIP
                 </span>
               )}
@@ -121,7 +121,7 @@ export function ActiveSignalCard({ signal, lang, onSelect, onUnlockRequest }: Pr
                 </span>
               )}
             </div>
-            <p className="text-[11px] text-slate-400 mt-0.5 truncate font-mono-num tabular-nums">
+            <p className="text-[11px] text-[#B8A99A] mt-0.5 truncate font-mono-num tabular-nums">
               {formatStrategyName(signal.strategyCode, lang)} · R:R {signal.riskReward} ·{' '}
               {formatSignalDateTimeWib(signal.publishedAt)}
             </p>
@@ -141,34 +141,34 @@ export function ActiveSignalCard({ signal, lang, onSelect, onUnlockRequest }: Pr
 
         {/* Locked VIP State OR Active Price Strip */}
         {isLocked ? (
-          <div className="rounded-xl bg-[#0B111C] border border-[#D4AF37]/25 px-3.5 py-3 flex items-center justify-between gap-3">
+          <div className="rounded-xl bg-[#0D0B09] border border-[#F97316]/25 px-3.5 py-3 flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5 min-w-0">
-              <Lock className="w-4 h-4 text-[#D4AF37] shrink-0" />
+              <Lock className="w-4 h-4 text-[#F97316] shrink-0" />
               <div className="min-w-0">
-                <div className="text-xs font-semibold text-[#F3D97E]">
+                <div className="text-xs font-semibold text-[#FFB25E]">
                   {lang === 'id' ? 'Sinyal VIP Terkunci' : 'VIP Signal Locked'}
                 </div>
-                <div className="text-[11px] text-slate-400 truncate">
+                <div className="text-[11px] text-[#B8A99A] truncate">
                   {lang === 'id'
                     ? 'Upgrade ke Gold VIP atau gunakan Voucher Akses Sinyal.'
                     : 'Upgrade to Gold VIP or activate a Signal Voucher.'}
                 </div>
               </div>
             </div>
-            <span className="text-xs font-semibold text-[#D4AF37] shrink-0 whitespace-nowrap">
+            <span className="text-xs font-semibold text-[#F97316] shrink-0 whitespace-nowrap">
               {lang === 'id' ? 'Buka →' : 'Unlock →'}
             </span>
           </div>
         ) : (
           <>
             {/* Primary Row: Entry vs Current Price & Running P/L */}
-            <div className="grid grid-cols-2 gap-3 pt-2 border-t border-slate-800/70">
+            <div className="grid grid-cols-2 gap-3 pt-2 border-t border-[#241C15]/70">
               <div className="min-w-0">
-                <div className="text-[11px] text-slate-400">Entry</div>
-                <div className="text-sm sm:text-base font-bold font-mono-num tabular-nums text-[#F8FAFC] mt-0.5 truncate">
+                <div className="text-[11px] text-[#B8A99A]">Entry</div>
+                <div className="text-sm sm:text-base font-bold font-mono-num tabular-nums text-[#FFF8F0] mt-0.5 truncate">
                   {signal.entryRange}
                 </div>
-                <div className="text-[11px] text-slate-400 font-mono-num tabular-nums mt-0.5 truncate">
+                <div className="text-[11px] text-[#B8A99A] font-mono-num tabular-nums mt-0.5 truncate">
                   {signal.beActive && signal.bePrice
                     ? `BE ${Number(signal.bePrice).toFixed(dec)}`
                     : signal.currentPrice
@@ -178,7 +178,7 @@ export function ActiveSignalCard({ signal, lang, onSelect, onUnlockRequest }: Pr
               </div>
 
               <div className="text-right min-w-0">
-                <div className="text-[11px] text-slate-400">
+                <div className="text-[11px] text-[#B8A99A]">
                   {lang === 'id' ? 'P/L Berjalan' : 'Running P/L'}
                 </div>
                 <div className="mt-0.5">
@@ -191,7 +191,7 @@ export function ActiveSignalCard({ signal, lang, onSelect, onUnlockRequest }: Pr
                     unavailableLabel="Unavailable"
                   />
                   {runningR !== null && (
-                    <div className="text-[11px] font-mono-num tabular-nums text-slate-400 mt-0.5">
+                    <div className="text-[11px] font-mono-num tabular-nums text-[#B8A99A] mt-0.5">
                       {runningR >= 0 ? '+' : ''}
                       {runningR.toFixed(2)}R
                     </div>
@@ -201,9 +201,9 @@ export function ActiveSignalCard({ signal, lang, onSelect, onUnlockRequest }: Pr
             </div>
 
             {/* Key Levels Strip: SL | TP1 | TP2 | TP3 */}
-            <div className="grid grid-cols-4 gap-2 pt-2.5 border-t border-slate-800/70 text-xs font-mono-num tabular-nums">
+            <div className="grid grid-cols-4 gap-2 pt-2.5 border-t border-[#241C15]/70 text-xs font-mono-num tabular-nums">
               <div className="min-w-0">
-                <div className="text-[10px] text-slate-500 uppercase">SL</div>
+                <div className="text-[10px] text-[#8A7B6B] uppercase">SL</div>
                 <div className="font-semibold text-[#EF4444] truncate">
                   {signal.beActive && signal.effectiveStopLoss !== null && signal.effectiveStopLoss !== undefined
                     ? Number(signal.effectiveStopLoss).toFixed(dec)
@@ -211,7 +211,7 @@ export function ActiveSignalCard({ signal, lang, onSelect, onUnlockRequest }: Pr
                 </div>
               </div>
               <div className="min-w-0">
-                <div className="text-[10px] text-slate-500 uppercase flex items-center gap-1">
+                <div className="text-[10px] text-[#8A7B6B] uppercase flex items-center gap-1">
                   <span>TP1</span>
                   {signal.tp1Hit && <span className="text-[#10B981]">✓</span>}
                 </div>
@@ -220,7 +220,7 @@ export function ActiveSignalCard({ signal, lang, onSelect, onUnlockRequest }: Pr
                 </div>
               </div>
               <div className="min-w-0">
-                <div className="text-[10px] text-slate-500 uppercase flex items-center gap-1">
+                <div className="text-[10px] text-[#8A7B6B] uppercase flex items-center gap-1">
                   <span>TP2</span>
                   {signal.tp2Hit && <span className="text-[#10B981]">✓</span>}
                 </div>
@@ -229,7 +229,7 @@ export function ActiveSignalCard({ signal, lang, onSelect, onUnlockRequest }: Pr
                 </div>
               </div>
               <div className="min-w-0">
-                <div className="text-[10px] text-slate-500 uppercase flex items-center gap-1">
+                <div className="text-[10px] text-[#8A7B6B] uppercase flex items-center gap-1">
                   <span>TP3</span>
                   {signal.tp3Hit && <span className="text-[#10B981]">✓</span>}
                 </div>
@@ -241,26 +241,26 @@ export function ActiveSignalCard({ signal, lang, onSelect, onUnlockRequest }: Pr
 
             {/* Price Ladder */}
             {ladder && (
-              <div className="pt-2.5 border-t border-slate-800/70 space-y-1.5">
-                <div className="relative h-2 rounded-full bg-slate-800">
+              <div className="pt-2.5 border-t border-[#241C15]/70 space-y-1.5">
+                <div className="relative h-2 rounded-full bg-[#241C15]">
                   <div
-                    className="absolute inset-y-0 rounded-full bg-gradient-to-r from-[#EF4444]/50 via-[#D4AF37]/40 to-[#10B981]/50"
+                    className="absolute inset-y-0 rounded-full bg-gradient-to-r from-[#EF4444]/50 via-[#F97316]/40 to-[#10B981]/50"
                     style={{ left: `${ladder.loPct}%`, right: `${100 - ladder.hiPct}%` }}
                   />
                   <div
-                    className="absolute inset-y-0 bg-[#F3D97E]/60"
+                    className="absolute inset-y-0 bg-[#FFB25E]/60"
                     style={{ left: `${ladder.entryLoPct}%`, width: `${Math.max(1.5, ladder.entryHiPct - ladder.entryLoPct)}%` }}
                   />
                   {ladder.spotPct !== null && (
                     <span
-                      className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-3 h-3 rounded-full bg-white border-2 border-[#D4AF37] shadow"
+                      className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-3 h-3 rounded-full bg-white border-2 border-[#F97316] shadow"
                       style={{ left: `${ladder.spotPct}%` }}
                     />
                   )}
                 </div>
-                <div className="flex justify-between text-[10px] font-mono-num tabular-nums text-slate-500">
+                <div className="flex justify-between text-[10px] font-mono-num tabular-nums text-[#8A7B6B]">
                   <span>SL {Number(slLadderNum).toFixed(dec)}</span>
-                  <span className="text-slate-300">
+                  <span className="text-[#D6C9BB]">
                     Spot {Number.isFinite(spotLadderNum) ? Number(spotLadderNum).toFixed(dec) : '—'}
                   </span>
                   <span>TP3 {Number(tp3LadderNum).toFixed(dec)}</span>
@@ -279,10 +279,10 @@ export function ActiveSignalCard({ signal, lang, onSelect, onUnlockRequest }: Pr
             />
 
             {/* Footer Cue */}
-            <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-800/60 text-[11px] text-slate-400">
+            <div className="flex items-center justify-between gap-2 pt-2 border-t border-[#241C15]/60 text-[11px] text-[#B8A99A]">
               <div className="flex items-center gap-2 min-w-0 truncate">
                 {signal.beActive ? (
-                  <span className="inline-flex items-center gap-1 text-sky-300 font-medium">
+                  <span className="inline-flex items-center gap-1 text-orange-300 font-medium">
                     <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
                     <span>BE Protected</span>
                   </span>
@@ -294,7 +294,7 @@ export function ActiveSignalCard({ signal, lang, onSelect, onUnlockRequest }: Pr
                   </span>
                 )}
               </div>
-              <span className="inline-flex items-center gap-0.5 text-[#D4AF37] font-medium shrink-0 whitespace-nowrap">
+              <span className="inline-flex items-center gap-0.5 text-[#F97316] font-medium shrink-0 whitespace-nowrap">
                 <span>{lang === 'id' ? 'Chart & Detail' : 'Chart & Details'}</span>
                 <ChevronRight className="w-3.5 h-3.5" />
               </span>

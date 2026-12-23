@@ -1287,6 +1287,52 @@ CREATE TABLE IF NOT EXISTS member_activity_events (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   UNIQUE(user_id, action, event_date)
 );
+
+CREATE TABLE IF NOT EXISTS robot_bots (
+  id SERIAL PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  strategy TEXT NOT NULL,
+  symbol TEXT NOT NULL DEFAULT 'XAU/USD',
+  timeframe TEXT NOT NULL DEFAULT 'M5',
+  lot_size NUMERIC(12,4) NOT NULL DEFAULT 0.0100,
+  risk_pct NUMERIC(6,2) NOT NULL DEFAULT 1.00,
+  tp_pips INTEGER NOT NULL DEFAULT 150,
+  sl_pips INTEGER NOT NULL DEFAULT 150,
+  active_start_wib TEXT NOT NULL DEFAULT '14:00',
+  active_end_wib TEXT NOT NULL DEFAULT '23:00',
+  is_active BOOLEAN NOT NULL DEFAULT TRUE,
+  custom_file_name TEXT,
+  custom_file_path TEXT,
+  custom_file_size INTEGER,
+  custom_status TEXT,
+  last_signal_bar_time INTEGER,
+  last_evaluated_at TIMESTAMPTZ,
+  last_reason TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS robot_bots_user_idx ON robot_bots(user_id, is_active);
+CREATE TABLE IF NOT EXISTS robot_positions (
+  id SERIAL PRIMARY KEY,
+  bot_id INTEGER NOT NULL REFERENCES robot_bots(id) ON DELETE CASCADE,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  symbol TEXT NOT NULL DEFAULT 'XAU/USD',
+  side TEXT NOT NULL,
+  lot_size NUMERIC(12,4) NOT NULL DEFAULT 0.0100,
+  entry_price NUMERIC(18,6) NOT NULL,
+  stop_loss_price NUMERIC(18,6) NOT NULL,
+  take_profit_price NUMERIC(18,6) NOT NULL,
+  exit_price NUMERIC(18,6),
+  status TEXT NOT NULL DEFAULT 'open',
+  close_reason TEXT,
+  result_pips NUMERIC(14,2),
+  max_hold_minutes INTEGER NOT NULL DEFAULT 90,
+  opened_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  closed_at TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS robot_positions_bot_idx ON robot_positions(bot_id, status);
+CREATE INDEX IF NOT EXISTS robot_positions_user_idx ON robot_positions(user_id, status);
 `;
 
 export async function bootstrapDatabase(): Promise<void> {
@@ -2026,6 +2072,7 @@ export async function bootstrapDatabase(): Promise<void> {
     { jobKey: 'reward_expiration', brokerCode: null, intervalSeconds: 3600, isEnabled: true },
     { jobKey: 'notification_dispatcher', brokerCode: null, intervalSeconds: 60, isEnabled: true },
     { jobKey: 'xau_price_alerts', brokerCode: null, intervalSeconds: 60, isEnabled: true },
+    { jobKey: 'robot_trading_engine', brokerCode: null, intervalSeconds: 60, isEnabled: true },
   ];
   for (const j of jobSeeds) {
     await db.insert(synchronizationJobs).values(j).onConflictDoNothing({ target: synchronizationJobs.jobKey });

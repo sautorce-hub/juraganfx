@@ -110,21 +110,21 @@ export function resolveSignalBadgeMeta(props: Props): {
   if (label === 'BE ACTIVE' || label === 'BE CLOSED' || label === 'BE') {
     return {
       label,
-      cls: 'text-sky-300 bg-sky-500/10 border-sky-400/25',
-      dotCls: 'bg-sky-400',
+      cls: 'text-orange-300 bg-orange-500/10 border-orange-400/25',
+      dotCls: 'bg-orange-400',
     };
   }
   if (label === 'RUNNING' || label === 'ACTIVE' || label === 'PENDING') {
     return {
       label,
-      cls: 'text-[#F3D97E] bg-[#D4AF37]/10 border-[#D4AF37]/30',
-      dotCls: 'bg-[#D4AF37]',
+      cls: 'text-[#FFB25E] bg-[#F97316]/10 border-[#F97316]/30',
+      dotCls: 'bg-[#F97316]',
     };
   }
   return {
     label,
-    cls: 'text-slate-400 bg-slate-800/70 border-slate-700/80',
-    dotCls: 'bg-slate-400',
+    cls: 'text-[#B8A99A] bg-[#241C15]/70 border-[#3A2E22]/80',
+    dotCls: 'bg-[#B8A99A]',
   };
 }
 

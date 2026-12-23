@@ -229,22 +229,22 @@ export function SmartJournalView({
   if (lockedError) {
     return (
       <div className="rounded-2xl jfx-glass p-6 text-center space-y-3">
-        <Lock className="w-8 h-8 text-[#D4AF37] mx-auto" />
-        <h3 className="text-sm font-bold text-[#F8FAFC]">
+        <Lock className="w-8 h-8 text-[#F97316] mx-auto" />
+        <h3 className="text-sm font-bold text-[#FFF8F0]">
           {lang === 'id' ? 'Smart Trading Journal (Platinum VIP)' : 'Smart Trading Journal (Platinum VIP)'}
         </h3>
-        <p className="text-xs text-[#94A3B8]">{lockedError}</p>
+        <p className="text-xs text-[#B8A99A]">{lockedError}</p>
         {onNavigate && (
           <div className="flex justify-center gap-2">
             <button
               onClick={() => onNavigate('vip')}
-              className="px-4 py-2 rounded-xl bg-[#D4AF37] text-[#080D15] text-xs font-bold"
+              className="px-4 py-2 rounded-xl bg-[#F97316] text-[#0A0908] text-xs font-bold"
             >
               {lang === 'id' ? 'Lihat VIP Center' : 'Open VIP Center'}
             </button>
             <button
               onClick={() => onNavigate('rewards')}
-              className="px-4 py-2 rounded-xl bg-[#080D15] border border-[#D4AF37]/40 text-[#F3D97E] text-xs font-semibold"
+              className="px-4 py-2 rounded-xl bg-[#0A0908] border border-[#F97316]/40 text-[#FFB25E] text-xs font-semibold"
             >
               {lang === 'id' ? 'Tukar Voucher Trial' : 'Redeem Trial Voucher'}
             </button>
@@ -283,8 +283,8 @@ export function SmartJournalView({
       <div className="rounded-2xl jfx-glass p-4 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h3 className="text-sm font-bold text-[#F8FAFC]">Smart Trading Journal</h3>
-            <p className="text-[11px] text-[#94A3B8]">
+            <h3 className="text-sm font-bold text-[#FFF8F0]">Smart Trading Journal</h3>
+            <p className="text-[11px] text-[#B8A99A]">
               {lang === 'id'
                 ? 'Catat transaksi manual atau unggah riwayat MT4/MT5 (HTML/CSV/XLSX). Jangan pernah mengirimkan kata sandi akun trading.'
                 : 'Log trades manually or upload MT4/MT5 statement (HTML/CSV/XLSX). Never enter trading account passwords.'}
@@ -296,13 +296,13 @@ export function SmartJournalView({
                 hapticTap();
                 setShowForm((s) => !s);
               }}
-              className="px-3 py-2 rounded-xl bg-[#D4AF37] text-[#080D15] font-bold inline-flex items-center gap-1.5"
+              className="px-3 py-2 rounded-xl bg-[#F97316] text-[#0A0908] font-bold inline-flex items-center gap-1.5"
             >
               <Plus className="w-3.5 h-3.5" />
               <span>{lang === 'id' ? 'Catat Trade' : 'Log Trade'}</span>
             </button>
-            <label className="cursor-pointer px-3 py-2 rounded-xl bg-[#080D15] border border-slate-700 text-[#F8FAFC] font-semibold inline-flex items-center gap-1.5 hover:border-[#D4AF37]/50">
-              <Upload className="w-3.5 h-3.5 text-[#D4AF37]" />
+            <label className="cursor-pointer px-3 py-2 rounded-xl bg-[#0A0908] border border-[#3A2E22] text-[#FFF8F0] font-semibold inline-flex items-center gap-1.5 hover:border-[#F97316]/50">
+              <Upload className="w-3.5 h-3.5 text-[#F97316]" />
               <span>{lang === 'id' ? 'Impor MT4/MT5' : 'Import MT4/MT5'}</span>
               <input
                 type="file"
@@ -314,7 +314,7 @@ export function SmartJournalView({
             <button
               onClick={requestAiReview}
               disabled={busy || analytics.totalTrades === 0}
-              className="px-3 py-2 rounded-xl bg-[#080D15] border border-[#D4AF37]/40 text-[#F3D97E] font-semibold inline-flex items-center gap-1.5 disabled:opacity-50"
+              className="px-3 py-2 rounded-xl bg-[#0A0908] border border-[#F97316]/40 text-[#FFB25E] font-semibold inline-flex items-center gap-1.5 disabled:opacity-50"
             >
               <Bot className="w-3.5 h-3.5" />
               <span>{lang === 'id' ? 'AI Review' : 'AI Review'}</span>
@@ -325,7 +325,7 @@ export function SmartJournalView({
 
       {showForm && (
         <form onSubmit={submitTrade} className="rounded-2xl jfx-glass-gold p-4 space-y-3">
-          <div className="font-bold text-sm text-[#F8FAFC]">
+          <div className="font-bold text-sm text-[#FFF8F0]">
             {lang === 'id' ? 'Tambah Entri Jurnal Baru' : 'New Trade Journal Entry'}
           </div>
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
@@ -334,12 +334,12 @@ export function SmartJournalView({
               value={symbol}
               onChange={(e) => setSymbol(e.target.value)}
               placeholder="Symbol (XAU/USD)"
-              className="rounded-xl bg-[#080D15] border border-slate-700 px-3 py-2 text-[#F8FAFC]"
+              className="rounded-xl bg-[#0A0908] border border-[#3A2E22] px-3 py-2 text-[#FFF8F0]"
             />
             <select
               value={direction}
               onChange={(e) => setDirection(e.target.value as 'BUY' | 'SELL')}
-              className="rounded-xl bg-[#080D15] border border-slate-700 px-3 py-2 text-[#F8FAFC]"
+              className="rounded-xl bg-[#0A0908] border border-[#3A2E22] px-3 py-2 text-[#FFF8F0]"
             >
               <option value="BUY">BUY</option>
               <option value="SELL">SELL</option>
@@ -351,7 +351,7 @@ export function SmartJournalView({
               value={lotSize}
               onChange={(e) => setLotSize(e.target.value)}
               placeholder="Lot Size"
-              className="rounded-xl bg-[#080D15] border border-slate-700 px-3 py-2 font-mono-num text-[#F8FAFC]"
+              className="rounded-xl bg-[#0A0908] border border-[#3A2E22] px-3 py-2 font-mono-num text-[#FFF8F0]"
             />
             <input
               required
@@ -360,7 +360,7 @@ export function SmartJournalView({
               value={entryPrice}
               onChange={(e) => setEntryPrice(e.target.value)}
               placeholder="Entry Price *"
-              className="rounded-xl bg-[#080D15] border border-slate-700 px-3 py-2 font-mono-num text-[#F8FAFC]"
+              className="rounded-xl bg-[#0A0908] border border-[#3A2E22] px-3 py-2 font-mono-num text-[#FFF8F0]"
             />
             <input
               type="number"
@@ -368,7 +368,7 @@ export function SmartJournalView({
               value={exitPrice}
               onChange={(e) => setExitPrice(e.target.value)}
               placeholder="Exit Price"
-              className="rounded-xl bg-[#080D15] border border-slate-700 px-3 py-2 font-mono-num text-[#F8FAFC]"
+              className="rounded-xl bg-[#0A0908] border border-[#3A2E22] px-3 py-2 font-mono-num text-[#FFF8F0]"
             />
             <input
               type="number"
@@ -376,7 +376,7 @@ export function SmartJournalView({
               value={stopLoss}
               onChange={(e) => setStopLoss(e.target.value)}
               placeholder="Stop Loss"
-              className="rounded-xl bg-[#080D15] border border-slate-700 px-3 py-2 font-mono-num text-[#F8FAFC]"
+              className="rounded-xl bg-[#0A0908] border border-[#3A2E22] px-3 py-2 font-mono-num text-[#FFF8F0]"
             />
             <input
               type="number"
@@ -384,7 +384,7 @@ export function SmartJournalView({
               value={takeProfit}
               onChange={(e) => setTakeProfit(e.target.value)}
               placeholder="Take Profit"
-              className="rounded-xl bg-[#080D15] border border-slate-700 px-3 py-2 font-mono-num text-[#F8FAFC]"
+              className="rounded-xl bg-[#0A0908] border border-[#3A2E22] px-3 py-2 font-mono-num text-[#FFF8F0]"
             />
             <input
               required
@@ -393,7 +393,7 @@ export function SmartJournalView({
               value={pnlUsd}
               onChange={(e) => setPnlUsd(e.target.value)}
               placeholder="Net P&L (USD) *"
-              className="rounded-xl bg-[#080D15] border border-slate-700 px-3 py-2 font-mono-num text-[#F8FAFC]"
+              className="rounded-xl bg-[#0A0908] border border-[#3A2E22] px-3 py-2 font-mono-num text-[#FFF8F0]"
             />
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
@@ -401,12 +401,12 @@ export function SmartJournalView({
               value={strategyTag}
               onChange={(e) => setStrategyTag(e.target.value)}
               placeholder="Setup / Strategy"
-              className="rounded-xl bg-[#080D15] border border-slate-700 px-3 py-2 text-[#F8FAFC]"
+              className="rounded-xl bg-[#0A0908] border border-[#3A2E22] px-3 py-2 text-[#FFF8F0]"
             />
             <select
               value={sessionTag}
               onChange={(e) => setSessionTag(e.target.value)}
-              className="rounded-xl bg-[#080D15] border border-slate-700 px-3 py-2 text-[#F8FAFC]"
+              className="rounded-xl bg-[#0A0908] border border-[#3A2E22] px-3 py-2 text-[#FFF8F0]"
             >
               <option value="Asia">Asia Session</option>
               <option value="London">London Session</option>
@@ -416,7 +416,7 @@ export function SmartJournalView({
             <select
               value={emotionsTag}
               onChange={(e) => setEmotionsTag(e.target.value)}
-              className="rounded-xl bg-[#080D15] border border-slate-700 px-3 py-2 text-[#F8FAFC]"
+              className="rounded-xl bg-[#0A0908] border border-[#3A2E22] px-3 py-2 text-[#FFF8F0]"
             >
               <option value="Calm">Calm / Disciplined</option>
               <option value="FOMO">FOMO</option>
@@ -429,22 +429,22 @@ export function SmartJournalView({
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
             placeholder={lang === 'id' ? 'Catatan setup & pelajaran...' : 'Setup notes & lessons learned...'}
-            className="w-full rounded-xl bg-[#080D15] border border-slate-700 px-3 py-2 text-[#F8FAFC]"
+            className="w-full rounded-xl bg-[#0A0908] border border-[#3A2E22] px-3 py-2 text-[#FFF8F0]"
           />
           <div className="flex items-center justify-between">
-            <label className="inline-flex items-center gap-2 text-[#F8FAFC]">
+            <label className="inline-flex items-center gap-2 text-[#FFF8F0]">
               <input
                 type="checkbox"
                 checked={followedPlan}
                 onChange={(e) => setFollowedPlan(e.target.checked)}
-                className="accent-[#D4AF37]"
+                className="accent-[#F97316]"
               />
               <span>{lang === 'id' ? 'Sesuai Trading Plan' : 'Followed Trading Plan'}</span>
             </label>
             <button
               type="submit"
               disabled={busy}
-              className="px-4 py-2 rounded-xl bg-[#D4AF37] text-[#080D15] font-bold"
+              className="px-4 py-2 rounded-xl bg-[#F97316] text-[#0A0908] font-bold"
             >
               {busy ? '...' : lang === 'id' ? 'Simpan Jurnal' : 'Save Entry'}
             </button>
@@ -455,21 +455,21 @@ export function SmartJournalView({
       {/* Analytics KPI Strip */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
         <div className="rounded-xl jfx-glass p-3">
-          <div className="text-[10px] text-[#94A3B8]">Total Trades</div>
-          <div className="text-base font-bold font-mono-num text-[#F8FAFC] tabular-nums">{analytics.totalTrades}</div>
+          <div className="text-[10px] text-[#B8A99A]">Total Trades</div>
+          <div className="text-base font-bold font-mono-num text-[#FFF8F0] tabular-nums">{analytics.totalTrades}</div>
         </div>
         <div className="rounded-xl jfx-glass p-3">
-          <div className="text-[10px] text-[#94A3B8]">Menang / Kalah (jurnal)</div>
-          <div className="text-base font-bold font-mono-num text-[#F8FAFC] tabular-nums">
+          <div className="text-[10px] text-[#B8A99A]">Menang / Kalah (jurnal)</div>
+          <div className="text-base font-bold font-mono-num text-[#FFF8F0] tabular-nums">
             {analytics.winningTrades}W / {analytics.losingTrades}L
           </div>
         </div>
         <div className="rounded-xl jfx-glass p-3">
-          <div className="text-[10px] text-[#94A3B8]">Profit Factor</div>
-          <div className="text-base font-bold font-mono-num text-[#D4AF37] tabular-nums">{analytics.profitFactor >= 99 ? '∞' : analytics.profitFactor}</div>
+          <div className="text-[10px] text-[#B8A99A]">Profit Factor</div>
+          <div className="text-base font-bold font-mono-num text-[#F97316] tabular-nums">{analytics.profitFactor >= 99 ? '∞' : analytics.profitFactor}</div>
         </div>
         <div className="rounded-xl jfx-glass p-3">
-          <div className="text-[10px] text-[#94A3B8]">Net P&amp;L</div>
+          <div className="text-[10px] text-[#B8A99A]">Net P&amp;L</div>
           <div
             className={`text-base font-bold font-mono-num tabular-nums ${
               analytics.netPnlUsd >= 0 ? 'text-[#10B981]' : 'text-[#EF4444]'
@@ -479,12 +479,12 @@ export function SmartJournalView({
           </div>
         </div>
         <div className="rounded-xl jfx-glass p-3">
-          <div className="text-[10px] text-[#94A3B8]">Max Drawdown</div>
+          <div className="text-[10px] text-[#B8A99A]">Max Drawdown</div>
           <div className="text-base font-bold font-mono-num text-[#EF4444] tabular-nums">-${analytics.maxDrawdownUsd}</div>
         </div>
         <div className="rounded-xl jfx-glass p-3">
-          <div className="text-[10px] text-[#94A3B8]">Plan Adherence</div>
-          <div className="text-base font-bold font-mono-num text-[#F3D97E] tabular-nums">{analytics.planAdherencePct}%</div>
+          <div className="text-[10px] text-[#B8A99A]">Plan Adherence</div>
+          <div className="text-base font-bold font-mono-num text-[#FFB25E] tabular-nums">{analytics.planAdherencePct}%</div>
         </div>
       </div>
 
@@ -492,8 +492,8 @@ export function SmartJournalView({
       {analytics.equityCurve.length > 0 && (
         <div className="rounded-2xl jfx-glass p-4 space-y-2">
           <div className="flex items-center justify-between">
-            <h4 className="font-bold text-[#F8FAFC]">Cumulative Journal Equity Curve (USD)</h4>
-            <span className="text-[11px] font-mono-num text-[#94A3B8]">Avg R: {analytics.avgRMultiple}R</span>
+            <h4 className="font-bold text-[#FFF8F0]">Cumulative Journal Equity Curve (USD)</h4>
+            <span className="text-[11px] font-mono-num text-[#B8A99A]">Avg R: {analytics.avgRMultiple}R</span>
           </div>
           <div className="h-44 w-full">
             <ResponsiveContainer width="100%" height="100%">
@@ -504,12 +504,12 @@ export function SmartJournalView({
                     <stop offset="95%" stopColor="#10B981" stopOpacity={0} />
                   </linearGradient>
                 </defs>
-                <XAxis dataKey="date" tick={{ fill: '#94A3B8', fontSize: 10 }} axisLine={false} tickLine={false} />
-                <YAxis tick={{ fill: '#94A3B8', fontSize: 10 }} axisLine={false} tickLine={false} width={44} />
+                <XAxis dataKey="date" tick={{ fill: '#B8A99A', fontSize: 10 }} axisLine={false} tickLine={false} />
+                <YAxis tick={{ fill: '#B8A99A', fontSize: 10 }} axisLine={false} tickLine={false} width={44} />
                 <Tooltip
                   contentStyle={{
-                    backgroundColor: '#080D15',
-                    borderColor: '#334155',
+                    backgroundColor: '#0A0908',
+                    borderColor: '#3A2E22',
                     borderRadius: '10px',
                     fontSize: '12px',
                   }}
@@ -525,23 +525,23 @@ export function SmartJournalView({
       {aiReview && (
         <div className="rounded-2xl jfx-glass-gold p-4 space-y-2.5">
           <div className="flex items-center justify-between">
-            <div className="font-bold text-[#F3D97E] flex items-center gap-1.5">
+            <div className="font-bold text-[#FFB25E] flex items-center gap-1.5">
               <Bot className="w-4 h-4" />
               <span>{aiReview.title}</span>
             </div>
-            <span className="text-[10px] font-mono-num text-[#94A3B8]">
+            <span className="text-[10px] font-mono-num text-[#B8A99A]">
               {aiReview.provider} / {aiReview.model}
             </span>
           </div>
-          <p className="text-[#F8FAFC]/90 leading-relaxed">{aiReview.summary}</p>
+          <p className="text-[#FFF8F0]/90 leading-relaxed">{aiReview.summary}</p>
           {aiReview.structuredJson?.actionItems && aiReview.structuredJson.actionItems.length > 0 && (
-            <ul className="list-disc pl-4 text-[#94A3B8] space-y-1">
+            <ul className="list-disc pl-4 text-[#B8A99A] space-y-1">
               {aiReview.structuredJson.actionItems.map((it, idx) => (
                 <li key={idx}>{it}</li>
               ))}
             </ul>
           )}
-          <div className="text-[10px] text-[#94A3B8] pt-1 border-t border-white/10">{aiReview.riskDisclosure}</div>
+          <div className="text-[10px] text-[#B8A99A] pt-1 border-t border-white/10">{aiReview.riskDisclosure}</div>
         </div>
       )}
 
@@ -549,11 +549,11 @@ export function SmartJournalView({
       {analytics.byInstrument.length > 0 && (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           <div className="rounded-2xl jfx-glass p-4 space-y-2">
-            <h4 className="font-bold text-[#F8FAFC]">By Instrument</h4>
-            <div className="divide-y divide-slate-800">
+            <h4 className="font-bold text-[#FFF8F0]">By Instrument</h4>
+            <div className="divide-y divide-[#241C15]">
               {analytics.byInstrument.map((b) => (
                 <div key={b.key} className="py-1.5 flex items-center justify-between font-mono-num">
-                  <span className="text-[#F8FAFC]">{b.key} ({b.trades})</span>
+                  <span className="text-[#FFF8F0]">{b.key} ({b.trades})</span>
                   <span className={b.pnlUsd >= 0 ? 'text-[#10B981]' : 'text-[#EF4444]'}>
                     {b.pnlUsd >= 0 ? '+' : ''}${b.pnlUsd}
                   </span>
@@ -562,11 +562,11 @@ export function SmartJournalView({
             </div>
           </div>
           <div className="rounded-2xl jfx-glass p-4 space-y-2">
-            <h4 className="font-bold text-[#F8FAFC]">By Session</h4>
-            <div className="divide-y divide-slate-800">
+            <h4 className="font-bold text-[#FFF8F0]">By Session</h4>
+            <div className="divide-y divide-[#241C15]">
               {analytics.bySession.map((b) => (
                 <div key={b.key} className="py-1.5 flex items-center justify-between font-mono-num">
-                  <span className="text-[#F8FAFC]">{b.key} ({b.trades})</span>
+                  <span className="text-[#FFF8F0]">{b.key} ({b.trades})</span>
                   <span className={b.pnlUsd >= 0 ? 'text-[#10B981]' : 'text-[#EF4444]'}>
                     {b.pnlUsd >= 0 ? '+' : ''}${b.pnlUsd}
                   </span>
@@ -580,33 +580,33 @@ export function SmartJournalView({
       {/* Entries Log */}
       <div className="rounded-2xl jfx-glass p-4 space-y-2.5">
         <div className="flex items-center justify-between">
-          <h4 className="font-bold text-[#F8FAFC]">
+          <h4 className="font-bold text-[#FFF8F0]">
             {lang === 'id' ? 'Riwayat Transaksi Jurnal' : 'Journal Trade Log'}
           </h4>
-          <span className="text-[11px] text-[#94A3B8] font-mono-num">{entries.length} records</span>
+          <span className="text-[11px] text-[#B8A99A] font-mono-num">{entries.length} records</span>
         </div>
         {entries.length === 0 ? (
-          <div className="py-6 text-center text-[#94A3B8]">
+          <div className="py-6 text-center text-[#B8A99A]">
             {lang === 'id'
               ? 'Belum ada catatan trading. Klik "Catat Trade" atau impor file MT4/MT5.'
               : 'No journal entries yet. Click "Log Trade" or import an MT4/MT5 report.'}
           </div>
         ) : (
-          <div className="divide-y divide-slate-800/80">
+          <div className="divide-y divide-[#241C15]/80">
             {entries.map((e) => {
               const pnl = Number(e.pnlUsd || 0);
               return (
                 <div key={e.id} className="py-2.5 flex items-center justify-between gap-3">
                   <div className="min-w-0 space-y-0.5">
-                    <div className="font-bold text-[#F8FAFC] flex items-center gap-2">
+                    <div className="font-bold text-[#FFF8F0] flex items-center gap-2">
                       <span>{e.symbol}</span>
                       <span className={e.direction === 'BUY' ? 'text-[#10B981]' : 'text-[#EF4444]'}>{e.direction}</span>
-                      <span className="text-[#94A3B8] font-mono-num">{Number(e.lotSize).toFixed(2)} lot</span>
+                      <span className="text-[#B8A99A] font-mono-num">{Number(e.lotSize).toFixed(2)} lot</span>
                       {e.externalTicket && (
-                        <span className="text-[10px] font-mono-num text-[#94A3B8]">#{e.externalTicket}</span>
+                        <span className="text-[10px] font-mono-num text-[#B8A99A]">#{e.externalTicket}</span>
                       )}
                     </div>
-                    <div className="text-[11px] text-[#94A3B8] truncate">
+                    <div className="text-[11px] text-[#B8A99A] truncate">
                       {e.strategyTag} · {e.sessionTag} · {e.emotionsTag} · {new Date(e.openTime).toLocaleDateString()}
                     </div>
                   </div>
@@ -614,7 +614,7 @@ export function SmartJournalView({
                     <div className={`font-mono-num font-bold tabular-nums ${pnl >= 0 ? 'text-[#10B981]' : 'text-[#EF4444]'}`}>
                       {pnl >= 0 ? '+' : ''}${pnl.toFixed(2)}
                     </div>
-                    <button onClick={() => deleteEntry(e.id)} className="p-1 text-[#94A3B8] hover:text-[#EF4444]">
+                    <button onClick={() => deleteEntry(e.id)} className="p-1 text-[#B8A99A] hover:text-[#EF4444]">
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
                   </div>
@@ -627,11 +627,11 @@ export function SmartJournalView({
 
       {data.imports.length > 0 && (
         <div className="rounded-2xl jfx-glass p-4 space-y-2">
-          <div className="flex items-center gap-1.5 font-bold text-[#F8FAFC]">
-            <FileSpreadsheet className="w-4 h-4 text-[#D4AF37]" />
+          <div className="flex items-center gap-1.5 font-bold text-[#FFF8F0]">
+            <FileSpreadsheet className="w-4 h-4 text-[#F97316]" />
             <span>Recent MT4/MT5 File Imports</span>
           </div>
-          <div className="space-y-1 text-[11px] text-[#94A3B8]">
+          <div className="space-y-1 text-[11px] text-[#B8A99A]">
             {data.imports.map((imp) => (
               <div key={imp.id} className="flex justify-between font-mono-num">
                 <span className="truncate">{imp.fileName} ({imp.format})</span>
@@ -759,13 +759,13 @@ export function RiskGuardianView({
   if (lockedError) {
     return (
       <div className="rounded-2xl jfx-glass p-6 text-center space-y-3">
-        <Lock className="w-8 h-8 text-[#D4AF37] mx-auto" />
-        <h3 className="text-sm font-bold text-[#F8FAFC]">Risk Guardian (Platinum VIP)</h3>
-        <p className="text-xs text-[#94A3B8]">{lockedError}</p>
+        <Lock className="w-8 h-8 text-[#F97316] mx-auto" />
+        <h3 className="text-sm font-bold text-[#FFF8F0]">Risk Guardian (Platinum VIP)</h3>
+        <p className="text-xs text-[#B8A99A]">{lockedError}</p>
         {onNavigate && (
           <button
             onClick={() => onNavigate('vip')}
-            className="px-4 py-2 rounded-xl bg-[#D4AF37] text-[#080D15] text-xs font-bold"
+            className="px-4 py-2 rounded-xl bg-[#F97316] text-[#0A0908] text-xs font-bold"
           >
             {lang === 'id' ? 'Lihat VIP Center' : 'Open VIP Center'}
           </button>
@@ -783,26 +783,26 @@ export function RiskGuardianView({
       {/* Live Risk Metrics */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
         <div className="rounded-xl jfx-glass p-3">
-          <div className="text-[10px] text-[#94A3B8]">Daily Trades</div>
-          <div className="text-base font-bold font-mono-num text-[#F8FAFC] tabular-nums">
+          <div className="text-[10px] text-[#B8A99A]">Daily Trades</div>
+          <div className="text-base font-bold font-mono-num text-[#FFF8F0] tabular-nums">
             {data.metrics.dailyTradesCount} / {data.settings.maxDailyTrades}
           </div>
         </div>
         <div className="rounded-xl jfx-glass p-3">
-          <div className="text-[10px] text-[#94A3B8]">Daily Loss %</div>
+          <div className="text-[10px] text-[#B8A99A]">Daily Loss %</div>
           <div className="text-base font-bold font-mono-num text-[#EF4444] tabular-nums">
             {data.metrics.dailyLossPct}% / {data.settings.maxDailyLossPct}%
           </div>
         </div>
         <div className="rounded-xl jfx-glass p-3">
-          <div className="text-[10px] text-[#94A3B8]">Weekly Loss %</div>
-          <div className="text-base font-bold font-mono-num text-[#F3D97E] tabular-nums">
+          <div className="text-[10px] text-[#B8A99A]">Weekly Loss %</div>
+          <div className="text-base font-bold font-mono-num text-[#FFB25E] tabular-nums">
             {data.metrics.weeklyLossPct}% / {data.settings.maxWeeklyLossPct}%
           </div>
         </div>
         <div className="rounded-xl jfx-glass p-3">
-          <div className="text-[10px] text-[#94A3B8]">Loss Streak</div>
-          <div className="text-base font-bold font-mono-num text-[#F8FAFC] tabular-nums">
+          <div className="text-[10px] text-[#B8A99A]">Loss Streak</div>
+          <div className="text-base font-bold font-mono-num text-[#FFF8F0] tabular-nums">
             {data.metrics.consecutiveLosses} / {data.settings.pauseOnLossStreak}
           </div>
         </div>
@@ -811,8 +811,8 @@ export function RiskGuardianView({
       {/* Active Warnings */}
       <div className="rounded-2xl jfx-glass p-4 space-y-2.5">
         <div className="flex items-center gap-2">
-          <ShieldAlert className="w-4 h-4 text-[#D4AF37]" />
-          <h3 className="text-sm font-bold text-[#F8FAFC]">
+          <ShieldAlert className="w-4 h-4 text-[#F97316]" />
+          <h3 className="text-sm font-bold text-[#FFF8F0]">
             {lang === 'id' ? 'Status Proteksi Risiko Aktif' : 'Active Risk Protection Alerts'}
           </h3>
         </div>
@@ -833,7 +833,7 @@ export function RiskGuardianView({
                 className={`rounded-xl p-3 border ${
                   w.severity === 'critical'
                     ? 'bg-[#EF4444]/15 border-[#EF4444]/40 text-[#FCA5A5]'
-                    : 'bg-[#D4AF37]/15 border-[#D4AF37]/40 text-[#F3D97E]'
+                    : 'bg-[#F97316]/15 border-[#F97316]/40 text-[#FFB25E]'
                 }`}
               >
                 <div className="font-bold flex items-center gap-1.5">
@@ -850,85 +850,85 @@ export function RiskGuardianView({
       {/* Risk Rules Editor */}
       <form onSubmit={saveSettings} className="rounded-2xl jfx-glass p-4 space-y-3">
         <div className="flex items-center justify-between">
-          <h3 className="text-sm font-bold text-[#F8FAFC]">
+          <h3 className="text-sm font-bold text-[#FFF8F0]">
             {lang === 'id' ? 'Konfigurasi Batas Risiko Pribadi' : 'Personal Risk Thresholds'}
           </h3>
           {statusMsg && <span className="text-[#10B981] font-semibold">{statusMsg}</span>}
         </div>
         <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
           <div>
-            <label className="text-[10px] text-[#94A3B8]">Reference Equity ($)</label>
+            <label className="text-[10px] text-[#B8A99A]">Reference Equity ($)</label>
             <input
               type="number"
               step="10"
               value={equity}
               onChange={(e) => setEquity(e.target.value)}
-              className="w-full mt-1 rounded-xl bg-[#080D15] border border-slate-700 px-3 py-2 font-mono-num text-[#F8FAFC]"
+              className="w-full mt-1 rounded-xl bg-[#0A0908] border border-[#3A2E22] px-3 py-2 font-mono-num text-[#FFF8F0]"
             />
           </div>
           <div>
-            <label className="text-[10px] text-[#94A3B8]">Max Risk / Trade (%)</label>
+            <label className="text-[10px] text-[#B8A99A]">Max Risk / Trade (%)</label>
             <input
               type="number"
               step="0.1"
               value={riskPerTrade}
               onChange={(e) => setRiskPerTrade(e.target.value)}
-              className="w-full mt-1 rounded-xl bg-[#080D15] border border-slate-700 px-3 py-2 font-mono-num text-[#F8FAFC]"
+              className="w-full mt-1 rounded-xl bg-[#0A0908] border border-[#3A2E22] px-3 py-2 font-mono-num text-[#FFF8F0]"
             />
           </div>
           <div>
-            <label className="text-[10px] text-[#94A3B8]">Max Daily Loss (%)</label>
+            <label className="text-[10px] text-[#B8A99A]">Max Daily Loss (%)</label>
             <input
               type="number"
               step="0.5"
               value={dailyLoss}
               onChange={(e) => setDailyLoss(e.target.value)}
-              className="w-full mt-1 rounded-xl bg-[#080D15] border border-slate-700 px-3 py-2 font-mono-num text-[#F8FAFC]"
+              className="w-full mt-1 rounded-xl bg-[#0A0908] border border-[#3A2E22] px-3 py-2 font-mono-num text-[#FFF8F0]"
             />
           </div>
           <div>
-            <label className="text-[10px] text-[#94A3B8]">Max Weekly Loss (%)</label>
+            <label className="text-[10px] text-[#B8A99A]">Max Weekly Loss (%)</label>
             <input
               type="number"
               step="0.5"
               value={weeklyLoss}
               onChange={(e) => setWeeklyLoss(e.target.value)}
-              className="w-full mt-1 rounded-xl bg-[#080D15] border border-slate-700 px-3 py-2 font-mono-num text-[#F8FAFC]"
+              className="w-full mt-1 rounded-xl bg-[#0A0908] border border-[#3A2E22] px-3 py-2 font-mono-num text-[#FFF8F0]"
             />
           </div>
           <div>
-            <label className="text-[10px] text-[#94A3B8]">Max Daily Trades</label>
+            <label className="text-[10px] text-[#B8A99A]">Max Daily Trades</label>
             <input
               type="number"
               value={maxTrades}
               onChange={(e) => setMaxTrades(e.target.value)}
-              className="w-full mt-1 rounded-xl bg-[#080D15] border border-slate-700 px-3 py-2 font-mono-num text-[#F8FAFC]"
+              className="w-full mt-1 rounded-xl bg-[#0A0908] border border-[#3A2E22] px-3 py-2 font-mono-num text-[#FFF8F0]"
             />
           </div>
           <div>
-            <label className="text-[10px] text-[#94A3B8]">Pause Loss Streak</label>
+            <label className="text-[10px] text-[#B8A99A]">Pause Loss Streak</label>
             <input
               type="number"
               value={lossStreak}
               onChange={(e) => setLossStreak(e.target.value)}
-              className="w-full mt-1 rounded-xl bg-[#080D15] border border-slate-700 px-3 py-2 font-mono-num text-[#F8FAFC]"
+              className="w-full mt-1 rounded-xl bg-[#0A0908] border border-[#3A2E22] px-3 py-2 font-mono-num text-[#FFF8F0]"
             />
           </div>
         </div>
         <div className="flex items-center justify-between pt-1">
-          <label className="inline-flex items-center gap-2 text-[#F8FAFC]">
+          <label className="inline-flex items-center gap-2 text-[#FFF8F0]">
             <input
               type="checkbox"
               checked={avoidNews}
               onChange={(e) => setAvoidNews(e.target.checked)}
-              className="accent-[#D4AF37]"
+              className="accent-[#F97316]"
             />
             <span>{lang === 'id' ? 'Peringatan Berita High-Impact' : 'High-Impact News Proximity Alerts'}</span>
           </label>
           <button
             type="submit"
             disabled={saving}
-            className="px-4 py-2 rounded-xl bg-[#D4AF37] text-[#080D15] font-bold"
+            className="px-4 py-2 rounded-xl bg-[#F97316] text-[#0A0908] font-bold"
           >
             {saving ? '...' : lang === 'id' ? 'Simpan Aturan' : 'Save Rules'}
           </button>
@@ -942,15 +942,15 @@ export function RiskGuardianView({
             <ShieldCheck className="w-4 h-4" />
             <span>Evaluated Checks (Active)</span>
           </div>
-          <ul className="list-disc pl-4 text-[#94A3B8] space-y-1">
+          <ul className="list-disc pl-4 text-[#B8A99A] space-y-1">
             {data.availableChecks.map((c, i) => (
               <li key={i}>{c}</li>
             ))}
           </ul>
         </div>
         <div className="rounded-2xl jfx-glass p-4 space-y-2">
-          <div className="font-bold text-[#94A3B8]">Telemetry Not Connected</div>
-          <ul className="list-disc pl-4 text-[#94A3B8] space-y-1">
+          <div className="font-bold text-[#B8A99A]">Telemetry Not Connected</div>
+          <ul className="list-disc pl-4 text-[#B8A99A] space-y-1">
             {data.unavailableChecks.map((c, i) => (
               <li key={i}>{c}</li>
             ))}
@@ -960,18 +960,18 @@ export function RiskGuardianView({
 
       {data.alertsHistory.length > 0 && (
         <div className="rounded-2xl jfx-glass p-4 space-y-2">
-          <h4 className="font-bold text-[#F8FAFC]">Risk Alert History</h4>
-          <div className="divide-y divide-slate-800">
+          <h4 className="font-bold text-[#FFF8F0]">Risk Alert History</h4>
+          <div className="divide-y divide-[#241C15]">
             {data.alertsHistory.map((a) => (
               <div key={a.id} className="py-2 flex items-center justify-between gap-2">
                 <div>
-                  <div className="font-semibold text-[#F8FAFC]">{a.title}</div>
-                  <div className="text-[11px] text-[#94A3B8]">{a.message}</div>
+                  <div className="font-semibold text-[#FFF8F0]">{a.title}</div>
+                  <div className="text-[11px] text-[#B8A99A]">{a.message}</div>
                 </div>
                 {!a.isAcknowledged ? (
                   <button
                     onClick={() => ackAlert(a.id)}
-                    className="px-2.5 py-1 rounded-lg bg-[#D4AF37]/15 border border-[#D4AF37]/40 text-[#F3D97E] font-semibold shrink-0"
+                    className="px-2.5 py-1 rounded-lg bg-[#F97316]/15 border border-[#F97316]/40 text-[#FFB25E] font-semibold shrink-0"
                   >
                     Acknowledge
                   </button>

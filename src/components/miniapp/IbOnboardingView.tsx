@@ -119,21 +119,21 @@ export function getIbStatusBadge(status: IbVerificationStatus, lang: Lang) {
       return {
         label: lang === 'id' ? 'IB: Menunggu' : 'IB: Pending',
         sub: lang === 'id' ? 'Menunggu Verifikasi Broker' : 'Broker Verification Pending',
-        cls: 'bg-[#D4AF37]/12 border-[#D4AF37]/35 text-[#E5C76B]',
+        cls: 'bg-[#F97316]/12 border-[#F97316]/35 text-[#FFB25E]',
         icon: Clock,
       };
     case 'rejected':
       return {
         label: lang === 'id' ? 'IB: Ditolak' : 'IB: Rejected',
         sub: lang === 'id' ? 'Verifikasi Broker Ditolak' : 'Broker Verification Rejected',
-        cls: 'bg-slate-800/90 border-slate-600/80 text-[#CBD5E1]',
+        cls: 'bg-[#241C15]/90 border-[#57493A]/80 text-[#EDE4D8]',
         icon: XCircle,
       };
     case 'revoked':
       return {
         label: lang === 'id' ? 'IB: Nonaktif' : 'IB: Revoked',
         sub: lang === 'id' ? 'Afiliasi Broker Nonaktif' : 'Broker Affiliation Inactive',
-        cls: 'bg-[#1A1612] border-[#B89B5E]/35 text-[#D4B475]',
+        cls: 'bg-[#1A1612] border-[#C2703D]/35 text-[#E8A05C]',
         icon: ShieldAlert,
       };
     default:
@@ -143,7 +143,7 @@ export function getIbStatusBadge(status: IbVerificationStatus, lang: Lang) {
           lang === 'id'
             ? 'Wajib untuk VIP, rebate, cashback & fitur member.'
             : 'Optional — required only for broker rebates, cashback & account stats.',
-        cls: 'bg-[#111827] border-[#D4AF37]/25 text-[#CBD5E1]',
+        cls: 'bg-[#14110E] border-[#F97316]/25 text-[#EDE4D8]',
         icon: AlertTriangle,
       };
   }
@@ -321,23 +321,23 @@ export function IbOnboardingView({
       {loadError && (
         <div className="rounded-2xl border border-[#EF4444]/40 bg-[#EF4444]/10 p-4 text-xs text-[#FCA5A5] flex items-center justify-between gap-3">
           <span>{loadError}</span>
-          <button onClick={() => void loadOnboarding()} className="px-3 py-1.5 rounded-lg bg-white text-[#1d2a8f] font-bold shrink-0">
+          <button onClick={() => void loadOnboarding()} className="px-3 py-1.5 rounded-lg bg-gradient-to-r from-[#F97316] to-[#F59E0B] text-black font-bold shrink-0">
             {lang === 'id' ? 'Coba Lagi' : 'Retry'}
           </button>
         </div>
       )}
       {/* Premium Dark & Gold Onboarding Hero */}
-      <div className="jfx-glass-gold rounded-3xl p-5 border border-[#D4AF37]/40 space-y-3 relative overflow-hidden">
+      <div className="jfx-glass-gold rounded-3xl p-5 border border-[#F97316]/40 space-y-3 relative overflow-hidden">
         <div className="flex items-start justify-between gap-3">
           <div>
-            <div className="text-[11px] font-semibold uppercase tracking-widest text-[#F3D97E] flex items-center gap-1.5">
-              <Sparkles className="w-3.5 h-3.5 text-[#D4AF37]" />
+            <div className="text-[11px] font-semibold uppercase tracking-widest text-[#FFB25E] flex items-center gap-1.5">
+              <Sparkles className="w-3.5 h-3.5 text-[#F97316]" />
               <span>JURAGAN FX PARTNER ACCESS</span>
             </div>
-            <h1 className="font-display text-xl font-extrabold text-[#F8FAFC] mt-1 leading-tight">
+            <h1 className="font-display text-xl font-extrabold text-[#FFF8F0] mt-1 leading-tight">
               Aktifkan Keanggotaan Juragan FX
             </h1>
-            <p className="text-xs text-[#CBD5E1] mt-1 leading-relaxed">
+            <p className="text-xs text-[#EDE4D8] mt-1 leading-relaxed">
               {lang === 'id'
                 ? 'Tautkan minimal satu akun trading Exness di bawah IB resmi Admin Juragan FX untuk mengaktifkan membership Bronze, cashback rebate, sinyal, VIP Club, dan seluruh fitur member.'
                 : 'Verify at least one Exness trading account under Juragan FX IB to unlock Bronze membership, rebates, signals, VIP Club, and member tools.'}
@@ -346,20 +346,20 @@ export function IbOnboardingView({
           <button
             onClick={() => void loadOnboarding()}
             aria-label="Refresh IB status"
-            className="p-2 rounded-xl bg-[#080D15]/70 border border-slate-700/80 text-[#94A3B8] hover:text-[#F3D97E]"
+            className="p-2 rounded-xl bg-[#0A0908]/70 border border-[#3A2E22]/80 text-[#B8A99A] hover:text-[#FFB25E]"
           >
             <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
           </button>
         </div>
 
         {/* IB Status Row */}
-        <div className="rounded-2xl bg-[#080D15]/80 border border-slate-800 p-3 flex flex-wrap items-center justify-between gap-2">
+        <div className="rounded-2xl bg-[#0A0908]/80 border border-[#241C15] p-3 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2.5">
             <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-bold ${badge.cls}`}>
               <StatusIcon className="w-3.5 h-3.5" />
               <span>{badge.label}</span>
             </span>
-            <span className="text-xs text-[#94A3B8]">{badge.sub}</span>
+            <span className="text-xs text-[#B8A99A]">{badge.sub}</span>
           </div>
           <div className="flex items-center gap-1.5 flex-wrap">
             {(
@@ -377,8 +377,8 @@ export function IbOnboardingView({
                   key={s.key}
                   className={`text-[10px] px-2 py-0.5 rounded-md border ${
                     active
-                      ? 'border-[#D4AF37] bg-[#D4AF37]/20 text-[#F3D97E] font-bold'
-                      : 'border-slate-800 text-slate-500'
+                      ? 'border-[#F97316] bg-[#F97316]/20 text-[#FFB25E] font-bold'
+                      : 'border-[#241C15] text-[#8A7B6B]'
                   }`}
                 >
                   {s.label}
@@ -389,7 +389,7 @@ export function IbOnboardingView({
         </div>
 
         {payload?.ibStatusReason && (
-          <div className="text-[11px] text-[#CBD5E1] bg-[#080D15]/60 rounded-xl px-3 py-2 border border-slate-800/80">
+          <div className="text-[11px] text-[#EDE4D8] bg-[#0A0908]/60 rounded-xl px-3 py-2 border border-[#241C15]/80">
             {formatIbStatusReason(payload.ibStatusReason, lang)}
           </div>
         )}
@@ -411,7 +411,7 @@ export function IbOnboardingView({
             </div>
             <button
               onClick={() => onNavigate('wallet')}
-              className="px-3 py-2 rounded-xl bg-emerald-500 text-[#070B12] text-[11px] font-bold shrink-0"
+              className="px-3 py-2 rounded-xl bg-emerald-500 text-[#050505] text-[11px] font-bold shrink-0"
             >
               {lang === 'id' ? 'Buka Dompet' : 'Open Wallet'}
             </button>
@@ -421,10 +421,10 @@ export function IbOnboardingView({
 
       {/* 6 Mandatory Onboarding Options */}
       <div className="space-y-2">
-        <div className="text-xs font-semibold uppercase tracking-wider text-[#94A3B8]">
+        <div className="text-xs font-semibold uppercase tracking-wider text-[#B8A99A]">
           {lang === 'id' ? 'Pilih Jalur Aktivasi IB' : 'Choose IB Activation Path'}
         </div>
-        <p className="-mt-1 text-[11px] text-[#94A3B8]">
+        <p className="-mt-1 text-[11px] text-[#B8A99A]">
           {lang === 'id'
             ? 'Ketuk salah satu kartu di bawah — panduan dan link-nya akan tampil di bawah.'
             : 'Tap a card below — its guide and link panel appears underneath.'}
@@ -437,20 +437,20 @@ export function IbOnboardingView({
             }}
             className={`text-left rounded-2xl p-3.5 border transition-all min-h-[76px] active:scale-[0.97] cursor-pointer ${
               activeChoice === 'daftar_exness'
-                ? 'bg-[#D4AF37]/15 border-[#D4AF37] text-[#F8FAFC]'
-                : 'bg-[#111827] border-slate-800 hover:border-[#D4AF37]/40 text-[#F8FAFC]'
+                ? 'bg-[#F97316]/15 border-[#F97316] text-[#FFF8F0]'
+                : 'bg-[#14110E] border-[#241C15] hover:border-[#F97316]/40 text-[#FFF8F0]'
             }`}
           >
             <div className="flex items-center justify-between gap-2">
-              <div className="text-[10px] font-bold uppercase tracking-wider text-[#D4AF37]">BROKER 01</div>
+              <div className="text-[10px] font-bold uppercase tracking-wider text-[#F97316]">BROKER 01</div>
               {activeChoice === 'daftar_exness' ? (
-                <CheckCircle2 className="w-4 h-4 text-[#D4AF37] shrink-0" />
+                <CheckCircle2 className="w-4 h-4 text-[#F97316] shrink-0" />
               ) : (
-                <ChevronRight className="w-4 h-4 text-[#94A3B8] shrink-0" />
+                <ChevronRight className="w-4 h-4 text-[#B8A99A] shrink-0" />
               )}
             </div>
             <div className="text-xs font-bold mt-0.5">Daftar Exness</div>
-            <div className="text-[10px] text-[#94A3B8] mt-0.5">Akun baru via link IB resmi</div>
+            <div className="text-[10px] text-[#B8A99A] mt-0.5">Akun baru via link IB resmi</div>
           </button>
 
 
@@ -461,20 +461,20 @@ export function IbOnboardingView({
             }}
             className={`text-left rounded-2xl p-3.5 border transition-all min-h-[76px] active:scale-[0.97] cursor-pointer ${
               activeChoice === 'sudah_punya'
-                ? 'bg-[#D4AF37]/15 border-[#D4AF37] text-[#F8FAFC]'
-                : 'bg-[#111827] border-slate-800 hover:border-[#D4AF37]/40 text-[#F8FAFC]'
+                ? 'bg-[#F97316]/15 border-[#F97316] text-[#FFF8F0]'
+                : 'bg-[#14110E] border-[#241C15] hover:border-[#F97316]/40 text-[#FFF8F0]'
             }`}
           >
             <div className="flex items-center justify-between gap-2">
               <div className="text-[10px] font-bold uppercase tracking-wider text-emerald-400">EXISTING</div>
               {activeChoice === 'sudah_punya' ? (
-                <CheckCircle2 className="w-4 h-4 text-[#D4AF37] shrink-0" />
+                <CheckCircle2 className="w-4 h-4 text-[#F97316] shrink-0" />
               ) : (
-                <ChevronRight className="w-4 h-4 text-[#94A3B8] shrink-0" />
+                <ChevronRight className="w-4 h-4 text-[#B8A99A] shrink-0" />
               )}
             </div>
             <div className="text-xs font-bold mt-0.5">Sudah memiliki akun trading</div>
-            <div className="text-[10px] text-[#94A3B8] mt-0.5">Klaim & cek afiliasi IB</div>
+            <div className="text-[10px] text-[#B8A99A] mt-0.5">Klaim & cek afiliasi IB</div>
           </button>
 
           <button
@@ -484,40 +484,40 @@ export function IbOnboardingView({
             }}
             className={`text-left rounded-2xl p-3.5 border transition-all min-h-[76px] active:scale-[0.97] cursor-pointer ${
               activeChoice === 'pindah_ib'
-                ? 'bg-[#D4AF37]/15 border-[#D4AF37] text-[#F8FAFC]'
-                : 'bg-[#111827] border-slate-800 hover:border-[#D4AF37]/40 text-[#F8FAFC]'
+                ? 'bg-[#F97316]/15 border-[#F97316] text-[#FFF8F0]'
+                : 'bg-[#14110E] border-[#241C15] hover:border-[#F97316]/40 text-[#FFF8F0]'
             }`}
           >
             <div className="flex items-center justify-between gap-2">
               <div className="text-[10px] font-bold uppercase tracking-wider text-amber-300">TRANSFER</div>
               {activeChoice === 'pindah_ib' ? (
-                <CheckCircle2 className="w-4 h-4 text-[#D4AF37] shrink-0" />
+                <CheckCircle2 className="w-4 h-4 text-[#F97316] shrink-0" />
               ) : (
-                <ChevronRight className="w-4 h-4 text-[#94A3B8] shrink-0" />
+                <ChevronRight className="w-4 h-4 text-[#B8A99A] shrink-0" />
               )}
             </div>
             <div className="text-xs font-bold mt-0.5">Pindah IB</div>
-            <div className="text-[10px] text-[#94A3B8] mt-0.5">Panduan pindah ke IB Admin</div>
+            <div className="text-[10px] text-[#B8A99A] mt-0.5">Panduan pindah ke IB Admin</div>
           </button>
 
           <button
             onClick={() => openVerificationForBroker(selectedBroker?.id)}
             className={`text-left rounded-2xl p-3.5 border transition-all min-h-[76px] active:scale-[0.97] cursor-pointer ${
               activeChoice === 'verifikasi_akun'
-                ? 'bg-[#D4AF37]/15 border-[#D4AF37] text-[#F8FAFC]'
-                : 'bg-[#111827] border-slate-800 hover:border-[#D4AF37]/40 text-[#F8FAFC]'
+                ? 'bg-[#F97316]/15 border-[#F97316] text-[#FFF8F0]'
+                : 'bg-[#14110E] border-[#241C15] hover:border-[#F97316]/40 text-[#FFF8F0]'
             }`}
           >
             <div className="flex items-center justify-between gap-2">
-              <div className="text-[10px] font-bold uppercase tracking-wider text-[#F3D97E]">VERIFY</div>
+              <div className="text-[10px] font-bold uppercase tracking-wider text-[#FFB25E]">VERIFY</div>
               {activeChoice === 'verifikasi_akun' ? (
-                <CheckCircle2 className="w-4 h-4 text-[#D4AF37] shrink-0" />
+                <CheckCircle2 className="w-4 h-4 text-[#F97316] shrink-0" />
               ) : (
-                <ChevronRight className="w-4 h-4 text-[#94A3B8] shrink-0" />
+                <ChevronRight className="w-4 h-4 text-[#B8A99A] shrink-0" />
               )}
             </div>
             <div className="text-xs font-bold mt-0.5">Verifikasi akun trading</div>
-            <div className="text-[10px] text-[#94A3B8] mt-0.5">Kirim nomor akun MT4/MT5</div>
+            <div className="text-[10px] text-[#B8A99A] mt-0.5">Kirim nomor akun MT4/MT5</div>
           </button>
 
           <button
@@ -525,14 +525,14 @@ export function IbOnboardingView({
               hapticTap();
               onNavigate('support');
             }}
-            className="text-left rounded-2xl p-3.5 border bg-[#111827] border-slate-800 hover:border-[#D4AF37]/40 text-[#F8FAFC] min-h-[76px] transition-all active:scale-[0.97] cursor-pointer"
+            className="text-left rounded-2xl p-3.5 border bg-[#14110E] border-[#241C15] hover:border-[#F97316]/40 text-[#FFF8F0] min-h-[76px] transition-all active:scale-[0.97] cursor-pointer"
           >
             <div className="flex items-center justify-between gap-2">
-              <div className="text-[10px] font-bold uppercase tracking-wider text-sky-400">HELP DESK</div>
-              <ChevronRight className="w-4 h-4 text-[#94A3B8] shrink-0" />
+              <div className="text-[10px] font-bold uppercase tracking-wider text-orange-400">HELP DESK</div>
+              <ChevronRight className="w-4 h-4 text-[#B8A99A] shrink-0" />
             </div>
             <div className="text-xs font-bold mt-0.5">Hubungi Admin</div>
-            <div className="text-[10px] text-[#94A3B8] mt-0.5">
+            <div className="text-[10px] text-[#B8A99A] mt-0.5">
               {payload?.telegramSupportHandle || '@JuraganFXSupport'}
             </div>
           </button>
@@ -546,13 +546,13 @@ export function IbOnboardingView({
         if (!broker) return null;
         const steps = lang === 'id' ? broker.registrationStepsId : broker.registrationStepsEn;
         return (
-          <div className="rounded-2xl bg-[#111827] border border-[#D4AF37]/40 p-4 space-y-3 text-xs">
+          <div className="rounded-2xl bg-[#14110E] border border-[#F97316]/40 p-4 space-y-3 text-xs">
             <div className="flex items-center justify-between gap-2">
               <div>
-                <h2 className="font-display font-bold text-sm text-[#F8FAFC]">
+                <h2 className="font-display font-bold text-sm text-[#FFF8F0]">
                   Daftar {broker.name} di Bawah IB Juragan FX
                 </h2>
-                <p className="text-[11px] text-[#94A3B8] mt-0.5">{broker.licensingInfo}</p>
+                <p className="text-[11px] text-[#B8A99A] mt-0.5">{broker.licensingInfo}</p>
               </div>
               <button
                 type="button"
@@ -560,25 +560,25 @@ export function IbOnboardingView({
                   hapticTap();
                   openExternalUrl(broker.ibLink);
                 }}
-                className="px-3 py-2 rounded-xl bg-gradient-to-r from-[#D4AF37] to-[#B6891B] text-[#070B12] font-bold text-[11px] inline-flex items-center gap-1 shrink-0 cursor-pointer active:scale-[0.97] transition-all"
+                className="px-3 py-2 rounded-xl bg-gradient-to-r from-[#F97316] to-[#EA580C] text-[#050505] font-bold text-[11px] inline-flex items-center gap-1 shrink-0 cursor-pointer active:scale-[0.97] transition-all"
               >
                 <span>Buka Link IB</span>
                 <ExternalLink className="w-3.5 h-3.5" />
               </button>
             </div>
 
-            <div className="rounded-xl bg-[#080D15] border border-slate-800 p-2.5 flex items-center justify-between gap-2">
-              <span className="font-mono-num text-[11px] text-[#F3D97E] truncate">{broker.ibLink}</span>
+            <div className="rounded-xl bg-[#0A0908] border border-[#241C15] p-2.5 flex items-center justify-between gap-2">
+              <span className="font-mono-num text-[11px] text-[#FFB25E] truncate">{broker.ibLink}</span>
               <button
                 onClick={() => void handleCopy(broker.code, broker.ibLink)}
-                className="px-2.5 py-1 rounded-lg bg-[#17212F] text-[#CBD5E1] text-[10px] font-semibold inline-flex items-center gap-1 shrink-0"
+                className="px-2.5 py-1 rounded-lg bg-[#171310] text-[#EDE4D8] text-[10px] font-semibold inline-flex items-center gap-1 shrink-0"
               >
                 <Copy className="w-3 h-3" />
                 <span>{copiedId === broker.code ? 'Tersalin' : 'Salin Link'}</span>
               </button>
             </div>
 
-            <ol className="space-y-1.5 text-[11px] text-[#CBD5E1] list-decimal list-inside">
+            <ol className="space-y-1.5 text-[11px] text-[#EDE4D8] list-decimal list-inside">
               {steps.map((st, idx) => (
                 <li key={idx}>{st}</li>
               ))}
@@ -586,7 +586,7 @@ export function IbOnboardingView({
 
             <button
               onClick={() => openVerificationForBroker(broker.id)}
-              className="w-full py-2.5 rounded-xl bg-[#D4AF37]/20 border border-[#D4AF37]/50 text-[#F3D97E] font-bold inline-flex items-center justify-center gap-1.5"
+              className="w-full py-2.5 rounded-xl bg-[#F97316]/20 border border-[#F97316]/50 text-[#FFB25E] font-bold inline-flex items-center justify-center gap-1.5"
             >
               <span>Saya Sudah Daftar — Verifikasi Akun {broker.name}</span>
               <ArrowRight className="w-3.5 h-3.5" />
@@ -596,19 +596,19 @@ export function IbOnboardingView({
       })()}
 
       {activeChoice === 'pindah_ib' && (
-        <div className="rounded-2xl bg-[#111827] border border-amber-500/40 p-4 space-y-3 text-xs">
+        <div className="rounded-2xl bg-[#14110E] border border-amber-500/40 p-4 space-y-3 text-xs">
           <div className="flex items-center gap-2 text-amber-300 font-bold text-sm">
             <HelpCircle className="w-4 h-4" />
             <span>Panduan Pindah IB (Partner Change) ke Juragan FX</span>
           </div>
-          <div className="space-y-2.5 text-[11px] text-[#CBD5E1]">
-            <div className="rounded-xl bg-[#080D15] border border-slate-800 p-3 space-y-1">
-              <div className="font-bold text-[#F3D97E]">1. Exness (Change Partner)</div>
+          <div className="space-y-2.5 text-[11px] text-[#EDE4D8]">
+            <div className="rounded-xl bg-[#0A0908] border border-[#241C15] p-3 space-y-1">
+              <div className="font-bold text-[#FFB25E]">1. Exness (Change Partner)</div>
               <p>Buka Live Chat Support di Personal Area Exness, ajukan permintaan Change Partner menggunakan link partner Juragan FX. Setelah disetujui, buat akun trading baru di Personal Area Anda lalu kirim nomor akun baru di form Verifikasi.</p>
               {exnessBroker && (
                 <button
                   onClick={() => void handleCopy('exness-move', exnessBroker.ibLink)}
-                  className="mt-1 px-2.5 py-1 rounded-lg bg-[#17212F] text-[#F3D97E] text-[10px] font-semibold inline-flex items-center gap-1"
+                  className="mt-1 px-2.5 py-1 rounded-lg bg-[#171310] text-[#FFB25E] text-[10px] font-semibold inline-flex items-center gap-1"
                 >
                   <Copy className="w-3 h-3" />
                   <span>{copiedId === 'exness-move' ? 'Link Exness Tersalin' : `Salin Link Exness (${exnessBroker.ibLink})`}</span>
@@ -621,13 +621,13 @@ export function IbOnboardingView({
           <div className="flex gap-2">
             <button
               onClick={() => openVerificationForBroker(selectedBroker?.id)}
-              className="flex-1 py-2.5 rounded-xl bg-gradient-to-r from-[#D4AF37] to-[#B6891B] text-[#070B12] font-bold"
+              className="flex-1 py-2.5 rounded-xl bg-gradient-to-r from-[#F97316] to-[#EA580C] text-[#050505] font-bold"
             >
               Verifikasi Akun Sekarang
             </button>
             <button
               onClick={() => onNavigate('support')}
-              className="px-4 py-2.5 rounded-xl bg-[#17212F] border border-slate-700 text-[#F8FAFC] font-semibold inline-flex items-center gap-1"
+              className="px-4 py-2.5 rounded-xl bg-[#171310] border border-[#3A2E22] text-[#FFF8F0] font-semibold inline-flex items-center gap-1"
             >
               <MessageSquare className="w-3.5 h-3.5" />
               <span>Bantuan Admin</span>
@@ -638,13 +638,13 @@ export function IbOnboardingView({
 
       {/* Account Verification Submission Form (Always accessible via Verifikasi / Sudah Punya Akun, and shown by default if not verified) */}
       {(activeChoice === 'verifikasi_akun' || activeChoice === 'sudah_punya' || activeChoice === 'overview') && (
-        <form onSubmit={handleSubmitAccount} className="rounded-2xl bg-[#111827] border border-slate-800 p-4 space-y-3 text-xs">
+        <form onSubmit={handleSubmitAccount} className="rounded-2xl bg-[#14110E] border border-[#241C15] p-4 space-y-3 text-xs">
           <div className="flex items-center justify-between">
             <div>
-              <div className="font-display font-bold text-sm text-[#F8FAFC]">
+              <div className="font-display font-bold text-sm text-[#FFF8F0]">
                 Verifikasi Akun Trading IB
               </div>
-              <p className="text-[11px] text-[#94A3B8] mt-0.5">
+              <p className="text-[11px] text-[#B8A99A] mt-0.5">
                 {lang === 'id'
                   ? 'Sistem memverifikasi afiliasi akun secara server-side melalui data partner broker atau pemeriksaan manual Admin dengan bukti valid.'
                   : 'Affiliation is verified server-side against broker partner data or via Admin manual review with valid proof.'}
@@ -654,7 +654,7 @@ export function IbOnboardingView({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <div>
-              <label className="block text-[11px] text-[#94A3B8] mb-1">Broker Partner</label>
+              <label className="block text-[11px] text-[#B8A99A] mb-1">Broker Partner</label>
               <select
                 value={brokerId}
                 onChange={(e) => {
@@ -663,7 +663,7 @@ export function IbOnboardingView({
                   const b = payload?.brokers.find((item) => item.id === id);
                   if (b?.accountTypes[0]) setAccountTypeName(b.accountTypes[0].name);
                 }}
-                className="w-full rounded-xl bg-[#080D15] border border-slate-700 px-3 py-2.5 text-xs text-[#F8FAFC]"
+                className="w-full rounded-xl bg-[#0A0908] border border-[#3A2E22] px-3 py-2.5 text-xs text-[#FFF8F0]"
               >
                 {(payload?.brokers || []).map((b) => (
                   <option key={b.id} value={b.id}>
@@ -674,7 +674,7 @@ export function IbOnboardingView({
             </div>
 
             <div>
-              <label className="block text-[11px] text-[#94A3B8] mb-1">
+              <label className="block text-[11px] text-[#B8A99A] mb-1">
                 {lang === 'id' ? 'Nomor Akun Trading (MT4/MT5)' : 'Trading Account Number'}
               </label>
               <input
@@ -684,16 +684,16 @@ export function IbOnboardingView({
                 value={accountNumber}
                 onChange={(e) => setAccountNumber(e.target.value)}
                 placeholder="Contoh: 12345678"
-                className="w-full rounded-xl bg-[#080D15] border border-slate-700 px-3 py-2.5 text-xs font-mono-num text-[#F8FAFC]"
+                className="w-full rounded-xl bg-[#0A0908] border border-[#3A2E22] px-3 py-2.5 text-xs font-mono-num text-[#FFF8F0]"
               />
             </div>
 
             <div>
-              <label className="block text-[11px] text-[#94A3B8] mb-1">Platform</label>
+              <label className="block text-[11px] text-[#B8A99A] mb-1">Platform</label>
               <select
                 value={platform}
                 onChange={(e) => setPlatform(e.target.value as 'MT4' | 'MT5')}
-                className="w-full rounded-xl bg-[#080D15] border border-slate-700 px-3 py-2.5 text-xs text-[#F8FAFC]"
+                className="w-full rounded-xl bg-[#0A0908] border border-[#3A2E22] px-3 py-2.5 text-xs text-[#FFF8F0]"
               >
                 <option value="MT5">MetaTrader 5 (MT5)</option>
                 <option value="MT4">MetaTrader 4 (MT4)</option>
@@ -702,11 +702,11 @@ export function IbOnboardingView({
 
             <div className="grid grid-cols-2 gap-2">
               <div>
-                <label className="block text-[11px] text-[#94A3B8] mb-1">Tipe Akun</label>
+                <label className="block text-[11px] text-[#B8A99A] mb-1">Tipe Akun</label>
                 <select
                   value={accountTypeName}
                   onChange={(e) => setAccountTypeName(e.target.value)}
-                  className="w-full rounded-xl bg-[#080D15] border border-slate-700 px-2.5 py-2.5 text-xs text-[#F8FAFC]"
+                  className="w-full rounded-xl bg-[#0A0908] border border-[#3A2E22] px-2.5 py-2.5 text-xs text-[#FFF8F0]"
                 >
                   {(selectedBroker?.accountTypes || [{ name: 'Standard' }]).map((t) => (
                     <option key={t.name} value={t.name}>
@@ -716,11 +716,11 @@ export function IbOnboardingView({
                 </select>
               </div>
               <div>
-                <label className="block text-[11px] text-[#94A3B8] mb-1">Mata Uang</label>
+                <label className="block text-[11px] text-[#B8A99A] mb-1">Mata Uang</label>
                 <select
                   value={accountCurrency}
                   onChange={(e) => setAccountCurrency(e.target.value as 'USD' | 'EUR' | 'USC' | 'IDR')}
-                  className="w-full rounded-xl bg-[#080D15] border border-slate-700 px-2.5 py-2.5 text-xs text-[#F8FAFC]"
+                  className="w-full rounded-xl bg-[#0A0908] border border-[#3A2E22] px-2.5 py-2.5 text-xs text-[#FFF8F0]"
                 >
                   <option value="USD">USD</option>
                   <option value="USC">USC (Cent)</option>
@@ -746,7 +746,7 @@ export function IbOnboardingView({
           <button
             type="submit"
             disabled={submitting || !accountNumber.trim()}
-            className="w-full h-11 rounded-xl bg-gradient-to-r from-[#D4AF37] to-[#B6891B] text-[#070B12] font-bold text-xs disabled:opacity-50"
+            className="w-full h-11 rounded-xl bg-gradient-to-r from-[#F97316] to-[#EA580C] text-[#050505] font-bold text-xs disabled:opacity-50"
           >
             {submitting
               ? lang === 'id'
@@ -763,19 +763,19 @@ export function IbOnboardingView({
       {/* User's Trading Accounts & Audit Status */}
       <div className="space-y-2">
         <div className="flex items-center justify-between">
-          <div className="text-xs font-semibold uppercase tracking-wider text-[#94A3B8]">
+          <div className="text-xs font-semibold uppercase tracking-wider text-[#B8A99A]">
             {lang === 'id' ? 'Status Pengajuan Akun Anda' : 'Your Submitted Trading Accounts'}
           </div>
           <button
             onClick={() => onNavigate('brokers')}
-            className="text-[11px] text-[#D4AF37] font-semibold"
+            className="text-[11px] text-[#F97316] font-semibold"
           >
             {lang === 'id' ? 'Detail Broker' : 'Broker Details'}
           </button>
         </div>
 
         {(payload?.accounts || []).length === 0 ? (
-          <div className="rounded-2xl bg-[#111827] border border-slate-800 p-4 text-xs text-[#94A3B8]">
+          <div className="rounded-2xl bg-[#14110E] border border-[#241C15] p-4 text-xs text-[#B8A99A]">
             {lang === 'id'
               ? 'Belum ada akun trading diajukan. Daftarkan akun Exness via link IB atau verifikasi nomor akun Anda di atas.'
               : 'No trading accounts submitted yet.'}
@@ -787,13 +787,13 @@ export function IbOnboardingView({
               return (
                 <div
                   key={acc.id}
-                  className="rounded-2xl bg-[#111827] border border-slate-800 p-3.5 space-y-1.5 text-xs"
+                  className="rounded-2xl bg-[#14110E] border border-[#241C15] p-3.5 space-y-1.5 text-xs"
                 >
                   <div className="flex items-center justify-between gap-2">
                     <div>
-                      <span className="font-bold text-[#F8FAFC]">{acc.brokerName}</span>
-                      <span className="text-[#94A3B8]"> · {acc.platform} · {acc.accountTypeName}</span>
-                      <div className="font-mono-num text-[#F3D97E] font-bold mt-0.5">
+                      <span className="font-bold text-[#FFF8F0]">{acc.brokerName}</span>
+                      <span className="text-[#B8A99A]"> · {acc.platform} · {acc.accountTypeName}</span>
+                      <div className="font-mono-num text-[#FFB25E] font-bold mt-0.5">
                         #{acc.accountNumber} ({acc.accountCurrency})
                       </div>
                     </div>
@@ -802,7 +802,7 @@ export function IbOnboardingView({
                     </span>
                   </div>
                   {(acc.rejectedReason || acc.revokedReason || acc.verificationNote) && (
-                    <div className="text-[11px] text-[#94A3B8] bg-[#080D15] rounded-xl px-2.5 py-1.5">
+                    <div className="text-[11px] text-[#B8A99A] bg-[#0A0908] rounded-xl px-2.5 py-1.5">
                       {acc.revokedReason || acc.rejectedReason || acc.verificationNote}
                     </div>
                   )}

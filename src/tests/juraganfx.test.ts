@@ -2668,7 +2668,7 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
       expect(dashJson.featureAccess.currentRank).toBeGreaterThanOrEqual(5);
 
       const gateEntries = Object.entries(dashJson.featureAccess.gates);
-      expect(gateEntries.length).toBe(16);
+      expect(gateEntries.length).toBe(17);
       for (const [, gate] of gateEntries) {
         expect(gate.allowed).toBe(true);
         expect(gate.reason).toBe('ok');

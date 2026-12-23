@@ -59,17 +59,17 @@ const TIER_THEMES: Record<string, TierVisualTheme> = {
   silver: {
     shellClass: 'jfx-vip-silver',
     embossClass: 'jfx-emboss-silver',
-    accentText: 'text-[#F1F5F9]',
-    kickerText: 'text-[#CBD5E1]',
-    subText: 'text-[#C8D3E1]',
-    dividerClass: 'border-slate-300/25',
+    accentText: 'text-[#FFF8F0]',
+    kickerText: 'text-[#EDE4D8]',
+    subText: 'text-[#EDE4D8]',
+    dividerClass: 'border-[#D6C9BB]/25',
     ringClass: 'ring-1 ring-inset ring-white/15',
-    chipFill: '#94A3B8',
-    chipStroke: '#F8FAFC',
-    progressTrack: 'bg-slate-900/80',
-    progressFill: 'bg-gradient-to-r from-slate-400 via-slate-200 to-white',
+    chipFill: '#B8A99A',
+    chipStroke: '#FFF8F0',
+    progressTrack: 'bg-[#100D0A]/80',
+    progressFill: 'bg-gradient-to-r from-[#B8A99A] via-[#EDE4D8] to-white',
     ctaButtonClass:
-      'bg-white/14 hover:bg-slate-100 hover:text-slate-950 border-slate-200/35 text-white',
+      'bg-white/14 hover:bg-[#F7F1E8] hover:text-[#0A0908] border-[#EDE4D8]/35 text-white',
     tierCode: 'JFX · TIER 02',
     tierLabel: 'Polished Sterling Chrome',
   },
@@ -77,33 +77,33 @@ const TIER_THEMES: Record<string, TierVisualTheme> = {
     shellClass: 'jfx-vip-gold',
     embossClass: 'jfx-emboss-gold',
     accentText: 'text-[#FBE28E]',
-    kickerText: 'text-[#EBC35F]',
+    kickerText: 'text-[#FDBA74]',
     subText: 'text-[#E8DAB8]',
-    dividerClass: 'border-[#EBC35F]/30',
+    dividerClass: 'border-[#FDBA74]/30',
     ringClass: 'ring-1 ring-inset ring-[#FBE28E]/18',
-    chipFill: '#D4AF37',
+    chipFill: '#F97316',
     chipStroke: '#FDF0B8',
     progressTrack: 'bg-[#241B0A]/85',
-    progressFill: 'bg-gradient-to-r from-[#B8891F] via-[#E5C158] to-[#FFF0B3]',
+    progressFill: 'bg-gradient-to-r from-[#EA580C] via-[#E5C158] to-[#FFF0B3]',
     ctaButtonClass:
-      'bg-[#EBC35F]/18 hover:bg-[#EBC35F] hover:text-[#140F06] border-[#FBE28E]/40 text-[#FFF8E1]',
+      'bg-[#FDBA74]/18 hover:bg-[#FDBA74] hover:text-[#140F06] border-[#FBE28E]/40 text-[#FFF8E1]',
     tierCode: 'JFX · TIER 03',
     tierLabel: 'Champagne Bullion Gold',
   },
   platinum: {
     shellClass: 'jfx-vip-platinum',
     embossClass: 'jfx-emboss-platinum',
-    accentText: 'text-[#E8F1FF]',
-    kickerText: 'text-[#C4DCFD]',
-    subText: 'text-[#CBD7E6]',
-    dividerClass: 'border-[#CFE2FB]/28',
-    ringClass: 'ring-1 ring-inset ring-[#DCEBFF]/18',
-    chipFill: '#AEC4E0',
-    chipStroke: '#F8FBFF',
-    progressTrack: 'bg-slate-950/80',
-    progressFill: 'bg-gradient-to-r from-[#94A3B8] via-[#E2E8F0] to-[#93C5FD]',
+    accentText: 'text-[#FFF1E0]',
+    kickerText: 'text-[#FFE3C2]',
+    subText: 'text-[#EDE4D8]',
+    dividerClass: 'border-[#FDBA74]/28',
+    ringClass: 'ring-1 ring-inset ring-[#FFE3C2]/18',
+    chipFill: '#E8D9C4',
+    chipStroke: '#FFF8F0',
+    progressTrack: 'bg-[#0A0908]/80',
+    progressFill: 'bg-gradient-to-r from-[#B8A99A] via-[#EDE4D8] to-[#FDBA74]',
     ctaButtonClass:
-      'bg-[#CFE2FB]/16 hover:bg-[#E2EEFF] hover:text-[#0B121D] border-[#DCEBFF]/40 text-[#F8FBFF]',
+      'bg-[#FDBA74]/16 hover:bg-[#FFE3C2] hover:text-[#12100D] border-[#FFE3C2]/40 text-[#FFF8F0]',
     tierCode: 'JFX · TIER 04',
     tierLabel: 'Machined Titanium Platinum',
   },
@@ -111,16 +111,16 @@ const TIER_THEMES: Record<string, TierVisualTheme> = {
     shellClass: 'jfx-vip-diamond',
     embossClass: 'jfx-emboss-diamond',
     accentText: 'text-[#F7E093]',
-    kickerText: 'text-[#EBC35F]',
-    subText: 'text-[#D6DCE6]',
-    dividerClass: 'border-[#EBC35F]/35',
+    kickerText: 'text-[#FDBA74]',
+    subText: 'text-[#EDE4D8]',
+    dividerClass: 'border-[#FDBA74]/35',
     ringClass: 'ring-1 ring-inset ring-[#F7E093]/20',
     chipFill: '#C59A33',
     chipStroke: '#FBF0C9',
     progressTrack: 'bg-[#07090E]/90',
-    progressFill: 'bg-gradient-to-r from-[#B8862D] via-[#F3D97E] to-[#E0F2FE]',
+    progressFill: 'bg-gradient-to-r from-[#B8862D] via-[#FFB25E] to-[#FFE3C2]',
     ctaButtonClass:
-      'bg-gradient-to-r from-[#EBC35F] to-[#C6932B] hover:brightness-110 border-[#FBE8A6]/60 text-[#080D15]',
+      'bg-gradient-to-r from-[#FDBA74] to-[#C6932B] hover:brightness-110 border-[#FBE8A6]/60 text-[#0A0908]',
     tierCode: 'JFX · PINNACLE 05',
     tierLabel: 'Black Titanium · Holographic Diamond',
   },
@@ -161,11 +161,11 @@ function TierCardBackdrop({ slug }: { slug: string }) {
         fill="none"
         aria-hidden="true"
       >
-        <polygon points="80,8 148,54 122,140 38,140 12,54" stroke="#F3D97E" strokeWidth="1.2" />
-        <polygon points="80,26 130,60 110,126 50,126 30,60" stroke="#BAE6FD" strokeOpacity="0.65" strokeWidth="0.9" />
-        <line x1="80" y1="8" x2="80" y2="140" stroke="#F9ECC4" strokeOpacity="0.45" strokeWidth="0.7" />
-        <line x1="12" y1="54" x2="148" y2="54" stroke="#F9ECC4" strokeOpacity="0.45" strokeWidth="0.7" />
-        <line x1="30" y1="60" x2="122" y2="140" stroke="#D4AF37" strokeOpacity="0.35" strokeWidth="0.7" />
+        <polygon points="80,8 148,54 122,140 38,140 12,54" stroke="#FFB25E" strokeWidth="1.2" />
+        <polygon points="80,26 130,60 110,126 50,126 30,60" stroke="#FFB25E" strokeOpacity="0.65" strokeWidth="0.9" />
+        <line x1="80" y1="8" x2="80" y2="140" stroke="#FFE3C2" strokeOpacity="0.45" strokeWidth="0.7" />
+        <line x1="12" y1="54" x2="148" y2="54" stroke="#FFE3C2" strokeOpacity="0.45" strokeWidth="0.7" />
+        <line x1="30" y1="60" x2="122" y2="140" stroke="#F97316" strokeOpacity="0.35" strokeWidth="0.7" />
       </svg>
     );
   }
@@ -177,10 +177,10 @@ function TierCardBackdrop({ slug }: { slug: string }) {
         fill="none"
         aria-hidden="true"
       >
-        <path d="M20 40 L100 40 L140 80 L100 120 L20 120" stroke="#DCEBFF" strokeWidth="1" />
-        <path d="M40 24 L115 24 L148 57" stroke="#93C5FD" strokeOpacity="0.7" strokeWidth="0.9" />
-        <circle cx="100" cy="80" r="22" stroke="#E2E8F0" strokeOpacity="0.55" strokeWidth="0.9" />
-        <circle cx="100" cy="80" r="38" stroke="#94A3B8" strokeOpacity="0.4" strokeDasharray="4 4" strokeWidth="0.8" />
+        <path d="M20 40 L100 40 L140 80 L100 120 L20 120" stroke="#FFE3C2" strokeWidth="1" />
+        <path d="M40 24 L115 24 L148 57" stroke="#FDBA74" strokeOpacity="0.7" strokeWidth="0.9" />
+        <circle cx="100" cy="80" r="22" stroke="#EDE4D8" strokeOpacity="0.55" strokeWidth="0.9" />
+        <circle cx="100" cy="80" r="38" stroke="#B8A99A" strokeOpacity="0.4" strokeDasharray="4 4" strokeWidth="0.8" />
       </svg>
     );
   }
@@ -193,7 +193,7 @@ function TierCardBackdrop({ slug }: { slug: string }) {
         aria-hidden="true"
       >
         <circle cx="106" cy="54" r="46" stroke="#FBE28E" strokeWidth="1" />
-        <circle cx="106" cy="54" r="32" stroke="#D4AF37" strokeWidth="0.9" strokeDasharray="3 3" />
+        <circle cx="106" cy="54" r="32" stroke="#F97316" strokeWidth="0.9" strokeDasharray="3 3" />
         <path d="M74 64 L84 42 L106 54 L128 42 L138 64 Z" stroke="#FFF0B3" strokeWidth="1" />
       </svg>
     );
@@ -206,10 +206,10 @@ function TierCardBackdrop({ slug }: { slug: string }) {
         fill="none"
         aria-hidden="true"
       >
-        <path d="M40 130 L130 20" stroke="#F1F5F9" strokeWidth="1" />
-        <path d="M64 138 L144 38" stroke="#CBD5E1" strokeWidth="0.9" />
-        <path d="M88 144 L154 62" stroke="#94A3B8" strokeWidth="0.8" />
-        <circle cx="116" cy="48" r="28" stroke="#E2E8F0" strokeOpacity="0.5" strokeWidth="0.9" />
+        <path d="M40 130 L130 20" stroke="#FFF8F0" strokeWidth="1" />
+        <path d="M64 138 L144 38" stroke="#EDE4D8" strokeWidth="0.9" />
+        <path d="M88 144 L154 62" stroke="#B8A99A" strokeWidth="0.8" />
+        <circle cx="116" cy="48" r="28" stroke="#EDE4D8" strokeOpacity="0.5" strokeWidth="0.9" />
       </svg>
     );
   }
@@ -410,7 +410,7 @@ export function VipMembershipCard({
           </div>
 
           <div className="text-right shrink-0 font-mono-num tabular-nums">
-            <div className="text-base sm:text-lg font-extrabold text-[#F8FAFC] leading-none">
+            <div className="text-base sm:text-lg font-extrabold text-[#FFF8F0] leading-none">
               {rebateRule.baseRebatePct}%
               <span className={`text-[10px] font-medium ml-1 ${theme.subText}`}>Rebate</span>
             </div>
@@ -489,13 +489,13 @@ export function VipMembershipCard({
                 <div className={`text-[9px] uppercase tracking-wider ${theme.subText}`}>
                   {lang === 'id' ? 'Periode' : 'Billing Period'}
                 </div>
-                <div className="font-semibold text-[#F8FAFC] mt-0.5 truncate">{billingLabel}</div>
+                <div className="font-semibold text-[#FFF8F0] mt-0.5 truncate">{billingLabel}</div>
               </div>
               <div className="rounded-lg bg-black/30 px-2.5 py-1.5 border border-white/10">
                 <div className={`text-[9px] uppercase tracking-wider ${theme.subText}`}>
                   {lang === 'id' ? 'Mulai Aktif' : 'Start Date'}
                 </div>
-                <div className="font-mono-num font-semibold text-[#F8FAFC] mt-0.5">
+                <div className="font-mono-num font-semibold text-[#FFF8F0] mt-0.5">
                   {startAt ? new Date(startAt).toLocaleDateString('id-ID') : '—'}
                 </div>
               </div>
@@ -526,14 +526,14 @@ export function VipMembershipCard({
               <span aria-hidden="true">·</span>
               <span>
                 {lang === 'id' ? 'Perpanjangan:' : 'Renewal:'}{' '}
-                <strong className="text-[#F8FAFC]">{renewalLabel}</strong>
+                <strong className="text-[#FFF8F0]">{renewalLabel}</strong>
               </span>
             </div>
 
             {vipSummary.nextTier ? (
               <div className={`pt-2.5 border-t ${theme.dividerClass} space-y-2`}>
                 <div className="flex items-center justify-between gap-2 text-xs">
-                  <span className="font-semibold text-[#F8FAFC]">
+                  <span className="font-semibold text-[#FFF8F0]">
                     {lang === 'id'
                       ? `Progres menuju ${vipSummary.nextTier.name}`
                       : `Progress to ${vipSummary.nextTier.name}`}
@@ -581,7 +581,7 @@ export function VipMembershipCard({
                 {lang === 'id' ? tier.descriptionId : tier.descriptionEn}
               </p>
             )}
-            <ul className="space-y-1.5 text-[12px] text-[#F8FAFC]/95">
+            <ul className="space-y-1.5 text-[12px] text-[#FFF8F0]/95">
               {(tier.benefitsJson || []).map((benefit, idx) => (
                 <li key={idx} className="flex items-start gap-2">
                   <Check className={`w-3.5 h-3.5 shrink-0 mt-0.5 ${theme.accentText}`} />
@@ -599,7 +599,7 @@ export function VipMembershipCard({
           <button
             type="button"
             onClick={() => onNavigateAction('signals', 'signals_basic')}
-            className="min-h-[44px] px-2 rounded-xl bg-black/40 border border-white/15 text-[#F8FAFC] font-semibold flex items-center justify-center gap-1.5 hover:border-[#D4AF37]/70 transition-colors whitespace-nowrap"
+            className="min-h-[44px] px-2 rounded-xl bg-black/40 border border-white/15 text-[#FFF8F0] font-semibold flex items-center justify-center gap-1.5 hover:border-[#F97316]/70 transition-colors whitespace-nowrap"
           >
             <TrendingUp className="w-3.5 h-3.5 text-[#10B981] shrink-0" />
             <span className="truncate">{lang === 'id' ? 'Sinyal' : 'Signals'}</span>
@@ -607,15 +607,15 @@ export function VipMembershipCard({
           <button
             type="button"
             onClick={() => onNavigateAction('vip_chat', 'vip_chat')}
-            className="min-h-[44px] px-2 rounded-xl bg-black/40 border border-white/15 text-[#F8FAFC] font-semibold flex items-center justify-center gap-1.5 hover:border-sky-400/70 transition-colors whitespace-nowrap"
+            className="min-h-[44px] px-2 rounded-xl bg-black/40 border border-white/15 text-[#FFF8F0] font-semibold flex items-center justify-center gap-1.5 hover:border-orange-400/70 transition-colors whitespace-nowrap"
           >
-            <MessageSquare className="w-3.5 h-3.5 text-sky-300 shrink-0" />
+            <MessageSquare className="w-3.5 h-3.5 text-orange-300 shrink-0" />
             <span className="truncate">{lang === 'id' ? 'Chat VIP' : 'VIP Chat'}</span>
           </button>
           <button
             type="button"
             onClick={() => onNavigateAction('rewards', 'rewards_loyalty')}
-            className="min-h-[44px] px-2 rounded-xl bg-gradient-to-r from-[#D4AF37] to-[#B8891F] text-[#080D15] font-bold flex items-center justify-center gap-1.5 hover:brightness-110 transition-all whitespace-nowrap"
+            className="min-h-[44px] px-2 rounded-xl bg-gradient-to-r from-[#F97316] to-[#EA580C] text-[#0A0908] font-bold flex items-center justify-center gap-1.5 hover:brightness-110 transition-all whitespace-nowrap"
           >
             <Gift className="w-3.5 h-3.5 shrink-0" />
             <span className="truncate">{lang === 'id' ? 'Reward' : 'Rewards'}</span>
@@ -626,7 +626,7 @@ export function VipMembershipCard({
       {variant === 'tier' && (
         <div className={`relative z-10 pt-3 border-t ${theme.dividerClass} flex items-center justify-between gap-2`}>
           <div className="font-mono-num tabular-nums min-w-0">
-            <div className="text-[11px] text-[#94A3B8] mt-0.5">
+            <div className="text-[11px] text-[#B8A99A] mt-0.5">
               {minLots === 0
                 ? lang === 'id'
                   ? 'Daftar IB + akun terverifikasi, tanpa pembayaran'

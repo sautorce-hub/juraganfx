@@ -93,8 +93,8 @@ export function SignalTimeline({
   }
 
   return (
-    <div className="rounded-2xl bg-[#111927] border border-slate-800/80 p-3.5 space-y-1">
-      <div className="text-xs font-semibold text-[#F8FAFC] pb-1">
+    <div className="rounded-2xl bg-[#14110E] border border-[#241C15]/80 p-3.5 space-y-1">
+      <div className="text-xs font-semibold text-[#FFF8F0] pb-1">
         {lang === 'id' ? 'Jejak Perjalanan Sinyal' : 'Signal Journey'}
       </div>
       {steps.map((step, idx) => {
@@ -105,18 +105,18 @@ export function SignalTimeline({
             <div className="flex flex-col items-center">
               <span
                 className={`w-5 h-5 rounded-full flex items-center justify-center shrink-0 border ${
-                  done ? 'bg-[#10B981]/20 border-[#10B981]/50 text-[#10B981]' : 'bg-[#0B111C] border-slate-700 text-slate-500'
+                  done ? 'bg-[#10B981]/20 border-[#10B981]/50 text-[#10B981]' : 'bg-[#0D0B09] border-[#3A2E22] text-[#8A7B6B]'
                 }`}
               >
-                {done ? <Check className="w-3 h-3" /> : <span className="w-1.5 h-1.5 rounded-full bg-slate-500" />}
+                {done ? <Check className="w-3 h-3" /> : <span className="w-1.5 h-1.5 rounded-full bg-[#8A7B6B]" />}
               </span>
-              {!last && <span className={`w-px flex-1 min-h-[14px] ${done ? 'bg-[#10B981]/40' : 'bg-slate-800'}`} />}
+              {!last && <span className={`w-px flex-1 min-h-[14px] ${done ? 'bg-[#10B981]/40' : 'bg-[#241C15]'}`} />}
             </div>
             <div className="pb-3 min-w-0">
-              <div className={`text-xs font-medium ${done ? 'text-[#F8FAFC]' : 'text-slate-400'}`}>
+              <div className={`text-xs font-medium ${done ? 'text-[#FFF8F0]' : 'text-[#B8A99A]'}`}>
                 {lang === 'id' ? step.labelId : step.labelEn}
               </div>
-              <div className="text-[11px] font-mono-num tabular-nums text-slate-400">
+              <div className="text-[11px] font-mono-num tabular-nums text-[#B8A99A]">
                 {step.time ? formatSignalDateTimeWib(step.time) : lang === 'id' ? 'Belum terjadi' : 'Not yet'}
               </div>
             </div>

@@ -71,6 +71,11 @@ export const VIEW_GATE_MAP: Partial<Record<MiniAppView, FeatureGateKey>> = {
   academy: 'vip_community',
   exclusive_indicators: 'exclusive_indicators',
   concierge: 'priority_concierge',
+  // Menu IB: dashboard/klien/komisi terkunci untuk non-VIP (gerbang yang ada).
+  ib_dashboard: 'vip_club',
+  ib_clients: 'referral',
+  ib_commission: 'cashback',
+  robot: 'robot_trading', // gerbang Gold dari irisan backend Robot Trading
 };
 
 export function HomeTab({
@@ -153,8 +158,8 @@ export function HomeTab({
             : teaser.status === 'tp1_reached'
               ? { label: 'TP1 HIT', cls: 'bg-[#10B981]/20 border-[#10B981]/40 text-[#6EE7B7]' }
               : teaser.status === 'break_even'
-                ? { label: 'BE', cls: 'bg-sky-500/20 border-sky-400/40 text-sky-300' }
-                : { label: 'CLOSED', cls: 'bg-slate-500/20 border-slate-400/40 text-[#CBD5E1]' };
+                ? { label: 'BE', cls: 'bg-orange-500/20 border-orange-400/40 text-orange-300' }
+                : { label: 'CLOSED', cls: 'bg-[#8A7B6B]/20 border-[#B8A99A]/40 text-[#EDE4D8]' };
   const teaserPips =
     teaser?.realizedPips == null
       ? null
@@ -168,8 +173,8 @@ export function HomeTab({
       title: lang === 'id' ? 'Daftar via link IB' : 'Register via the IB link',
       desc:
         lang === 'id'
-          ? 'Buat akun Exness / HFM lewat link IB resmi Juragan FX.'
-          : 'Open an Exness / HFM account through the official Juragan FX IB link.',
+          ? 'Buat akun Exness lewat link IB resmi Juragan FX.'
+          : 'Open an Exness account through the official Juragan FX IB link.',
       done: stats.totalTradingAccounts > 0,
     },
     {
@@ -199,28 +204,28 @@ export function HomeTab({
     membershipStatus === 'expired' || journeyNextIndex <= 1 ? 'onboarding' : 'vip';
 
   const quickItems: Array<{ id: MiniAppView; label: string; icon: React.ReactNode; badge?: number }> = [
-    { id: 'vip', label: t.vipClub, icon: <Crown className="w-5 h-5 text-[#F3D97E]" /> },
-    { id: 'signals', label: t.tradingSignals, icon: <TrendingUp className="w-5 h-5 text-[#D4AF37]" /> },
-    { id: 'scanner', label: t.scanner, icon: <Radar className="w-5 h-5 text-[#38BDF8]" /> },
-    { id: 'ai_outlook', label: t.aiOutlook, icon: <Bot className="w-5 h-5 text-[#38BDF8]" /> },
+    { id: 'vip', label: t.vipClub, icon: <Crown className="w-5 h-5 text-[#FFB25E]" /> },
+    { id: 'signals', label: t.tradingSignals, icon: <TrendingUp className="w-5 h-5 text-[#F97316]" /> },
+    { id: 'scanner', label: t.scanner, icon: <Radar className="w-5 h-5 text-[#FB923C]" /> },
+    { id: 'ai_outlook', label: t.aiOutlook, icon: <Bot className="w-5 h-5 text-[#FB923C]" /> },
     { id: 'journal', label: t.journal, icon: <FileSpreadsheet className="w-5 h-5 text-[#10B981]" /> },
-    { id: 'risk_guardian', label: t.riskGuardian, icon: <ShieldAlert className="w-5 h-5 text-[#F3D97E]" /> },
-    { id: 'community', label: t.community, icon: <Users className="w-5 h-5 text-[#38BDF8]" /> },
-    { id: 'vip_chat', label: t.vipChat, icon: <MessageSquare className="w-5 h-5 text-[#F3D97E]" /> },
-    { id: 'exclusive_indicators', label: t.exclusiveIndicators, icon: <Gem className="w-5 h-5 text-sky-300" /> },
-    { id: 'concierge', label: t.priorityConcierge, icon: <Sparkles className="w-5 h-5 text-sky-300" /> },
-    { id: 'rewards', label: t.rewardsCenter, icon: <Gift className="w-5 h-5 text-[#D4AF37]" />, badge: claimableCount },
-    { id: 'badges', label: t.badges, icon: <Award className="w-5 h-5 text-[#D4AF37]" /> },
-    { id: 'accounts', label: t.tradingAccounts, icon: <CreditCard className="w-5 h-5 text-[#D4AF37]" /> },
-    { id: 'referral', label: t.navReferral, icon: <Users className="w-5 h-5 text-[#D4AF37]" /> },
-    { id: 'cashback', label: t.cashbackCenter, icon: <Award className="w-5 h-5 text-[#D4AF37]" /> },
-    { id: 'market', label: t.marketOverview, icon: <CandlestickChart className="w-5 h-5 text-[#D4AF37]" /> },
-    { id: 'calendar', label: t.economicCalendar, icon: <Calendar className="w-5 h-5 text-[#D4AF37]" /> },
-    { id: 'calculators', label: t.calculators, icon: <Calculator className="w-5 h-5 text-[#D4AF37]" /> },
-    { id: 'academy', label: t.academy, icon: <BookOpen className="w-5 h-5 text-[#D4AF37]" /> },
-    { id: 'leaderboard', label: t.leaderboard, icon: <Trophy className="w-5 h-5 text-[#D4AF37]" /> },
-    { id: 'support', label: t.support, icon: <LifeBuoy className="w-5 h-5 text-[#D4AF37]" /> },
-    { id: 'terms', label: t.terms, icon: <FileText className="w-5 h-5 text-[#D4AF37]" /> },
+    { id: 'risk_guardian', label: t.riskGuardian, icon: <ShieldAlert className="w-5 h-5 text-[#FFB25E]" /> },
+    { id: 'community', label: t.community, icon: <Users className="w-5 h-5 text-[#FB923C]" /> },
+    { id: 'vip_chat', label: t.vipChat, icon: <MessageSquare className="w-5 h-5 text-[#FFB25E]" /> },
+    { id: 'exclusive_indicators', label: t.exclusiveIndicators, icon: <Gem className="w-5 h-5 text-orange-300" /> },
+    { id: 'concierge', label: t.priorityConcierge, icon: <Sparkles className="w-5 h-5 text-orange-300" /> },
+    { id: 'rewards', label: t.rewardsCenter, icon: <Gift className="w-5 h-5 text-[#F97316]" />, badge: claimableCount },
+    { id: 'badges', label: t.badges, icon: <Award className="w-5 h-5 text-[#F97316]" /> },
+    { id: 'accounts', label: t.tradingAccounts, icon: <CreditCard className="w-5 h-5 text-[#F97316]" /> },
+    { id: 'referral', label: t.navReferral, icon: <Users className="w-5 h-5 text-[#F97316]" /> },
+    { id: 'cashback', label: t.cashbackCenter, icon: <Award className="w-5 h-5 text-[#F97316]" /> },
+    { id: 'market', label: t.marketOverview, icon: <CandlestickChart className="w-5 h-5 text-[#F97316]" /> },
+    { id: 'calendar', label: t.economicCalendar, icon: <Calendar className="w-5 h-5 text-[#F97316]" /> },
+    { id: 'calculators', label: t.calculators, icon: <Calculator className="w-5 h-5 text-[#F97316]" /> },
+    { id: 'academy', label: t.academy, icon: <BookOpen className="w-5 h-5 text-[#F97316]" /> },
+    { id: 'leaderboard', label: t.leaderboard, icon: <Trophy className="w-5 h-5 text-[#F97316]" /> },
+    { id: 'support', label: t.support, icon: <LifeBuoy className="w-5 h-5 text-[#F97316]" /> },
+    { id: 'terms', label: t.terms, icon: <FileText className="w-5 h-5 text-[#F97316]" /> },
   ];
 
   const handleQuickItemClick = (id: MiniAppView) => {
@@ -244,7 +249,7 @@ export function HomeTab({
   return (
     <div className="space-y-5">
       {/* Beta notice: the platform is still in trial phase */}
-      <div className="rounded-xl bg-[#D4AF37]/10 border border-[#D4AF37]/40 px-3.5 py-2.5 text-xs leading-relaxed text-[#F3D97E]">
+      <div className="rounded-xl bg-[#F97316]/10 border border-[#F97316]/40 px-3.5 py-2.5 text-xs leading-relaxed text-[#FFB25E]">
         <span className="font-extrabold tracking-widest">BETA</span>
         <span className="text-[#E7E5E4]"> — </span>
         {lang === 'id'
@@ -259,16 +264,16 @@ export function HomeTab({
               src={user.photoUrl}
               alt={user.firstName}
               referrerPolicy="no-referrer"
-              className="w-11 h-11 rounded-full object-cover border border-[#D4AF37]/60 shrink-0 shadow-md"
+              className="w-11 h-11 rounded-full object-cover border border-[#F97316]/60 shrink-0 shadow-md"
             />
           ) : (
-            <div className="w-11 h-11 rounded-full bg-[#17212F] border border-[#D4AF37]/60 flex items-center justify-center text-sm font-bold text-[#D4AF37] shrink-0">
+            <div className="w-11 h-11 rounded-full bg-[#171310] border border-[#F97316]/60 flex items-center justify-center text-sm font-bold text-[#F97316] shrink-0">
               {user.firstName.slice(0, 2).toUpperCase()}
             </div>
           )}
           <div className="min-w-0">
-            <div className="text-xs text-[#94A3B8]">{t.welcome}</div>
-            <div className="text-base font-bold text-[#F8FAFC] truncate flex items-center gap-1.5 flex-wrap">
+            <div className="text-xs text-[#B8A99A]">{t.welcome}</div>
+            <div className="text-base font-bold text-[#FFF8F0] truncate flex items-center gap-1.5 flex-wrap">
               <span className="truncate">
                 {user.firstName} {user.lastName || ''}
               </span>
@@ -284,7 +289,7 @@ export function HomeTab({
               ) : (
                 <button
                   onClick={() => onNavigate('vip')}
-                  className="px-2 py-0.5 rounded-full text-[10px] font-bold border bg-[#111827] border-[#D4AF37]/30 text-[#CBD5E1] shrink-0"
+                  className="px-2 py-0.5 rounded-full text-[10px] font-bold border bg-[#14110E] border-[#F97316]/30 text-[#EDE4D8] shrink-0"
                 >
                   {membershipStatus === 'expired'
                     ? lang === 'id'
@@ -306,7 +311,7 @@ export function HomeTab({
               onToggleHide();
             }}
             aria-label="Toggle balance visibility"
-            className="w-10 h-10 rounded-xl jfx-glass flex items-center justify-center text-[#94A3B8] hover:text-[#F8FAFC]"
+            className="w-10 h-10 rounded-xl jfx-glass flex items-center justify-center text-[#B8A99A] hover:text-[#FFF8F0]"
           >
             {hideBalances ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
           </button>
@@ -316,11 +321,11 @@ export function HomeTab({
               onNavigate('notifications');
             }}
             aria-label="Notifications"
-            className="relative w-10 h-10 rounded-xl jfx-glass flex items-center justify-center text-[#94A3B8] hover:text-[#F8FAFC]"
+            className="relative w-10 h-10 rounded-xl jfx-glass flex items-center justify-center text-[#B8A99A] hover:text-[#FFF8F0]"
           >
             <Bell className="w-4 h-4" />
             {data.unreadNotifications > 0 && (
-              <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-[#D4AF37] text-[#080D15] text-[10px] font-bold flex items-center justify-center tabular-nums">
+              <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-[#F97316] text-[#0A0908] text-[10px] font-bold flex items-center justify-center tabular-nums">
                 {data.unreadNotifications}
               </span>
             )}
@@ -339,14 +344,14 @@ export function HomeTab({
                 const change = q.changePct24h == null ? null : Number(q.changePct24h);
                 const up = change != null && change >= 0;
                 return (
-                  <div key={q.symbol} className="rounded-xl bg-[#080D15]/70 border border-slate-800 px-2.5 py-2">
-                    <div className="text-[10px] font-bold text-[#94A3B8]">{q.symbol}</div>
-                    <div className="text-xs font-bold font-mono-num text-[#F8FAFC] mt-0.5 truncate tabular-nums">
+                  <div key={q.symbol} className="rounded-xl bg-[#0A0908]/70 border border-[#241C15] px-2.5 py-2">
+                    <div className="text-[10px] font-bold text-[#B8A99A]">{q.symbol}</div>
+                    <div className="text-xs font-bold font-mono-num text-[#FFF8F0] mt-0.5 truncate tabular-nums">
                       {q.price == null ? '—' : Number(q.price).toLocaleString('en-US', { maximumFractionDigits: 2 })}
                     </div>
                     <div
                       className={`text-[10px] font-semibold font-mono-num flex items-center gap-0.5 tabular-nums ${
-                        change == null ? 'text-[#94A3B8]' : up ? 'text-[#10B981]' : 'text-[#EF4444]'
+                        change == null ? 'text-[#B8A99A]' : up ? 'text-[#10B981]' : 'text-[#EF4444]'
                       }`}
                     >
                       {change == null ? (
@@ -367,20 +372,20 @@ export function HomeTab({
           {teaser && teaserBadge && (
             <div className="flex items-center gap-2 text-xs flex-wrap">
               <CheckCircle2 className="w-4 h-4 text-[#10B981] shrink-0" />
-              <span className="text-[#94A3B8]">{lang === 'id' ? 'Sinyal terakhir:' : 'Latest signal:'}</span>
-              <span className="font-bold text-[#F8FAFC]">
+              <span className="text-[#B8A99A]">{lang === 'id' ? 'Sinyal terakhir:' : 'Latest signal:'}</span>
+              <span className="font-bold text-[#FFF8F0]">
                 {teaser.instrument} ·{' '}
                 <span className={teaser.direction === 'BUY' ? 'text-[#10B981]' : 'text-[#EF4444]'}>{teaser.direction}</span>{' '}
                 · {teaser.timeframe}
               </span>
               <span className={`px-1.5 py-0.5 rounded border text-[9px] font-bold ${teaserBadge.cls}`}>{teaserBadge.label}</span>
-              {teaserPips && <span className="font-mono-num font-semibold text-[#F3D97E] tabular-nums">{teaserPips}</span>}
+              {teaserPips && <span className="font-mono-num font-semibold text-[#FFB25E] tabular-nums">{teaserPips}</span>}
             </div>
           )}
           {data.platformTotals && data.platformTotals.totalLifetimeCashbackUsd > 0 && (
-            <div className="text-[11px] text-[#94A3B8] pt-3 border-t border-white/10">
+            <div className="text-[11px] text-[#B8A99A] pt-3 border-t border-white/10">
               {lang === 'id' ? 'Total cashback tercatat semua member: ' : 'Total cashback recorded across members: '}
-              <strong className="font-mono-num text-[#F3D97E] tabular-nums">
+              <strong className="font-mono-num text-[#FFB25E] tabular-nums">
                 {formatMoney(String(data.platformTotals.totalLifetimeCashbackUsd), currency, usdToIdrRate, false)}
               </strong>
               {lang === 'id'
@@ -395,9 +400,9 @@ export function HomeTab({
 
       {/* Activation journey: 3 steps to VIP via IB */}
       {!hasMembershipAccess && (
-        <div className="rounded-2xl jfx-glass-gold border border-[#D4AF37]/40 p-4 space-y-3">
+        <div className="rounded-2xl jfx-glass-gold border border-[#F97316]/40 p-4 space-y-3">
           <div className="flex flex-wrap items-center gap-1.5">
-            <span className="px-2 py-0.5 rounded-md border border-[#D4AF37]/35 bg-[#080D15]/70 text-[10px] font-semibold text-[#F3D97E]">
+            <span className="px-2 py-0.5 rounded-md border border-[#F97316]/35 bg-[#0A0908]/70 text-[10px] font-semibold text-[#FFB25E]">
               Membership:{' '}
               {membershipStatus === 'expired'
                 ? lang === 'id'
@@ -410,8 +415,8 @@ export function HomeTab({
             <span
               className={`px-2 py-0.5 rounded-md border text-[10px] font-semibold ${
                 brokerConnected
-                  ? 'bg-sky-500/15 border-sky-400/40 text-sky-300'
-                  : 'bg-[#080D15]/70 border-slate-700 text-[#94A3B8]'
+                  ? 'bg-orange-500/15 border-orange-400/40 text-orange-300'
+                  : 'bg-[#0A0908]/70 border-[#3A2E22] text-[#B8A99A]'
               }`}
             >
               Broker:{' '}
@@ -426,7 +431,7 @@ export function HomeTab({
             <span className={`px-2 py-0.5 rounded-md border text-[10px] font-semibold ${ibBadge.cls}`}>{ibBadge.label}</span>
           </div>
           <div>
-            <h2 className="font-display text-base font-bold text-[#F8FAFC]">
+            <h2 className="font-display text-base font-bold text-[#FFF8F0]">
               {membershipStatus === 'expired'
                 ? lang === 'id'
                   ? 'Perpanjang Membership VIP Juragan FX'
@@ -435,7 +440,7 @@ export function HomeTab({
                 ? 'Aktifkan Membership VIP Juragan FX'
                 : 'Activate Juragan FX VIP Membership'}
             </h2>
-            <p className="text-xs text-[#CBD5E1] leading-relaxed mt-1">
+            <p className="text-xs text-[#EDE4D8] leading-relaxed mt-1">
               {lang === 'id'
                 ? 'Tiga langkah menuju VIP — tanpa pembelian. Selesaikan langkah berikutnya di bawah ini.'
                 : 'Three steps to VIP — no purchase needed. Complete the next step below.'}
@@ -450,15 +455,15 @@ export function HomeTab({
                   {step.done ? (
                     <CheckCircle2 className="w-5 h-5 text-[#10B981] shrink-0 mt-0.5" />
                   ) : isCurrent ? (
-                    <Circle className="w-5 h-5 text-[#D4AF37] shrink-0 mt-0.5" />
+                    <Circle className="w-5 h-5 text-[#F97316] shrink-0 mt-0.5" />
                   ) : (
-                    <Circle className="w-5 h-5 text-slate-600 shrink-0 mt-0.5" />
+                    <Circle className="w-5 h-5 text-[#57493A] shrink-0 mt-0.5" />
                   )}
                   <div className="min-w-0 flex-1">
-                    <div className={`text-xs font-bold ${step.done || isCurrent ? 'text-[#F8FAFC]' : 'text-[#94A3B8]'}`}>
+                    <div className={`text-xs font-bold ${step.done || isCurrent ? 'text-[#FFF8F0]' : 'text-[#B8A99A]'}`}>
                       {idx + 1}. {step.title}
                     </div>
-                    <div className="text-[11px] text-[#94A3B8] leading-relaxed">{step.desc}</div>
+                    <div className="text-[11px] text-[#B8A99A] leading-relaxed">{step.desc}</div>
                   </div>
                   {step.done && (
                     <span className="px-2 py-0.5 rounded-full bg-[#10B981]/15 border border-[#10B981]/40 text-[#10B981] text-[10px] font-bold shrink-0">
@@ -471,13 +476,13 @@ export function HomeTab({
           </div>
 
           <div>
-            <div className="h-2 rounded-full bg-[#080D15]/80 overflow-hidden border border-white/5">
+            <div className="h-2 rounded-full bg-[#0A0908]/80 overflow-hidden border border-white/5">
               <div
-                className="h-full rounded-full bg-gradient-to-r from-[#B8891F] via-[#D4AF37] to-[#38BDF8] transition-all duration-500"
+                className="h-full rounded-full bg-gradient-to-r from-[#EA580C] via-[#F97316] to-[#FB923C] transition-all duration-500"
                 style={{ width: `${(journeyDoneCount / 3) * 100}%` }}
               />
             </div>
-            <div className="text-[11px] text-[#94A3B8] mt-1 tabular-nums">
+            <div className="text-[11px] text-[#B8A99A] mt-1 tabular-nums">
               {journeyDoneCount}/3 {lang === 'id' ? 'langkah selesai' : 'steps done'}
             </div>
           </div>
@@ -488,7 +493,7 @@ export function HomeTab({
                 hapticTap('medium');
                 onNavigate(journeyCtaTarget);
               }}
-              className="flex-1 min-w-[160px] h-10 px-4 rounded-xl bg-gradient-to-r from-[#D4AF37] to-[#B6891B] text-[#070B12] text-xs font-extrabold flex items-center justify-center gap-1.5"
+              className="flex-1 min-w-[160px] h-10 px-4 rounded-xl bg-gradient-to-r from-[#F97316] to-[#EA580C] text-[#050505] text-xs font-extrabold flex items-center justify-center gap-1.5"
             >
               <Crown className="w-4 h-4" />
               <span>
@@ -510,7 +515,7 @@ export function HomeTab({
                 hapticTap();
                 onNavigate('vip');
               }}
-              className="h-10 px-3.5 rounded-xl bg-[#080D15]/80 border border-slate-700 text-xs font-semibold text-[#F8FAFC]"
+              className="h-10 px-3.5 rounded-xl bg-[#0A0908]/80 border border-[#3A2E22] text-xs font-semibold text-[#FFF8F0]"
             >
               {lang === 'id' ? 'Lihat Benefit VIP' : 'View VIP Benefits'}
             </button>
@@ -522,13 +527,13 @@ export function HomeTab({
       {showPotentialTeaser ? (
         <div className="rounded-2xl jfx-glass-gold p-5 space-y-4">
           <div>
-            <div className="text-xs font-medium text-[#94A3B8]">
+            <div className="text-xs font-medium text-[#B8A99A]">
               {lang === 'id' ? 'Potensi cashback bulananmu' : 'Your potential monthly cashback'}
             </div>
-            <div className="text-3xl font-extrabold font-mono-num text-[#F8FAFC] mt-1 tracking-tight tabular-nums">
+            <div className="text-3xl font-extrabold font-mono-num text-[#FFF8F0] mt-1 tracking-tight tabular-nums">
               {formatMoney(potentialMonthlyUsd.toFixed(2), currency, usdToIdrRate, false)}
             </div>
-            <p className="text-[11px] text-[#94A3B8] leading-relaxed mt-1">
+            <p className="text-[11px] text-[#B8A99A] leading-relaxed mt-1">
               {lang === 'id'
                 ? `Estimasi kasar: komisi mitra rata-rata $8/lot x rate Bronze ${bronzeRate}%. Rate naik hingga 70% di Diamond.`
                 : `Rough estimate: average partner commission $8/lot x Bronze rate ${bronzeRate}%. Rates rise to 70% at Diamond.`}
@@ -542,11 +547,11 @@ export function HomeTab({
               value={lotsPerWeek}
               onChange={(e) => setLotsPerWeek(Number(e.target.value))}
               aria-label={lang === 'id' ? 'Lot per minggu' : 'Lots per week'}
-              className="w-full accent-[#D4AF37]"
+              className="w-full accent-[#F97316]"
             />
-            <div className="flex items-center justify-between text-[11px] text-[#94A3B8] tabular-nums">
+            <div className="flex items-center justify-between text-[11px] text-[#B8A99A] tabular-nums">
               <span>1 lot/{lang === 'id' ? 'mgg' : 'wk'}</span>
-              <span className="font-bold text-[#F3D97E]">
+              <span className="font-bold text-[#FFB25E]">
                 {lotsPerWeek} lot/{lang === 'id' ? 'minggu' : 'week'}
               </span>
               <span>50 lot/{lang === 'id' ? 'mgg' : 'wk'}</span>
@@ -555,9 +560,9 @@ export function HomeTab({
           <div className="grid grid-cols-2 gap-3">
             <button
               onClick={() => handleQuickItemClick('calculators')}
-              className="h-11 rounded-xl bg-[#080D15]/75 border border-slate-700/80 text-[#F8FAFC] text-xs font-semibold flex items-center justify-center gap-2 hover:border-[#D4AF37]/50 transition-colors"
+              className="h-11 rounded-xl bg-[#0A0908]/75 border border-[#3A2E22]/80 text-[#FFF8F0] text-xs font-semibold flex items-center justify-center gap-2 hover:border-[#F97316]/50 transition-colors"
             >
-              <Calculator className="w-4 h-4 text-[#D4AF37]" />
+              <Calculator className="w-4 h-4 text-[#F97316]" />
               <span>{lang === 'id' ? 'Hitung Lengkap' : 'Full Calculator'}</span>
             </button>
             <button
@@ -565,7 +570,7 @@ export function HomeTab({
                 hapticTap('medium');
                 onNavigate('onboarding');
               }}
-              className="h-11 rounded-xl bg-gradient-to-r from-[#C89F28] via-[#E5C76B] to-[#D4AF37] text-[#080D15] text-xs font-extrabold flex items-center justify-center gap-2 shadow-lg shadow-[#D4AF37]/20"
+              className="h-11 rounded-xl bg-gradient-to-r from-[#F59E0B] via-[#FFB25E] to-[#F97316] text-[#0A0908] text-xs font-extrabold flex items-center justify-center gap-2 shadow-lg shadow-[#F97316]/20"
             >
               <Crown className="w-4 h-4" />
               <span>{lang === 'id' ? 'Daftar via Link IB' : 'Register via IB Link'}</span>
@@ -576,14 +581,14 @@ export function HomeTab({
       <div className="rounded-2xl jfx-glass-gold p-5 space-y-4">
         <div className="flex items-start justify-between gap-4">
           <div>
-            <div className="text-xs font-medium text-[#94A3B8]">{t.availableCashback}</div>
-            <div className="text-3xl font-extrabold font-mono-num text-[#F8FAFC] mt-1 tracking-tight tabular-nums">
+            <div className="text-xs font-medium text-[#B8A99A]">{t.availableCashback}</div>
+            <div className="text-3xl font-extrabold font-mono-num text-[#FFF8F0] mt-1 tracking-tight tabular-nums">
               <AnimatedMoney value={wallet.availableBalance} currency={currency} usdToIdrRate={usdToIdrRate} hideBalances={hideBalances} />
             </div>
           </div>
           <div className="text-right">
-            <div className="text-[11px] text-[#94A3B8]">{t.pendingCashback}</div>
-            <div className="text-sm font-semibold font-mono-num text-[#F3D97E] mt-0.5 tabular-nums">
+            <div className="text-[11px] text-[#B8A99A]">{t.pendingCashback}</div>
+            <div className="text-sm font-semibold font-mono-num text-[#FFB25E] mt-0.5 tabular-nums">
               {formatMoney(wallet.pendingBalance, currency, usdToIdrRate, hideBalances)}
             </div>
           </div>
@@ -591,20 +596,20 @@ export function HomeTab({
 
         <div className="grid grid-cols-3 gap-3 pt-3 border-t border-white/10 text-xs tabular-nums">
           <div>
-            <div className="text-[#94A3B8]">{t.lifetimeCashback}</div>
-            <div className="font-mono-num font-semibold text-[#F8FAFC] mt-0.5">
+            <div className="text-[#B8A99A]">{t.lifetimeCashback}</div>
+            <div className="font-mono-num font-semibold text-[#FFF8F0] mt-0.5">
               <AnimatedMoney value={wallet.lifetimeCashback} currency={currency} usdToIdrRate={usdToIdrRate} hideBalances={hideBalances} />
             </div>
           </div>
           <div>
-            <div className="text-[#94A3B8]">{t.verifiedVolume}</div>
-            <div className="font-mono-num font-semibold text-[#F8FAFC] mt-0.5">
+            <div className="text-[#B8A99A]">{t.verifiedVolume}</div>
+            <div className="font-mono-num font-semibold text-[#FFF8F0] mt-0.5">
               {Number(stats.verifiedVolumeLots).toFixed(2)} Lots
             </div>
           </div>
           <div>
-            <div className="text-[#94A3B8]">{t.linkedAccounts} / Ref</div>
-            <div className="font-mono-num font-semibold text-[#F8FAFC] mt-0.5">
+            <div className="text-[#B8A99A]">{t.linkedAccounts} / Ref</div>
+            <div className="font-mono-num font-semibold text-[#FFF8F0] mt-0.5">
               {stats.verifiedTradingAccounts}/{stats.totalTradingAccounts} · {stats.totalReferrals}
             </div>
           </div>
@@ -613,7 +618,7 @@ export function HomeTab({
         <div className="grid grid-cols-2 gap-3 pt-1">
           <button
             onClick={() => handleQuickItemClick('wallet')}
-            className="h-11 rounded-xl bg-gradient-to-r from-[#C89F28] via-[#E5C76B] to-[#D4AF37] text-[#080D15] text-xs font-extrabold flex items-center justify-center gap-2 shadow-lg shadow-[#D4AF37]/20 jfx-shimmer"
+            className="h-11 rounded-xl bg-gradient-to-r from-[#F59E0B] via-[#FFB25E] to-[#F97316] text-[#0A0908] text-xs font-extrabold flex items-center justify-center gap-2 shadow-lg shadow-[#F97316]/20 jfx-shimmer"
           >
             {hasBrokerAccess || featureAccess?.hasEarnedBalance ? (
               <ArrowDownToLine className="w-4 h-4" />
@@ -624,12 +629,12 @@ export function HomeTab({
           </button>
           <button
             onClick={() => handleQuickItemClick('cashback')}
-            className="h-11 rounded-xl bg-[#080D15]/75 border border-slate-700/80 text-[#F8FAFC] text-xs font-semibold flex items-center justify-center gap-2 hover:border-[#D4AF37]/50 transition-colors"
+            className="h-11 rounded-xl bg-[#0A0908]/75 border border-[#3A2E22]/80 text-[#FFF8F0] text-xs font-semibold flex items-center justify-center gap-2 hover:border-[#F97316]/50 transition-colors"
           >
             {hasBrokerAccess ? (
-              <History className="w-4 h-4 text-[#D4AF37]" />
+              <History className="w-4 h-4 text-[#F97316]" />
             ) : (
-              <Lock className="w-4 h-4 text-slate-400" />
+              <Lock className="w-4 h-4 text-[#B8A99A]" />
             )}
             <span>{t.history}</span>
           </button>
@@ -656,7 +661,7 @@ export function HomeTab({
               <BrokerLogo key={b.id} code={b.code} />
             ))}
           </div>
-          <p className="text-[11px] leading-relaxed text-[#94A3B8]">
+          <p className="text-[11px] leading-relaxed text-[#B8A99A]">
             {lang === 'id'
               ? 'Juragan FX bukan broker eksekusi dan tidak menerima deposit. Dana trading tetap di akun broker kamu.'
               : 'Juragan FX is not an execution broker and never accepts trading deposits. Your funds stay in your broker account.'}
@@ -677,20 +682,20 @@ export function HomeTab({
         >
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5 min-w-0">
-              <div className="w-9 h-9 rounded-xl bg-[#080D15]/70 border border-[#D4AF37]/40 flex items-center justify-center shrink-0">
+              <div className="w-9 h-9 rounded-xl bg-[#0A0908]/70 border border-[#F97316]/40 flex items-center justify-center shrink-0">
                 {currentTier.tier === 'diamond' ? (
-                  <Gem className="w-5 h-5 text-sky-300" />
+                  <Gem className="w-5 h-5 text-orange-300" />
                 ) : (
                   <Crown
                     className={`w-5 h-5 ${
-                      currentTier.tier === 'platinum' ? 'text-[#FFF2C6]' : 'text-[#F3D97E]'
+                      currentTier.tier === 'platinum' ? 'text-[#FFF2C6]' : 'text-[#FFB25E]'
                     }`}
                   />
                 )}
               </div>
               <div className="min-w-0">
                 <div className="flex items-center gap-2">
-                  <span className="text-sm font-extrabold text-[#F8FAFC]">
+                  <span className="text-sm font-extrabold text-[#FFF8F0]">
                     {currentTier.name} Membership
                   </span>
                   <span
@@ -701,7 +706,7 @@ export function HomeTab({
                     {activeRebatePct}% Rebate
                   </span>
                 </div>
-                <div className="text-[11px] text-[#94A3B8] mt-0.5 tabular-nums">
+                <div className="text-[11px] text-[#B8A99A] mt-0.5 tabular-nums">
                   {vip.nextTier
                     ? lang === 'id'
                       ? `Butuh ${vip.lotsRemainingToNext} lot lagi menuju ${vip.nextTier.name}`
@@ -719,7 +724,7 @@ export function HomeTab({
                 hapticTap();
                 onNavigate('vip');
               }}
-              className="px-3 py-1.5 rounded-xl bg-[#080D15]/75 border border-[#D4AF37]/45 text-[11px] font-bold text-[#F3D97E] flex items-center gap-1 shrink-0 hover:bg-[#D4AF37]/15"
+              className="px-3 py-1.5 rounded-xl bg-[#0A0908]/75 border border-[#F97316]/45 text-[11px] font-bold text-[#FFB25E] flex items-center gap-1 shrink-0 hover:bg-[#F97316]/15"
             >
               <span>{lang === 'id' ? 'Detail Benefit' : 'Benefits'}</span>
               <ChevronRight className="w-3.5 h-3.5" />
@@ -728,17 +733,17 @@ export function HomeTab({
 
           {vip.nextTier && (
             <div className="space-y-1.5">
-              <div className="h-2 rounded-full bg-[#080D15]/80 overflow-hidden border border-white/5">
+              <div className="h-2 rounded-full bg-[#0A0908]/80 overflow-hidden border border-white/5">
                 <div
-                  className="h-full rounded-full bg-gradient-to-r from-[#B8891F] via-[#D4AF37] to-[#38BDF8] transition-all duration-500"
+                  className="h-full rounded-full bg-gradient-to-r from-[#EA580C] via-[#F97316] to-[#FB923C] transition-all duration-500"
                   style={{ width: `${vip.overallProgressPct}%` }}
                 />
               </div>
-              <div className="flex items-center justify-between text-[10px] text-[#94A3B8] tabular-nums">
+              <div className="flex items-center justify-between text-[10px] text-[#B8A99A] tabular-nums">
                 <span>
                   {vip.verifiedLots} / {Number(vip.nextTier.minVolumeLots).toFixed(0)} Lots
                 </span>
-                <span className="font-mono-num text-[#F3D97E] font-semibold">
+                <span className="font-mono-num text-[#FFB25E] font-semibold">
                   {vip.overallProgressPct}% → {vip.nextTier.name}
                 </span>
               </div>
@@ -752,27 +757,27 @@ export function HomeTab({
         <div
           onClick={() => handleQuickItemClick('rewards')}
           className={`cursor-pointer rounded-2xl jfx-glass p-4 flex items-center justify-between gap-3 transition-colors ${
-            hasMembershipAccess ? 'hover:border-[#D4AF37]/50' : 'opacity-80 hover:border-amber-500/40'
+            hasMembershipAccess ? 'hover:border-[#F97316]/50' : 'opacity-80 hover:border-amber-500/40'
           }`}
         >
           <div className="flex items-center gap-3 min-w-0">
-            <div className="relative w-10 h-10 rounded-xl bg-[#D4AF37]/12 border border-[#D4AF37]/30 flex items-center justify-center shrink-0">
+            <div className="relative w-10 h-10 rounded-xl bg-[#F97316]/12 border border-[#F97316]/30 flex items-center justify-center shrink-0">
               {!hasMembershipAccess ? (
-                <Lock className="w-4 h-4 text-[#B89B5E]" />
+                <Lock className="w-4 h-4 text-[#C2703D]" />
               ) : rewardPoints.todayCheckinClaimed ? (
-                <Coins className="w-5 h-5 text-[#D4AF37]" />
+                <Coins className="w-5 h-5 text-[#F97316]" />
               ) : (
-                <Flame className="w-5 h-5 text-[#F3D97E]" />
+                <Flame className="w-5 h-5 text-[#FFB25E]" />
               )}
               {hasMembershipAccess && claimableCount > 0 && (
-                <span className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-[#D4AF37] text-[#080D15] text-[10px] font-extrabold flex items-center justify-center jfx-badge-pulse tabular-nums">
+                <span className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-[#F97316] text-[#0A0908] text-[10px] font-extrabold flex items-center justify-center jfx-badge-pulse tabular-nums">
                   {claimableCount}
                 </span>
               )}
             </div>
             <div className="min-w-0">
               <div className="flex items-center gap-2">
-                <span className="text-xs font-bold text-[#F8FAFC]">
+                <span className="text-xs font-bold text-[#FFF8F0]">
                   {lang === 'id' ? 'Pusat Reward & Misi' : 'Reward Center & Missions'}
                 </span>
                 {hasMembershipAccess && rewardPoints.activeBoosters.length > 0 && (
@@ -781,10 +786,10 @@ export function HomeTab({
                   </span>
                 )}
               </div>
-              <div className="text-[11px] text-[#94A3B8] truncate tabular-nums">
+              <div className="text-[11px] text-[#B8A99A] truncate tabular-nums">
                 {hasMembershipAccess ? (
                   <>
-                    <strong className="font-mono-num text-[#F3D97E]">
+                    <strong className="font-mono-num text-[#FFB25E]">
                       {rewardPoints.balance.toLocaleString()} Pts
                     </strong>{' '}
                     · Streak H{rewardPoints.streakDay || 0}
@@ -805,8 +810,8 @@ export function HomeTab({
               </div>
             </div>
           </div>
-          <span className="px-3 py-1.5 rounded-xl bg-[#D4AF37]/12 border border-[#D4AF37]/30 text-[#CBD5E1] text-[11px] font-semibold shrink-0 flex items-center gap-1">
-            {hasMembershipAccess ? <Sparkles className="w-3 h-3 text-[#F3D97E]" /> : <Lock className="w-3 h-3 text-[#B89B5E]" />}
+          <span className="px-3 py-1.5 rounded-xl bg-[#F97316]/12 border border-[#F97316]/30 text-[#EDE4D8] text-[11px] font-semibold shrink-0 flex items-center gap-1">
+            {hasMembershipAccess ? <Sparkles className="w-3 h-3 text-[#FFB25E]" /> : <Lock className="w-3 h-3 text-[#C2703D]" />}
             <span>
               {!hasMembershipAccess
                 ? lang === 'id'
@@ -826,7 +831,7 @@ export function HomeTab({
 
       {/* Quick Access Menu */}
       <div className="space-y-2.5">
-        <h2 className="text-sm font-semibold text-[#F8FAFC]">{t.quickAccess}</h2>
+        <h2 className="text-sm font-semibold text-[#FFF8F0]">{t.quickAccess}</h2>
         <div className="grid grid-cols-3 sm:grid-cols-6 gap-2.5">
           {quickItems.map((item) => {
             const gateKey = VIEW_GATE_MAP[item.id];
@@ -839,17 +844,17 @@ export function HomeTab({
                 onClick={() => handleQuickItemClick(item.id)}
                 className={`relative rounded-xl jfx-glass p-3 flex flex-col items-center justify-center gap-1.5 text-center transition-colors min-h-[82px] ${
                   isLocked
-                    ? 'opacity-80 border-slate-800/80 hover:border-amber-500/40'
-                    : 'hover:border-[#D4AF37]/50'
+                    ? 'opacity-80 border-[#241C15]/80 hover:border-amber-500/40'
+                    : 'hover:border-[#F97316]/50'
                 }`}
               >
                 {item.badge && item.badge > 0 ? (
-                  <span className="absolute top-1.5 right-1.5 min-w-[16px] h-[16px] px-1 rounded-full bg-[#D4AF37] text-[#080D15] text-[9px] font-extrabold flex items-center justify-center jfx-badge-pulse tabular-nums">
+                  <span className="absolute top-1.5 right-1.5 min-w-[16px] h-[16px] px-1 rounded-full bg-[#F97316] text-[#0A0908] text-[9px] font-extrabold flex items-center justify-center jfx-badge-pulse tabular-nums">
                     {item.badge}
                   </span>
                 ) : null}
                 <div className={isLocked ? 'opacity-70' : ''}>{item.icon}</div>
-                <span className="text-[11px] font-medium text-[#F8FAFC] leading-tight line-clamp-2">
+                <span className="text-[11px] font-medium text-[#FFF8F0] leading-tight line-clamp-2">
                   {item.label}
                 </span>
                 {isLocked && gate && <FeatureLockBadge gate={gate} lang={lang} />}
@@ -862,12 +867,12 @@ export function HomeTab({
       {/* Cashback Analytics Chart */}
       <div className="rounded-2xl jfx-glass p-4 space-y-3">
         <div className="flex items-center justify-between">
-          <h2 className="text-sm font-semibold text-[#F8FAFC]">{t.cashbackChart}</h2>
-          <span className="text-xs text-[#94A3B8]">USD Ledger</span>
+          <h2 className="text-sm font-semibold text-[#FFF8F0]">{t.cashbackChart}</h2>
+          <span className="text-xs text-[#B8A99A]">USD Ledger</span>
         </div>
         {!hasBrokerAccess || data.cashbackSeries.length === 0 ? (
           <div className="py-8 text-center space-y-2">
-            <p className="text-xs text-[#94A3B8]">
+            <p className="text-xs text-[#B8A99A]">
               {!hasBrokerAccess
                 ? lang === 'id'
                   ? 'Analitik cashback terbuka setelah Anda menghubungkan akun broker & akun IB terverifikasi.'
@@ -878,7 +883,7 @@ export function HomeTab({
             </p>
             <button
               onClick={() => onNavigate(hasBrokerAccess ? 'accounts' : 'onboarding')}
-              className="px-4 py-2 rounded-lg bg-[#080D15] border border-slate-700 text-xs font-semibold text-[#D4AF37]"
+              className="px-4 py-2 rounded-lg bg-[#0A0908] border border-[#3A2E22] text-xs font-semibold text-[#F97316]"
             >
               {hasBrokerAccess ? t.linkAccount : lang === 'id' ? 'Hubungkan Broker' : 'Connect Broker'}
             </button>
@@ -889,21 +894,21 @@ export function HomeTab({
               <AreaChart data={data.cashbackSeries}>
                 <defs>
                   <linearGradient id="jfxGoldGrad" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#D4AF37" stopOpacity={0.35} />
-                    <stop offset="95%" stopColor="#D4AF37" stopOpacity={0} />
+                    <stop offset="5%" stopColor="#F97316" stopOpacity={0.35} />
+                    <stop offset="95%" stopColor="#F97316" stopOpacity={0} />
                   </linearGradient>
                 </defs>
-                <XAxis dataKey="date" tick={{ fill: '#94A3B8', fontSize: 10 }} axisLine={false} tickLine={false} />
-                <YAxis tick={{ fill: '#94A3B8', fontSize: 10 }} axisLine={false} tickLine={false} width={38} />
+                <XAxis dataKey="date" tick={{ fill: '#B8A99A', fontSize: 10 }} axisLine={false} tickLine={false} />
+                <YAxis tick={{ fill: '#B8A99A', fontSize: 10 }} axisLine={false} tickLine={false} width={38} />
                 <Tooltip
                   contentStyle={{
-                    backgroundColor: '#080D15',
-                    borderColor: '#334155',
+                    backgroundColor: '#0A0908',
+                    borderColor: '#3A2E22',
                     borderRadius: '10px',
                     fontSize: '12px',
                   }}
                 />
-                <Area type="monotone" dataKey="amount" stroke="#D4AF37" strokeWidth={2} fill="url(#jfxGoldGrad)" />
+                <Area type="monotone" dataKey="amount" stroke="#F97316" strokeWidth={2} fill="url(#jfxGoldGrad)" />
               </AreaChart>
             </ResponsiveContainer>
           </div>
@@ -913,8 +918,8 @@ export function HomeTab({
       {/* Partner Brokers (Always accessible) */}
       <div className="space-y-2.5">
         <div className="flex items-center justify-between">
-          <h2 className="text-sm font-semibold text-[#F8FAFC]">{t.partnerBrokers}</h2>
-          <button onClick={() => onNavigate('brokers')} className="text-xs font-medium text-[#D4AF37]">
+          <h2 className="text-sm font-semibold text-[#FFF8F0]">{t.partnerBrokers}</h2>
+          <button onClick={() => onNavigate('brokers')} className="text-xs font-medium text-[#F97316]">
             {lang === 'id' ? 'Lihat Semua' : 'View All'}
           </button>
         </div>
@@ -926,15 +931,15 @@ export function HomeTab({
                 hapticTap();
                 onNavigate('brokers');
               }}
-              className="cursor-pointer rounded-2xl jfx-glass p-4 flex items-center justify-between gap-3 hover:border-[#D4AF37]/50 transition-colors"
+              className="cursor-pointer rounded-2xl jfx-glass p-4 flex items-center justify-between gap-3 hover:border-[#F97316]/50 transition-colors"
             >
               <div className="space-y-1">
                 <BrokerLogo code={b.code} />
-                <p className="text-xs text-[#94A3B8] tabular-nums">
+                <p className="text-xs text-[#B8A99A] tabular-nums">
                   {b.accountTypes.length} {lang === 'id' ? 'tipe akun tersedia' : 'account types'}
                 </p>
               </div>
-              <span className="text-xs font-semibold text-[#D4AF37] whitespace-nowrap">
+              <span className="text-xs font-semibold text-[#F97316] whitespace-nowrap">
                 {t.openAccount} →
               </span>
             </div>
@@ -946,8 +951,8 @@ export function HomeTab({
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <div className="rounded-2xl jfx-glass p-4 space-y-3">
           <div className="flex items-center justify-between">
-            <h2 className="text-sm font-semibold text-[#F8FAFC]">{t.tradingSignals}</h2>
-            <button onClick={() => handleQuickItemClick('signals')} className="text-xs text-[#D4AF37]">
+            <h2 className="text-sm font-semibold text-[#FFF8F0]">{t.tradingSignals}</h2>
+            <button onClick={() => handleQuickItemClick('signals')} className="text-xs text-[#F97316]">
               {lang === 'id' ? 'Semua' : 'All'}
             </button>
           </div>
@@ -955,15 +960,15 @@ export function HomeTab({
             teaser && teaserBadge ? (
               <div className="py-1 space-y-2.5">
                 <div className="flex items-center gap-2 text-xs flex-wrap">
-                  <span className="font-bold text-[#F8FAFC]">
+                  <span className="font-bold text-[#FFF8F0]">
                     {teaser.instrument} ·{' '}
                     <span className={teaser.direction === 'BUY' ? 'text-[#10B981]' : 'text-[#EF4444]'}>{teaser.direction}</span>{' '}
                     · {teaser.timeframe}
                   </span>
                   <span className={`px-1.5 py-0.5 rounded border text-[9px] font-bold ${teaserBadge.cls}`}>{teaserBadge.label}</span>
-                  {teaserPips && <span className="font-mono-num font-semibold text-[#F3D97E] tabular-nums">{teaserPips}</span>}
+                  {teaserPips && <span className="font-mono-num font-semibold text-[#FFB25E] tabular-nums">{teaserPips}</span>}
                   {teaser.closedAt && (
-                    <span className="text-[#94A3B8]">
+                    <span className="text-[#B8A99A]">
                       {new Date(teaser.closedAt).toLocaleDateString(lang === 'id' ? 'id-ID' : 'en-US', {
                         day: 'numeric',
                         month: 'short',
@@ -972,7 +977,7 @@ export function HomeTab({
                     </span>
                   )}
                 </div>
-                <p className="text-xs text-[#94A3B8] leading-relaxed">
+                <p className="text-xs text-[#B8A99A] leading-relaxed">
                   {lang === 'id'
                     ? 'Hasil sinyal VIP terbaru. Detail entry & level hanya untuk member — daftar via link IB untuk membuka akses penuh.'
                     : 'Latest VIP signal result. Entry details and levels are members-only — register via the IB link for full access.'}
@@ -982,15 +987,15 @@ export function HomeTab({
                     hapticTap('medium');
                     onNavigate('onboarding');
                   }}
-                  className="h-9 px-4 rounded-xl bg-gradient-to-r from-[#D4AF37] to-[#B6891B] text-[#070B12] text-xs font-extrabold inline-flex items-center gap-1.5"
+                  className="h-9 px-4 rounded-xl bg-gradient-to-r from-[#F97316] to-[#EA580C] text-[#050505] text-xs font-extrabold inline-flex items-center gap-1.5"
                 >
                   <Lock className="w-3.5 h-3.5" />
                   <span>{lang === 'id' ? 'Buka Akses Sinyal' : 'Unlock Signals'}</span>
                 </button>
               </div>
             ) : (
-              <div className="py-3 text-xs text-[#94A3B8] flex items-center gap-2">
-                <Lock className="w-3.5 h-3.5 text-[#B89B5E] shrink-0" />
+              <div className="py-3 text-xs text-[#B8A99A] flex items-center gap-2">
+                <Lock className="w-3.5 h-3.5 text-[#C2703D] shrink-0" />
                 <span>
                   {lang === 'id'
                     ? 'Khusus Member · Daftar via link IB untuk membuka akses sinyal.'
@@ -999,23 +1004,23 @@ export function HomeTab({
               </div>
             )
           ) : data.latestSignals.length === 0 ? (
-            <p className="text-xs text-[#94A3B8] py-3">
+            <p className="text-xs text-[#B8A99A] py-3">
               {lang === 'id' ? 'Belum ada analisis trading diterbitkan.' : 'No trading analysis published yet.'}
             </p>
           ) : (
-            <div className="divide-y divide-slate-800/80">
+            <div className="divide-y divide-[#241C15]/80">
               {data.latestSignals.map((sig) => {
                 const statusText = (sig.displayStatus || (sig.closedAt ? 'CLOSED' : sig.status)).toUpperCase();
                 return (
                 <div key={sig.id} className="py-2.5 flex items-center justify-between text-xs gap-2">
                   <div>
-                    <div className="font-semibold text-[#F8FAFC] flex items-center gap-1.5 flex-wrap">
+                    <div className="font-semibold text-[#FFF8F0] flex items-center gap-1.5 flex-wrap">
                       <span>{sig.instrument}</span>
                       <span>·</span>
                       <span className={sig.direction === 'BUY' ? 'text-[#10B981]' : 'text-[#EF4444]'}>
                         {sig.direction}
                       </span>
-                      <span className="font-mono-num text-[11px] text-sky-300">{sig.timeframe}</span>
+                      <span className="font-mono-num text-[11px] text-orange-300">{sig.timeframe}</span>
                       {sig.tp3Hit && (
                         <span className="px-1.5 py-0.5 rounded bg-[#10B981]/20 border border-[#10B981]/40 text-[#10B981] text-[9px] font-bold">
                           TP3 HIT
@@ -1032,20 +1037,20 @@ export function HomeTab({
                         </span>
                       )}
                       {sig.beActive && !sig.closedAt && (
-                        <span className="px-1.5 py-0.5 rounded bg-sky-500/20 border border-sky-400/40 text-sky-300 text-[9px] font-bold">
+                        <span className="px-1.5 py-0.5 rounded bg-orange-500/20 border border-orange-400/40 text-orange-300 text-[9px] font-bold">
                           BE ACTIVE
                         </span>
                       )}
                       {sig.vipOnly && (
-                        <span className="px-1.5 py-0.5 rounded bg-[#D4AF37]/20 text-[#F3D97E] text-[9px] font-bold">
+                        <span className="px-1.5 py-0.5 rounded bg-[#F97316]/20 text-[#FFB25E] text-[9px] font-bold">
                           VIP AI
                         </span>
                       )}
                     </div>
-                    <div className="text-[#94A3B8] mt-0.5 font-mono-num tabular-nums">
+                    <div className="text-[#B8A99A] mt-0.5 font-mono-num tabular-nums">
                       {sig.locked ? (
-                        <span className="inline-flex items-center gap-1 text-[#C9A84C]">
-                          <Lock className="w-3 h-3 text-[#B89B5E]" />
+                        <span className="inline-flex items-center gap-1 text-[#F59E0B]">
+                          <Lock className="w-3 h-3 text-[#C2703D]" />
                           <span>{lang === 'id' ? 'Eksklusif Gold+' : 'Exclusive Gold+'}</span>
                         </span>
                       ) : (
@@ -1053,7 +1058,7 @@ export function HomeTab({
                       )}
                     </div>
                   </div>
-                  <span className="font-mono-num text-[#D4AF37] uppercase shrink-0">{statusText}</span>
+                  <span className="font-mono-num text-[#F97316] uppercase shrink-0">{statusText}</span>
                 </div>
                 );
               })}
@@ -1063,14 +1068,14 @@ export function HomeTab({
 
         <div className="rounded-2xl jfx-glass p-4 space-y-3">
           <div className="flex items-center justify-between">
-            <h2 className="text-sm font-semibold text-[#F8FAFC]">{t.economicCalendar}</h2>
-            <button onClick={() => handleQuickItemClick('calendar')} className="text-xs text-[#D4AF37]">
+            <h2 className="text-sm font-semibold text-[#FFF8F0]">{t.economicCalendar}</h2>
+            <button onClick={() => handleQuickItemClick('calendar')} className="text-xs text-[#F97316]">
               {lang === 'id' ? 'Jadwal' : 'Schedule'}
             </button>
           </div>
           {!hasMembershipAccess ? (
-            <div className="py-3 text-xs text-[#94A3B8] flex items-center gap-2">
-              <Lock className="w-3.5 h-3.5 text-[#B89B5E] shrink-0" />
+            <div className="py-3 text-xs text-[#B8A99A] flex items-center gap-2">
+              <Lock className="w-3.5 h-3.5 text-[#C2703D] shrink-0" />
               <span>
                 {lang === 'id'
                   ? 'Khusus Member · Tersedia untuk Silver+.'
@@ -1078,7 +1083,7 @@ export function HomeTab({
               </span>
             </div>
           ) : data.upcomingEvents.length === 0 ? (
-            <div className="py-3 flex items-center justify-between gap-2 text-xs text-[#94A3B8]">
+            <div className="py-3 flex items-center justify-between gap-2 text-xs text-[#B8A99A]">
               <span>
                 {lang === 'id'
                   ? 'Lihat jadwal rilis global di Economic Calendar.'
@@ -1087,20 +1092,20 @@ export function HomeTab({
               <button
                 type="button"
                 onClick={() => handleQuickItemClick('calendar')}
-                className="text-xs font-semibold text-[#D4AF37] whitespace-nowrap shrink-0"
+                className="text-xs font-semibold text-[#F97316] whitespace-nowrap shrink-0"
               >
                 {lang === 'id' ? 'Buka Kalender' : 'Open Calendar'}
               </button>
             </div>
           ) : (
-            <div className="divide-y divide-slate-800/80">
+            <div className="divide-y divide-[#241C15]/80">
               {data.upcomingEvents.map((ev) => (
                 <div key={ev.id} className="py-2.5 flex items-center justify-between text-xs">
                   <div>
-                    <div className="font-semibold text-[#F8FAFC]">
+                    <div className="font-semibold text-[#FFF8F0]">
                       {ev.currency} · {ev.title}
                     </div>
-                    <div className="text-[#94A3B8] mt-0.5">
+                    <div className="text-[#B8A99A] mt-0.5">
                       {new Date(ev.eventTime).toLocaleString()} · Impact: {ev.impact}
                     </div>
                   </div>
@@ -1113,13 +1118,13 @@ export function HomeTab({
 
       {data.announcements.length > 0 && (
         <div className="rounded-2xl jfx-glass p-4 space-y-2">
-          <h2 className="text-sm font-semibold text-[#F8FAFC]">
+          <h2 className="text-sm font-semibold text-[#FFF8F0]">
             {lang === 'id' ? 'Pengumuman Terbaru' : 'Latest Announcements'}
           </h2>
           {data.announcements.map((a) => (
-            <div key={a.id} className="pt-2 border-t border-slate-800/80 text-xs">
-              <div className="font-semibold text-[#F8FAFC]">{a.title}</div>
-              <div className="text-[#94A3B8] mt-0.5">{a.body}</div>
+            <div key={a.id} className="pt-2 border-t border-[#241C15]/80 text-xs">
+              <div className="font-semibold text-[#FFF8F0]">{a.title}</div>
+              <div className="text-[#B8A99A] mt-0.5">{a.body}</div>
             </div>
           ))}
         </div>

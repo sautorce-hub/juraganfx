@@ -141,24 +141,24 @@ export function EconomicCalendarView({ lang }: { lang: Lang }) {
   }> = [
     { code: '-1,0,1', label: lang === 'id' ? 'Semua' : 'All' },
     { code: '1', label: 'High', dotColor: 'bg-[#EF4444]' },
-    { code: '0,1', label: 'Med + High', dotColor: 'bg-[#D4AF37]' },
-    { code: '0', label: 'Medium', dotColor: 'bg-[#D4AF37]' },
-    { code: '-1', label: 'Low', dotColor: 'bg-[#94A3B8]' },
+    { code: '0,1', label: 'Med + High', dotColor: 'bg-[#F97316]' },
+    { code: '0', label: 'Medium', dotColor: 'bg-[#F97316]' },
+    { code: '-1', label: 'Low', dotColor: 'bg-[#B8A99A]' },
   ];
 
   return (
     <div className="space-y-4 w-full max-w-full overflow-x-hidden">
       {/* Header Section */}
-      <div className="rounded-2xl bg-[#111827] border border-slate-800 p-4 sm:p-5 space-y-3">
+      <div className="rounded-2xl bg-[#14110E] border border-[#241C15] p-4 sm:p-5 space-y-3">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
           <div className="min-w-0">
             <div className="flex items-center gap-2">
-              <Calendar className="w-5 h-5 text-[#D4AF37] shrink-0" />
-              <h2 className="font-display text-lg sm:text-xl font-bold text-[#F8FAFC] tracking-tight">
+              <Calendar className="w-5 h-5 text-[#F97316] shrink-0" />
+              <h2 className="font-display text-lg sm:text-xl font-bold text-[#FFF8F0] tracking-tight">
                 Economic Calendar
               </h2>
             </div>
-            <p className="text-xs sm:text-sm text-[#94A3B8] mt-1">
+            <p className="text-xs sm:text-sm text-[#B8A99A] mt-1">
               {lang === 'id'
                 ? 'Pantau event ekonomi global dan pergerakan pasar'
                 : 'Pantau event ekonomi global dan pergerakan pasar'}
@@ -167,11 +167,11 @@ export function EconomicCalendarView({ lang }: { lang: Lang }) {
 
           <div className="flex items-center justify-between sm:justify-end gap-3 shrink-0">
             <div className="text-left sm:text-right text-xs">
-              <div className="text-[#94A3B8] flex items-center sm:justify-end gap-1.5">
-                <Clock className="w-3.5 h-3.5 text-[#D4AF37] shrink-0" />
+              <div className="text-[#B8A99A] flex items-center sm:justify-end gap-1.5">
+                <Clock className="w-3.5 h-3.5 text-[#F97316] shrink-0" />
                 <span>WIB · Asia/Jakarta</span>
               </div>
-              <div className="font-mono-num tabular-nums font-semibold text-[#F8FAFC] mt-0.5">
+              <div className="font-mono-num tabular-nums font-semibold text-[#FFF8F0] mt-0.5">
                 {wibNow} WIB
               </div>
             </div>
@@ -179,16 +179,16 @@ export function EconomicCalendarView({ lang }: { lang: Lang }) {
             <button
               type="button"
               onClick={() => handleRetry()}
-              className="min-h-[44px] px-3.5 py-2 rounded-xl bg-[#0B111C] border border-slate-800 hover:border-[#D4AF37]/50 text-xs font-semibold text-[#F8FAFC] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
+              className="min-h-[44px] px-3.5 py-2 rounded-xl bg-[#0D0B09] border border-[#241C15] hover:border-[#F97316]/50 text-xs font-semibold text-[#FFF8F0] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
             >
-              <RefreshCw className={`w-3.5 h-3.5 text-[#D4AF37] ${widgetState === 'loading' ? 'animate-spin' : ''}`} />
+              <RefreshCw className={`w-3.5 h-3.5 text-[#F97316] ${widgetState === 'loading' ? 'animate-spin' : ''}`} />
               <span>{lang === 'id' ? 'Muat Ulang' : 'Reload'}</span>
             </button>
           </div>
         </div>
 
         {/* Clean Unboxed Metadata Line */}
-        <div className="pt-2 border-t border-slate-800/80 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] text-[#94A3B8]">
+        <div className="pt-2 border-t border-[#241C15]/80 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] text-[#B8A99A]">
           <span>
             {lang === 'id' ? 'Sumber' : 'Source'}: TradingView Economic Calendar
           </span>
@@ -208,9 +208,9 @@ export function EconomicCalendarView({ lang }: { lang: Lang }) {
       </div>
 
       {/* Filter Bar (Impact + Currency/Country) */}
-      <div className="rounded-2xl bg-[#111827] border border-slate-800 p-4 space-y-3">
+      <div className="rounded-2xl bg-[#14110E] border border-[#241C15] p-4 space-y-3">
         <div className="space-y-1.5">
-          <div className="text-[11px] font-semibold text-[#94A3B8]">
+          <div className="text-[11px] font-semibold text-[#B8A99A]">
             {lang === 'id' ? 'Filter Dampak Event' : 'Impact Filter'}
           </div>
           <div className="flex flex-wrap gap-2">
@@ -223,13 +223,13 @@ export function EconomicCalendarView({ lang }: { lang: Lang }) {
                   onClick={() => setImpactFilter(opt.code)}
                   className={`min-h-[40px] sm:min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-semibold inline-flex items-center gap-2 whitespace-nowrap shrink-0 border transition-colors ${
                     active
-                      ? 'bg-[#D4AF37] border-[#D4AF37] text-[#080D15]'
-                      : 'bg-[#0B111C] border-slate-800 text-[#CBD5E1] hover:border-slate-700'
+                      ? 'bg-[#F97316] border-[#F97316] text-[#0A0908]'
+                      : 'bg-[#0D0B09] border-[#241C15] text-[#EDE4D8] hover:border-[#3A2E22]'
                   }`}
                 >
                   {opt.dotColor && (
                     <span
-                      className={`w-2 h-2 rounded-sm shrink-0 ${active ? 'bg-[#080D15]' : opt.dotColor}`}
+                      className={`w-2 h-2 rounded-sm shrink-0 ${active ? 'bg-[#0A0908]' : opt.dotColor}`}
                       aria-hidden="true"
                     />
                   )}
@@ -240,8 +240,8 @@ export function EconomicCalendarView({ lang }: { lang: Lang }) {
           </div>
         </div>
 
-        <div className="space-y-1.5 pt-2 border-t border-slate-800/80">
-          <div className="text-[11px] font-semibold text-[#94A3B8]">
+        <div className="space-y-1.5 pt-2 border-t border-[#241C15]/80">
+          <div className="text-[11px] font-semibold text-[#B8A99A]">
             {lang === 'id' ? 'Filter Negara / Mata Uang' : 'Country / Currency Filter'}
           </div>
           <div className="flex flex-wrap gap-2">
@@ -254,8 +254,8 @@ export function EconomicCalendarView({ lang }: { lang: Lang }) {
                   onClick={() => setCurrencyPresetId(preset.id)}
                   className={`min-h-[40px] sm:min-h-[44px] px-3 py-2 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 border transition-colors ${
                     active
-                      ? 'bg-[#D4AF37]/15 border-[#D4AF37]/60 text-[#F3D97E]'
-                      : 'bg-[#0B111C] border-slate-800 text-[#94A3B8] hover:text-[#F8FAFC] hover:border-slate-700'
+                      ? 'bg-[#F97316]/15 border-[#F97316]/60 text-[#FFB25E]'
+                      : 'bg-[#0D0B09] border-[#241C15] text-[#B8A99A] hover:text-[#FFF8F0] hover:border-[#3A2E22]'
                   }`}
                 >
                   {preset.label}
@@ -267,20 +267,20 @@ export function EconomicCalendarView({ lang }: { lang: Lang }) {
       </div>
 
       {/* Embedded TradingView Economic Calendar Iframe */}
-      <div className="rounded-2xl bg-[#0B111C] border border-slate-800 overflow-hidden w-full max-w-full">
+      <div className="rounded-2xl bg-[#0D0B09] border border-[#241C15] overflow-hidden w-full max-w-full">
         <div className="relative w-full max-w-full overflow-hidden">
           {widgetState === 'loading' && (
             <div
-              className="absolute inset-0 z-10 bg-[#0B111C] p-4 space-y-3 flex flex-col justify-between pointer-events-none"
+              className="absolute inset-0 z-10 bg-[#0D0B09] p-4 space-y-3 flex flex-col justify-between pointer-events-none"
               aria-hidden="true"
             >
               <div className="space-y-2.5">
-                <div className="h-9 w-2/3 rounded-lg bg-[#111827] animate-pulse" />
+                <div className="h-9 w-2/3 rounded-lg bg-[#14110E] animate-pulse" />
                 {Array.from({ length: 7 }).map((_, idx) => (
-                  <div key={idx} className="h-12 w-full rounded-xl bg-[#111827] border border-slate-800/70 animate-pulse" />
+                  <div key={idx} className="h-12 w-full rounded-xl bg-[#14110E] border border-[#241C15]/70 animate-pulse" />
                 ))}
               </div>
-              <div className="text-[11px] text-[#94A3B8] text-center">
+              <div className="text-[11px] text-[#B8A99A] text-center">
                 {lang === 'id'
                   ? 'Memuat TradingView Economic Calendar...'
                   : 'Loading TradingView Economic Calendar...'}
@@ -294,12 +294,12 @@ export function EconomicCalendarView({ lang }: { lang: Lang }) {
                 <AlertTriangle className="w-6 h-6 text-[#EF4444]" />
               </div>
               <div className="space-y-1.5 max-w-md">
-                <h3 className="text-sm sm:text-base font-bold text-[#F8FAFC]">
+                <h3 className="text-sm sm:text-base font-bold text-[#FFF8F0]">
                   {lang === 'id'
                     ? 'Gagal Memuat Widget Economic Calendar'
                     : 'Unable to Load Economic Calendar Widget'}
                 </h3>
-                <p className="text-xs text-[#94A3B8] leading-relaxed">
+                <p className="text-xs text-[#B8A99A] leading-relaxed">
                   {lang === 'id'
                     ? 'Koneksi ke penyedia widget TradingView terganggu atau diblokir oleh jaringan Anda. Silakan muat ulang atau coba server cadangan.'
                     : 'Connection to the TradingView calendar widget was interrupted or blocked by your network. Please try reloading or switch to the fallback host.'}
@@ -309,7 +309,7 @@ export function EconomicCalendarView({ lang }: { lang: Lang }) {
                 <button
                   type="button"
                   onClick={() => handleRetry(0)}
-                  className="min-h-[44px] px-4 py-2 rounded-xl bg-[#D4AF37] text-[#080D15] text-xs font-bold inline-flex items-center gap-1.5"
+                  className="min-h-[44px] px-4 py-2 rounded-xl bg-[#F97316] text-[#0A0908] text-xs font-bold inline-flex items-center gap-1.5"
                 >
                   <RefreshCw className="w-3.5 h-3.5" />
                   <span>{lang === 'id' ? 'Coba Lagi' : 'Try Again'}</span>
@@ -317,7 +317,7 @@ export function EconomicCalendarView({ lang }: { lang: Lang }) {
                 <button
                   type="button"
                   onClick={() => handleRetry(hostIndex === 0 ? 1 : 0)}
-                  className="min-h-[44px] px-4 py-2 rounded-xl bg-[#111827] border border-slate-700 text-[#F8FAFC] text-xs font-semibold"
+                  className="min-h-[44px] px-4 py-2 rounded-xl bg-[#14110E] border border-[#3A2E22] text-[#FFF8F0] text-xs font-semibold"
                 >
                   {lang === 'id' ? 'Coba Server Alternatif' : 'Try Alternative Host'}
                 </button>
@@ -339,13 +339,13 @@ export function EconomicCalendarView({ lang }: { lang: Lang }) {
         </div>
 
         {/* Honest Source & Delay Attribution */}
-        <div className="border-t border-slate-800/80 px-4 py-3 text-[11px] text-[#94A3B8] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5">
+        <div className="border-t border-[#241C15]/80 px-4 py-3 text-[11px] text-[#B8A99A] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5">
           <span>
             {lang === 'id'
               ? 'Menampilkan waktu event, mata uang/negara, tingkat dampak, Actual, Forecast, dan Previous.'
               : 'Displays event times, currency/country, impact rating, Actual, Forecast, and Previous values.'}
           </span>
-          <span className="shrink-0 text-[#CBD5E1]">
+          <span className="shrink-0 text-[#EDE4D8]">
             {lang === 'id'
               ? 'Data mengikuti jadwal penyedia widget (dapat tertunda).'
               : 'Data schedule provided by TradingView (updates may be delayed).'}

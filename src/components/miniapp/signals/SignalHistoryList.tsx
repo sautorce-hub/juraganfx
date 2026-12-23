@@ -16,7 +16,7 @@ interface Props {
 export function SignalHistoryList({ signals, lang, onSelect, onUnlockRequest }: Props) {
   if (signals.length === 0) {
     return (
-      <div className="rounded-2xl bg-[#111927] border border-slate-800/80 p-6 text-center text-xs text-slate-400">
+      <div className="rounded-2xl bg-[#14110E] border border-[#241C15]/80 p-6 text-center text-xs text-[#B8A99A]">
         {lang === 'id'
           ? 'Belum ada riwayat signal yang cocok dengan filter.'
           : 'No signal history matching the current filters.'}
@@ -25,7 +25,7 @@ export function SignalHistoryList({ signals, lang, onSelect, onUnlockRequest }: 
   }
 
   return (
-    <div className="rounded-2xl bg-[#111927] border border-slate-800/80 divide-y divide-slate-800/70 overflow-hidden">
+    <div className="rounded-2xl bg-[#14110E] border border-[#241C15]/80 divide-y divide-[#241C15]/70 overflow-hidden">
       {signals.map((sig) => {
         const isBuy = sig.direction === 'BUY';
         const isLocked = Boolean(sig.locked);
@@ -56,11 +56,11 @@ export function SignalHistoryList({ signals, lang, onSelect, onUnlockRequest }: 
               if (isLocked) onUnlockRequest?.();
               else onSelect(sig);
             }}
-            className="w-full text-left px-4 py-3.5 hover:bg-slate-800/35 active:bg-slate-800/50 transition-colors flex items-center justify-between gap-3 min-h-[64px]"
+            className="w-full text-left px-4 py-3.5 hover:bg-[#241C15]/35 active:bg-[#241C15]/50 transition-colors flex items-center justify-between gap-3 min-h-[64px]"
           >
             <div className="min-w-0 flex-1 space-y-1">
               <div className="flex items-center gap-2 flex-wrap">
-                <span className="text-sm font-bold text-[#F8FAFC]">{sig.instrument}</span>
+                <span className="text-sm font-bold text-[#FFF8F0]">{sig.instrument}</span>
                 <span
                   className={`text-[11px] font-bold uppercase ${
                     isBuy ? 'text-[#10B981]' : 'text-[#EF4444]'
@@ -68,7 +68,7 @@ export function SignalHistoryList({ signals, lang, onSelect, onUnlockRequest }: 
                 >
                   {sig.direction}
                 </span>
-                <span className="text-[11px] font-mono-num text-slate-300">{sig.timeframe}</span>
+                <span className="text-[11px] font-mono-num text-[#D6C9BB]">{sig.timeframe}</span>
                 <SignalStatusBadge
                   status={sig.status}
                   displayStatus={sig.displayStatus}
@@ -79,22 +79,22 @@ export function SignalHistoryList({ signals, lang, onSelect, onUnlockRequest }: 
                 />
               </div>
 
-              <div className="text-[11px] text-slate-400 font-mono-num tabular-nums space-y-0.5">
+              <div className="text-[11px] text-[#B8A99A] font-mono-num tabular-nums space-y-0.5">
                 {isLocked ? (
-                  <span className="inline-flex items-center gap-1 text-[#C9A84C]">
+                  <span className="inline-flex items-center gap-1 text-[#F59E0B]">
                     <Lock className="w-3 h-3" />
                     <span>VIP Only</span>
                   </span>
                 ) : (
                   <>
-                    <div className="text-slate-300 break-words">
+                    <div className="text-[#D6C9BB] break-words">
                       {sig.entryRange}
                       {exitTxt}
                     </div>
                     {levelTxt ? (
-                      <div className="text-slate-400 break-words">{levelTxt}</div>
+                      <div className="text-[#B8A99A] break-words">{levelTxt}</div>
                     ) : null}
-                    <div className="truncate text-slate-400">
+                    <div className="truncate text-[#B8A99A]">
                       {formatSignalDateTimeWib(timestampIso)}
                       {durTxt ? ` · ${durTxt}` : ''}
                     </div>
@@ -115,7 +115,7 @@ export function SignalHistoryList({ signals, lang, onSelect, onUnlockRequest }: 
                   unavailableLabel={sig.status === 'expired' ? '—' : 'Unavailable'}
                 />
               )}
-              <ChevronRight className="w-4 h-4 text-slate-500" />
+              <ChevronRight className="w-4 h-4 text-[#8A7B6B]" />
             </div>
           </button>
         );

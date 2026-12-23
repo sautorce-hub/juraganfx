@@ -3,13 +3,13 @@
 
 @layer base {
   :root {
-    --jfx-gold: #D4AF37;
-    --jfx-gold-soft: #F3D97E;
-    --jfx-bg: var(--tg-theme-bg-color, #070B12);
-    --jfx-surface: var(--tg-theme-secondary-bg-color, #0F1724);
-    --jfx-card: rgba(20, 29, 43, 0.72);
-    --jfx-text: var(--tg-theme-text-color, #F8FAFC);
-    --jfx-muted: var(--tg-theme-hint-color, #94A3B8);
+    --jfx-gold: #F97316;
+    --jfx-gold-soft: #FFB25E;
+    --jfx-bg: #050505;
+    --jfx-surface: #12100D;
+    --jfx-card: rgba(18, 16, 13, 0.92);
+    --jfx-text: #FFF8F0;
+    --jfx-muted: #B8A99A;
     --jfx-positive: #10B981;
     --jfx-negative: #EF4444;
     --tg-viewport-stable-height: 100dvh;
@@ -25,9 +25,9 @@
   }
 
   html {
-    font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
-    background-color: #070B12;
-    color: #F8FAFC;
+    font-family: 'Nunito', 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+    background-color: #050505;
+    color: #FFF8F0;
     -webkit-tap-highlight-color: transparent;
     scroll-behavior: smooth;
     overflow-x: clip;
@@ -35,12 +35,11 @@
 
   body {
     min-height: var(--tg-viewport-stable-height, 100dvh);
-    background-color: #070B12;
+    background-color: #050505;
     background-image:
-      radial-gradient(ellipse 80% 45% at 50% -10%, rgba(212, 175, 55, 0.14), transparent 70%),
-      radial-gradient(circle at 88% 20%, rgba(16, 185, 129, 0.06), transparent 45%);
+      radial-gradient(ellipse 90% 38% at 50% -8%, rgba(249, 115, 22, 0.20), transparent 70%);
     background-attachment: fixed;
-    color: #F8FAFC;
+    color: #FFF8F0;
     overflow-x: clip;
   }
 }
@@ -81,10 +80,10 @@
 
 /* Dark-Gold Glassmorphism Surfaces */
 .jfx-glass {
-  background: linear-gradient(155deg, rgba(25, 36, 54, 0.78) 0%, rgba(12, 18, 29, 0.88) 100%);
+  background: linear-gradient(160deg, #161210 0%, #0D0B09 100%);
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
-  border: 1px solid rgba(148, 163, 184, 0.14);
+  border: 1px solid rgba(249, 115, 22, 0.24);
   box-shadow:
     0 12px 32px -12px rgba(0, 0, 0, 0.65),
     inset 0 1px 0 rgba(255, 255, 255, 0.06);
@@ -92,14 +91,14 @@
 
 .jfx-glass-gold {
   position: relative;
-  background: linear-gradient(145deg, rgba(31, 41, 59, 0.86) 0%, rgba(15, 21, 33, 0.94) 55%, rgba(26, 22, 14, 0.92) 100%);
+  background: linear-gradient(150deg, #1C1206 0%, #0D0B09 58%, #171310 100%);
   backdrop-filter: blur(18px);
   -webkit-backdrop-filter: blur(18px);
-  border: 1px solid rgba(212, 175, 55, 0.38);
+  border: 1px solid rgba(249, 115, 22, 0.45);
   box-shadow:
     0 18px 40px -16px rgba(0, 0, 0, 0.75),
-    0 0 24px -10px rgba(212, 175, 55, 0.22),
-    inset 0 1px 0 rgba(243, 217, 126, 0.24);
+    0 0 24px -10px rgba(249, 115, 22, 0.22),
+    inset 0 1px 0 rgba(255, 178, 94, 0.24);
 }
 
 /* Luxury Metallic Credit-Card Architecture for ALL 5 VIP Tiers */
@@ -154,8 +153,8 @@
 .jfx-vip-silver {
   background:
     radial-gradient(ellipse 88% 68% at 86% 14%, rgba(241, 245, 249, 0.22), transparent 60%),
-    radial-gradient(ellipse 70% 55% at 10% 90%, rgba(148, 163, 184, 0.16), transparent 60%),
-    linear-gradient(136deg, #3A475A 0%, #171E29 40%, #566882 70%, #1F2837 100%);
+    radial-gradient(ellipse 70% 55% at 10% 90%, rgba(184, 169, 154, 0.16), transparent 60%),
+    linear-gradient(136deg, #4A423A 0%, #1D1915 40%, #6B5F52 70%, #28211B 100%);
   border: 1px solid rgba(226, 232, 240, 0.62);
   box-shadow:
     0 20px 42px -16px rgba(0, 0, 0, 0.88),
@@ -167,41 +166,41 @@
 .jfx-vip-gold {
   background:
     radial-gradient(ellipse 90% 70% at 88% 12%, rgba(249, 224, 134, 0.24), transparent 60%),
-    radial-gradient(ellipse 68% 58% at 12% 88%, rgba(212, 175, 55, 0.16), transparent 62%),
+    radial-gradient(ellipse 68% 58% at 12% 88%, rgba(249, 115, 22, 0.16), transparent 62%),
     linear-gradient(136deg, #5A4112 0%, #1A1409 42%, #76571A 72%, #291E0B 100%);
   border: 1px solid rgba(235, 195, 95, 0.72);
   box-shadow:
     0 22px 46px -16px rgba(0, 0, 0, 0.9),
-    0 0 30px -10px rgba(212, 175, 55, 0.36),
+    0 0 30px -10px rgba(249, 115, 22, 0.36),
     inset 0 1px 0 rgba(252, 235, 172, 0.48),
     inset 0 -1px 0 rgba(0, 0, 0, 0.5);
 }
 
 .jfx-vip-platinum {
   background:
-    radial-gradient(ellipse 90% 72% at 88% 14%, rgba(191, 219, 254, 0.22), transparent 62%),
-    radial-gradient(ellipse 72% 58% at 14% 88%, rgba(148, 163, 184, 0.18), transparent 60%),
-    linear-gradient(136deg, #2B394E 0%, #111722 42%, #475D7D 72%, #192231 100%);
-  border: 1px solid rgba(214, 233, 255, 0.72);
+    radial-gradient(ellipse 90% 72% at 88% 14%, rgba(255, 227, 194, 0.22), transparent 62%),
+    radial-gradient(ellipse 72% 58% at 14% 88%, rgba(184, 169, 154, 0.18), transparent 60%),
+    linear-gradient(136deg, #57493A 0%, #171310 42%, #8A7B6B 72%, #241C15 100%);
+  border: 1px solid rgba(255, 227, 194, 0.72);
   box-shadow:
     0 22px 48px -16px rgba(0, 0, 0, 0.9),
-    0 0 32px -10px rgba(186, 218, 255, 0.32),
+    0 0 32px -10px rgba(255, 178, 94, 0.32),
     inset 0 1px 0 rgba(241, 248, 255, 0.52),
     inset 0 -1px 0 rgba(0, 0, 0, 0.5);
 }
 
 .jfx-vip-diamond {
   background:
-    radial-gradient(ellipse 92% 72% at 88% 12%, rgba(243, 217, 126, 0.22), transparent 60%),
-    radial-gradient(ellipse 68% 60% at 14% 88%, rgba(125, 211, 252, 0.12), transparent 58%),
-    radial-gradient(ellipse 55% 45% at 50% 50%, rgba(212, 175, 55, 0.08), transparent 70%),
+    radial-gradient(ellipse 92% 72% at 88% 12%, rgba(255, 178, 94, 0.22), transparent 60%),
+    radial-gradient(ellipse 68% 60% at 14% 88%, rgba(249, 115, 22, 0.12), transparent 58%),
+    radial-gradient(ellipse 55% 45% at 50% 50%, rgba(249, 115, 22, 0.08), transparent 70%),
     linear-gradient(138deg, #171A24 0%, #07090E 45%, #232838 78%, #0A0C12 100%);
-  border: 1px solid rgba(243, 217, 126, 0.78);
+  border: 1px solid rgba(255, 178, 94, 0.78);
   box-shadow:
     0 24px 54px -16px rgba(0, 0, 0, 0.94),
-    0 0 36px -10px rgba(212, 175, 55, 0.38),
+    0 0 36px -10px rgba(249, 115, 22, 0.38),
     inset 0 1px 0 rgba(250, 236, 190, 0.54),
-    inset 0 -1px 0 rgba(212, 175, 55, 0.18);
+    inset 0 -1px 0 rgba(249, 115, 22, 0.18);
 }
 
 /* Embossed Metallic Typography per Tier */
@@ -230,7 +229,7 @@
 }
 
 .jfx-emboss-platinum {
-  background: linear-gradient(180deg, #F8FBFF 0%, #CFE2FB 54%, #8DA7C9 100%);
+  background: linear-gradient(180deg, #FFF8F0 0%, #FFE3C2 54%, #C2703D 100%);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
@@ -238,7 +237,7 @@
 }
 
 .jfx-emboss-diamond {
-  background: linear-gradient(135deg, #FFF6D6 0%, #F3D97E 40%, #E0F2FE 72%, #D4AF37 100%);
+  background: linear-gradient(135deg, #FFF6D6 0%, #FFB25E 40%, #FFE3C2 72%, #F97316 100%);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
@@ -260,7 +259,7 @@
     108deg,
     transparent 0%,
     rgba(255, 255, 255, 0.05) 38%,
-    rgba(243, 217, 126, 0.2) 50%,
+    rgba(255, 178, 94, 0.2) 50%,
     rgba(255, 255, 255, 0.05) 62%,
     transparent 100%
   );
@@ -296,11 +295,11 @@
 
 @keyframes jfxBadgePulse {
   0%, 100% {
-    box-shadow: 0 0 0 0 rgba(212, 175, 55, 0.65);
+    box-shadow: 0 0 0 0 rgba(249, 115, 22, 0.65);
     transform: scale(1);
   }
   50% {
-    box-shadow: 0 0 0 6px rgba(212, 175, 55, 0);
+    box-shadow: 0 0 0 6px rgba(249, 115, 22, 0);
     transform: scale(1.06);
   }
 }
@@ -309,7 +308,7 @@
 .jfx-skeleton {
   position: relative;
   overflow: hidden;
-  background-color: rgba(23, 33, 47, 0.72);
+  background-color: rgba(26, 21, 16, 0.85);
 }
 
 .jfx-skeleton::after {
@@ -319,7 +318,7 @@
   background: linear-gradient(
     90deg,
     transparent 0%,
-    rgba(212, 175, 55, 0.08) 50%,
+    rgba(249, 115, 22, 0.08) 50%,
     transparent 100%
   );
   transform: translateX(-100%);
@@ -360,12 +359,12 @@
 }
 
 .jfx-surface-1 {
-  background-color: #0D1017;
+  background-color: #12100D;
   border: 1px solid rgba(255, 255, 255, 0.07);
 }
 
 .jfx-surface-2 {
-  background-color: #131722;
+  background-color: #171310;
   border: 1px solid rgba(255, 255, 255, 0.07);
 }
 
@@ -429,12 +428,12 @@ input[type='range'].jfx-gold-slider::-moz-range-thumb {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #232938;
+  background: #3A2E22;
   border-radius: 3px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #E5B95C;
+  background: #F97316;
 }
 
 /* Ticker tape: seamless horizontal scroll, pauses on hover/focus */
@@ -455,130 +454,143 @@ input[type='range'].jfx-gold-slider::-moz-range-thumb {
   .jfx-ticker-track { animation: none; }
 }
 
-/* ===== Beta konsep D Glass Gradient (ungu-biru, background tenang) ===== */
-.jfx-beta {
-  background: linear-gradient(165deg, #2a1660 0%, #1d2a8f 48%, #0b3b8f 100%);
+/* ===== Tema hitam-oranye Juragan FX (preview disetujui user 23 Des 2026) =====
+   Latar hitam pekat tenang, aksen oranye-emas glow, kartu gelap garis
+   oranye tipis, font membulat, animasi hanya di menu/tombol. */
+.jfx-onyx {
+  background:
+    radial-gradient(ellipse 90% 38% at 50% -8%, rgba(249, 115, 22, 0.20), transparent 70%),
+    #050505;
   background-attachment: fixed;
   font-family: 'Nunito', 'Plus Jakarta Sans', -apple-system, sans-serif;
+  color: #ffffff;
 }
-.jfx-beta-header {
-  background: rgba(38, 24, 96, 0.72);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.18);
+body.jfx-onyx-body {
+  background:
+    radial-gradient(ellipse 90% 38% at 50% -8%, rgba(249, 115, 22, 0.20), transparent 70%),
+    #050505 fixed;
 }
-.jfx-beta-nav {
-  background: rgba(30, 22, 84, 0.78);
-  border-top: 1px solid rgba(255, 255, 255, 0.18);
-  border-radius: 26px 26px 0 0;
+.jfx-onyx-header {
+  background: rgba(5, 5, 5, 0.88);
+  border-bottom: 1px solid rgba(249, 115, 22, 0.28);
+  box-shadow: 0 10px 32px -18px rgba(249, 115, 22, 0.55);
 }
+.jfx-onyx-nav {
+  background: rgba(10, 9, 8, 0.94);
+  border-top: 1px solid rgba(249, 115, 22, 0.30);
+  left: 12px !important; right: 12px !important;
+  bottom: calc(10px + var(--jfx-inset-bottom)) !important;
+  border: 1px solid rgba(249, 115, 22, 0.32);
+  border-radius: 28px !important;
+  box-shadow: 0 18px 40px -14px rgba(0, 0, 0, 0.85), 0 0 28px -16px rgba(249, 115, 22, 0.8);
+  padding-bottom: 0 !important;
+}
+.jfx-onyx-nav button { border-radius: 22px; margin: 6px 2px; height: auto !important; padding: 6px 0; }
+.jfx-onyx-nav button.jfx-onyx-nav-active {
+  background: linear-gradient(135deg, #F97316, #F59E0B) !important;
+  color: #000000 !important;
+  box-shadow: 0 8px 22px -8px rgba(249, 115, 22, 0.9);
+}
+.jfx-onyx .pb-tg-nav { padding-bottom: calc(var(--jfx-nav-height) + var(--jfx-inset-bottom) + 2.2rem); }
 /* Animasi hanya di menu/tombol, bukan background */
-.jfx-beta button {
+.jfx-onyx button {
   transition: transform 0.16s ease, background-color 0.2s ease, color 0.2s ease;
 }
-.jfx-beta button:active {
-  transform: scale(0.95);
-}
-@keyframes jfxBetaMenuIn {
+.jfx-onyx button:active { transform: scale(0.95); }
+@keyframes jfxOnyxMenuIn {
   from { opacity: 0; transform: translateY(14px) scale(0.94); }
   to { opacity: 1; transform: translateY(0) scale(1); }
 }
-.jfx-beta-menu {
-  animation: jfxBetaMenuIn 0.45s cubic-bezier(0.22, 1.2, 0.36, 1) both;
-}
-@keyframes jfxBetaPop {
+.jfx-onyx-menu { animation: jfxOnyxMenuIn 0.45s cubic-bezier(0.22, 1.2, 0.36, 1) both; }
+@keyframes jfxOnyxPop {
   from { opacity: 0; transform: translateY(10px) scale(0.97); }
   to { opacity: 1; transform: translateY(0) scale(1); }
 }
-.jfx-beta-pop {
-  animation: jfxBetaPop 0.3s ease both;
-}
+.jfx-onyx-pop { animation: jfxOnyxPop 0.3s ease both; }
 @media (prefers-reduced-motion: reduce) {
-  .jfx-beta-menu, .jfx-beta-pop { animation: none; }
-  .jfx-beta button { transition: none; }
+  .jfx-onyx-menu, .jfx-onyx-pop { animation: none; }
+  .jfx-onyx button { transition: none; }
 }
 
-/* === Beta konsep D: pisah total dari tema lama (emas-navy) ===
-   Saat beta ON, seluruh halaman Mini App (bukan hanya hub) memakai
-   Glass Gradient ungu-biru. Palet lama dipetakan ulang di sini,
-   hanya di dalam .jfx-beta; tampilan lama di luar beta tidak berubah. */
-body.jfx-beta-body {
-  background: linear-gradient(165deg, #2a1660 0%, #1d2a8f 48%, #0b3b8f 100%) fixed;
-}
-.jfx-beta { color: #ffffff; }
-.jfx-beta .jfx-glass,
-.jfx-beta .jfx-glass-gold {
-  background: rgba(255, 255, 255, 0.10) !important;
-  border: 1px solid rgba(255, 255, 255, 0.22) !important;
+/* Kartu kaca lama -> kartu gelap garis oranye tipis glow */
+.jfx-onyx .jfx-glass,
+.jfx-onyx .jfx-glass-gold {
+  background: linear-gradient(160deg, #161210 0%, #0D0B09 100%) !important;
+  border: 1px solid rgba(249, 115, 22, 0.28) !important;
   border-radius: 24px;
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
-  box-shadow: 0 14px 34px -16px rgba(10, 6, 60, 0.55), inset 0 1px 0 rgba(255,255,255,0.18) !important;
+  box-shadow: 0 0 28px -14px rgba(249, 115, 22, 0.55), inset 0 1px 0 rgba(255, 178, 94, 0.10) !important;
 }
-/* Latar gelap lama -> kaca putih */
-.jfx-beta [class*="bg-[#080D15]"], .jfx-beta [class*="bg-[#17212F]"],
-.jfx-beta [class*="bg-[#111827]"], .jfx-beta [class*="bg-[#0B111C]"],
-.jfx-beta [class*="bg-[#111927]"], .jfx-beta [class*="bg-[#07080B]"],
-.jfx-beta [class*="bg-[#131722]"], .jfx-beta [class*="bg-[#070B12]"],
-.jfx-beta [class*="bg-[#0D1017]"], .jfx-beta [class*="bg-[#070B13]"],
-.jfx-beta [class*="bg-[#0F1724]"], .jfx-beta [class*="bg-[#1E293B]"] {
-  background-color: rgba(255, 255, 255, 0.10) !important;
+/* Latar navy lama (termasuk komponen di luar folder miniapp) -> hitam hangat */
+.jfx-onyx [class*="bg-[#080D15]"], .jfx-onyx [class*="bg-[#17212F]"],
+.jfx-onyx [class*="bg-[#111827]"], .jfx-onyx [class*="bg-[#0B111C]"],
+.jfx-onyx [class*="bg-[#111927]"], .jfx-onyx [class*="bg-[#07080B]"],
+.jfx-onyx [class*="bg-[#131722]"], .jfx-onyx [class*="bg-[#070B12]"],
+.jfx-onyx [class*="bg-[#0D1017]"], .jfx-onyx [class*="bg-[#070B13]"],
+.jfx-onyx [class*="bg-[#0F1724]"], .jfx-onyx [class*="bg-[#1E293B]"],
+.jfx-onyx [class*="bg-[#0E1522]"], .jfx-onyx [class*="bg-[#131C2B]"] {
+  background-color: #12100D !important;
   background-image: none !important;
 }
-/* Emas lama -> ungu kaca / gradasi konsep D */
-.jfx-beta [class*="bg-[#D4AF37]/"], .jfx-beta [class*="bg-[#E5B95C]/"],
-.jfx-beta [class*="bg-[#F3D97E]/"], .jfx-beta [class*="bg-[#B89B5E]/"] {
-  background-color: rgba(168, 85, 247, 0.25) !important;
+/* Emas lama -> oranye */
+.jfx-onyx [class*="bg-[#D4AF37]/"], .jfx-onyx [class*="bg-[#E5B95C]/"],
+.jfx-onyx [class*="bg-[#F3D97E]/"], .jfx-onyx [class*="bg-[#B89B5E]/"] {
+  background-color: rgba(249, 115, 22, 0.14) !important;
   background-image: none !important;
 }
-.jfx-beta [class*="bg-[#D4AF37]"]:not([class*="bg-[#D4AF37]/"]),
-.jfx-beta [class*="bg-[#E5B95C]"]:not([class*="bg-[#E5B95C]/"]) {
-  background-image: linear-gradient(135deg, #a855f7, #3b82f6) !important;
+.jfx-onyx [class*="bg-[#D4AF37]"]:not([class*="bg-[#D4AF37]/"]),
+.jfx-onyx [class*="bg-[#E5B95C]"]:not([class*="bg-[#E5B95C]/"]) {
+  background-image: linear-gradient(135deg, #F97316, #F59E0B) !important;
   background-color: transparent !important;
-  color: #ffffff !important;
+  color: #000000 !important;
 }
-.jfx-beta [class*="text-[#D4AF37]"], .jfx-beta [class*="text-[#F3D97E]"],
-.jfx-beta [class*="text-[#E5B95C]"], .jfx-beta [class*="text-[#B89B5E]"],
-.jfx-beta [class*="text-[#F9ECC4]"], .jfx-beta [class*="text-[#E5C76B]"] {
-  color: #e9d5ff !important;
+.jfx-onyx [class*="text-[#D4AF37]"], .jfx-onyx [class*="text-[#F3D97E]"],
+.jfx-onyx [class*="text-[#E5B95C]"], .jfx-onyx [class*="text-[#B89B5E]"],
+.jfx-onyx [class*="text-[#F9ECC4]"], .jfx-onyx [class*="text-[#E5C76B]"] {
+  color: #FFB25E !important;
 }
-.jfx-beta [class*="border-[#D4AF37]"], .jfx-beta [class*="border-[#E5B95C]"],
-.jfx-beta [class*="border-[#B89B5E]"], .jfx-beta [class*="border-[#F3D97E]"] {
-  border-color: rgba(255, 255, 255, 0.30) !important;
+.jfx-onyx [class*="border-[#D4AF37]"], .jfx-onyx [class*="border-[#E5B95C]"],
+.jfx-onyx [class*="border-[#B89B5E]"], .jfx-onyx [class*="border-[#F3D97E]"] {
+  border-color: rgba(249, 115, 22, 0.40) !important;
 }
-.jfx-beta [class*="from-[#D4AF37]"], .jfx-beta [class*="from-[#E5B95C]"],
-.jfx-beta [class*="from-[#111827]"], .jfx-beta [class*="from-[#0B111C]"],
-.jfx-beta [class*="from-[#17212F]"], .jfx-beta [class*="from-[#080D15]"] {
-  background-image: linear-gradient(150deg, rgba(168,85,247,0.55), rgba(59,130,246,0.45)) !important;
+.jfx-onyx [class*="from-[#D4AF37]"], .jfx-onyx [class*="from-[#E5B95C]"] {
+  background-image: linear-gradient(150deg, rgba(249,115,22,0.85), rgba(245,158,11,0.75)) !important;
 }
-/* Teks redup lama -> putih transparan */
-.jfx-beta [class*="text-[#94A3B8]"] { color: rgba(255,255,255,0.75) !important; }
-.jfx-beta [class*="text-[#64748B]"] { color: rgba(255,255,255,0.58) !important; }
-.jfx-beta [class*="text-[#CBD5E1]"] { color: rgba(255,255,255,0.88) !important; }
-/* Sudut sangat membulat khas konsep D */
-.jfx-beta .rounded-2xl { border-radius: 24px !important; }
-.jfx-beta .rounded-xl { border-radius: 20px !important; }
-.jfx-beta .rounded-lg { border-radius: 16px !important; }
-/* Form di semua halaman beta */
-.jfx-beta input, .jfx-beta select, .jfx-beta textarea {
-  background-color: rgba(255,255,255,0.12) !important;
-  border: 1px solid rgba(255,255,255,0.28) !important;
+.jfx-onyx [class*="from-[#111827]"], .jfx-onyx [class*="from-[#0B111C]"],
+.jfx-onyx [class*="from-[#17212F]"], .jfx-onyx [class*="from-[#080D15]"] {
+  background-image: linear-gradient(150deg, #1C1206, #0D0B09) !important;
+}
+/* Biru/ungu lama di komponen luar miniapp -> oranye */
+.jfx-onyx [class*="text-sky-"], .jfx-onyx [class*="text-cyan-"],
+.jfx-onyx [class*="text-blue-"], .jfx-onyx [class*="text-indigo-"],
+.jfx-onyx [class*="text-violet-"], .jfx-onyx [class*="text-purple-"],
+.jfx-onyx [class*="text-fuchsia-"] { color: #FFB25E !important; }
+.jfx-onyx [class*="bg-sky-"], .jfx-onyx [class*="bg-cyan-"],
+.jfx-onyx [class*="bg-blue-"], .jfx-onyx [class*="bg-indigo-"],
+.jfx-onyx [class*="bg-violet-"], .jfx-onyx [class*="bg-purple-"],
+.jfx-onyx [class*="bg-fuchsia-"] { background-color: rgba(249, 115, 22, 0.18) !important; }
+.jfx-onyx [class*="border-sky-"], .jfx-onyx [class*="border-cyan-"],
+.jfx-onyx [class*="border-blue-"], .jfx-onyx [class*="border-indigo-"],
+.jfx-onyx [class*="border-violet-"], .jfx-onyx [class*="border-purple-"],
+.jfx-onyx [class*="border-fuchsia-"] { border-color: rgba(249, 115, 22, 0.45) !important; }
+.jfx-onyx [stroke="#38BDF8"], .jfx-onyx [stroke="#A855F7"],
+.jfx-onyx [stroke="#6366F1"], .jfx-onyx [stroke="#3B82F6"] { stroke: #FB923C !important; }
+.jfx-onyx [fill="#38BDF8"], .jfx-onyx [fill="#A855F7"],
+.jfx-onyx [fill="#6366F1"], .jfx-onyx [fill="#3B82F6"] { fill: #FB923C !important; }
+/* Teks redup lama -> krem hangat */
+.jfx-onyx [class*="text-[#94A3B8]"] { color: #B8A99A !important; }
+.jfx-onyx [class*="text-[#64748B]"] { color: #8A7B6B !important; }
+.jfx-onyx [class*="text-[#CBD5E1]"] { color: #EDE4D8 !important; }
+.jfx-onyx [class*="border-slate-"] { border-color: #2A211A !important; }
+/* Sudut membulat khas preview */
+.jfx-onyx .rounded-2xl { border-radius: 24px !important; }
+.jfx-onyx .rounded-xl { border-radius: 20px !important; }
+.jfx-onyx .rounded-lg { border-radius: 16px !important; }
+/* Form di semua halaman Mini App */
+.jfx-onyx input, .jfx-onyx select, .jfx-onyx textarea {
+  background-color: #0D0B09 !important;
+  border: 1px solid rgba(249, 115, 22, 0.32) !important;
   border-radius: 16px !important;
   color: #ffffff !important;
 }
-.jfx-beta input::placeholder, .jfx-beta textarea::placeholder { color: rgba(255,255,255,0.55) !important; }
-.jfx-beta select option { color: #1d2a8f; }
-/* Navigasi bawah beta: pil kaca melayang, aktif putih */
-.jfx-beta-nav {
-  left: 12px !important; right: 12px !important;
-  bottom: calc(10px + var(--jfx-inset-bottom)) !important;
-  border: 1px solid rgba(255,255,255,0.25);
-  border-radius: 28px !important;
-  box-shadow: 0 18px 40px -14px rgba(8,4,50,0.65);
-  padding-bottom: 0 !important;
-}
-.jfx-beta-nav button { border-radius: 22px; margin: 6px 2px; height: auto !important; padding: 6px 0; }
-.jfx-beta-nav button.jfx-beta-nav-active {
-  background: rgba(255,255,255,0.92) !important;
-  color: #4338ca !important;
-  box-shadow: 0 8px 20px -8px rgba(255,255,255,0.55);
-}
-.jfx-beta .pb-tg-nav { padding-bottom: calc(var(--jfx-nav-height) + var(--jfx-inset-bottom) + 2.2rem); }
+.jfx-onyx input::placeholder, .jfx-onyx textarea::placeholder { color: #8A7B6B !important; }
+.jfx-onyx select option { color: #1C1206; }

@@ -29,6 +29,7 @@ export type FeatureGateKey =
   | 'trading_journal'
   | 'risk_guardian'
   | 'exclusive_indicators'
+  | 'robot_trading'
   | 'priority_concierge';
 
 export const STRICT_FINANCIAL_GATES: ReadonlySet<FeatureGateKey> = new Set([
@@ -57,6 +58,7 @@ export const VIP_SUPER_ADMIN_BYPASS_GATES: ReadonlySet<FeatureGateKey> = new Set
   'trading_journal',
   'risk_guardian',
   'exclusive_indicators',
+  'robot_trading',
   'priority_concierge',
 ]);
 
@@ -212,6 +214,15 @@ export const DEFAULT_FEATURE_GATE_RULES: Record<FeatureGateKey, FeatureGateRule>
     descriptionEn: 'Diamond-only access: quant indicator breakdown, MTF depth, and Diamond Vault.',
     category: 'intelligence',
     minTier: 'diamond',
+  },
+  robot_trading: {
+    key: 'robot_trading',
+    labelId: 'Robot Trading XAU',
+    labelEn: 'XAU Trading Robot',
+    descriptionId: 'Bot strategi XAUUSD paper/latihan di harga asli, termasuk upload robot kustom .mq5/.mq4.',
+    descriptionEn: 'Paper XAUUSD strategy bots on live prices, including custom .mq5/.mq4 robot uploads.',
+    category: 'tools',
+    minTier: 'gold',
   },
   priority_concierge: {
     key: 'priority_concierge',

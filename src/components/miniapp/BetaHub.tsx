@@ -1,9 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Award, Bell, BookOpen, Bot, CalendarDays, Calculator, ChevronDown, CreditCard, Crown,
-  DollarSign, Flame, Gift, GraduationCap, HelpCircle, Landmark, LineChart,
-  LayoutGrid, ListChecks, Lock, MessageCircle, Palette, PlusCircle, Rocket, ShieldCheck,
-  Sparkles, Sun, Target, TrendingUp, Trophy, Users, Wallet, X, Zap,
+  Award, Bell, BookOpen, Bot, CalendarDays, Calculator, ChevronDown, Copy, CreditCard, Crown,
+  DollarSign, Flame, Gift, GraduationCap, Headphones, HelpCircle, Landmark, LayoutDashboard,
+  LineChart, Link2, LayoutGrid, ListChecks, Lock, MessageCircle, Palette, PlusCircle, Rocket,
+  ShieldCheck, Sparkles, Sun, Target, TrendingUp, Trophy, Users, Wallet, X, Zap,
 } from 'lucide-react';
 import { apiRequest } from '../../lib/api.ts';
 import type { FeatureGateKey } from '../../lib/featureGates.ts';
@@ -11,17 +11,20 @@ import { VIEW_GATE_MAP } from './HomeTab.tsx';
 import type { DashboardPayload, FeatureGateStatusDto, MiniAppView } from './types.ts';
 
 /**
- * Konsep D (Glass Gradient) — hub fitur member asli.
- * Semua panel membaca/menulis API member (/api/member/*) yang
- * tersimpan di Postgres. Posisi terminal adalah latihan (paper)
- * dengan harga asli, bukan order broker.
+ * Beranda Juragan FX tema hitam-oranye (sesuai preview yang disetujui user):
+ * header brand di MiniApp, sapaan + chip ID IB/referral, kartu XAU live,
+ * kartu saldo terpisah, grid Menu IB 8, banner Program IB + Robot Trading,
+ * lalu menu utama 11 + Lainnya + hub fitur 20.
+ * Semua panel membaca/menulis API member (/api/member/*) yang tersimpan di
+ * Postgres. Posisi terminal adalah latihan (paper) dengan harga asli,
+ * bukan order broker. Angka contoh preview tidak dipakai; data asli saja.
  */
 
+// Personalisasi tetap di keluarga hitam-oranye; tidak ada tema ungu/biru lagi.
 const THEMES = [
-  { id: 'ungu', name: 'Ungu-Biru', grad: 'linear-gradient(160deg,#3b1d7a 0%,#1d2a8f 55%,#0b3b8f 100%)' },
-  { id: 'emerald', name: 'Emerald', grad: 'linear-gradient(160deg,#064e3b 0%,#065f46 55%,#0f766e 100%)' },
-  { id: 'sunset', name: 'Sunset', grad: 'linear-gradient(160deg,#7c2d12 0%,#9d174d 55%,#6d28d9 100%)' },
-  { id: 'ocean', name: 'Ocean', grad: 'linear-gradient(160deg,#082f49 0%,#075985 55%,#155e75 100%)' },
+  { id: 'hitam-oranye', name: 'Hitam-Oranye', grad: 'radial-gradient(ellipse 90% 42% at 50% -6%, rgba(249,115,22,0.28), transparent 70%), #050505' },
+  { id: 'hitam-emas', name: 'Hitam-Emas', grad: 'radial-gradient(ellipse 90% 42% at 50% -6%, rgba(245,158,11,0.26), transparent 70%), #070604' },
+  { id: 'arang-amber', name: 'Arang-Amber', grad: 'radial-gradient(ellipse 90% 42% at 50% -6%, rgba(234,88,12,0.22), transparent 70%), #0B0908' },
 ];
 
 const TIERS = [
@@ -40,24 +43,24 @@ type FeatureId =
 
 const FEATURES: Array<{ id: FeatureId; name: string; icon: React.ReactNode; color: string }> = [
   { id: 'alert', name: 'Smart Alert XAU', icon: <Bell className="w-5 h-5" />, color: '#f43f5e' },
-  { id: 'journal', name: 'Jurnal Trading', icon: <ListChecks className="w-5 h-5" />, color: '#14b8a6' },
-  { id: 'signalroom', name: 'Signal Room VIP', icon: <Target className="w-5 h-5" />, color: '#a855f7' },
+  { id: 'journal', name: 'Jurnal Trading', icon: <ListChecks className="w-5 h-5" />, color: '#10B981' },
+  { id: 'signalroom', name: 'Signal Room VIP', icon: <Target className="w-5 h-5" />, color: '#F97316' },
   { id: 'risk', name: 'Kalkulator Risiko', icon: <Calculator className="w-5 h-5" />, color: '#f59e0b' },
   { id: 'leaderboard', name: 'Leaderboard', icon: <Trophy className="w-5 h-5" />, color: '#eab308' },
   { id: 'missions', name: 'Misi Harian', icon: <Flame className="w-5 h-5" />, color: '#f97316' },
-  { id: 'aichart', name: 'AI Analisis Chart', icon: <LineChart className="w-5 h-5" />, color: '#06b6d4' },
+  { id: 'aichart', name: 'AI Analisis Chart', icon: <LineChart className="w-5 h-5" />, color: '#F59E0B' },
   { id: 'calendar', name: 'Kalender XAU', icon: <CalendarDays className="w-5 h-5" />, color: '#ef4444' },
   { id: 'rebate', name: 'Simulator Rebate', icon: <Gift className="w-5 h-5" />, color: '#22c55e' },
-  { id: 'tier', name: 'Tantangan Tier', icon: <Crown className="w-5 h-5" />, color: '#d4af37' },
-  { id: 'personal', name: 'Beranda Personal', icon: <Sparkles className="w-5 h-5" />, color: '#8b5cf6' },
-  { id: 'terminal', name: 'Terminal XAU', icon: <LineChart className="w-5 h-5" />, color: '#3b82f6' },
+  { id: 'tier', name: 'Tantangan Tier', icon: <Crown className="w-5 h-5" />, color: '#F97316' },
+  { id: 'personal', name: 'Beranda Personal', icon: <Sparkles className="w-5 h-5" />, color: '#F59E0B' },
+  { id: 'terminal', name: 'Terminal XAU', icon: <LineChart className="w-5 h-5" />, color: '#F97316' },
   { id: 'assistant', name: 'AI Assistant', icon: <Bot className="w-5 h-5" />, color: '#ec4899' },
-  { id: 'notif', name: 'Notifikasi Pintar', icon: <Bell className="w-5 h-5" />, color: '#6366f1' },
+  { id: 'notif', name: 'Notifikasi Pintar', icon: <Bell className="w-5 h-5" />, color: '#EA580C' },
   { id: 'gamify', name: 'Gamifikasi', icon: <Rocket className="w-5 h-5" />, color: '#f43f5e' },
   { id: 'walletx', name: 'Dompet Transparan', icon: <Wallet className="w-5 h-5" />, color: '#10b981' },
-  { id: 'onboarding', name: 'Onboarding 3 Langkah', icon: <ShieldCheck className="w-5 h-5" />, color: '#0ea5e9' },
-  { id: 'theme', name: 'Tema & Personalisasi', icon: <Palette className="w-5 h-5" />, color: '#a855f7' },
-  { id: 'community', name: 'Komunitas', icon: <Users className="w-5 h-5" />, color: '#14b8a6' },
+  { id: 'onboarding', name: 'Onboarding 3 Langkah', icon: <ShieldCheck className="w-5 h-5" />, color: '#FB923C' },
+  { id: 'theme', name: 'Tema & Personalisasi', icon: <Palette className="w-5 h-5" />, color: '#F97316' },
+  { id: 'community', name: 'Komunitas', icon: <Users className="w-5 h-5" />, color: '#10B981' },
   { id: 'premium', name: 'Rasa Premium', icon: <Landmark className="w-5 h-5" />, color: '#f59e0b' },
 ];
 
@@ -92,34 +95,35 @@ const FEATURE_PRIMARY_IDS: FeatureId[] = ['alert', 'missions', 'terminal', 'aich
 type MenuItem = [string, MiniAppView, string, React.ReactNode];
 // Menu utama Beranda; menu sekunder/duplikat disembunyikan di "Lainnya".
 const MENU_PRIMARY: MenuItem[] = [
-  ['Pusat Reward', 'rewards', '#8b5cf6', <Gift className="w-5 h-5" />],
+  ['Pusat Reward', 'rewards', '#F59E0B', <Gift className="w-5 h-5" />],
   ['Sinyal XAU', 'signals', '#f97316', <TrendingUp className="w-5 h-5" />],
   ['Tarik Dana', 'wallet', '#10b981', <Wallet className="w-5 h-5" />],
   ['Aktivasi IB', 'onboarding', '#10b981', <ShieldCheck className="w-5 h-5" />],
-  ['Akun Trading', 'accounts', '#6366f1', <CreditCard className="w-5 h-5" />],
+  ['Akun Trading', 'accounts', '#EA580C', <CreditCard className="w-5 h-5" />],
   ['VIP Club', 'vip', '#f59e0b', <Crown className="w-5 h-5" />],
-  ['Market Scanner', 'scanner', '#8b5cf6', <Target className="w-5 h-5" />],
+  ['Market Scanner', 'scanner', '#F59E0B', <Target className="w-5 h-5" />],
   ['AI Outlook & News', 'ai_outlook', '#ec4899', <Sun className="w-5 h-5" />],
   ['Kalender Ekonomi', 'calendar', '#f43f5e', <CalendarDays className="w-5 h-5" />],
-  ['Kalkulator Trading', 'calculators', '#14b8a6', <Calculator className="w-5 h-5" />],
-  ['Komunitas VIP', 'community', '#14b8a6', <Users className="w-5 h-5" />],
+  ['Kalkulator Trading', 'calculators', '#10B981', <Calculator className="w-5 h-5" />],
+  ['Komunitas VIP', 'community', '#10B981', <Users className="w-5 h-5" />],
 ];
 const MENU_MORE: MenuItem[] = [
   ['Pusat Cashback', 'cashback', '#22c55e', <DollarSign className="w-5 h-5" />],
-  ['Promosi & VIP Club', 'promotions', '#a855f7', <Zap className="w-5 h-5" />],
+  ['Promosi & VIP Club', 'promotions', '#F97316', <Zap className="w-5 h-5" />],
   ['Lencana VIP', 'badges', '#f59e0b', <Award className="w-5 h-5" />],
   ['Leaderboard', 'leaderboard', '#eab308', <Trophy className="w-5 h-5" />],
-  ['Jurnal Trading', 'journal', '#0ea5e9', <BookOpen className="w-5 h-5" />],
-  ['Akademi', 'academy', '#a855f7', <GraduationCap className="w-5 h-5" />],
+  ['Jurnal Trading', 'journal', '#FB923C', <BookOpen className="w-5 h-5" />],
+  ['Akademi', 'academy', '#F97316', <GraduationCap className="w-5 h-5" />],
   ['Buka Akun', 'brokers', '#ec4899', <PlusCircle className="w-5 h-5" />],
-  ['Notifikasi', 'notifications', '#3b82f6', <Bell className="w-5 h-5" />],
-  ['Bantuan & Tiket', 'support', '#06b6d4', <HelpCircle className="w-5 h-5" />],
+  ['Notifikasi', 'notifications', '#F97316', <Bell className="w-5 h-5" />],
+  ['Bantuan & Tiket', 'support', '#F59E0B', <HelpCircle className="w-5 h-5" />],
+  ['Robot Trading', 'robot', '#F97316', <Bot className="w-5 h-5" />],
 ];
 
 const glass: React.CSSProperties = {
-  background: 'rgba(255,255,255,0.10)',
-  border: '1px solid rgba(255,255,255,0.22)',
-  backdropFilter: 'blur(14px)',
+  background: 'linear-gradient(160deg, #161210 0%, #0D0B09 100%)',
+  border: '1px solid rgba(249,115,22,0.28)',
+  boxShadow: '0 0 28px -14px rgba(249,115,22,0.55), inset 0 1px 0 rgba(255,178,94,0.10)',
   borderRadius: 24,
 };
 
@@ -144,6 +148,7 @@ export function BetaHub({
   const [showMoreMenu, setShowMoreMenu] = useState(false);
   const [showMoreFeatures, setShowMoreFeatures] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+  const [copiedChip, setCopiedChip] = useState<string | null>(null);
   const toastTimer = useRef<number | null>(null);
   const showToast = (msg: string) => {
     setToast(msg);
@@ -216,6 +221,35 @@ export function BetaHub({
   const lifetime = Number(data.wallet?.lifetimeCashback || 0);
   const points = data.rewardPoints?.balance ?? 0;
   const streak = data.rewardPoints?.streakDay ?? 0;
+  const ibVerified = Boolean(data.featureAccess?.ibVerified ?? data.user.ibVerified);
+  const isMember = Boolean(
+    data.featureAccess?.hasActiveMembership || (data.featureAccess?.currentRank ?? 0) > 0 ||
+    data.featureAccess?.isVipSuperAdmin || data.user.isVipSuperAdmin
+  );
+  const currentRank = data.featureAccess?.currentRank ?? 0;
+  const goldUnlocked = Boolean(data.featureAccess?.isVipSuperAdmin || data.user.isVipSuperAdmin) || currentRank >= 3;
+  const tierProgress = Math.min(100, Math.max(0, Number(data.vip?.lotsProgressPct || 0)));
+  const tierRemaining = Number(data.vip?.lotsRemainingToNext || 0);
+  const nextTierName = data.vip?.nextTier?.name || null;
+  const spreadPips = xau?.bid && xau?.ask ? (xau.ask - xau.bid) * 10 : null;
+  const candleStats = candles.length >= 2
+    ? {
+        high: Math.max(...candles.map((c) => c.h)),
+        low: Math.min(...candles.map((c) => c.l)),
+        change: candles[candles.length - 1].c - candles[0].o,
+        changePct: candles[0].o ? ((candles[candles.length - 1].c - candles[0].o) / candles[0].o) * 100 : 0,
+      }
+    : null;
+  const copyChip = async (label: string, value: string) => {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopiedChip(label);
+      showToast(`${label} tersalin: ${value}`);
+      window.setTimeout(() => setCopiedChip(null), 2000);
+    } catch {
+      showToast(`Salin manual: ${value}`);
+    }
+  };
 
   // --- State fitur asli (dimuat dari API saat panel dibuka) ---
   const [busy, setBusy] = useState(false);
@@ -310,8 +344,8 @@ export function BetaHub({
 
   const lockedPanel = (title: string, gate: FeatureGateStatusDto) => panel(title, (
     <div className="space-y-2.5 text-sm text-center py-1">
-      <div className="mx-auto w-12 h-12 rounded-full bg-white/12 border border-white/25 flex items-center justify-center">
-        <Lock className="w-5 h-5 text-amber-300" />
+      <div className="mx-auto w-12 h-12 rounded-full bg-[#1A1510] border border-[#F97316]/35 flex items-center justify-center">
+        <Lock className="w-5 h-5 text-[#FFB25E]" />
       </div>
       <p className="font-extrabold">Fitur VIP Terkunci · Minimal {gate.minTierName}</p>
       <p className="text-white/80 text-xs leading-relaxed">
@@ -320,8 +354,8 @@ export function BetaHub({
           : 'Fitur ini khusus member VIP terverifikasi IB. VIP didapat lewat registrasi dan verifikasi akun Exness di bawah IB Juragan FX, tanpa bayar.'}
       </p>
       {gate.reason === 'tier_insufficient' && (
-        <div className="h-2.5 rounded-full bg-white/15 overflow-hidden">
-          <div className="h-full bg-gradient-to-r from-amber-300 to-pink-400" style={{ width: `${Math.min(100, Math.max(4, gate.progressPct))}%` }} />
+        <div className="h-2.5 rounded-full bg-[#241C15] overflow-hidden">
+          <div className="h-full bg-gradient-to-r from-[#EA580C] to-[#F59E0B]" style={{ width: `${Math.min(100, Math.max(4, gate.progressPct))}%` }} />
         </div>
       )}
       <div className="flex gap-2 justify-center pt-1">
@@ -332,10 +366,10 @@ export function BetaHub({
   ));
 
   const panel = (title: string, body: React.ReactNode) => (
-    <div style={glass} className="p-4 mt-3 jfx-beta-pop">
+    <div style={glass} className="p-4 mt-3 jfx-onyx-pop">
       <div className="flex items-center justify-between gap-2 mb-2">
         <h3 className="font-extrabold text-[15px]">{title}</h3>
-        <button onClick={() => setOpen(null)} aria-label="Tutup" className="p-1 rounded-full bg-white/10">
+        <button onClick={() => setOpen(null)} aria-label="Tutup" className="p-1 rounded-full bg-[#1A1510] border border-[#F97316]/30">
           <X className="w-4 h-4" />
         </button>
       </div>
@@ -344,11 +378,11 @@ export function BetaHub({
   );
 
   const btn =
-    'px-3 py-2 rounded-2xl bg-white text-[#1d2a8f] font-extrabold text-xs active:scale-95 transition-transform disabled:opacity-50';
+    'px-3 py-2 rounded-2xl bg-gradient-to-r from-[#F97316] to-[#F59E0B] text-black font-extrabold text-xs active:scale-95 transition-transform disabled:opacity-50';
   const btnGhost =
-    'px-3 py-2 rounded-2xl bg-white/12 border border-white/25 font-bold text-xs active:scale-95 transition-transform disabled:opacity-50';
+    'px-3 py-2 rounded-2xl bg-[#1A1510] border border-[#F97316]/35 font-bold text-xs active:scale-95 transition-transform disabled:opacity-50';
   const input =
-    'w-full px-3 py-2 rounded-2xl bg-white/12 border border-white/25 text-sm outline-none placeholder:text-white/50';
+    'w-full px-3 py-2 rounded-2xl bg-[#1A1510] border border-[#F97316]/35 text-sm outline-none placeholder:text-white/50';
 
   const renderPanel = () => {
     if (open) {
@@ -379,7 +413,7 @@ export function BetaHub({
             </div>
             {alerts.length === 0 && <p className="text-white/65 text-xs">Belum ada alert. Pasang level pertamamu di atas.</p>}
             {alerts.map((a) => (
-              <div key={a.id} className="flex items-center justify-between gap-2 bg-white/8 rounded-2xl px-3 py-2">
+              <div key={a.id} className="flex items-center justify-between gap-2 bg-[#0D0B09] border border-[#F97316]/15 rounded-2xl px-3 py-2">
                 <span>Alert ${a.level?.toFixed(2)} {a.triggeredAt ? '· sudah tersentuh' : a.isActive ? `· ${Math.abs(((a.level ?? price) - price) * 10).toFixed(0)} pips lagi` : '· nonaktif'}</span>
                 <span className="flex gap-1.5 shrink-0">
                   {!a.triggeredAt && (
@@ -412,7 +446,7 @@ export function BetaHub({
             </p>
             {journal.length === 0 && <p className="text-white/65 text-xs">Jurnalmu masih kosong. Catat trade pertamamu di bawah, harga masuk memakai harga XAU live saat ini.</p>}
             {journal.slice(0, 8).map((j) => (
-              <div key={j.id} className="flex items-center justify-between gap-2 bg-white/8 rounded-2xl px-3 py-2">
+              <div key={j.id} className="flex items-center justify-between gap-2 bg-[#0D0B09] border border-[#F97316]/15 rounded-2xl px-3 py-2">
                 <span className="truncate">{j.direction} {j.lotSize} lot @ ${j.entryPrice.toFixed(2)}{j.exitPrice ? ` → $${j.exitPrice.toFixed(2)}` : ''} · {j.notes}</span>
                 <span className="flex items-center gap-1.5 shrink-0">
                   <b className={j.pnlUsd >= 0 ? 'text-emerald-300' : 'text-rose-300'}>{j.exitPrice ? `${j.pnlUsd >= 0 ? '+' : ''}$${j.pnlUsd.toFixed(2)}` : 'terbuka'}</b>
@@ -471,7 +505,7 @@ export function BetaHub({
                   onChange={(e) => setRisk((r) => ({ ...r, [k]: parseFloat(e.target.value) || 0 }))} />
               </label>
             ))}
-            <p className="bg-white/8 rounded-2xl px-3 py-2">Lot aman: <b>{riskLot.toFixed(2)} lot</b> · Risiko ${(risk.modal * risk.pct / 100).toFixed(2)} · Margin 1:500 ≈ ${((riskLot * 100 * price) / 500).toFixed(2)}</p>
+            <p className="bg-[#0D0B09] border border-[#F97316]/15 rounded-2xl px-3 py-2">Lot aman: <b>{riskLot.toFixed(2)} lot</b> · Risiko ${(risk.modal * risk.pct / 100).toFixed(2)} · Margin 1:500 ≈ ${((riskLot * 100 * price) / 500).toFixed(2)}</p>
             <button className={btnGhost} onClick={() => onNavigate('calculators')}>Kalkulator lengkap</button>
           </div>
         ));
@@ -480,7 +514,7 @@ export function BetaHub({
           <div className="space-y-2 text-sm">
             {leaderboard.length === 0 && <p className="text-white/80">Belum ada volume cashback terverifikasi minggu ini, jadi leaderboard masih kosong. Data ditampilkan apa adanya dari transaksi asli.</p>}
             {leaderboard.map((e) => (
-              <div key={e.rank} className="flex justify-between bg-white/8 rounded-2xl px-3 py-2">
+              <div key={e.rank} className="flex justify-between bg-[#0D0B09] border border-[#F97316]/15 rounded-2xl px-3 py-2">
                 <span>{e.rank === 1 ? '🥇' : e.rank === 2 ? '🥈' : e.rank === 3 ? '🥉' : `#${e.rank}`} {e.displayName}</span>
                 <b>{e.totalLots} lot · ${e.totalCashbackUsd.toFixed(2)}</b>
               </div>
@@ -494,7 +528,7 @@ export function BetaHub({
             <p className="text-white/80">Selesaikan misi hari ini, klaim poinnya masuk ke JFX Points aslimu. Sekali per hari per misi.</p>
             {missions.length === 0 && <p className="text-white/65 text-xs">Misi belum termuat. Tutup panel ini lalu buka lagi untuk memuat ulang.</p>}
             {missions.map((m) => (
-              <div key={m.code} className="flex items-center justify-between bg-white/8 rounded-2xl px-3 py-2">
+              <div key={m.code} className="flex items-center justify-between bg-[#0D0B09] border border-[#F97316]/15 rounded-2xl px-3 py-2">
                 <span>{m.done ? '✅' : '⏳'} {m.name} · +{m.pts} poin</span>
                 <button disabled={m.claimed || !m.done || busy} className={m.claimed || !m.done ? btnGhost : btn}
                   onClick={async () => {
@@ -523,7 +557,7 @@ export function BetaHub({
                 setChartResult(r.summary);
               } catch (e) { fail(e); } finally { setBusy(false); }
             }}>Analisis chart sekarang</button>
-            {chartResult && <p className="bg-white/8 rounded-2xl px-3 py-2">{chartResult}</p>}
+            {chartResult && <p className="bg-[#0D0B09] border border-[#F97316]/15 rounded-2xl px-3 py-2">{chartResult}</p>}
             <button className={btnGhost} onClick={() => onNavigate('ai_outlook')}>AI Outlook</button>
           </div>
         ));
@@ -533,7 +567,7 @@ export function BetaHub({
           <div className="space-y-2 text-sm">
             {events.length === 0 && <p className="text-white/80">Belum ada event mendatang di data live saat ini.</p>}
             {events.map((e) => (
-              <div key={e.id} className="bg-white/8 rounded-2xl px-3 py-2">
+              <div key={e.id} className="bg-[#0D0B09] border border-[#F97316]/15 rounded-2xl px-3 py-2">
                 <div className="flex justify-between gap-2"><b className="truncate">{e.title}</b><span>{e.currency}</span></div>
                 <div className="text-white/70 text-xs">{new Date(e.eventTime).toLocaleString('id-ID')} · Dampak {e.impact}</div>
               </div>
@@ -547,9 +581,9 @@ export function BetaHub({
         return panel('Simulator Rebate Interaktif', (
           <div className="space-y-2 text-sm">
             <label className="block text-white/80">Volume: <b>{lots} lot/hari</b> (asumsi komisi $10/lot, 22 hari)</label>
-            <input type="range" min={0.1} max={20} step={0.1} value={lots} onChange={(e) => setLots(parseFloat(e.target.value))} className="w-full accent-white" />
+            <input type="range" min={0.1} max={20} step={0.1} value={lots} onChange={(e) => setLots(parseFloat(e.target.value))} className="w-full accent-orange-500" />
             {TIERS.map((t) => (
-              <div key={t.name} className="flex justify-between bg-white/8 rounded-2xl px-3 py-2">
+              <div key={t.name} className="flex justify-between bg-[#0D0B09] border border-[#F97316]/15 rounded-2xl px-3 py-2">
                 <span>{t.name} {t.pct}% (cap {t.cap}%)</span>
                 <b>${(lots * 10 * 22 * t.pct / 100).toFixed(0)}/bln</b>
               </div>
@@ -570,8 +604,8 @@ export function BetaHub({
                   {tc.nextTier ? <> · Menuju <b>{String(tc.nextTier)}</b>, kurang <b>{String(tc.lotsRemainingToNext)} lot</b></> : ' · Sudah tier tertinggi'}
                 </p>
                 {pct !== null && (
-                  <div className="h-3 rounded-full bg-white/15 overflow-hidden">
-                    <div className="h-full bg-gradient-to-r from-amber-300 to-pink-400 transition-all" style={{ width: `${Math.min(100, Math.max(0, pct))}%` }} />
+                  <div className="h-3 rounded-full bg-[#241C15] overflow-hidden">
+                    <div className="h-full bg-gradient-to-r from-[#EA580C] to-[#F59E0B] transition-all" style={{ width: `${Math.min(100, Math.max(0, pct))}%` }} />
                   </div>
                 )}
                 <p className="text-white/65 text-xs">{String(tc.note ?? '')}</p>
@@ -586,7 +620,7 @@ export function BetaHub({
           <div className="space-y-2 text-sm">
             <p>Halo, <b>{firstName}</b> · Tier <b>{data.user.membershipTier}</b></p>
             <p className="text-white/85">Saldo dompet ${balance.toFixed(2)} · Cashback seumur hidup ${lifetime.toFixed(2)} · {points} JFX Points · Streak {streak} hari</p>
-            <p className="bg-white/8 rounded-2xl px-3 py-2">Rekomendasi: {data.rewardPoints?.todayCheckinClaimed ? 'cek misi harian untuk poin tambahan.' : 'check-in hari ini belum diklaim, ambil poinnya di Pusat Reward.'}</p>
+            <p className="bg-[#0D0B09] border border-[#F97316]/15 rounded-2xl px-3 py-2">Rekomendasi: {data.rewardPoints?.todayCheckinClaimed ? 'cek misi harian untuk poin tambahan.' : 'check-in hari ini belum diklaim, ambil poinnya di Pusat Reward.'}</p>
             <button className={btn} onClick={() => onNavigate('rewards')}>Ke Pusat Reward</button>
           </div>
         ));
@@ -617,7 +651,7 @@ export function BetaHub({
             {openPaper.map((p) => {
               const pips = ((p.side === 'BUY' ? price - p.entryPrice : p.entryPrice - price) * 10);
               return (
-                <div key={p.id} className="flex items-center justify-between bg-white/8 rounded-2xl px-3 py-2">
+                <div key={p.id} className="flex items-center justify-between bg-[#0D0B09] border border-[#F97316]/15 rounded-2xl px-3 py-2">
                   <span>{p.side} {p.lotSize} lot @ ${p.entryPrice.toFixed(2)} · <b className={pips >= 0 ? 'text-emerald-300' : 'text-rose-300'}>{pips >= 0 ? '+' : ''}{pips.toFixed(1)} pips</b></span>
                   <button className={btn} disabled={busy} onClick={async () => {
                     setBusy(true);
@@ -651,7 +685,7 @@ export function BetaHub({
                 <button key={q as string} className={btnGhost} onClick={() => setAiAnswer((a as () => string)())}>{q as string}</button>
               ))}
             </div>
-            {aiAnswer && <p className="bg-white/8 rounded-2xl px-3 py-2">{aiAnswer}</p>}
+            {aiAnswer && <p className="bg-[#0D0B09] border border-[#F97316]/15 rounded-2xl px-3 py-2">{aiAnswer}</p>}
           </div>
         ));
       case 'notif': {
@@ -668,7 +702,7 @@ export function BetaHub({
             <p className="text-white/80">Pilih notifikasi bot Telegram yang kamu terima. Tersimpan di akunmu.</p>
             {!notifPrefs && <p className="text-white/65 text-xs">Memuat preferensimu…</p>}
             {notifPrefs && Object.entries(labels).map(([key, label]) => (
-              <div key={key} className="flex items-center justify-between bg-white/8 rounded-2xl px-3 py-2">
+              <div key={key} className="flex items-center justify-between bg-[#0D0B09] border border-[#F97316]/15 rounded-2xl px-3 py-2">
                 <span>{label}</span>
                 <button className={notifPrefs[key] ? btn : btnGhost} onClick={async () => {
                   try {
@@ -682,7 +716,7 @@ export function BetaHub({
               </div>
             ))}
             {myNotifs.slice(0, 4).map((n) => (
-              <div key={n.id} className="bg-white/8 rounded-2xl px-3 py-2">
+              <div key={n.id} className="bg-[#0D0B09] border border-[#F97316]/15 rounded-2xl px-3 py-2">
                 <b>{n.title}</b>
                 <div className="text-white/75 text-xs">{n.body}{n.telegramSent ? ' · terkirim ke Telegram' : ''}</div>
               </div>
@@ -720,7 +754,7 @@ export function BetaHub({
         return panel('Onboarding 3 Langkah', (
           <div className="space-y-2 text-sm">
             {steps.map((s, i) => (
-              <div key={s.name} className="flex justify-between bg-white/8 rounded-2xl px-3 py-2">
+              <div key={s.name} className="flex justify-between bg-[#0D0B09] border border-[#F97316]/15 rounded-2xl px-3 py-2">
                 <span>{i + 1}. {s.name}</span><b>{s.done ? '✅' : '⏳'}</b>
               </div>
             ))}
@@ -731,7 +765,7 @@ export function BetaHub({
       case 'theme':
         return panel('Tema & Personalisasi', (
           <div className="space-y-2 text-sm">
-            <p className="text-white/80">Ganti gradasi tampilan:</p>
+            <p className="text-white/80">Ganti nuansa hitam-oranye:</p>
             <div className="flex flex-wrap gap-2">
               {THEMES.map((t) => (
                 <button key={t.id} className={theme.id === t.id ? btn : btnGhost} onClick={() => setTheme(t)}>{t.name}</button>
@@ -776,9 +810,9 @@ export function BetaHub({
             <button className={btn} onClick={() => { setSkeleton(true); window.setTimeout(() => setSkeleton(false), 1200); }}>Coba skeleton loading</button>
             {skeleton && (
               <div className="space-y-2 animate-pulse">
-                <div className="h-4 rounded-full bg-white/20 w-3/4" />
-                <div className="h-4 rounded-full bg-white/15 w-1/2" />
-                <div className="h-10 rounded-3xl bg-white/10" />
+                <div className="h-4 rounded-full bg-[#241C15] w-3/4" />
+                <div className="h-4 rounded-full bg-[#1A1510] w-1/2" />
+                <div className="h-10 rounded-3xl bg-[#12100D] border border-[#F97316]/20" />
               </div>
             )}
           </div>
@@ -789,18 +823,100 @@ export function BetaHub({
   };
 
 
+  const ibMenu: Array<{
+    label: string;
+    target: MiniAppView;
+    color: string;
+    icon: React.ReactNode;
+    gateTarget?: MiniAppView;
+  }> = [
+    {
+      label: 'Link Akun Exness',
+      target: ibVerified ? 'accounts' : 'onboarding',
+      color: '#F59E0B',
+      icon: <Link2 className="w-5 h-5" />,
+    },
+    { label: 'Dashboard IB', target: 'ib_dashboard', color: '#F97316', icon: <LayoutDashboard className="w-5 h-5" />, gateTarget: 'ib_dashboard' },
+    { label: 'Daftar Klien', target: 'ib_clients', color: '#22C55E', icon: <Users className="w-5 h-5" />, gateTarget: 'ib_clients' },
+    { label: 'Komisi Hari Ini', target: 'ib_commission', color: '#EAB308', icon: <DollarSign className="w-5 h-5" />, gateTarget: 'ib_commission' },
+    { label: 'Level & Rank', target: 'ib_level', color: '#FB923C', icon: <Crown className="w-5 h-5" /> },
+    { label: 'Kalkulator Lot', target: 'lot_calculator', color: '#10B981', icon: <Calculator className="w-5 h-5" /> },
+    { label: 'Edukasi Panduan IB', target: 'academy', color: '#EC4899', icon: <GraduationCap className="w-5 h-5" />, gateTarget: 'academy' },
+    { label: 'Support 24/7', target: 'support', color: '#EF4444', icon: <Headphones className="w-5 h-5" /> },
+  ];
+
+  const menuButton = (
+    label: string,
+    target: MiniAppView,
+    color: string,
+    icon: React.ReactNode,
+    i: number,
+    gateTarget?: MiniAppView
+  ) => {
+    const gate = menuGate(gateTarget ?? target);
+    const robotLocked = target === 'robot' && !goldUnlocked;
+    const locked = Boolean(gate) || robotLocked;
+    return (
+      <button
+        key={label}
+        onClick={() => onNavigate(target)}
+        aria-label={locked ? `${label} terkunci${robotLocked ? ', minimal Gold' : gate ? `, minimal ${gate.minTierName}` : ''}` : label}
+        className="jfx-onyx-menu relative flex flex-col items-center justify-center gap-1.5 rounded-3xl px-1 py-3 text-center active:scale-95 transition-transform"
+        style={{ ...glass, animationDelay: `${i * 30}ms`, opacity: locked ? 0.85 : 1 }}
+      >
+        <span
+          className="relative w-11 h-11 rounded-full flex items-center justify-center text-white shadow-lg"
+          style={{ background: `linear-gradient(145deg, ${color}, #0D0B09 160%)`, boxShadow: `0 8px 20px -8px ${color}` }}
+        >
+          {icon}
+          {locked && (
+            <span className="absolute -top-1.5 -right-1.5 min-w-[18px] min-h-[18px] rounded-full bg-black border border-[#F97316]/70 flex items-center justify-center">
+              <Lock className="w-2.5 h-2.5 text-[#FFB25E]" />
+            </span>
+          )}
+        </span>
+        <span className="text-[10px] font-bold leading-tight">{label}</span>
+        {robotLocked ? (
+          <span className="text-[9px] font-extrabold text-[#FFB25E] leading-none">Gold+</span>
+        ) : gate ? (
+          <span className="text-[9px] font-extrabold text-[#FFB25E] leading-none">VIP {gate.minTierName}</span>
+        ) : null}
+      </button>
+    );
+  };
+
   return (
     <section className="mb-5 text-white" style={{ fontFamily: "'Nunito', 'Plus Jakarta Sans', sans-serif" }}>
-      <div className="rounded-[28px] p-4" style={{ background: theme.grad }}>
-        <div className="flex items-start justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
-            <img src="/assets/jfx-logo-transparan.png" alt="Juragan FX" className="w-12 h-12 object-contain shrink-0"
-              onError={(e) => { (e.target as HTMLImageElement).style.display = 'none'; }} />
-            <div className="min-w-0">
-              <p className="text-[11px] font-bold tracking-widest text-white/70">JURAGAN FX · GLASS GRADIENT</p>
-              <h2 className="text-lg font-black leading-tight truncate">Halo, {firstName} 👋</h2>
-              <p className="text-xs text-white/80">{data.user.membershipTier} · Exness + XAU</p>
-            </div>
+      <div className="rounded-[28px] p-4 border border-[#F97316]/25" style={{ background: theme.grad }}>
+        {/* Sapaan member asli + chip ID IB / kode referral + badge level */}
+        <div>
+          <h2 className="text-[22px] font-black leading-tight">
+            Halo, <span className="text-[#FFB25E]">{firstName}</span>
+          </h2>
+          <p className="text-xs text-[#B8A99A] mt-0.5">Selamat datang kembali di dashboard IB kamu.</p>
+          <div className="flex flex-wrap items-center gap-2 mt-3">
+            <button
+              onClick={() => void copyChip('ID IB', `JFX-${data.user.id}`)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#12100D] border border-[#F97316]/40 text-[11px] font-extrabold tabular-nums active:scale-95 transition-transform"
+              aria-label="Salin ID IB"
+            >
+              ID IB: JFX-{data.user.id}
+              <Copy className="w-3 h-3 text-[#F97316]" />
+              {copiedChip === 'ID IB' && <span className="text-[#FFB25E]">Tersalin</span>}
+            </button>
+            <button
+              onClick={() => void copyChip('Kode Referral', data.user.referralCode)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#12100D] border border-[#F97316]/40 text-[11px] font-extrabold font-mono-num active:scale-95 transition-transform"
+              aria-label="Salin kode referral"
+            >
+              Kode Referral: {data.user.referralCode}
+              <Copy className="w-3 h-3 text-[#F97316]" />
+              {copiedChip === 'Kode Referral' && <span className="text-[#FFB25E]">Tersalin</span>}
+            </button>
+            <span className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-gradient-to-r from-[#F97316] to-[#F59E0B] text-black text-[11px] font-black">
+              <Crown className="w-3.5 h-3.5" />
+              {isMember ? `IB Level ${data.user.membershipTier}` : 'Belum VIP · Jadi VIP via IB'}
+            </span>
           </div>
         </div>
 
@@ -808,145 +924,246 @@ export function BetaHub({
         <div style={glass} className="mt-4 p-3.5">
           <div className="flex items-start justify-between gap-3">
             <div>
-              <p className="text-[11px] font-bold text-white/70">XAU/USD · HARGA LIVE{xau ? ` · ${xau.source}` : ''}</p>
-              <p className="text-[28px] leading-tight font-black tabular-nums">{xau ? `$${price.toFixed(2)}` : xauError ? 'Tidak tersedia' : 'Memuat…'}</p>
+              <p className="text-[11px] font-bold text-[#B8A99A]">XAU/USD · HARGA LIVE{xau ? ` · ${xau.source}` : ''}</p>
+              <p className="text-[30px] leading-tight font-black tabular-nums text-[#FFB25E] drop-shadow-[0_0_14px_rgba(249,115,22,0.45)]">
+                {xau ? `$${price.toFixed(2)}` : xauError ? 'Tidak tersedia' : 'Memuat…'}
+              </p>
               {xau && (
-                <p className="text-[10px] text-white/70">
-                  {xau.changePct24h !== null && <span className={xau.changePct24h >= 0 ? 'text-emerald-300' : 'text-rose-300'}>{xau.changePct24h >= 0 ? '+' : ''}{xau.changePct24h.toFixed(2)}% 24j · </span>}
+                <p className="text-[10px] text-[#B8A99A]">
+                  {xau.changePct24h !== null && (
+                    <span className={xau.changePct24h >= 0 ? 'text-emerald-300' : 'text-rose-300'}>
+                      {xau.changePct24h >= 0 ? '+' : ''}
+                      {xau.changePct24h.toFixed(2)}% 24j ·{' '}
+                    </span>
+                  )}
                   {new Date(xau.timestamp).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' })} WIB
                 </p>
               )}
             </div>
-            <div className="flex shrink-0 rounded-full bg-white/10 border border-white/20 p-0.5" role="group" aria-label="Timeframe chart XAU">
+            <div className="flex shrink-0 rounded-full bg-[#0D0B09] border border-[#F97316]/35 p-0.5" role="group" aria-label="Timeframe chart XAU">
               {(['M5', 'M15'] as const).map((tf) => (
-                <button key={tf} onClick={() => setChartTf(tf)} aria-pressed={chartTf === tf}
-                  className={`px-2.5 py-1 rounded-full text-[11px] font-extrabold transition-colors ${chartTf === tf ? 'bg-white text-[#1d2a8f]' : 'text-white/75'}`}>
+                <button
+                  key={tf}
+                  onClick={() => setChartTf(tf)}
+                  aria-pressed={chartTf === tf}
+                  className={`px-2.5 py-1 rounded-full text-[11px] font-extrabold transition-colors ${
+                    chartTf === tf ? 'bg-gradient-to-r from-[#F97316] to-[#F59E0B] text-black' : 'text-[#B8A99A]'
+                  }`}
+                >
                   {tf}
                 </button>
               ))}
             </div>
           </div>
+          <div className="grid grid-cols-3 gap-2 mt-2.5 text-center">
+            {[
+              ['BID', xau?.bid ? `$${xau.bid.toFixed(2)}` : '—'],
+              ['ASK', xau?.ask ? `$${xau.ask.toFixed(2)}` : '—'],
+              ['SPREAD', spreadPips !== null ? `${spreadPips.toFixed(1)} pips` : '—'],
+            ].map(([label, value]) => (
+              <div key={label} className="rounded-2xl bg-[#0D0B09] border border-[#F97316]/20 py-1.5">
+                <p className="text-[9px] font-bold tracking-widest text-[#8A7B6B]">{label}</p>
+                <p className="text-xs font-black tabular-nums">{value}</p>
+              </div>
+            ))}
+          </div>
           {candleChart ? (
-            <svg viewBox={`0 0 ${candleChart.W} ${candleChart.H}`} className="mt-2 w-full" role="img"
-              aria-label={`Chart candlestick XAUUSD ${chartTf}`}>
+            <svg viewBox={`0 0 ${candleChart.W} ${candleChart.H}`} className="mt-2 w-full" role="img" aria-label={`Chart candlestick XAUUSD ${chartTf}`}>
               {[0.25, 0.5, 0.75].map((f) => (
-                <line key={f} x1="0" x2={candleChart.plotW} y1={candleChart.H * f} y2={candleChart.H * f}
-                  stroke="rgba(255,255,255,0.12)" strokeWidth="1" />
+                <line key={f} x1="0" x2={candleChart.plotW} y1={candleChart.H * f} y2={candleChart.H * f} stroke="rgba(249,115,22,0.14)" strokeWidth="1" />
               ))}
-              <line x1="0" x2={candleChart.plotW} y1={candleChart.lastY} y2={candleChart.lastY}
-                stroke="rgba(251,191,36,0.55)" strokeWidth="1" strokeDasharray="3 3" />
+              <line x1="0" x2={candleChart.plotW} y1={candleChart.lastY} y2={candleChart.lastY} stroke="rgba(249,115,22,0.65)" strokeWidth="1" strokeDasharray="3 3" />
               {candleChart.bars.map((b, i) => (
-                <g key={i} stroke={b.up ? '#34d399' : '#fb7185'} fill={b.up ? '#34d399' : '#fb7185'}>
+                <g key={i} stroke={b.up ? '#34D399' : '#FB7185'} fill={b.up ? '#34D399' : '#FB7185'}>
                   <line x1={b.x} x2={b.x} y1={b.yHigh} y2={b.yLow} strokeWidth="1.1" />
                   <rect x={b.x - b.bodyW / 2} y={b.yTop} width={b.bodyW} height={b.bodyH} rx="0.8" stroke="none" />
                 </g>
               ))}
-              <text x={candleChart.plotW + 4} y="12" fontSize="9" fill="rgba(255,255,255,0.65)" className="tabular-nums">
+              <text x={candleChart.plotW + 4} y="12" fontSize="9" fill="rgba(184,169,154,0.9)" className="tabular-nums">
                 {candleChart.max.toFixed(0)}
               </text>
-              <text x={candleChart.plotW + 4} y={Math.min(candleChart.H - 4, Math.max(12, candleChart.lastY + 3))} fontSize="9" fontWeight="800" fill="#fbbf24" className="tabular-nums">
+              <text x={candleChart.plotW + 4} y={Math.min(candleChart.H - 4, Math.max(12, candleChart.lastY + 3))} fontSize="9" fontWeight="800" fill="#F97316" className="tabular-nums">
                 {candleChart.last.toFixed(0)}
               </text>
-              <text x={candleChart.plotW + 4} y={candleChart.H - 3} fontSize="9" fill="rgba(255,255,255,0.65)" className="tabular-nums">
+              <text x={candleChart.plotW + 4} y={candleChart.H - 3} fontSize="9" fill="rgba(184,169,154,0.9)" className="tabular-nums">
                 {candleChart.min.toFixed(0)}
               </text>
             </svg>
           ) : (
-            <p className="mt-3 text-[11px] text-white/65">{xauError ? 'Chart candle tidak tersedia saat ini.' : 'Memuat chart candlestick…'}</p>
+            <p className="mt-3 text-[11px] text-[#B8A99A]">{xauError ? 'Chart candle tidak tersedia saat ini.' : 'Memuat chart candlestick…'}</p>
           )}
-          <p className="mt-1 text-[10px] text-white/55">
-            Candlestick {chartTf} · {xau?.candleSource || 'XAUUSD (biquote MT5)'}
-          </p>
+          {candleStats && (
+            <div className="grid grid-cols-3 gap-2 mt-1.5 text-center">
+              <div>
+                <p className="text-[9px] font-bold tracking-widest text-[#8A7B6B]">TERTINGGI {chartTf}</p>
+                <p className="text-xs font-black tabular-nums text-emerald-300">${candleStats.high.toFixed(2)}</p>
+              </div>
+              <div>
+                <p className="text-[9px] font-bold tracking-widest text-[#8A7B6B]">TERENDAH {chartTf}</p>
+                <p className="text-xs font-black tabular-nums text-rose-300">${candleStats.low.toFixed(2)}</p>
+              </div>
+              <div>
+                <p className="text-[9px] font-bold tracking-widest text-[#8A7B6B]">PERUBAHAN {chartTf}</p>
+                <p className={`text-xs font-black tabular-nums ${candleStats.change >= 0 ? 'text-emerald-300' : 'text-rose-300'}`}>
+                  {candleStats.change >= 0 ? '+' : ''}${candleStats.change.toFixed(2)} ({candleStats.changePct >= 0 ? '+' : ''}
+                  {candleStats.changePct.toFixed(2)}%)
+                </p>
+              </div>
+            </div>
+          )}
+          <p className="mt-1.5 text-[10px] text-[#8A7B6B]">Candlestick {chartTf} · {xau?.candleSource || 'XAUUSD (biquote MT5)'}</p>
         </div>
 
         {/* Kartu saldo sendiri, di bawah kartu harga. */}
         <div style={glass} className="mt-3 p-3.5">
-          <p className="text-[11px] font-bold tracking-widest text-white/70">SALDO &amp; REWARD SAYA</p>
-          <div className="grid grid-cols-3 gap-2 mt-2 text-center">
+          <div className="flex items-center justify-between gap-3">
+            <p className="text-[11px] font-bold tracking-widest text-[#B8A99A]">SALDO &amp; REWARD SAYA</p>
+            <button
+              onClick={() => onNavigate('wallet')}
+              className="px-3.5 py-2 rounded-full bg-gradient-to-r from-[#F97316] to-[#F59E0B] text-black text-xs font-black active:scale-95 transition-transform inline-flex items-center gap-1.5 shadow-[0_8px_22px_-8px_rgba(249,115,22,0.9)]"
+            >
+              <Wallet className="w-3.5 h-3.5" /> Tarik Dana
+            </button>
+          </div>
+          <div className="grid grid-cols-3 gap-2 mt-2.5 text-center">
             {[
               ['Saldo', `$${balance.toFixed(2)}`],
               ['Cashback', `$${lifetime.toFixed(2)}`],
               ['Poin', `${points}`],
             ].map(([label, value]) => (
-              <div key={label} className="bg-white/10 rounded-2xl py-2">
-                <p className="text-[10px] font-bold text-white/65">{label}</p>
-                <p className="font-black tabular-nums">{value}</p>
+              <div key={label} className="bg-[#0D0B09] border border-[#F97316]/20 rounded-2xl py-2">
+                <p className="text-[10px] font-bold text-[#8A7B6B]">{label}</p>
+                <p className="font-black tabular-nums text-[#FFB25E]">{value}</p>
               </div>
             ))}
           </div>
+          {isMember && nextTierName ? (
+            <div className="mt-3">
+              <div className="flex justify-between text-[11px] text-[#B8A99A]">
+                <span>
+                  Progress ke <b className="text-white">{nextTierName}</b>
+                </span>
+                <span className="tabular-nums">
+                  {tierProgress}% · kurang {tierRemaining.toFixed(2)} lot
+                </span>
+              </div>
+              <div className="h-2.5 rounded-full bg-[#241C15] overflow-hidden mt-1.5">
+                <div className="h-full rounded-full bg-gradient-to-r from-[#EA580C] to-[#F59E0B]" style={{ width: `${Math.max(3, tierProgress)}%` }} />
+              </div>
+            </div>
+          ) : isMember ? (
+            <p className="text-[11px] text-[#B8A99A] mt-3">Level tertinggi sudah tercapai.</p>
+          ) : (
+            <p className="text-[11px] text-[#B8A99A] mt-3">
+              Saldo dan cashback terisi setelah akun Exness kamu terverifikasi di bawah IB Juragan FX.
+            </p>
+          )}
         </div>
 
-
-        <p className="mt-4 mb-2 text-xs font-extrabold tracking-widest text-white/75">MENU JURAGAN FX</p>
+        {/* Grid Menu IB 8 sesuai preview */}
+        <p className="mt-4 mb-2 text-xs font-extrabold tracking-widest text-[#FFB25E]">MENU IB</p>
         <div className="grid grid-cols-4 gap-2">
-          {(showMoreMenu ? [...MENU_PRIMARY, ...MENU_MORE] : MENU_PRIMARY).map(([label, target, color, icon], i) => {
-            const gate = menuGate(target);
-            return (
-            <button
-              key={label}
-              onClick={() => onNavigate(target)}
-              aria-label={gate ? `${label} terkunci, minimal ${gate.minTierName}` : label}
-              className="jfx-beta-menu relative flex flex-col items-center justify-center gap-1.5 rounded-3xl px-1 py-3 text-center active:scale-95 transition-transform"
-              style={{ ...glass, animationDelay: `${i * 30}ms`, opacity: gate ? 0.82 : 1 }}
-            >
-              <span className="relative w-10 h-10 rounded-2xl flex items-center justify-center text-white shadow-lg" style={{ background: color }}>
-                {icon}
-                {gate && (
-                  <span className="absolute -top-1.5 -right-1.5 w-4.5 h-4.5 min-w-[18px] min-h-[18px] rounded-full bg-[#1d2a8f] border border-amber-300/70 flex items-center justify-center">
-                    <Lock className="w-2.5 h-2.5 text-amber-300" />
+          {ibMenu.map((m, i) => menuButton(m.label, m.target, m.color, m.icon, i, m.gateTarget))}
+        </div>
+
+        {/* Banner Program IB: cashback tier asli 40-70% */}
+        <button
+          onClick={() => onNavigate('ib_level')}
+          className="mt-3 w-full text-left rounded-3xl p-4 border border-[#F97316]/60 bg-gradient-to-r from-[#1C1206] via-[#12100D] to-black shadow-[0_0_32px_-12px_rgba(249,115,22,0.8)] active:scale-[0.99] transition-transform"
+        >
+          <p className="text-[10px] font-black tracking-[0.22em] text-[#F97316]">PROGRAM IB JURAGAN FX</p>
+          <p className="font-black text-[17px] leading-snug mt-1">
+            Cashback komisi <span className="text-[#FFB25E]">40% – 70%</span> sesuai level IB
+          </p>
+          <p className="text-[11px] text-[#B8A99A] mt-1">
+            Bronze 40% · Silver 50% · Gold 60% · Platinum 65% · Diamond 70% dari komisi partner terkonfirmasi.
+          </p>
+          <span className="inline-flex mt-2.5 px-3 py-1.5 rounded-full bg-gradient-to-r from-[#F97316] to-[#F59E0B] text-black text-[11px] font-black">
+            Lihat Level &amp; Rank
+          </span>
+        </button>
+
+        {/* Banner Robot Trading (gerbang Gold di UI) */}
+        <button
+          onClick={() => onNavigate('robot')}
+          className="mt-3 w-full text-left rounded-3xl p-4 border border-[#F97316]/45 bg-[#12100D] shadow-[0_0_28px_-14px_rgba(249,115,22,0.7)] active:scale-[0.99] transition-transform"
+          aria-label={goldUnlocked ? 'Robot Trading' : 'Robot Trading terkunci, minimal Gold'}
+        >
+          <div className="flex items-center gap-3">
+            <span className="w-12 h-12 rounded-full bg-[#F97316]/15 border border-[#F97316]/55 flex items-center justify-center shrink-0">
+              <Bot className="w-6 h-6 text-[#F97316]" />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="flex items-center gap-2 font-black">
+                Robot Trading
+                {!goldUnlocked && (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-black border border-[#F97316]/60 text-[10px] font-black text-[#FFB25E]">
+                    <Lock className="w-3 h-3" /> Gold+
                   </span>
                 )}
               </span>
-              <span className="text-[10px] font-bold leading-tight">{label}</span>
-              {gate && <span className="text-[9px] font-extrabold text-amber-300 leading-none">VIP {gate.minTierName}</span>}
-            </button>
-            );
-          })}
+              <span className="block text-[11px] text-[#B8A99A] mt-0.5">
+                {goldUnlocked
+                  ? 'Akses Gold kamu aktif. Buka panel Robot Trading.'
+                  : 'Khusus member Gold ke atas. Naikkan level IB untuk membuka.'}
+              </span>
+            </span>
+          </div>
+        </button>
+
+        <p className="mt-4 mb-2 text-xs font-extrabold tracking-widest text-[#FFB25E]">MENU JURAGAN FX</p>
+        <div className="grid grid-cols-4 gap-2">
+          {(showMoreMenu ? [...MENU_PRIMARY, ...MENU_MORE] : MENU_PRIMARY).map(([label, target, color, icon], i) =>
+            menuButton(label, target, color, icon, i)
+          )}
           <button
             onClick={() => setShowMoreMenu((v) => !v)}
             aria-expanded={showMoreMenu}
-            className="jfx-beta-menu flex flex-col items-center justify-center gap-1.5 rounded-3xl px-1 py-3 text-center active:scale-95 transition-transform"
+            className="jfx-onyx-menu flex flex-col items-center justify-center gap-1.5 rounded-3xl px-1 py-3 text-center active:scale-95 transition-transform"
             style={glass}
           >
-            <span className="w-10 h-10 rounded-2xl flex items-center justify-center text-white shadow-lg" style={{ background: '#6366f1' }}>
+            <span className="w-11 h-11 rounded-full flex items-center justify-center text-white shadow-lg" style={{ background: 'linear-gradient(145deg, #EA580C, #0D0B09 160%)' }}>
               {showMoreMenu ? <ChevronDown className="w-5 h-5 rotate-180 transition-transform" /> : <LayoutGrid className="w-5 h-5" />}
             </span>
             <span className="text-[10px] font-bold leading-tight">{showMoreMenu ? 'Tutup' : 'Lainnya'}</span>
           </button>
         </div>
 
-        <p className="mt-4 mb-2 text-xs font-extrabold tracking-widest text-white/75">FITUR BARU + MODERN · 20 FITUR</p>
+        <p className="mt-4 mb-2 text-xs font-extrabold tracking-widest text-[#FFB25E]">FITUR BARU + MODERN · 20 FITUR</p>
         <div className="grid grid-cols-4 gap-2">
           {(showMoreFeatures ? FEATURES : FEATURES.filter((f) => FEATURE_PRIMARY_IDS.includes(f.id))).map((f, i) => {
             const gate = featureGate(f.id);
             return (
-            <button
-              key={f.id}
-              onClick={() => togglePanel(f.id)}
-              aria-label={gate ? `${f.name} terkunci, minimal ${gate.minTierName}` : f.name}
-              className="jfx-beta-menu relative flex flex-col items-center gap-1.5 rounded-3xl px-1 py-3 text-center active:scale-95 transition-transform"
-              style={{ ...glass, animationDelay: `${i * 35}ms`, opacity: gate ? 0.82 : 1, outline: open === f.id ? '2px solid rgba(255,255,255,0.8)' : 'none' }}
-            >
-              <span className="relative w-10 h-10 rounded-2xl flex items-center justify-center text-white shadow-lg" style={{ background: f.color }}>
-                {f.icon}
-                {gate && (
-                  <span className="absolute -top-1.5 -right-1.5 min-w-[18px] min-h-[18px] rounded-full bg-[#1d2a8f] border border-amber-300/70 flex items-center justify-center">
-                    <Lock className="w-2.5 h-2.5 text-amber-300" />
-                  </span>
-                )}
-              </span>
-              <span className="text-[10px] font-bold leading-tight">{f.name}</span>
-              {gate && <span className="text-[9px] font-extrabold text-amber-300 leading-none">VIP {gate.minTierName}</span>}
-            </button>
+              <button
+                key={f.id}
+                onClick={() => togglePanel(f.id)}
+                aria-label={gate ? `${f.name} terkunci, minimal ${gate.minTierName}` : f.name}
+                className="jfx-onyx-menu relative flex flex-col items-center gap-1.5 rounded-3xl px-1 py-3 text-center active:scale-95 transition-transform"
+                style={{ ...glass, animationDelay: `${i * 35}ms`, opacity: gate ? 0.85 : 1, outline: open === f.id ? '2px solid rgba(249,115,22,0.85)' : 'none' }}
+              >
+                <span
+                  className="relative w-11 h-11 rounded-full flex items-center justify-center text-white shadow-lg"
+                  style={{ background: `linear-gradient(145deg, ${f.color}, #0D0B09 160%)`, boxShadow: `0 8px 20px -8px ${f.color}` }}
+                >
+                  {f.icon}
+                  {gate && (
+                    <span className="absolute -top-1.5 -right-1.5 min-w-[18px] min-h-[18px] rounded-full bg-black border border-[#F97316]/70 flex items-center justify-center">
+                      <Lock className="w-2.5 h-2.5 text-[#FFB25E]" />
+                    </span>
+                  )}
+                </span>
+                <span className="text-[10px] font-bold leading-tight">{f.name}</span>
+                {gate && <span className="text-[9px] font-extrabold text-[#FFB25E] leading-none">VIP {gate.minTierName}</span>}
+              </button>
             );
           })}
           <button
             onClick={() => setShowMoreFeatures((v) => !v)}
             aria-expanded={showMoreFeatures}
-            className="jfx-beta-menu flex flex-col items-center gap-1.5 rounded-3xl px-1 py-3 text-center active:scale-95 transition-transform"
+            className="jfx-onyx-menu flex flex-col items-center gap-1.5 rounded-3xl px-1 py-3 text-center active:scale-95 transition-transform"
             style={glass}
           >
-            <span className="w-10 h-10 rounded-2xl flex items-center justify-center text-white shadow-lg" style={{ background: '#6366f1' }}>
+            <span className="w-11 h-11 rounded-full flex items-center justify-center text-white shadow-lg" style={{ background: 'linear-gradient(145deg, #EA580C, #0D0B09 160%)' }}>
               {showMoreFeatures ? <ChevronDown className="w-5 h-5 rotate-180 transition-transform" /> : <LayoutGrid className="w-5 h-5" />}
             </span>
             <span className="text-[10px] font-bold leading-tight">{showMoreFeatures ? 'Tutup' : 'Fitur Lainnya'}</span>
@@ -955,14 +1172,14 @@ export function BetaHub({
 
         {renderPanel()}
 
-        <p className="mt-3 text-[11px] text-white/65 flex items-center gap-1.5">
+        <p className="mt-3 text-[11px] text-[#8A7B6B] flex items-center gap-1.5">
           <MessageCircle className="w-3.5 h-3.5" />
           Semua fitur di sini asli dan tersimpan di akunmu. Posisi terminal adalah latihan (paper), bukan order Exness.
         </p>
       </div>
 
       {toast && (
-        <div className="fixed left-1/2 -translate-x-1/2 bottom-24 z-50 px-4 py-2.5 rounded-full bg-white text-[#1d2a8f] text-xs font-extrabold shadow-2xl jfx-beta-pop">
+        <div className="fixed left-1/2 -translate-x-1/2 bottom-24 z-50 px-4 py-2.5 rounded-full bg-[#12100D] border border-[#F97316]/60 text-[#FFB25E] text-xs font-extrabold shadow-2xl jfx-onyx-pop">
           {toast}
         </div>
       )}

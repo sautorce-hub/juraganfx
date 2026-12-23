@@ -49,11 +49,11 @@ export function SignalSparkline({ signalId, entry, stopLoss, tp1, tp2, tp3, deci
   if (!closes) return null;
 
   const levels: Level[] = [];
-  if (entry !== null) levels.push({ price: entry, label: 'ENTRY', color: '#D4AF37' });
+  if (entry !== null) levels.push({ price: entry, label: 'ENTRY', color: '#F97316' });
   if (stopLoss !== null) levels.push({ price: stopLoss, label: 'SL', color: '#EF4444' });
   if (tp1 !== null) levels.push({ price: tp1, label: 'TP1', color: '#10B981' });
   if (tp2 !== null) levels.push({ price: tp2, label: 'TP2', color: '#34D399' });
-  if (tp3 !== null) levels.push({ price: tp3, label: 'TP3', color: '#38BDF8' });
+  if (tp3 !== null) levels.push({ price: tp3, label: 'TP3', color: '#FB923C' });
 
   const W = 320;
   const H = 56;
@@ -79,7 +79,7 @@ export function SignalSparkline({ signalId, entry, stopLoss, tp1, tp2, tp3, deci
   const stroke = last >= first ? '#10B981' : '#EF4444';
 
   return (
-    <div className="rounded-xl bg-[#0B111C] border border-slate-800/70 px-2 pt-1.5 pb-1 overflow-hidden" aria-hidden="true">
+    <div className="rounded-xl bg-[#0D0B09] border border-[#241C15]/70 px-2 pt-1.5 pb-1 overflow-hidden" aria-hidden="true">
       <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" className="w-full block" style={{ height: H }}>
         {levels.map((l) => (
           <g key={l.label}>
@@ -100,9 +100,9 @@ export function SignalSparkline({ signalId, entry, stopLoss, tp1, tp2, tp3, deci
           </g>
         ))}
         <path d={line} fill="none" stroke={stroke} strokeWidth="1.5" strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
-        <circle cx={x(closes.length - 1)} cy={y(last)} r="3" fill={stroke} stroke="#0B111C" strokeWidth="1.25" />
+        <circle cx={x(closes.length - 1)} cy={y(last)} r="3" fill={stroke} stroke="#0D0B09" strokeWidth="1.25" />
       </svg>
-      <div className="flex justify-between text-[9px] font-mono-num text-slate-500 px-0.5 pb-0.5">
+      <div className="flex justify-between text-[9px] font-mono-num text-[#8A7B6B] px-0.5 pb-0.5">
         <span>
           {levels.map((l) => `${l.label} ${l.price.toFixed(decimals)}`).join(' · ')}
         </span>

@@ -378,8 +378,8 @@ export function VipChatView({
       <div className="rounded-2xl jfx-glass-gold p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div className="space-y-1">
           <div className="flex items-center gap-2 flex-wrap">
-            <MessageSquare className="w-4 h-4 text-[#D4AF37]" />
-            <h2 className="text-sm font-bold text-[#F8FAFC]">
+            <MessageSquare className="w-4 h-4 text-[#F97316]" />
+            <h2 className="text-sm font-bold text-[#FFF8F0]">
               {lang === 'id' ? 'Forum Diskusi Khusus Member VIP' : 'VIP Member Discussion Lounge'}
             </h2>
             {roomsData && (
@@ -392,7 +392,7 @@ export function VipChatView({
               </span>
             )}
           </div>
-          <p className="text-[11px] text-[#94A3B8]">
+          <p className="text-[11px] text-[#B8A99A]">
             {lang === 'id'
               ? 'Diskusi real-time antar trader VIP terverifikasi seputar setup teknikal, manajemen risiko, dan eksekusi broker.'
               : 'Real-time discussion among verified VIP traders on technical setups, risk discipline, and broker insights.'}
@@ -401,17 +401,17 @@ export function VipChatView({
 
         <div className="flex items-center gap-2 shrink-0">
           {roomsData?.isVipMember && (
-            <span className="px-2.5 py-1.5 rounded-xl bg-[#080D15]/80 border border-slate-700/80 text-[10px] font-semibold inline-flex items-center gap-1.5">
+            <span className="px-2.5 py-1.5 rounded-xl bg-[#0A0908]/80 border border-[#3A2E22]/80 text-[10px] font-semibold inline-flex items-center gap-1.5">
               <Radio
                 className={`w-3 h-3 ${
                   wsStatus === 'connected'
                     ? 'text-[#10B981]'
                     : wsStatus === 'connecting'
                     ? 'text-[#F59E0B] animate-pulse'
-                    : 'text-[#94A3B8]'
+                    : 'text-[#B8A99A]'
                 }`}
               />
-              <span className="text-[#F8FAFC]">
+              <span className="text-[#FFF8F0]">
                 {wsStatus === 'connected'
                   ? 'Live WS'
                   : wsStatus === 'connecting'
@@ -426,7 +426,7 @@ export function VipChatView({
                 hapticTap();
                 onNavigate('community');
               }}
-              className="px-3 py-1.5 rounded-xl bg-[#080D15] border border-[#D4AF37]/40 text-[#F3D97E] font-bold inline-flex items-center gap-1"
+              className="px-3 py-1.5 rounded-xl bg-[#0A0908] border border-[#F97316]/40 text-[#FFB25E] font-bold inline-flex items-center gap-1"
             >
               <Users className="w-3.5 h-3.5" />
               <span>{lang === 'id' ? 'Grup Telegram' : 'Telegram'}</span>
@@ -438,24 +438,24 @@ export function VipChatView({
       {/* Load Error / Gate Banner when rooms failed to fetch */}
       {!roomsData && errorMsg && (
         <div className="rounded-2xl jfx-glass p-6 text-center space-y-3">
-          <div className="w-11 h-11 rounded-2xl bg-[#D4AF37]/15 border border-[#D4AF37]/40 flex items-center justify-center mx-auto text-[#F3D97E]">
+          <div className="w-11 h-11 rounded-2xl bg-[#F97316]/15 border border-[#F97316]/40 flex items-center justify-center mx-auto text-[#FFB25E]">
             <Lock className="w-5 h-5" />
           </div>
-          <div className="text-sm font-bold text-[#F8FAFC]">
+          <div className="text-sm font-bold text-[#FFF8F0]">
             {lang === 'id' ? 'Live Chat VIP Terkunci' : 'VIP Live Chat Locked'}
           </div>
-          <p className="text-xs text-[#94A3B8] max-w-md mx-auto">{errorMsg}</p>
+          <p className="text-xs text-[#B8A99A] max-w-md mx-auto">{errorMsg}</p>
           {onNavigate && (
             <div className="flex flex-wrap justify-center gap-2 pt-1">
               <button
                 onClick={() => onNavigate('onboarding')}
-                className="px-3.5 py-2 rounded-xl bg-[#D4AF37] text-[#080D15] font-bold"
+                className="px-3.5 py-2 rounded-xl bg-[#F97316] text-[#0A0908] font-bold"
               >
                 {lang === 'id' ? 'Daftar via Link IB' : 'Register via IB Link'}
               </button>
               <button
                 onClick={() => onNavigate('vip')}
-                className="px-3.5 py-2 rounded-xl bg-[#080D15] border border-[#D4AF37]/40 text-[#F3D97E] font-bold"
+                className="px-3.5 py-2 rounded-xl bg-[#0A0908] border border-[#F97316]/40 text-[#FFB25E] font-bold"
               >
                 {lang === 'id' ? 'Lihat Benefit VIP' : 'View VIP Benefits'}
               </button>
@@ -478,16 +478,16 @@ export function VipChatView({
               }}
               className={`rounded-xl p-3 text-left border transition-all flex flex-col justify-between gap-2 ${
                 active
-                  ? 'bg-[#D4AF37]/15 border-[#D4AF37] shadow-lg shadow-[#D4AF37]/10'
-                  : 'jfx-glass hover:border-[#D4AF37]/45'
+                  ? 'bg-[#F97316]/15 border-[#F97316] shadow-lg shadow-[#F97316]/10'
+                  : 'jfx-glass hover:border-[#F97316]/45'
               }`}
             >
               <div className="flex items-center justify-between gap-2">
-                <span className="font-bold text-[#F8FAFC] flex items-center gap-1.5 truncate">
+                <span className="font-bold text-[#FFF8F0] flex items-center gap-1.5 truncate">
                   {room.eligible ? (
-                    <Crown className="w-3.5 h-3.5 text-[#D4AF37] shrink-0" />
+                    <Crown className="w-3.5 h-3.5 text-[#F97316] shrink-0" />
                   ) : (
-                    <Lock className="w-3.5 h-3.5 text-[#94A3B8] shrink-0" />
+                    <Lock className="w-3.5 h-3.5 text-[#B8A99A] shrink-0" />
                   )}
                   <span className="truncate">{lang === 'id' ? room.nameId : room.nameEn}</span>
                 </span>
@@ -499,7 +499,7 @@ export function VipChatView({
                   {formatMinTierLabel(room.minMembershipTier)}
                 </span>
               </div>
-              <div className="flex items-center justify-between text-[10px] text-[#94A3B8] tabular-nums">
+              <div className="flex items-center justify-between text-[10px] text-[#B8A99A] tabular-nums">
                 <span>
                   {room.eligible
                     ? lang === 'id'
@@ -518,19 +518,19 @@ export function VipChatView({
       {/* Room Body: Gated or Active Real-Time Chat */}
       {selectedRoom && !selectedRoom.eligible ? (
         <div className="rounded-2xl jfx-glass p-6 text-center space-y-4">
-          <div className="w-12 h-12 rounded-2xl bg-[#D4AF37]/12 border border-[#D4AF37]/30 flex items-center justify-center mx-auto text-[#B89B5E]">
+          <div className="w-12 h-12 rounded-2xl bg-[#F97316]/12 border border-[#F97316]/30 flex items-center justify-center mx-auto text-[#C2703D]">
             <Lock className="w-5 h-5" />
           </div>
           <div className="space-y-1.5 max-w-md mx-auto">
-            <h3 className="text-sm font-bold text-[#F8FAFC]">
+            <h3 className="text-sm font-bold text-[#FFF8F0]">
               {lang === 'id'
                 ? `${selectedRoom.nameId} Khusus Member ${formatMinTierLabel(selectedRoom.minMembershipTier)}`
                 : `${selectedRoom.nameEn} Exclusive to ${formatMinTierLabel(selectedRoom.minMembershipTier)}`}
             </h3>
-            <p className="text-xs text-[#94A3B8] leading-relaxed">
+            <p className="text-xs text-[#B8A99A] leading-relaxed">
               {lang === 'id' ? selectedRoom.descriptionId : selectedRoom.descriptionEn}
             </p>
-            <p className="text-[11px] text-[#F3D97E] pt-1">
+            <p className="text-[11px] text-[#FFB25E] pt-1">
               {lang === 'id'
                 ? `Tier Anda saat ini: ${(roomsData?.effectiveTier || 'bronze').toUpperCase()}. Tautkan & verifikasi akun Exness atau tingkatkan volume lot untuk membuka ruang diskusi VIP.`
                 : `Your current tier: ${(roomsData?.effectiveTier || 'bronze').toUpperCase()}. Link & verify an Exness account or redeem a VIP pass to join VIP rooms.`}
@@ -544,7 +544,7 @@ export function VipChatView({
                   hapticTap();
                   onNavigate('accounts');
                 }}
-                className="px-4 py-2 rounded-xl bg-[#D4AF37] text-[#080D15] font-bold inline-flex items-center gap-1.5"
+                className="px-4 py-2 rounded-xl bg-[#F97316] text-[#0A0908] font-bold inline-flex items-center gap-1.5"
               >
                 <ShieldCheck className="w-4 h-4" />
                 <span>{lang === 'id' ? 'Tautkan Akun Broker' : 'Link Broker Account'}</span>
@@ -554,7 +554,7 @@ export function VipChatView({
                   hapticTap();
                   onNavigate('vip');
                 }}
-                className="px-4 py-2 rounded-xl bg-[#080D15] border border-[#D4AF37]/40 text-[#F3D97E] font-bold inline-flex items-center gap-1.5"
+                className="px-4 py-2 rounded-xl bg-[#0A0908] border border-[#F97316]/40 text-[#FFB25E] font-bold inline-flex items-center gap-1.5"
               >
                 <Crown className="w-4 h-4" />
                 <span>{lang === 'id' ? 'Lihat Syarat VIP' : 'View VIP Tiers'}</span>
@@ -565,9 +565,9 @@ export function VipChatView({
                   hapticTap();
                   onNavigate('rewards');
                 }}
-                className="px-4 py-2 rounded-xl bg-[#080D15] border border-slate-700 text-[#F8FAFC] font-semibold inline-flex items-center gap-1.5"
+                className="px-4 py-2 rounded-xl bg-[#0A0908] border border-[#3A2E22] text-[#FFF8F0] font-semibold inline-flex items-center gap-1.5"
               >
-                <Sparkles className="w-4 h-4 text-[#D4AF37]" />
+                <Sparkles className="w-4 h-4 text-[#F97316]" />
                 <span>{lang === 'id' ? 'Tukar Poin VIP' : 'Redeem VIP Pass'}</span>
               </button>
             </div>
@@ -576,22 +576,22 @@ export function VipChatView({
       ) : selectedRoom ? (
         <div className="rounded-2xl jfx-glass overflow-hidden flex flex-col">
           {/* Room Header & Online VIP Counter */}
-          <div className="px-4 py-3 border-b border-slate-800/90 bg-[#080D15]/70 flex items-center justify-between gap-3">
+          <div className="px-4 py-3 border-b border-[#241C15]/90 bg-[#0A0908]/70 flex items-center justify-between gap-3">
             <div className="min-w-0">
-              <div className="font-bold text-[#F8FAFC] flex items-center gap-2">
+              <div className="font-bold text-[#FFF8F0] flex items-center gap-2">
                 <span>{lang === 'id' ? selectedRoom.nameId : selectedRoom.nameEn}</span>
                 <span className="text-[10px] font-semibold text-[#10B981] inline-flex items-center gap-1 tabular-nums">
                   <span className="w-1.5 h-1.5 rounded-full bg-[#10B981]" />
                   {onlineUsers.length} VIP online
                 </span>
               </div>
-              <p className="text-[11px] text-[#94A3B8] truncate">
+              <p className="text-[11px] text-[#B8A99A] truncate">
                 {lang === 'id' ? selectedRoom.descriptionId : selectedRoom.descriptionEn}
               </p>
             </div>
             <button
               onClick={() => loadRoomMessages(selectedRoom.code)}
-              className="p-2 rounded-lg bg-[#0B111C] border border-slate-700/80 text-[#94A3B8] hover:text-[#F8FAFC] shrink-0"
+              className="p-2 rounded-lg bg-[#0D0B09] border border-[#3A2E22]/80 text-[#B8A99A] hover:text-[#FFF8F0] shrink-0"
               aria-label="Refresh messages"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${loadingMessages ? 'animate-spin' : ''}`} />
@@ -600,13 +600,13 @@ export function VipChatView({
 
           {/* Pinned Messages Banner */}
           {pinnedMessages.length > 0 && (
-            <div className="px-4 py-2.5 bg-[#D4AF37]/10 border-b border-[#D4AF37]/25 space-y-1">
+            <div className="px-4 py-2.5 bg-[#F97316]/10 border-b border-[#F97316]/25 space-y-1">
               {pinnedMessages.map((pm) => (
                 <div key={pm.id} className="flex items-start gap-2 text-[11px]">
-                  <Pin className="w-3.5 h-3.5 text-[#D4AF37] shrink-0 mt-0.5" />
+                  <Pin className="w-3.5 h-3.5 text-[#F97316] shrink-0 mt-0.5" />
                   <div className="min-w-0">
-                    <span className="font-bold text-[#F3D97E] mr-1.5">{pm.author.firstName}:</span>
-                    <span className="text-[#F8FAFC]">{pm.message}</span>
+                    <span className="font-bold text-[#FFB25E] mr-1.5">{pm.author.firstName}:</span>
+                    <span className="text-[#FFF8F0]">{pm.message}</span>
                   </div>
                 </div>
               ))}
@@ -614,23 +614,23 @@ export function VipChatView({
           )}
 
           {/* Compliance Note */}
-          <div className="px-4 py-1.5 bg-[#080D15]/50 border-b border-slate-800/70 text-[10px] text-[#94A3B8]">
+          <div className="px-4 py-1.5 bg-[#0A0908]/50 border-b border-[#241C15]/70 text-[10px] text-[#B8A99A]">
             {lang === 'id'
               ? 'Etika Diskusi VIP: Dilarang membagikan password MT4/MT5, tautan phishing, atau ajakan investasi menjanjikan profit pasti.'
               : 'VIP Lounge Rules: Never share MT4/MT5 passwords, external phishing links, or guaranteed profit solicitations.'}
           </div>
 
           {/* Message Feed */}
-          <div className="h-[420px] overflow-y-auto px-4 py-4 space-y-3 bg-[#070B12]/50">
+          <div className="h-[420px] overflow-y-auto px-4 py-4 space-y-3 bg-[#050505]/50">
             {loadingMessages && messages.length === 0 ? (
               <div className="space-y-3">
                 <div className="h-14 rounded-xl jfx-skeleton" />
                 <div className="h-14 rounded-xl jfx-skeleton" />
               </div>
             ) : messages.length === 0 ? (
-              <div className="h-full flex flex-col items-center justify-center text-center space-y-2 text-[#94A3B8] px-4">
-                <MessageSquare className="w-8 h-8 text-[#D4AF37]/50" />
-                <div className="text-xs font-semibold text-[#F8FAFC]">
+              <div className="h-full flex flex-col items-center justify-center text-center space-y-2 text-[#B8A99A] px-4">
+                <MessageSquare className="w-8 h-8 text-[#F97316]/50" />
+                <div className="text-xs font-semibold text-[#FFF8F0]">
                   {lang === 'id' ? 'Belum ada pesan di ruang ini' : 'No messages in this room yet'}
                 </div>
                 <p className="text-[11px] max-w-xs">
@@ -656,10 +656,10 @@ export function VipChatView({
                         src={msg.author.photoUrl}
                         alt={authorName}
                         referrerPolicy="no-referrer"
-                        className="w-8 h-8 rounded-full object-cover border border-[#D4AF37]/40 shrink-0 mt-0.5"
+                        className="w-8 h-8 rounded-full object-cover border border-[#F97316]/40 shrink-0 mt-0.5"
                       />
                     ) : (
-                      <div className="w-8 h-8 rounded-full bg-[#17212F] border border-[#D4AF37]/40 flex items-center justify-center text-[10px] font-bold text-[#D4AF37] shrink-0 mt-0.5">
+                      <div className="w-8 h-8 rounded-full bg-[#171310] border border-[#F97316]/40 flex items-center justify-center text-[10px] font-bold text-[#F97316] shrink-0 mt-0.5">
                         {authorName.slice(0, 2).toUpperCase()}
                       </div>
                     )}
@@ -670,7 +670,7 @@ export function VipChatView({
                           isOwn ? 'justify-end' : 'justify-start'
                         }`}
                       >
-                        <span className="font-bold text-[#F8FAFC]">{authorName}</span>
+                        <span className="font-bold text-[#FFF8F0]">{authorName}</span>
                         <span
                           className={`px-1.5 py-0.2 rounded text-[9px] font-bold uppercase border ${getVipBadgeStyle(
                             msg.author.tier
@@ -679,11 +679,11 @@ export function VipChatView({
                           {msg.author.tier}
                         </span>
                         {msg.instrumentTag && (
-                          <span className="px-1.5 py-0.2 rounded bg-sky-500/15 border border-sky-400/35 text-sky-300 font-mono-num text-[9px] font-bold">
+                          <span className="px-1.5 py-0.2 rounded bg-orange-500/15 border border-orange-400/35 text-orange-300 font-mono-num text-[9px] font-bold">
                             {msg.instrumentTag}
                           </span>
                         )}
-                        <span className="text-[#64748B] tabular-nums">
+                        <span className="text-[#8A7B6B] tabular-nums">
                           {new Date(msg.createdAt).toLocaleTimeString([], {
                             hour: '2-digit',
                             minute: '2-digit',
@@ -694,27 +694,27 @@ export function VipChatView({
                       <div
                         className={`rounded-2xl px-3.5 py-2.5 text-xs leading-relaxed border ${
                           isOwn
-                            ? 'bg-[#D4AF37]/15 border-[#D4AF37]/40 text-[#F8FAFC] rounded-tr-sm'
-                            : 'bg-[#0E1624] border-slate-800 text-[#E2E8F0] rounded-tl-sm'
+                            ? 'bg-[#F97316]/15 border-[#F97316]/40 text-[#FFF8F0] rounded-tr-sm'
+                            : 'bg-[#14100C] border-[#241C15] text-[#EDE4D8] rounded-tl-sm'
                         }`}
                       >
                         {msg.replyTo && (
-                          <div className="mb-1.5 pl-2.5 border-l-2 border-[#D4AF37]/60 text-[10px] text-[#94A3B8]">
-                            <div className="font-semibold text-[#F3D97E]">{msg.replyTo.authorName}</div>
+                          <div className="mb-1.5 pl-2.5 border-l-2 border-[#F97316]/60 text-[10px] text-[#B8A99A]">
+                            <div className="font-semibold text-[#FFB25E]">{msg.replyTo.authorName}</div>
                             <div className="truncate">{msg.replyTo.messageSnippet}</div>
                           </div>
                         )}
                         <p className="whitespace-pre-wrap break-words">{msg.message}</p>
                       </div>
 
-                      <div className={`flex items-center gap-2 text-[10px] text-[#64748B] ${isOwn ? 'justify-end' : ''}`}>
+                      <div className={`flex items-center gap-2 text-[10px] text-[#8A7B6B] ${isOwn ? 'justify-end' : ''}`}>
                         <button
                           type="button"
                           onClick={() => {
                             hapticTap();
                             setReplyTo(msg);
                           }}
-                          className="hover:text-[#F3D97E] inline-flex items-center gap-1"
+                          className="hover:text-[#FFB25E] inline-flex items-center gap-1"
                         >
                           <CornerUpLeft className="w-3 h-3" />
                           <span>{lang === 'id' ? 'Balas' : 'Reply'}</span>
@@ -749,19 +749,19 @@ export function VipChatView({
           )}
 
           {/* Composer */}
-          <form onSubmit={handleSend} className="p-3 border-t border-slate-800 bg-[#080D15]/90 space-y-2.5">
+          <form onSubmit={handleSend} className="p-3 border-t border-[#241C15] bg-[#0A0908]/90 space-y-2.5">
             {replyTo && (
-              <div className="px-3 py-1.5 rounded-lg bg-[#0E1624] border border-[#D4AF37]/30 flex items-center justify-between gap-2 text-[11px]">
+              <div className="px-3 py-1.5 rounded-lg bg-[#14100C] border border-[#F97316]/30 flex items-center justify-between gap-2 text-[11px]">
                 <div className="min-w-0">
-                  <span className="text-[#F3D97E] font-semibold">
+                  <span className="text-[#FFB25E] font-semibold">
                     {lang === 'id' ? 'Membalas' : 'Replying to'} {replyTo.author.firstName}:
                   </span>{' '}
-                  <span className="text-[#94A3B8] truncate">{replyTo.message}</span>
+                  <span className="text-[#B8A99A] truncate">{replyTo.message}</span>
                 </div>
                 <button
                   type="button"
                   onClick={() => setReplyTo(null)}
-                  className="text-[#94A3B8] hover:text-[#F8FAFC] shrink-0"
+                  className="text-[#B8A99A] hover:text-[#FFF8F0] shrink-0"
                 >
                   <X className="w-3.5 h-3.5" />
                 </button>
@@ -775,8 +775,8 @@ export function VipChatView({
                 onClick={() => setSelectedTag('')}
                 className={`px-2 py-1 rounded-lg text-[10px] font-semibold border shrink-0 transition-colors ${
                   selectedTag === ''
-                    ? 'bg-[#D4AF37]/20 border-[#D4AF37] text-[#F3D97E]'
-                    : 'bg-[#0B111C] border-slate-800 text-[#94A3B8]'
+                    ? 'bg-[#F97316]/20 border-[#F97316] text-[#FFB25E]'
+                    : 'bg-[#0D0B09] border-[#241C15] text-[#B8A99A]'
                 }`}
               >
                 {lang === 'id' ? 'Umum' : 'General'}
@@ -788,8 +788,8 @@ export function VipChatView({
                   onClick={() => setSelectedTag((prev) => (prev === tag ? '' : tag))}
                   className={`px-2 py-1 rounded-lg text-[10px] font-mono-num font-semibold border shrink-0 transition-colors ${
                     selectedTag === tag
-                      ? 'bg-sky-500/20 border-sky-400 text-sky-300'
-                      : 'bg-[#0B111C] border-slate-800 text-[#94A3B8]'
+                      ? 'bg-orange-500/20 border-orange-400 text-orange-300'
+                      : 'bg-[#0D0B09] border-[#241C15] text-[#B8A99A]'
                   }`}
                 >
                   {tag}
@@ -798,7 +798,7 @@ export function VipChatView({
             </div>
 
             {isDevPreview ? (
-              <div className="rounded-xl bg-[#0B111C] border border-slate-800 px-3 py-2.5 text-[11px] text-[#94A3B8]">
+              <div className="rounded-xl bg-[#0D0B09] border border-[#241C15] px-3 py-2.5 text-[11px] text-[#B8A99A]">
                 {lang === 'id'
                   ? 'Mode Dev Preview bersifat baca-saja. Login sebagai member VIP terverifikasi melalui Telegram Mini App untuk mengirim pesan.'
                   : 'Dev Preview mode is read-only. Authenticate via Telegram Mini App as a verified VIP member to post messages.'}
@@ -821,12 +821,12 @@ export function VipChatView({
                       ? `Tulis diskusi ke ${selectedRoom.nameId}... (Enter untuk kirim)`
                       : `Message ${selectedRoom.nameEn}... (Enter to send)`
                   }
-                  className="flex-1 rounded-xl bg-[#0B111C] border border-slate-700/80 focus:border-[#D4AF37] px-3 py-2 text-xs text-[#F8FAFC] placeholder:text-[#64748B] outline-none resize-none"
+                  className="flex-1 rounded-xl bg-[#0D0B09] border border-[#3A2E22]/80 focus:border-[#F97316] px-3 py-2 text-xs text-[#FFF8F0] placeholder:text-[#8A7B6B] outline-none resize-none"
                 />
                 <button
                   type="submit"
                   disabled={sending || !draft.trim()}
-                  className="h-10 px-4 rounded-xl bg-gradient-to-r from-[#C89F28] to-[#D4AF37] text-[#080D15] font-extrabold inline-flex items-center gap-1.5 disabled:opacity-40 shrink-0"
+                  className="h-10 px-4 rounded-xl bg-gradient-to-r from-[#F59E0B] to-[#F97316] text-[#0A0908] font-extrabold inline-flex items-center gap-1.5 disabled:opacity-40 shrink-0"
                 >
                   <Send className="w-3.5 h-3.5" />
                   <span>{sending ? '...' : lang === 'id' ? 'Kirim' : 'Send'}</span>

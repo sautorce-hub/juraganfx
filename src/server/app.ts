@@ -8,6 +8,7 @@ import { adminRouter } from './routes/admin.ts';
 import { authRouter } from './routes/auth.ts';
 import { traderRouter } from './routes/trader.ts';
 import { memberRouter } from './routes/member.ts';
+import { robotRouter } from './routes/robot.ts';
 import { getTelegramWebhookMiddleware } from './services/telegram.ts';
 
 export function createExpressApp() {
@@ -78,6 +79,7 @@ export function createExpressApp() {
   app.use('/api/admin/auth', adminAuthLimiter);
   app.use('/api/admin', adminRouter);
   app.use('/api', memberRouter);
+  app.use('/api', robotRouter);
   app.use('/api', traderRouter);
 
   app.use(apiErrorHandler);

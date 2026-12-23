@@ -37,13 +37,13 @@ export function SignalFilterBar({
       <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
         {FILTER_TABS.map((tab) => {
           const isActive = activeTab === tab.id;
-          let activeCls = 'bg-[#D4AF37] text-[#0B111C] border-[#D4AF37]';
+          let activeCls = 'bg-[#F97316] text-[#0D0B09] border-[#F97316]';
           if (tab.id === 'win' && isActive) {
-            activeCls = 'bg-[#10B981] text-[#0B111C] border-[#10B981]';
+            activeCls = 'bg-[#10B981] text-[#0D0B09] border-[#10B981]';
           } else if (tab.id === 'loss' && isActive) {
             activeCls = 'bg-[#EF4444] text-white border-[#EF4444]';
           } else if (tab.id === 'be' && isActive) {
-            activeCls = 'bg-sky-400 text-[#0B111C] border-sky-400';
+            activeCls = 'bg-orange-400 text-[#0D0B09] border-orange-400';
           }
           return (
             <button
@@ -53,7 +53,7 @@ export function SignalFilterBar({
               className={`min-h-[44px] px-3.5 rounded-xl border text-xs font-semibold whitespace-nowrap transition-colors shrink-0 ${
                 isActive
                   ? activeCls
-                  : 'bg-[#111927] text-slate-300 border-slate-800 hover:border-slate-700 hover:text-white'
+                  : 'bg-[#14110E] text-[#D6C9BB] border-[#241C15] hover:border-[#3A2E22] hover:text-white'
               }`}
             >
               {lang === 'id' ? tab.labelId : tab.labelEn}
@@ -67,7 +67,7 @@ export function SignalFilterBar({
           aria-label={lang === 'id' ? 'Filter Pair' : 'Filter Symbol'}
           value={instrumentFilter}
           onChange={(e) => onInstrumentChange(e.target.value)}
-          className="min-h-[44px] w-full sm:w-44 rounded-xl bg-[#111927] border border-slate-800 px-3 text-xs font-medium text-[#F8FAFC] outline-none focus:border-[#D4AF37]/60"
+          className="min-h-[44px] w-full sm:w-44 rounded-xl bg-[#14110E] border border-[#241C15] px-3 text-xs font-medium text-[#FFF8F0] outline-none focus:border-[#F97316]/60"
         >
           <option value="">{lang === 'id' ? 'Semua Pair' : 'All Symbols'}</option>
           {availableInstruments.map((sym) => (
@@ -81,7 +81,7 @@ export function SignalFilterBar({
           aria-label="Filter Timeframe"
           value={timeframeFilter}
           onChange={(e) => onTimeframeChange(e.target.value)}
-          className="min-h-[44px] w-full sm:w-36 rounded-xl bg-[#111927] border border-slate-800 px-3 text-xs font-medium text-[#F8FAFC] outline-none focus:border-[#D4AF37]/60"
+          className="min-h-[44px] w-full sm:w-36 rounded-xl bg-[#14110E] border border-[#241C15] px-3 text-xs font-medium text-[#FFF8F0] outline-none focus:border-[#F97316]/60"
         >
           <option value="">{lang === 'id' ? 'Semua TF (M5–M15)' : 'All TF (M5–M15)'}</option>
           {SIGNAL_TIMEFRAME_ORDER.map((tf) => (

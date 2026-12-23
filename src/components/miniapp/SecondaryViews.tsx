@@ -82,7 +82,7 @@ export function MarketOverviewView({ lang }: { lang: Lang }) {
 
   return (
     <div className="space-y-4">
-      <div className="rounded-xl bg-[#111827] border border-slate-800 p-3 text-xs text-[#94A3B8]">
+      <div className="rounded-xl bg-[#14110E] border border-[#241C15] p-3 text-xs text-[#B8A99A]">
         {notice || (lang === 'id' ? 'Memuat data pasar...' : 'Loading market data...')}
       </div>
 
@@ -96,7 +96,7 @@ export function MarketOverviewView({ lang }: { lang: Lang }) {
         />
       )}
 
-      <div className="divide-y divide-slate-800 rounded-2xl bg-[#17212F] border border-slate-800">
+      <div className="divide-y divide-[#241C15] rounded-2xl bg-[#171310] border border-[#241C15]">
         {quotes.map((q) => {
           const isFav = favorites.includes(q.symbol);
           return (
@@ -104,7 +104,7 @@ export function MarketOverviewView({ lang }: { lang: Lang }) {
               key={q.symbol}
               onClick={() => setSelectedSymbol(q.symbol)}
               className={`cursor-pointer p-3.5 flex items-center justify-between gap-3 ${
-                selectedSymbol === q.symbol ? 'bg-[#080D15]/60' : ''
+                selectedSymbol === q.symbol ? 'bg-[#0A0908]/60' : ''
               }`}
             >
               <div className="flex items-center gap-3">
@@ -113,19 +113,19 @@ export function MarketOverviewView({ lang }: { lang: Lang }) {
                     e.stopPropagation();
                     toggleFav(q.symbol);
                   }}
-                  className="p-1 text-[#94A3B8] hover:text-[#D4AF37]"
+                  className="p-1 text-[#B8A99A] hover:text-[#F97316]"
                 >
-                  <Star className={`w-4 h-4 ${isFav ? 'fill-[#D4AF37] text-[#D4AF37]' : ''}`} />
+                  <Star className={`w-4 h-4 ${isFav ? 'fill-[#F97316] text-[#F97316]' : ''}`} />
                 </button>
                 <div>
-                  <div className="text-sm font-semibold text-[#F8FAFC]">{q.symbol}</div>
-                  <div className="text-[11px] text-[#94A3B8]">
+                  <div className="text-sm font-semibold text-[#FFF8F0]">{q.symbol}</div>
+                  <div className="text-[11px] text-[#B8A99A]">
                     {q.name} · {q.status === 'delayed' ? 'Delayed' : q.status} · {q.source}
                   </div>
                 </div>
               </div>
               <div className="text-right font-mono-num">
-                <div className="text-sm font-bold text-[#F8FAFC]">
+                <div className="text-sm font-bold text-[#FFF8F0]">
                   {q.price ?? (lang === 'id' ? 'Tidak tersedia' : 'Unavailable')}
                 </div>
                 {q.changePct24h !== null && (
@@ -178,7 +178,7 @@ export function TradingSignalsView({
 
   return (
     <div className="space-y-4">
-      <div className="rounded-xl jfx-glass p-3 text-[11px] text-[#94A3B8] flex items-center justify-between gap-2">
+      <div className="rounded-xl jfx-glass p-3 text-[11px] text-[#B8A99A] flex items-center justify-between gap-2">
         <span>
           {lang === 'id'
             ? 'Disclaimer: Sinyal & analisis teknikal bersifat edukatif, bukan saran investasi. Juragan FX tidak mengeksekusi order otomatis.'
@@ -188,7 +188,7 @@ export function TradingSignalsView({
           className={`px-2 py-1 rounded-lg text-[10px] font-bold shrink-0 ${
             vipSignalAccess
               ? 'bg-[#10B981]/20 text-[#10B981] border border-[#10B981]/40'
-              : 'bg-[#D4AF37]/15 text-[#F3D97E] border border-[#D4AF37]/40'
+              : 'bg-[#F97316]/15 text-[#FFB25E] border border-[#F97316]/40'
           }`}
         >
           {vipSignalAccess ? 'VIP AI UNLOCKED' : 'STANDARD'}
@@ -201,7 +201,7 @@ export function TradingSignalsView({
             key={st}
             onClick={() => setFilter(st)}
             className={`px-3 py-1.5 rounded-lg text-xs font-medium uppercase whitespace-nowrap ${
-              filter === st ? 'bg-[#D4AF37] text-[#080D15]' : 'bg-[#17212F] text-[#94A3B8]'
+              filter === st ? 'bg-[#F97316] text-[#0A0908]' : 'bg-[#171310] text-[#B8A99A]'
             }`}
           >
             {st}
@@ -210,7 +210,7 @@ export function TradingSignalsView({
       </div>
 
       {filtered.length === 0 ? (
-        <div className="rounded-2xl jfx-glass p-8 text-center text-xs text-[#94A3B8]">
+        <div className="rounded-2xl jfx-glass p-8 text-center text-xs text-[#B8A99A]">
           {lang === 'id' ? 'Belum ada sinyal analisis pada filter ini.' : 'No trading signals match this filter.'}
         </div>
       ) : (
@@ -223,7 +223,7 @@ export function TradingSignalsView({
               }`}
             >
               <div className="flex items-center justify-between gap-2">
-                <div className="text-sm font-bold text-[#F8FAFC] flex items-center gap-2 flex-wrap">
+                <div className="text-sm font-bold text-[#FFF8F0] flex items-center gap-2 flex-wrap">
                   <span>
                     {s.instrument} ·{' '}
                     <span className={s.direction === 'BUY' ? 'text-[#10B981]' : 'text-[#EF4444]'}>
@@ -232,17 +232,17 @@ export function TradingSignalsView({
                     · {s.timeframe}
                   </span>
                   {s.vipOnly && (
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#D4AF37]/20 border border-[#D4AF37]/50 text-[#F3D97E] text-[10px] font-bold">
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#F97316]/20 border border-[#F97316]/50 text-[#FFB25E] text-[10px] font-bold">
                       <Crown className="w-3 h-3" /> VIP AI
                     </span>
                   )}
                 </div>
-                <span className="font-mono-num uppercase text-[#D4AF37] tabular-nums">{s.status}</span>
+                <span className="font-mono-num uppercase text-[#F97316] tabular-nums">{s.status}</span>
               </div>
 
               {s.locked ? (
-                <div className="rounded-xl bg-[#080D15]/80 border border-[#D4AF37]/40 p-3.5 space-y-2.5">
-                  <div className="flex items-center gap-2 text-[#F3D97E] font-semibold">
+                <div className="rounded-xl bg-[#0A0908]/80 border border-[#F97316]/40 p-3.5 space-y-2.5">
+                  <div className="flex items-center gap-2 text-[#FFB25E] font-semibold">
                     <Lock className="w-4 h-4 shrink-0" />
                     <span>
                       {lang === 'id'
@@ -250,18 +250,18 @@ export function TradingSignalsView({
                         : 'Exclusive VIP AI Signal (Gold / Platinum / VIP Pass)'}
                     </span>
                   </div>
-                  <p className="text-[11px] text-[#94A3B8]">{s.analysis}</p>
+                  <p className="text-[11px] text-[#B8A99A]">{s.analysis}</p>
                   {onNavigate && (
                     <div className="flex gap-2">
                       <button
                         onClick={() => onNavigate('vip')}
-                        className="px-3 py-1.5 rounded-lg bg-[#D4AF37] text-[#080D15] text-[11px] font-bold"
+                        className="px-3 py-1.5 rounded-lg bg-[#F97316] text-[#0A0908] text-[11px] font-bold"
                       >
                         {lang === 'id' ? 'Upgrade VIP Club' : 'Upgrade VIP Club'}
                       </button>
                       <button
                         onClick={() => onNavigate('rewards')}
-                        className="px-3 py-1.5 rounded-lg bg-[#17212F] border border-[#D4AF37]/40 text-[#F3D97E] text-[11px] font-semibold"
+                        className="px-3 py-1.5 rounded-lg bg-[#171310] border border-[#F97316]/40 text-[#FFB25E] text-[11px] font-semibold"
                       >
                         {lang === 'id' ? 'Tukar Voucher VIP' : 'Redeem VIP Pass'}
                       </button>
@@ -272,32 +272,32 @@ export function TradingSignalsView({
                 <>
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1 font-mono-num tabular-nums">
                     <div>
-                      <span className="text-[#94A3B8] block text-[10px]">Entry</span>
-                      <span className="text-[#F8FAFC]">{s.entryRange}</span>
+                      <span className="text-[#B8A99A] block text-[10px]">Entry</span>
+                      <span className="text-[#FFF8F0]">{s.entryRange}</span>
                     </div>
                     <div>
-                      <span className="text-[#94A3B8] block text-[10px]">Stop Loss</span>
+                      <span className="text-[#B8A99A] block text-[10px]">Stop Loss</span>
                       <span className="text-[#EF4444]">{s.stopLoss}</span>
                     </div>
                     <div>
-                      <span className="text-[#94A3B8] block text-[10px]">TP 1 / TP 2</span>
+                      <span className="text-[#B8A99A] block text-[10px]">TP 1 / TP 2</span>
                       <span className="text-[#10B981]">
                         {s.tp1} {s.tp2 ? `/ ${s.tp2}` : ''}
                       </span>
                     </div>
                     <div>
-                      <span className="text-[#94A3B8] block text-[10px]">R:R</span>
-                      <span className="text-[#D4AF37]">{s.riskReward}</span>
+                      <span className="text-[#B8A99A] block text-[10px]">R:R</span>
+                      <span className="text-[#F97316]">{s.riskReward}</span>
                     </div>
                   </div>
-                  <p className="text-[#94A3B8] leading-relaxed">{s.analysis}</p>
+                  <p className="text-[#B8A99A] leading-relaxed">{s.analysis}</p>
                 </>
               )}
 
-              <div className="flex items-center justify-between pt-2 border-t border-slate-800/80 text-[11px] text-[#94A3B8]">
+              <div className="flex items-center justify-between pt-2 border-t border-[#241C15]/80 text-[11px] text-[#B8A99A]">
                 <span>{new Date(s.publishedAt).toLocaleString()}</span>
                 {!s.locked && (
-                  <button onClick={() => openHistory(s.id)} className="text-[#D4AF37] hover:underline">
+                  <button onClick={() => openHistory(s.id)} className="text-[#F97316] hover:underline">
                     Edit History
                   </button>
                 )}
@@ -309,19 +309,19 @@ export function TradingSignalsView({
 
       {historyModal && (
         <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
-          <div className="w-full max-w-md rounded-2xl bg-[#17212F] border border-slate-700 p-5 space-y-3">
+          <div className="w-full max-w-md rounded-2xl bg-[#171310] border border-[#3A2E22] p-5 space-y-3">
             <div className="flex items-center justify-between">
-              <h3 className="text-sm font-bold text-[#F8FAFC]">Signal Edit Audit History</h3>
-              <button onClick={() => setHistoryModal(null)} className="text-[#94A3B8]">
+              <h3 className="text-sm font-bold text-[#FFF8F0]">Signal Edit Audit History</h3>
+              <button onClick={() => setHistoryModal(null)} className="text-[#B8A99A]">
                 <X className="w-4 h-4" />
               </button>
             </div>
             <div className="space-y-2 text-xs max-h-72 overflow-y-auto">
               {historyModal.map((h) => (
-                <div key={h.id} className="p-2.5 rounded-xl bg-[#080D15] border border-slate-800">
-                  <div className="font-semibold text-[#D4AF37] uppercase">{h.newStatus}</div>
-                  <div className="text-[#F8FAFC]">{h.changeNote}</div>
-                  <div className="text-[10px] text-[#94A3B8] mt-1">{new Date(h.createdAt).toLocaleString()}</div>
+                <div key={h.id} className="p-2.5 rounded-xl bg-[#0A0908] border border-[#241C15]">
+                  <div className="font-semibold text-[#F97316] uppercase">{h.newStatus}</div>
+                  <div className="text-[#FFF8F0]">{h.changeNote}</div>
+                  <div className="text-[10px] text-[#B8A99A] mt-1">{new Date(h.createdAt).toLocaleString()}</div>
                 </div>
               ))}
             </div>
@@ -424,13 +424,13 @@ export function AcademyView({ lang }: { lang: Lang }) {
         </div>
       )}
       <div className="relative">
-        <Search className="w-4 h-4 text-[#94A3B8] absolute left-3 top-3" />
+        <Search className="w-4 h-4 text-[#B8A99A] absolute left-3 top-3" />
         <input
           type="text"
           placeholder={lang === 'id' ? 'Cari materi edukasi...' : 'Search academy articles...'}
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          className="w-full rounded-xl bg-[#17212F] border border-slate-800 pl-9 pr-3 py-2.5 text-xs text-[#F8FAFC]"
+          className="w-full rounded-xl bg-[#171310] border border-[#241C15] pl-9 pr-3 py-2.5 text-xs text-[#FFF8F0]"
         />
       </div>
 
@@ -438,7 +438,7 @@ export function AcademyView({ lang }: { lang: Lang }) {
         <button
           onClick={() => setCatId(0)}
           className={`px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap ${
-            catId === 0 ? 'bg-[#D4AF37] text-[#080D15]' : 'bg-[#17212F] text-[#94A3B8]'
+            catId === 0 ? 'bg-[#F97316] text-[#0A0908]' : 'bg-[#171310] text-[#B8A99A]'
           }`}
         >
           {lang === 'id' ? 'Semua' : 'All'}
@@ -448,7 +448,7 @@ export function AcademyView({ lang }: { lang: Lang }) {
             key={c.id}
             onClick={() => setCatId(c.id)}
             className={`px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap ${
-              catId === c.id ? 'bg-[#D4AF37] text-[#080D15]' : 'bg-[#17212F] text-[#94A3B8]'
+              catId === c.id ? 'bg-[#F97316] text-[#0A0908]' : 'bg-[#171310] text-[#B8A99A]'
             }`}
           >
             {lang === 'id' ? c.nameId : c.nameEn}
@@ -463,10 +463,10 @@ export function AcademyView({ lang }: { lang: Lang }) {
             <div
               key={a.id}
               onClick={() => setActiveArticle(a)}
-              className="cursor-pointer rounded-2xl bg-[#17212F] border border-slate-800 overflow-hidden hover:border-[#D4AF37]/50"
+              className="cursor-pointer rounded-2xl bg-[#171310] border border-[#241C15] overflow-hidden hover:border-[#F97316]/50"
             >
               {a.coverImageUrl && (
-                <div className="aspect-[16/9] bg-[#080D15]">
+                <div className="aspect-[16/9] bg-[#0A0908]">
                   <img
                     src={a.coverImageUrl}
                     alt={lang === 'id' ? a.titleId : a.titleEn}
@@ -476,22 +476,22 @@ export function AcademyView({ lang }: { lang: Lang }) {
                 </div>
               )}
               <div className="p-4 space-y-2">
-                <div className="flex items-center justify-between text-[11px] text-[#94A3B8]">
+                <div className="flex items-center justify-between text-[11px] text-[#B8A99A]">
                   <span>{a.readMinutes} min read</span>
                   <button
                     onClick={(e) => {
                       e.stopPropagation();
                       toggleBookmark(a.id);
                     }}
-                    className="p-1 text-[#D4AF37]"
+                    className="p-1 text-[#F97316]"
                   >
-                    <Bookmark className={`w-4 h-4 ${bm ? 'fill-[#D4AF37]' : ''}`} />
+                    <Bookmark className={`w-4 h-4 ${bm ? 'fill-[#F97316]' : ''}`} />
                   </button>
                 </div>
-                <h3 className="text-sm font-bold text-[#F8FAFC]">
+                <h3 className="text-sm font-bold text-[#FFF8F0]">
                   {lang === 'id' ? a.titleId : a.titleEn}
                 </h3>
-                <p className="text-xs text-[#94A3B8] line-clamp-2">
+                <p className="text-xs text-[#B8A99A] line-clamp-2">
                   {lang === 'id' ? a.summaryId : a.summaryEn}
                 </p>
               </div>
@@ -502,16 +502,16 @@ export function AcademyView({ lang }: { lang: Lang }) {
 
       {activeArticle && (
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="w-full max-w-xl rounded-2xl bg-[#17212F] border border-slate-700 p-5 space-y-4 max-h-[88dvh] overflow-y-auto">
+          <div className="w-full max-w-xl rounded-2xl bg-[#171310] border border-[#3A2E22] p-5 space-y-4 max-h-[88dvh] overflow-y-auto">
             <div className="flex items-start justify-between gap-4">
-              <h3 className="text-base font-bold text-[#F8FAFC]">
+              <h3 className="text-base font-bold text-[#FFF8F0]">
                 {lang === 'id' ? activeArticle.titleId : activeArticle.titleEn}
               </h3>
-              <button onClick={() => setActiveArticle(null)} className="text-[#94A3B8]">
+              <button onClick={() => setActiveArticle(null)} className="text-[#B8A99A]">
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <div className="text-xs leading-relaxed text-[#F8FAFC]/90 whitespace-pre-line">
+            <div className="text-xs leading-relaxed text-[#FFF8F0]/90 whitespace-pre-line">
               {lang === 'id' ? activeArticle.contentId : activeArticle.contentEn}
             </div>
             <button
@@ -519,7 +519,7 @@ export function AcademyView({ lang }: { lang: Lang }) {
                 await toggleBookmark(activeArticle.id, 100);
                 setActiveArticle(null);
               }}
-              className="w-full h-10 rounded-xl bg-[#D4AF37] text-[#080D15] text-xs font-bold flex items-center justify-center gap-2"
+              className="w-full h-10 rounded-xl bg-[#F97316] text-[#0A0908] text-xs font-bold flex items-center justify-center gap-2"
             >
               <Check className="w-4 h-4" />
               <span>{lang === 'id' ? 'Selesaikan Artikel & Klaim Poin' : 'Complete Article & Claim Points'}</span>
@@ -564,24 +564,24 @@ export function PromotionsAndMembershipView({ lang }: { lang: Lang }) {
   return (
     <div className="space-y-5">
       <div className="space-y-3">
-        <h2 className="text-base font-bold text-[#F8FAFC]">
+        <h2 className="text-base font-bold text-[#FFF8F0]">
           {lang === 'id' ? 'Tingkatan VIP Membership' : 'VIP Membership Tiers'}
         </h2>
         <div className="space-y-2.5">
           {tiers.map((t) => (
             <div key={t.id} className="rounded-2xl jfx-glass p-4 space-y-2">
               <div className="flex items-center justify-between">
-                <span className="text-sm font-bold text-[#D4AF37]">{t.name}</span>
-                <span className="text-xs font-mono-num text-[#F8FAFC] tabular-nums">
+                <span className="text-sm font-bold text-[#F97316]">{t.name}</span>
+                <span className="text-xs font-mono-num text-[#FFF8F0] tabular-nums">
                   Bonus tier +{Number(t.cashbackBonusPct).toFixed(1)}% (total mengikuti ladder rebate)
                 </span>
               </div>
-              <div className="text-[11px] text-[#94A3B8] tabular-nums">
+              <div className="text-[11px] text-[#B8A99A] tabular-nums">
                 {lang === 'id' ? 'Syarat Otomatis:' : 'Auto Upgrade:'}{' '}
                 {Number(t.minVolumeLots || 0).toFixed(0)} Lots {lang === 'id' ? 'atau' : 'or'} $
                 {Number(t.minLifetimeCashbackUsd || 0).toFixed(0)} Cashback
               </div>
-              <ul className="text-xs text-[#F8FAFC]/85 space-y-1 list-disc pl-4">
+              <ul className="text-xs text-[#FFF8F0]/85 space-y-1 list-disc pl-4">
                 {t.benefitsJson.map((b, i) => (
                   <li key={i}>{b}</li>
                 ))}
@@ -592,22 +592,22 @@ export function PromotionsAndMembershipView({ lang }: { lang: Lang }) {
       </div>
 
       <div className="space-y-3">
-        <h2 className="text-base font-bold text-[#F8FAFC]">
+        <h2 className="text-base font-bold text-[#FFF8F0]">
           {lang === 'id' ? 'Promosi Aktif' : 'Active Promotions'}
         </h2>
         {promoError && <p className="text-xs text-[#EF4444]">{promoError}</p>}
         {promos.length === 0 ? (
-          <div className="rounded-2xl bg-[#17212F] border border-slate-800 p-6 text-center text-xs text-[#94A3B8]">
+          <div className="rounded-2xl bg-[#171310] border border-[#241C15] p-6 text-center text-xs text-[#B8A99A]">
             {lang === 'id' ? 'Belum ada promosi aktif saat ini.' : 'No active promotions right now.'}
           </div>
         ) : (
           promos.map((p) => (
-            <div key={p.id} className="rounded-2xl bg-[#17212F] border border-slate-800 p-4 space-y-2 text-xs">
-              <div className="font-bold text-[#F8FAFC] text-sm">
+            <div key={p.id} className="rounded-2xl bg-[#171310] border border-[#241C15] p-4 space-y-2 text-xs">
+              <div className="font-bold text-[#FFF8F0] text-sm">
                 {lang === 'id' ? p.titleId : p.titleEn}
               </div>
-              <p className="text-[#94A3B8]">{lang === 'id' ? p.descriptionId : p.descriptionEn}</p>
-              <div className="text-[11px] text-[#D4AF37]">
+              <p className="text-[#B8A99A]">{lang === 'id' ? p.descriptionId : p.descriptionEn}</p>
+              <div className="text-[11px] text-[#F97316]">
                 {p.eligibilityRules}
                 {p.expiresAt ? ` · Exp: ${new Date(p.expiresAt).toLocaleDateString()}` : ''}
               </div>
@@ -632,30 +632,30 @@ export function LeaderboardView({ lang }: { lang: Lang }) {
 
   return (
     <div className="space-y-3">
-      <div className="text-xs text-[#94A3B8]">
+      <div className="text-xs text-[#B8A99A]">
         {lang === 'id'
           ? 'Peringkat disusun berdasarkan total cashback terverifikasi di PostgreSQL (identitas disamarkan demi privasi).'
           : 'Ranked strictly by verified cashback totals in PostgreSQL (trader identities anonymized).'}
       </div>
       {lbError ? (
-        <div className="rounded-2xl bg-[#17212F] border border-slate-800 p-8 text-center text-xs text-[#94A3B8]">{lbError}</div>
+        <div className="rounded-2xl bg-[#171310] border border-[#241C15] p-8 text-center text-xs text-[#B8A99A]">{lbError}</div>
       ) : rows.length === 0 ? (
-        <div className="rounded-2xl bg-[#17212F] border border-slate-800 p-8 text-center text-xs text-[#94A3B8]">
+        <div className="rounded-2xl bg-[#171310] border border-[#241C15] p-8 text-center text-xs text-[#B8A99A]">
           {lang === 'id' ? 'Belum ada peringkat tercatat.' : 'No verified leaderboard entries yet.'}
         </div>
       ) : (
-        <div className="divide-y divide-slate-800 rounded-2xl bg-[#17212F] border border-slate-800">
+        <div className="divide-y divide-[#241C15] rounded-2xl bg-[#171310] border border-[#241C15]">
           {rows.map((r) => (
             <div key={r.rank} className="p-3.5 flex items-center justify-between text-xs">
               <div className="flex items-center gap-3">
-                <span className="w-6 h-6 rounded-full bg-[#080D15] text-[#D4AF37] font-mono-num font-bold flex items-center justify-center">
+                <span className="w-6 h-6 rounded-full bg-[#0A0908] text-[#F97316] font-mono-num font-bold flex items-center justify-center">
                   {r.rank}
                 </span>
-                <span className="font-semibold text-[#F8FAFC]">{r.displayName}</span>
+                <span className="font-semibold text-[#FFF8F0]">{r.displayName}</span>
               </div>
               <div className="text-right font-mono-num">
-                <div className="text-[#D4AF37] font-bold">${r.totalCashbackUsd}</div>
-                <div className="text-[11px] text-[#94A3B8]">{r.totalLots} Lots</div>
+                <div className="text-[#F97316] font-bold">${r.totalCashbackUsd}</div>
+                <div className="text-[11px] text-[#B8A99A]">{r.totalLots} Lots</div>
               </div>
             </div>
           ))}
@@ -765,20 +765,20 @@ export function SupportView({ lang }: { lang: Lang }) {
 
   return (
     <div className="space-y-4">
-      <div className="rounded-2xl bg-[#17212F] border border-slate-800 p-4 flex items-center justify-between gap-3">
+      <div className="rounded-2xl bg-[#171310] border border-[#241C15] p-4 flex items-center justify-between gap-3">
         <div className="text-xs">
-          <div className="font-semibold text-[#F8FAFC]">
+          <div className="font-semibold text-[#FFF8F0]">
             Telegram Support:{' '}
-            <a href={`https://t.me/${tgHandle.replace(/^@/, '')}`} target="_blank" rel="noreferrer" className="text-[#D4AF37] underline">{tgHandle}</a>
+            <a href={`https://t.me/${tgHandle.replace(/^@/, '')}`} target="_blank" rel="noreferrer" className="text-[#F97316] underline">{tgHandle}</a>
           </div>
           {supportError && <p className="text-[#EF4444] mt-1">{supportError}</p>}
-          <div className="text-[#94A3B8]">
+          <div className="text-[#B8A99A]">
             {lang === 'id' ? 'Atau buat tiket resmi di bawah ini.' : 'Or open an audited support ticket below.'}
           </div>
         </div>
         <button
           onClick={() => setShowNew(true)}
-          className="px-3.5 py-2 rounded-xl bg-[#D4AF37] text-[#080D15] text-xs font-bold flex items-center gap-1.5 shrink-0"
+          className="px-3.5 py-2 rounded-xl bg-[#F97316] text-[#0A0908] text-xs font-bold flex items-center gap-1.5 shrink-0"
         >
           <Plus className="w-3.5 h-3.5" />
           <span>{lang === 'id' ? 'Buat Tiket' : 'New Ticket'}</span>
@@ -786,7 +786,7 @@ export function SupportView({ lang }: { lang: Lang }) {
       </div>
 
       {tickets.length === 0 ? (
-        <div className="rounded-2xl bg-[#17212F] border border-slate-800 p-8 text-center text-xs text-[#94A3B8]">
+        <div className="rounded-2xl bg-[#171310] border border-[#241C15] p-8 text-center text-xs text-[#B8A99A]">
           {lang === 'id' ? 'Belum ada tiket bantuan.' : 'No support tickets yet.'}
         </div>
       ) : (
@@ -795,17 +795,17 @@ export function SupportView({ lang }: { lang: Lang }) {
             <div
               key={t.id}
               onClick={() => openTicket(t.id)}
-              className="cursor-pointer rounded-xl bg-[#17212F] border border-slate-800 p-3.5 flex items-center justify-between text-xs hover:border-[#D4AF37]/50"
+              className="cursor-pointer rounded-xl bg-[#171310] border border-[#241C15] p-3.5 flex items-center justify-between text-xs hover:border-[#F97316]/50"
             >
               <div>
-                <div className="font-semibold text-[#F8FAFC]">
+                <div className="font-semibold text-[#FFF8F0]">
                   #{t.id} · {t.subject}
                 </div>
-                <div className="text-[#94A3B8] mt-0.5">
+                <div className="text-[#B8A99A] mt-0.5">
                   {t.category} · {t.status}
                 </div>
               </div>
-              <ChevronRight className="w-4 h-4 text-[#94A3B8]" />
+              <ChevronRight className="w-4 h-4 text-[#B8A99A]" />
             </div>
           ))}
         </div>
@@ -815,18 +815,18 @@ export function SupportView({ lang }: { lang: Lang }) {
         <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
           <form
             onSubmit={submitTicket}
-            className="w-full max-w-md rounded-2xl bg-[#17212F] border border-slate-700 p-5 space-y-3"
+            className="w-full max-w-md rounded-2xl bg-[#171310] border border-[#3A2E22] p-5 space-y-3"
           >
             <div className="flex items-center justify-between">
-              <h3 className="text-sm font-bold text-[#F8FAFC]">New Support Ticket</h3>
-              <button type="button" onClick={() => setShowNew(false)} className="text-[#94A3B8]">
+              <h3 className="text-sm font-bold text-[#FFF8F0]">New Support Ticket</h3>
+              <button type="button" onClick={() => setShowNew(false)} className="text-[#B8A99A]">
                 <X className="w-4 h-4" />
               </button>
             </div>
             <select
               value={category}
               onChange={(e) => setCategory(e.target.value)}
-              className="w-full rounded-xl bg-[#080D15] border border-slate-700 px-3 py-2 text-xs text-[#F8FAFC]"
+              className="w-full rounded-xl bg-[#0A0908] border border-[#3A2E22] px-3 py-2 text-xs text-[#FFF8F0]"
             >
               <option value="account_verification">Account Verification</option>
               <option value="cashback_dispute">Cashback Dispute</option>
@@ -839,7 +839,7 @@ export function SupportView({ lang }: { lang: Lang }) {
               placeholder="Subject"
               value={subject}
               onChange={(e) => setSubject(e.target.value)}
-              className="w-full rounded-xl bg-[#080D15] border border-slate-700 px-3 py-2 text-xs text-[#F8FAFC]"
+              className="w-full rounded-xl bg-[#0A0908] border border-[#3A2E22] px-3 py-2 text-xs text-[#FFF8F0]"
             />
             <textarea
               required
@@ -847,15 +847,15 @@ export function SupportView({ lang }: { lang: Lang }) {
               placeholder="Describe your issue..."
               value={message}
               onChange={(e) => setMessage(e.target.value)}
-              className="w-full rounded-xl bg-[#080D15] border border-slate-700 px-3 py-2 text-xs text-[#F8FAFC]"
+              className="w-full rounded-xl bg-[#0A0908] border border-[#3A2E22] px-3 py-2 text-xs text-[#FFF8F0]"
             />
             <input
               type="file"
               accept="image/png,image/jpeg,image/webp"
               onChange={(e) => handleFile(e.target.files?.[0])}
-              className="text-xs text-[#94A3B8]"
+              className="text-xs text-[#B8A99A]"
             />
-            <button type="submit" className="w-full h-10 rounded-xl bg-[#D4AF37] text-[#080D15] text-xs font-bold">
+            <button type="submit" className="w-full h-10 rounded-xl bg-[#F97316] text-[#0A0908] text-xs font-bold">
               Submit Ticket
             </button>
           </form>
@@ -864,12 +864,12 @@ export function SupportView({ lang }: { lang: Lang }) {
 
       {activeTicket && (
         <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
-          <div className="w-full max-w-md rounded-2xl bg-[#17212F] border border-slate-700 p-5 space-y-3 max-h-[88dvh] flex flex-col">
+          <div className="w-full max-w-md rounded-2xl bg-[#171310] border border-[#3A2E22] p-5 space-y-3 max-h-[88dvh] flex flex-col">
             <div className="flex items-center justify-between">
-              <div className="text-sm font-bold text-[#F8FAFC]">
+              <div className="text-sm font-bold text-[#FFF8F0]">
                 #{activeTicket.ticket.id} · {activeTicket.ticket.subject}
               </div>
-              <button onClick={() => setActiveTicket(null)} className="text-[#94A3B8]">
+              <button onClick={() => setActiveTicket(null)} className="text-[#B8A99A]">
                 <X className="w-4 h-4" />
               </button>
             </div>
@@ -879,12 +879,12 @@ export function SupportView({ lang }: { lang: Lang }) {
                   key={m.id}
                   className={`p-3 rounded-xl ${
                     m.senderType === 'admin'
-                      ? 'bg-[#D4AF37]/15 border border-[#D4AF37]/30'
-                      : 'bg-[#080D15] border border-slate-800'
+                      ? 'bg-[#F97316]/15 border border-[#F97316]/30'
+                      : 'bg-[#0A0908] border border-[#241C15]'
                   }`}
                 >
-                  <div className="font-semibold text-[#D4AF37] uppercase text-[10px]">{m.senderType}</div>
-                  <div className="text-[#F8FAFC] mt-1">{m.message}</div>
+                  <div className="font-semibold text-[#F97316] uppercase text-[10px]">{m.senderType}</div>
+                  <div className="text-[#FFF8F0] mt-1">{m.message}</div>
                   {m.attachmentUrl && (
                     <img src={m.attachmentUrl} alt="Ticket attachment" className="mt-2 rounded-lg max-h-40" />
                   )}
@@ -898,9 +898,9 @@ export function SupportView({ lang }: { lang: Lang }) {
                 placeholder="Write a reply..."
                 value={replyText}
                 onChange={(e) => setReplyText(e.target.value)}
-                className="flex-1 rounded-xl bg-[#080D15] border border-slate-700 px-3 py-2 text-xs text-[#F8FAFC]"
+                className="flex-1 rounded-xl bg-[#0A0908] border border-[#3A2E22] px-3 py-2 text-xs text-[#FFF8F0]"
               />
-              <button type="submit" className="px-4 py-2 rounded-xl bg-[#D4AF37] text-[#080D15] text-xs font-bold">
+              <button type="submit" className="px-4 py-2 rounded-xl bg-[#F97316] text-[#0A0908] text-xs font-bold">
                 <MessageSquare className="w-4 h-4" />
               </button>
             </form>
@@ -961,13 +961,13 @@ export function NotificationsView({ lang, onRead }: { lang: Lang; onRead: () => 
             : lang === 'id'
               ? 'Break Even aktif'
               : 'Break Even protected',
-          cls: 'text-sky-300',
+          cls: 'text-orange-300',
         };
       case 'BE_CLOSED':
         return {
           title: `${ev.instrument} ${ev.direction} · ${ev.partialTp1 ? 'TP1 PARSIAL · BE' : 'BE CLOSED'}`,
           body: pnlTxt || formatSignalPnlText(0, ev.instrument, 'pips'),
-          cls: 'text-sky-300',
+          cls: 'text-orange-300',
         };
       case 'SL_HIT':
         return {
@@ -979,7 +979,7 @@ export function NotificationsView({ lang, onRead }: { lang: Lang; onRead: () => 
         return {
           title: `${ev.instrument} ${ev.direction} · EXPIRED`,
           body: lang === 'id' ? 'Setup melewati batas waktu.' : 'Setup exceeded validity window.',
-          cls: 'text-slate-300',
+          cls: 'text-[#D6C9BB]',
         };
     }
   };
@@ -988,18 +988,18 @@ export function NotificationsView({ lang, onRead }: { lang: Lang; onRead: () => 
     <div className="space-y-3">
       {signalEvents.length > 0 && (
         <div className="space-y-2">
-          <div className="text-[11px] font-bold uppercase tracking-wider text-[#94A3B8]">
+          <div className="text-[11px] font-bold uppercase tracking-wider text-[#B8A99A]">
             {lang === 'id' ? 'Aktivitas Sinyal' : 'Signal Activity'}
           </div>
           {signalEvents.slice(0, 8).map((ev) => {
             const label = eventLabel(ev);
             return (
-              <div key={ev.id} className="rounded-2xl border border-slate-800 bg-[#17212F]/60 p-4 space-y-0.5 text-xs">
+              <div key={ev.id} className="rounded-2xl border border-[#241C15] bg-[#171310]/60 p-4 space-y-0.5 text-xs">
                 <div className="flex items-center justify-between gap-2">
                   <span className={`font-semibold ${label.cls}`}>{label.title}</span>
-                  <span className="text-[10px] text-[#94A3B8] shrink-0">{formatSignalDateTimeWib(ev.createdAt)}</span>
+                  <span className="text-[10px] text-[#B8A99A] shrink-0">{formatSignalDateTimeWib(ev.createdAt)}</span>
                 </div>
-                {label.body && <p className="text-[#94A3B8]">{label.body}</p>}
+                {label.body && <p className="text-[#B8A99A]">{label.body}</p>}
               </div>
             );
           })}
@@ -1007,7 +1007,7 @@ export function NotificationsView({ lang, onRead }: { lang: Lang; onRead: () => 
       )}
       {notifError && <p className="text-xs text-[#EF4444]">{notifError}</p>}
       {list.length === 0 ? (
-        <div className="rounded-2xl bg-[#17212F] border border-slate-800 p-8 text-center text-xs text-[#94A3B8]">
+        <div className="rounded-2xl bg-[#171310] border border-[#241C15] p-8 text-center text-xs text-[#B8A99A]">
           {lang === 'id' ? 'Tidak ada notifikasi.' : 'No notifications.'}
         </div>
       ) : (
@@ -1026,14 +1026,14 @@ export function NotificationsView({ lang, onRead }: { lang: Lang; onRead: () => 
               }
             }}
             className={`cursor-pointer rounded-2xl border p-4 space-y-1 text-xs ${
-              n.isRead ? 'bg-[#17212F]/60 border-slate-800' : 'bg-[#17212F] border-[#D4AF37]/40'
+              n.isRead ? 'bg-[#171310]/60 border-[#241C15]' : 'bg-[#171310] border-[#F97316]/40'
             }`}
           >
             <div className="flex items-center justify-between">
-              <span className="font-semibold text-[#F8FAFC]">{n.title}</span>
-              <span className="text-[10px] text-[#94A3B8]">{new Date(n.createdAt).toLocaleDateString()}</span>
+              <span className="font-semibold text-[#FFF8F0]">{n.title}</span>
+              <span className="text-[10px] text-[#B8A99A]">{new Date(n.createdAt).toLocaleDateString()}</span>
             </div>
-            <p className="text-[#94A3B8]">{n.body}</p>
+            <p className="text-[#B8A99A]">{n.body}</p>
           </div>
         ))
       )}
@@ -1121,18 +1121,18 @@ export function ProfileTab({
                 src={data.user.photoUrl}
                 alt={data.user.firstName}
                 referrerPolicy="no-referrer"
-                className="w-12 h-12 rounded-full object-cover border border-[#D4AF37]/60 shrink-0"
+                className="w-12 h-12 rounded-full object-cover border border-[#F97316]/60 shrink-0"
               />
             ) : (
-              <div className="w-12 h-12 rounded-full bg-[#080D15] border border-[#D4AF37]/60 flex items-center justify-center font-bold text-[#D4AF37] shrink-0">
+              <div className="w-12 h-12 rounded-full bg-[#0A0908] border border-[#F97316]/60 flex items-center justify-center font-bold text-[#F97316] shrink-0">
                 {data.user.firstName.slice(0, 2).toUpperCase()}
               </div>
             )}
             <div className="min-w-0">
-              <div className="text-sm font-bold text-[#F8FAFC] truncate">
+              <div className="text-sm font-bold text-[#FFF8F0] truncate">
                 {data.user.firstName} {data.user.lastName || ''}
               </div>
-              <div className="text-xs text-[#94A3B8] flex items-center gap-1.5 flex-wrap">
+              <div className="text-xs text-[#B8A99A] flex items-center gap-1.5 flex-wrap">
                 <span>
                   {data.user.username
                     ? `@${data.user.username}`
@@ -1158,7 +1158,7 @@ export function ProfileTab({
                       : `${data.user.membershipTier} VIP`}
                   </span>
                 ) : (
-                  <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold border bg-[#111827] border-[#D4AF37]/25 text-[#CBD5E1]">
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold border bg-[#14110E] border-[#F97316]/25 text-[#EDE4D8]">
                     {data.featureAccess?.membershipStatus === 'expired'
                       ? lang === 'id'
                         ? 'Membership Kedaluwarsa'
@@ -1182,7 +1182,7 @@ export function ProfileTab({
                 hapticTap();
                 onNavigate('vip');
               }}
-              className="px-3 py-1.5 rounded-xl bg-[#080D15]/80 border border-[#D4AF37]/40 text-[11px] font-bold text-[#F3D97E] shrink-0"
+              className="px-3 py-1.5 rounded-xl bg-[#0A0908]/80 border border-[#F97316]/40 text-[11px] font-bold text-[#FFB25E] shrink-0"
             >
               {Boolean(
                 data.user.isVipSuperAdmin ||
@@ -1199,12 +1199,12 @@ export function ProfileTab({
         </div>
 
         {/* Separated Membership Status Row */}
-        <div className="rounded-xl bg-[#080D15]/60 border border-white/10 p-3 flex items-center justify-between gap-2 text-xs">
+        <div className="rounded-xl bg-[#0A0908]/60 border border-white/10 p-3 flex items-center justify-between gap-2 text-xs">
           <div>
-            <div className="text-[11px] text-[#94A3B8]">
+            <div className="text-[11px] text-[#B8A99A]">
               {lang === 'id' ? 'Status Membership VIP' : 'VIP Membership Status'}
             </div>
-            <div className="font-semibold text-[#F8FAFC] mt-0.5">
+            <div className="font-semibold text-[#FFF8F0] mt-0.5">
               {Boolean(
                 data.user.isVipSuperAdmin ||
                   data.featureAccess?.isVipSuperAdmin ||
@@ -1227,7 +1227,7 @@ export function ProfileTab({
                 hapticTap();
                 onNavigate('vip');
               }}
-              className="px-3 py-1.5 rounded-lg bg-[#D4AF37] text-[#080D15] text-[11px] font-bold"
+              className="px-3 py-1.5 rounded-lg bg-[#F97316] text-[#0A0908] text-[11px] font-bold"
             >
               {Boolean(
                 data.user.isVipSuperAdmin ||
@@ -1244,12 +1244,12 @@ export function ProfileTab({
         </div>
 
         {/* Separated Broker & IB Status Row */}
-        <div className="rounded-xl bg-[#080D15]/60 border border-white/10 p-3 flex items-center justify-between gap-2 text-xs">
+        <div className="rounded-xl bg-[#0A0908]/60 border border-white/10 p-3 flex items-center justify-between gap-2 text-xs">
           <div>
-            <div className="text-[11px] text-[#94A3B8]">
+            <div className="text-[11px] text-[#B8A99A]">
               {lang === 'id' ? 'Status Broker & Kemitraan IB' : 'Broker & IB Partnership Status'}
             </div>
-            <div className="font-semibold text-[#F8FAFC] mt-0.5">
+            <div className="font-semibold text-[#FFF8F0] mt-0.5">
               Broker:{' '}
               {data.featureAccess?.brokerConnected || data.user.ibVerified
                 ? lang === 'id'
@@ -1267,7 +1267,7 @@ export function ProfileTab({
                 hapticTap();
                 onNavigate('onboarding');
               }}
-              className="px-3 py-1.5 rounded-lg bg-[#D4AF37]/20 border border-[#D4AF37]/40 text-[#F3D97E] text-[11px] font-bold"
+              className="px-3 py-1.5 rounded-lg bg-[#F97316]/20 border border-[#F97316]/40 text-[#FFB25E] text-[11px] font-bold"
             >
               {data.featureAccess?.brokerConnected || data.user.ibVerified
                 ? lang === 'id'
@@ -1281,14 +1281,14 @@ export function ProfileTab({
         </div>
 
         {/* Reward Points Integrated Profile Strip */}
-        <div className="rounded-xl bg-[#080D15]/60 border border-white/10 p-3 flex items-center justify-between text-xs">
+        <div className="rounded-xl bg-[#0A0908]/60 border border-white/10 p-3 flex items-center justify-between text-xs">
           <div className="flex items-center gap-2">
-            <Coins className="w-4 h-4 text-[#D4AF37]" />
+            <Coins className="w-4 h-4 text-[#F97316]" />
             <div>
-              <div className="text-[11px] text-[#94A3B8]">
+              <div className="text-[11px] text-[#B8A99A]">
                 {lang === 'id' ? 'Poin Reward Aktif' : 'Active Reward Points'}
               </div>
-              <div className="font-mono-num font-bold text-[#F3D97E] tabular-nums">
+              <div className="font-mono-num font-bold text-[#FFB25E] tabular-nums">
                 {(data.rewardPoints?.balance || 0).toLocaleString()} Pts
               </div>
             </div>
@@ -1299,7 +1299,7 @@ export function ProfileTab({
                 hapticTap();
                 onNavigate('rewards');
               }}
-              className="px-3 py-1.5 rounded-lg bg-[#D4AF37] text-[#080D15] text-[11px] font-bold inline-flex items-center gap-1"
+              className="px-3 py-1.5 rounded-lg bg-[#F97316] text-[#0A0908] text-[11px] font-bold inline-flex items-center gap-1"
             >
               <Gift className="w-3.5 h-3.5" />
               <span>{lang === 'id' ? 'Pusat Reward' : 'Rewards'}</span>
@@ -1309,12 +1309,12 @@ export function ProfileTab({
       </div>
 
       {/* Optional Contact Information (Email & Phone) */}
-      <form onSubmit={saveContact} className="rounded-2xl bg-[#17212F] border border-slate-800 p-4 space-y-3 text-xs">
+      <form onSubmit={saveContact} className="rounded-2xl bg-[#171310] border border-[#241C15] p-4 space-y-3 text-xs">
         <div>
-          <div className="font-semibold text-[#F8FAFC]">
+          <div className="font-semibold text-[#FFF8F0]">
             {lang === 'id' ? 'Informasi Kontak Tambahan (Opsional)' : 'Optional Contact Information'}
           </div>
-          <p className="text-[11px] text-[#94A3B8] mt-0.5">
+          <p className="text-[11px] text-[#B8A99A] mt-0.5">
             {lang === 'id'
               ? 'Email dan nomor WhatsApp bersifat opsional dan dapat dilengkapi kapan saja untuk verifikasi penarikan dana.'
               : 'Email and phone number are optional and can be added anytime for withdrawal compliance.'}
@@ -1323,18 +1323,18 @@ export function ProfileTab({
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
           <div>
-            <label className="block text-[11px] text-[#94A3B8] mb-1">Email</label>
+            <label className="block text-[11px] text-[#B8A99A] mb-1">Email</label>
             <input
               type="email"
               value={contactEmail}
               disabled={Boolean(data.isDevPreview)}
               onChange={(e) => setContactEmail(e.target.value)}
               placeholder="trader@contoh.com"
-              className="w-full rounded-xl bg-[#080D15] border border-slate-700 px-3 py-2 text-xs text-[#F8FAFC] disabled:opacity-50"
+              className="w-full rounded-xl bg-[#0A0908] border border-[#3A2E22] px-3 py-2 text-xs text-[#FFF8F0] disabled:opacity-50"
             />
           </div>
           <div>
-            <label className="block text-[11px] text-[#94A3B8] mb-1">
+            <label className="block text-[11px] text-[#B8A99A] mb-1">
               {lang === 'id' ? 'No. Telepon / WhatsApp' : 'Phone / WhatsApp'}
             </label>
             <input
@@ -1343,7 +1343,7 @@ export function ProfileTab({
               disabled={Boolean(data.isDevPreview)}
               onChange={(e) => setContactPhone(e.target.value)}
               placeholder="+62 812..."
-              className="w-full rounded-xl bg-[#080D15] border border-slate-700 px-3 py-2 text-xs text-[#F8FAFC] disabled:opacity-50"
+              className="w-full rounded-xl bg-[#0A0908] border border-[#3A2E22] px-3 py-2 text-xs text-[#FFF8F0] disabled:opacity-50"
             />
           </div>
         </div>
@@ -1357,7 +1357,7 @@ export function ProfileTab({
         <button
           type="submit"
           disabled={contactSaving || Boolean(data.isDevPreview)}
-          className="px-4 py-2 rounded-xl bg-[#D4AF37]/20 border border-[#D4AF37]/50 text-[#F3D97E] font-semibold hover:bg-[#D4AF37]/30 disabled:opacity-50"
+          className="px-4 py-2 rounded-xl bg-[#F97316]/20 border border-[#F97316]/50 text-[#FFB25E] font-semibold hover:bg-[#F97316]/30 disabled:opacity-50"
         >
           {contactSaving
             ? lang === 'id'
@@ -1370,16 +1370,16 @@ export function ProfileTab({
       </form>
 
       {/* Language & Currency */}
-      <div className="rounded-2xl bg-[#17212F] border border-slate-800 p-4 space-y-3 text-xs">
+      <div className="rounded-2xl bg-[#171310] border border-[#241C15] p-4 space-y-3 text-xs">
         <div className="flex items-center justify-between">
-          <span className="text-[#F8FAFC] font-medium">{lang === 'id' ? 'Bahasa / Language' : 'Language'}</span>
+          <span className="text-[#FFF8F0] font-medium">{lang === 'id' ? 'Bahasa / Language' : 'Language'}</span>
           <div className="flex gap-1.5">
             {(['id', 'en'] as const).map((l) => (
               <button
                 key={l}
                 onClick={() => onPrefChange({ language: l })}
                 className={`px-3 py-1.5 rounded-lg font-semibold uppercase ${
-                  lang === l ? 'bg-[#D4AF37] text-[#080D15]' : 'bg-[#080D15] text-[#94A3B8]'
+                  lang === l ? 'bg-[#F97316] text-[#0A0908]' : 'bg-[#0A0908] text-[#B8A99A]'
                 }`}
               >
                 {l}
@@ -1388,15 +1388,15 @@ export function ProfileTab({
           </div>
         </div>
 
-        <div className="flex items-center justify-between pt-2 border-t border-slate-800">
-          <span className="text-[#F8FAFC] font-medium">{lang === 'id' ? 'Mata Uang Tampilan' : 'Display Currency'}</span>
+        <div className="flex items-center justify-between pt-2 border-t border-[#241C15]">
+          <span className="text-[#FFF8F0] font-medium">{lang === 'id' ? 'Mata Uang Tampilan' : 'Display Currency'}</span>
           <div className="flex gap-1.5">
             {(['USD', 'IDR'] as const).map((c) => (
               <button
                 key={c}
                 onClick={() => onPrefChange({ currency: c })}
                 className={`px-3 py-1.5 rounded-lg font-semibold ${
-                  currency === c ? 'bg-[#D4AF37] text-[#080D15]' : 'bg-[#080D15] text-[#94A3B8]'
+                  currency === c ? 'bg-[#F97316] text-[#0A0908]' : 'bg-[#0A0908] text-[#B8A99A]'
                 }`}
               >
                 {c}
@@ -1408,8 +1408,8 @@ export function ProfileTab({
 
       {/* Telegram Notification Preferences */}
       {prefs && (
-        <div className="rounded-2xl bg-[#17212F] border border-slate-800 p-4 space-y-2.5 text-xs">
-          <div className="font-semibold text-[#F8FAFC]">
+        <div className="rounded-2xl bg-[#171310] border border-[#241C15] p-4 space-y-2.5 text-xs">
+          <div className="font-semibold text-[#FFF8F0]">
             {lang === 'id' ? 'Preferensi Notifikasi Telegram' : 'Telegram Notification Settings'}
           </div>
           {(
@@ -1422,7 +1422,7 @@ export function ProfileTab({
               ['notifyEconomic', lang === 'id' ? 'Berita Ekonomi' : 'Economic News'],
             ] as const
           ).map(([key, label]) => (
-            <label key={key} className="flex items-center justify-between py-1 text-[#94A3B8]">
+            <label key={key} className="flex items-center justify-between py-1 text-[#B8A99A]">
               <span>{label}</span>
               <input
                 type="checkbox"
@@ -1435,11 +1435,11 @@ export function ProfileTab({
       )}
 
       {/* Legal & Account Actions */}
-      <div className="rounded-2xl bg-[#17212F] border border-slate-800 p-4 space-y-2.5 text-xs">
-        <div className="font-semibold text-[#F8FAFC]">
+      <div className="rounded-2xl bg-[#171310] border border-[#241C15] p-4 space-y-2.5 text-xs">
+        <div className="font-semibold text-[#FFF8F0]">
           {lang === 'id' ? 'Kepatuhan & Privasi' : 'Compliance & Privacy'}
         </div>
-        <p className="text-[#94A3B8] leading-relaxed">
+        <p className="text-[#B8A99A] leading-relaxed">
           Juragan FX adalah platform mitra resmi independen untuk Exness, bukan broker eksekusi, dan tidak menerima deposit dana trading.
         </p>
         <button
@@ -1449,12 +1449,12 @@ export function ProfileTab({
           <Trash2 className="w-3.5 h-3.5" />
           <span>{lang === 'id' ? 'Ajukan Penghapusan Akun' : 'Request Account Deletion'}</span>
         </button>
-        {delMsg && <p className="text-[#D4AF37]">{delMsg}</p>}
+        {delMsg && <p className="text-[#F97316]">{delMsg}</p>}
       </div>
 
       <button
         onClick={onLogout}
-        className="w-full h-11 rounded-xl bg-[#17212F] border border-slate-700 text-xs font-semibold text-[#F8FAFC] flex items-center justify-center gap-2"
+        className="w-full h-11 rounded-xl bg-[#171310] border border-[#3A2E22] text-xs font-semibold text-[#FFF8F0] flex items-center justify-center gap-2"
       >
         <LogOut className="w-4 h-4 text-[#EF4444]" />
         <span>

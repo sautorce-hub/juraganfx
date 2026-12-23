@@ -31,7 +31,13 @@ export type MiniAppView =
   | 'promotions'
   | 'notifications'
   | 'support'
-  | 'terms';
+  | 'terms'
+  | 'ib_dashboard'
+  | 'ib_clients'
+  | 'ib_commission'
+  | 'ib_level'
+  | 'lot_calculator'
+  | 'robot';
 
 export interface FeatureGateStatusDto {
   key: FeatureGateKey;

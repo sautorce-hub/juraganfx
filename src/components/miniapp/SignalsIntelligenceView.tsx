@@ -82,7 +82,7 @@ function formatMilestoneToast(ev: SignalMilestoneEventDto, lang: Lang): {
       return {
         title: `${ev.instrument} ${ev.direction} · ${ev.partialTp1 && ev.milestoneKey === 'TP1_HIT' ? 'TP1 PARSIAL' : `${tpTag} HIT`}`,
         body: [ev.levelPrice ? `Target ${ev.levelPrice}` : null, pnlTxt].filter(Boolean).join(' · '),
-        cls: 'border-[#10B981]/50 bg-[#0E1522]/95 text-[#10B981]',
+        cls: 'border-[#10B981]/50 bg-[#14100C]/95 text-[#10B981]',
       };
     }
     case 'BE_ACTIVE':
@@ -93,25 +93,25 @@ function formatMilestoneToast(ev: SignalMilestoneEventDto, lang: Lang): {
           : lang === 'id'
           ? 'Break Even aktif'
           : 'Break Even protected',
-        cls: 'border-sky-400/50 bg-[#0E1522]/95 text-sky-300',
+        cls: 'border-orange-400/50 bg-[#14100C]/95 text-orange-300',
       };
     case 'BE_CLOSED':
       return {
         title: `${ev.instrument} ${ev.direction} · ${ev.partialTp1 ? 'TP1 PARSIAL · BE' : 'BE CLOSED'}`,
         body: pnlTxt || formatSignalPnlText(0, ev.instrument, 'pips'),
-        cls: 'border-sky-400/50 bg-[#0E1522]/95 text-sky-300',
+        cls: 'border-orange-400/50 bg-[#14100C]/95 text-orange-300',
       };
     case 'SL_HIT':
       return {
         title: `${ev.instrument} ${ev.direction} · SL HIT`,
         body: [ev.levelPrice ? `SL ${ev.levelPrice}` : null, pnlTxt].filter(Boolean).join(' · '),
-        cls: 'border-[#EF4444]/50 bg-[#0E1522]/95 text-[#EF4444]',
+        cls: 'border-[#EF4444]/50 bg-[#14100C]/95 text-[#EF4444]',
       };
     default:
       return {
         title: `${ev.instrument} ${ev.direction} · EXPIRED`,
         body: lang === 'id' ? 'Setup melewati batas waktu.' : 'Setup exceeded validity window.',
-        cls: 'border-slate-700 bg-[#0E1522]/95 text-slate-300',
+        cls: 'border-[#3A2E22] bg-[#14100C]/95 text-[#D6C9BB]',
       };
   }
 }
@@ -438,7 +438,7 @@ export function SignalsIntelligenceView({ lang, onNavigate }: Props) {
                   <div className="min-w-0">
                     <div className="text-xs font-bold truncate">{styled.title}</div>
                     {styled.body && (
-                      <div className="text-[11px] font-mono-num text-slate-200 mt-0.5">
+                      <div className="text-[11px] font-mono-num text-[#EDE4D8] mt-0.5">
                         {styled.body}
                       </div>
                     )}
@@ -447,7 +447,7 @@ export function SignalsIntelligenceView({ lang, onNavigate }: Props) {
                 <button
                   type="button"
                   onClick={() => setToastEvents((prev) => prev.filter((x) => x.id !== ev.id))}
-                  className="text-slate-400 hover:text-white p-1 shrink-0"
+                  className="text-[#B8A99A] hover:text-white p-1 shrink-0"
                   aria-label="Dismiss notification"
                 >
                   <X className="w-3.5 h-3.5" />
@@ -462,7 +462,7 @@ export function SignalsIntelligenceView({ lang, onNavigate }: Props) {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
           <div className="flex items-center gap-2.5">
-            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[#F8FAFC]">Signal</h1>
+            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[#FFF8F0]">Signal</h1>
             {marketHealth && (
               <span
                 className={`inline-flex items-center gap-1.5 text-[11px] font-mono-num ${
@@ -474,7 +474,7 @@ export function SignalsIntelligenceView({ lang, onNavigate }: Props) {
               </span>
             )}
           </div>
-          <p className="text-xs text-slate-400 mt-0.5">
+          <p className="text-xs text-[#B8A99A] mt-0.5">
             {lang === 'id'
               ? 'Setup trading terverifikasi · Eksekusi & statistik real-time (WIB · pips).'
               : 'Verified trading setups · Real-time execution & statistics (WIB · pips).'}
@@ -482,14 +482,14 @@ export function SignalsIntelligenceView({ lang, onNavigate }: Props) {
         </div>
 
         <div className="flex items-center gap-2">
-          <div className="inline-flex rounded-xl bg-[#111927] border border-slate-800 p-0.5">
+          <div className="inline-flex rounded-xl bg-[#14110E] border border-[#241C15] p-0.5">
             <button
               type="button"
               onClick={() => setViewMode('signals')}
               className={`min-h-[40px] px-3.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
                 viewMode === 'signals'
-                  ? 'bg-[#D4AF37] text-[#0B111C]'
-                  : 'text-slate-300 hover:text-white'
+                  ? 'bg-[#F97316] text-[#0D0B09]'
+                  : 'text-[#D6C9BB] hover:text-white'
               }`}
             >
               Feed
@@ -499,8 +499,8 @@ export function SignalsIntelligenceView({ lang, onNavigate }: Props) {
               onClick={() => setViewMode('analytics')}
               className={`min-h-[40px] px-3.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
                 viewMode === 'analytics'
-                  ? 'bg-[#D4AF37] text-[#0B111C]'
-                  : 'text-slate-300 hover:text-white'
+                  ? 'bg-[#F97316] text-[#0D0B09]'
+                  : 'text-[#D6C9BB] hover:text-white'
               }`}
             >
               {lang === 'id' ? 'Analitik' : 'Analytics'}
@@ -512,34 +512,34 @@ export function SignalsIntelligenceView({ lang, onNavigate }: Props) {
             onClick={() => loadSignalsAndStats(true)}
             disabled={refreshing}
             aria-label={lang === 'id' ? 'Refresh signal' : 'Refresh signals'}
-            className="min-h-[44px] px-3 rounded-xl bg-[#111927] border border-slate-800 hover:border-slate-700 text-xs font-medium text-slate-200 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+            className="min-h-[44px] px-3 rounded-xl bg-[#14110E] border border-[#241C15] hover:border-[#3A2E22] text-xs font-medium text-[#EDE4D8] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
           >
-            <RefreshCw className={`w-3.5 h-3.5 text-[#D4AF37] ${refreshing ? 'animate-spin' : ''}`} />
+            <RefreshCw className={`w-3.5 h-3.5 text-[#F97316] ${refreshing ? 'animate-spin' : ''}`} />
             <span className="hidden sm:inline">Refresh</span>
           </button>
         </div>
       </div>
 
       {/* Scanner Diagnostics & Live Feed Telemetry Strip */}
-      <div className="rounded-2xl bg-[#111927] border border-slate-800/80 px-4 py-3 grid grid-cols-2 lg:grid-cols-4 gap-3 text-[11px] font-mono-num tabular-nums">
+      <div className="rounded-2xl bg-[#14110E] border border-[#241C15]/80 px-4 py-3 grid grid-cols-2 lg:grid-cols-4 gap-3 text-[11px] font-mono-num tabular-nums">
         <div className="min-w-0">
-          <span className="text-slate-400 block">
+          <span className="text-[#B8A99A] block">
             {lang === 'id' ? 'Scan Terakhir' : 'Last Scan'}
           </span>
-          <span className="text-slate-100 font-semibold mt-0.5 inline-flex items-center gap-1 truncate">
-            <Clock className="w-3 h-3 text-[#D4AF37] shrink-0" />
+          <span className="text-[#F7F1E8] font-semibold mt-0.5 inline-flex items-center gap-1 truncate">
+            <Clock className="w-3 h-3 text-[#F97316] shrink-0" />
             <span className="truncate">{lastScanText}</span>
           </span>
         </div>
         <div className="min-w-0">
-          <span className="text-slate-400 block">
+          <span className="text-[#B8A99A] block">
             {lang === 'id' ? 'Update Harga' : 'Price Update'}
           </span>
-          <span className="text-slate-100 font-semibold mt-0.5 block truncate">{lastPriceText}</span>
+          <span className="text-[#F7F1E8] font-semibold mt-0.5 block truncate">{lastPriceText}</span>
         </div>
         <div className="min-w-0">
-          <span className="text-slate-400 block">Pair &amp; TF</span>
-          <span className="text-slate-100 font-semibold mt-0.5 block truncate">
+          <span className="text-[#B8A99A] block">Pair &amp; TF</span>
+          <span className="text-[#F7F1E8] font-semibold mt-0.5 block truncate">
             {(scannerTelemetry?.pairsChecked?.length
               ? scannerTelemetry.pairsChecked
               : availableInstruments
@@ -548,10 +548,10 @@ export function SignalsIntelligenceView({ lang, onNavigate }: Props) {
           </span>
         </div>
         <div className="min-w-0">
-          <span className="text-slate-400 block">
+          <span className="text-[#B8A99A] block">
             {lang === 'id' ? 'Evaluasi Setup' : 'Setups Evaluated'}
           </span>
-          <span className="text-slate-100 font-semibold mt-0.5 block truncate">
+          <span className="text-[#F7F1E8] font-semibold mt-0.5 block truncate">
             {scannerTelemetry?.setupsEvaluated ?? sortedWaitSetups.length}{' '}
             {lang === 'id' ? 'diperiksa' : 'checked'} · {sortedWaitSetups.length} WAIT
           </span>
@@ -617,8 +617,8 @@ export function SignalsIntelligenceView({ lang, onNavigate }: Props) {
       </div>
 
       {/* B2. Market Regime Strip */}
-      <div className="rounded-2xl bg-[#0D1017] border border-white/[0.07] px-3.5 py-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-[11px]">
-        <span className="inline-flex items-center gap-1.5 text-slate-300">
+      <div className="rounded-2xl bg-[#12100D] border border-white/[0.07] px-3.5 py-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-[11px]">
+        <span className="inline-flex items-center gap-1.5 text-[#D6C9BB]">
           {marketHealth?.connectionStatus === 'connected' ? (
             <Wifi className="w-3.5 h-3.5 text-[#10B981]" />
           ) : (
@@ -640,8 +640,8 @@ export function SignalsIntelligenceView({ lang, onNavigate }: Props) {
           </span>
         </span>
         {scannerTelemetry?.lastScanAt && (
-          <span className="inline-flex items-center gap-1.5 text-slate-300">
-            <Clock className="w-3.5 h-3.5 text-[#D4AF37]" />
+          <span className="inline-flex items-center gap-1.5 text-[#D6C9BB]">
+            <Clock className="w-3.5 h-3.5 text-[#F97316]" />
             <span>
               {lang === 'id' ? 'Scan' : 'Scan'} {formatSignalTimeWib(scannerTelemetry.lastScanAt)} ·{' '}
               {scannerTelemetry.pairsChecked?.length ?? 0} pair · {scannerTelemetry.setupsEvaluated ?? 0}{' '}
@@ -664,7 +664,7 @@ export function SignalsIntelligenceView({ lang, onNavigate }: Props) {
             const st = sessionStatus[sym];
             if (!st) return null;
             return (
-              <span key={sym} className="inline-flex items-center gap-1.5 text-slate-300 font-mono-num">
+              <span key={sym} className="inline-flex items-center gap-1.5 text-[#D6C9BB] font-mono-num">
                 <span className={`w-1.5 h-1.5 rounded-full ${st.open ? 'bg-[#10B981]' : 'bg-[#EF4444]'}`} />
                 <span>
                   {sym} {st.open ? (lang === 'id' ? 'Buka' : 'Open') : lang === 'id' ? 'Tutup' : 'Closed'}
@@ -673,7 +673,7 @@ export function SignalsIntelligenceView({ lang, onNavigate }: Props) {
             );
           })}
         {nextNews && (
-          <span className="inline-flex items-center gap-1.5 text-slate-300 min-w-0">
+          <span className="inline-flex items-center gap-1.5 text-[#D6C9BB] min-w-0">
             <BellRing className="w-3.5 h-3.5 text-amber-300 shrink-0" />
             <span className="truncate">
               {nextNews.title} ({nextNews.currency}) · {newsCountdown}
@@ -718,7 +718,7 @@ export function SignalsIntelligenceView({ lang, onNavigate }: Props) {
               {[0, 1].map((idx) => (
                 <div
                   key={idx}
-                  className="h-40 rounded-2xl bg-[#111927] border border-slate-800/80 animate-pulse"
+                  className="h-40 rounded-2xl bg-[#14110E] border border-[#241C15]/80 animate-pulse"
                 />
               ))}
             </div>
@@ -728,19 +728,19 @@ export function SignalsIntelligenceView({ lang, onNavigate }: Props) {
               {showActiveSection && (
                 <section className="space-y-3">
                   <div className="flex items-center justify-between">
-                    <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+                    <h2 className="text-xs font-semibold uppercase tracking-wider text-[#B8A99A]">
                       {lang === 'id' ? 'Signal Aktif' : 'Active Signals'} ({activeSignals.length})
                     </h2>
                   </div>
 
                   {activeSignals.length === 0 ? (
-                    <div className="rounded-2xl bg-[#111927] border border-slate-800/80 p-5 text-center space-y-2">
-                      <p className="text-sm font-medium text-slate-200">
+                    <div className="rounded-2xl bg-[#14110E] border border-[#241C15]/80 p-5 text-center space-y-2">
+                      <p className="text-sm font-medium text-[#EDE4D8]">
                         {lang === 'id'
                           ? 'Belum ada posisi signal aktif saat ini.'
                           : 'No active signals running right now.'}
                       </p>
-                      <p className="text-xs text-slate-400">
+                      <p className="text-xs text-[#B8A99A]">
                         {sortedWaitSetups.length > 0
                           ? lang === 'id'
                             ? `Scanner aktif memeriksa ${sortedWaitSetups.length} kondisi WAIT pada M5–M15.`
@@ -753,7 +753,7 @@ export function SignalsIntelligenceView({ lang, onNavigate }: Props) {
                         <button
                           type="button"
                           onClick={() => setViewMode('analytics')}
-                          className="min-h-[40px] px-3.5 rounded-xl bg-[#0B111C] border border-slate-800 text-xs font-semibold text-[#D4AF37] inline-flex items-center gap-1.5"
+                          className="min-h-[40px] px-3.5 rounded-xl bg-[#0D0B09] border border-[#241C15] text-xs font-semibold text-[#F97316] inline-flex items-center gap-1.5"
                         >
                           <Sparkles className="w-3.5 h-3.5" />
                           <span>
@@ -784,7 +784,7 @@ export function SignalsIntelligenceView({ lang, onNavigate }: Props) {
               {sortedWaitSetups.length > 0 && (
                 <section className="space-y-2.5">
                   <div className="flex items-center justify-between gap-2">
-                    <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+                    <h2 className="text-xs font-semibold uppercase tracking-wider text-[#B8A99A]">
                       {lang === 'id'
                         ? `Setup WAIT / Filtered (${sortedWaitSetups.length})`
                         : `WAIT / Filtered Setups (${sortedWaitSetups.length})`}
@@ -792,7 +792,7 @@ export function SignalsIntelligenceView({ lang, onNavigate }: Props) {
                     <button
                       type="button"
                       onClick={() => setViewMode('analytics')}
-                      className="text-[11px] font-semibold text-[#D4AF37] hover:underline"
+                      className="text-[11px] font-semibold text-[#F97316] hover:underline"
                     >
                       {lang === 'id' ? 'Detail Analitik →' : 'Full Analytics →'}
                     </button>
@@ -801,15 +801,15 @@ export function SignalsIntelligenceView({ lang, onNavigate }: Props) {
                     {sortedWaitSetups.slice(0, 4).map((w) => (
                       <div
                         key={`feed-wait-${w.symbol}-${w.timeframe}`}
-                        className="rounded-xl bg-[#111927] border border-slate-800/80 px-3.5 py-2.5 text-xs space-y-1"
+                        className="rounded-xl bg-[#14110E] border border-[#241C15]/80 px-3.5 py-2.5 text-xs space-y-1"
                       >
                         <div className="flex items-center justify-between font-mono-num tabular-nums">
-                          <span className="font-bold text-[#F8FAFC]">
+                          <span className="font-bold text-[#FFF8F0]">
                             {w.symbol} · {w.timeframe}
                           </span>
-                          <span className="text-slate-400">Conf {w.confidenceScore}%</span>
+                          <span className="text-[#B8A99A]">Conf {w.confidenceScore}%</span>
                         </div>
-                        <p className="text-[11px] text-slate-300 line-clamp-2">
+                        <p className="text-[11px] text-[#D6C9BB] line-clamp-2">
                           {w.waitReasons[0] || w.reasons[0] || 'Menunggu konfirmasi struktur.'}
                         </p>
                       </div>
@@ -822,7 +822,7 @@ export function SignalsIntelligenceView({ lang, onNavigate }: Props) {
               {showHistorySection && (
                 <section className="space-y-3">
                   <div className="flex items-center justify-between">
-                    <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+                    <h2 className="text-xs font-semibold uppercase tracking-wider text-[#B8A99A]">
                       {filterTab === 'win'
                         ? `WIN (${historySignals.length})`
                         : filterTab === 'loss'

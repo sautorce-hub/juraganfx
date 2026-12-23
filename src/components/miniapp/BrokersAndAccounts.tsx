@@ -182,24 +182,24 @@ export function LinkAccountSheet({
 
   return (
     <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center pt-safe">
-      <div className="w-full sm:max-w-md rounded-t-3xl sm:rounded-2xl bg-[#17212F] border-t sm:border border-slate-700 p-5 pb-safe-sheet sm:pb-5 space-y-4 max-h-[90dvh] overflow-y-auto">
-        <div className="w-10 h-1 bg-slate-600 rounded-full mx-auto sm:hidden" />
+      <div className="w-full sm:max-w-md rounded-t-3xl sm:rounded-2xl bg-[#171310] border-t sm:border border-[#3A2E22] p-5 pb-safe-sheet sm:pb-5 space-y-4 max-h-[90dvh] overflow-y-auto">
+        <div className="w-10 h-1 bg-[#57493A] rounded-full mx-auto sm:hidden" />
         <div className="flex items-center justify-between">
-          <h3 className="text-base font-bold text-[#F8FAFC]">
+          <h3 className="text-base font-bold text-[#FFF8F0]">
             {lang === 'id' ? 'Tautkan Akun Trading' : 'Link Trading Account'}
           </h3>
-          <button type="button" onClick={onClose} className="p-2 text-[#94A3B8] hover:text-[#F8FAFC]">
+          <button type="button" onClick={onClose} className="p-2 text-[#B8A99A] hover:text-[#FFF8F0]">
             <X className="w-4 h-4" />
           </button>
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-3">
           <div>
-            <label className="block text-xs text-[#94A3B8] mb-1">Broker</label>
+            <label className="block text-xs text-[#B8A99A] mb-1">Broker</label>
             <select
               value={brokerId}
               onChange={(e) => setBrokerId(Number(e.target.value))}
-              className="w-full rounded-xl bg-[#080D15] border border-slate-700 px-3 py-2.5 text-sm text-[#F8FAFC]"
+              className="w-full rounded-xl bg-[#0A0908] border border-[#3A2E22] px-3 py-2.5 text-sm text-[#FFF8F0]"
             >
               {brokers.map((b) => (
                 <option key={b.id} value={b.id}>
@@ -210,7 +210,7 @@ export function LinkAccountSheet({
           </div>
 
           <div>
-            <label className="block text-xs text-[#94A3B8] mb-1">
+            <label className="block text-xs text-[#B8A99A] mb-1">
               {lang === 'id' ? 'Nomor Akun Trading (Login ID)' : 'Trading Account Number (Login ID)'}
             </label>
             <input
@@ -219,30 +219,30 @@ export function LinkAccountSheet({
               placeholder="e.g. 123456789"
               value={accountNumber}
               onChange={(e) => setAccountNumber(e.target.value)}
-              className="w-full rounded-xl bg-[#080D15] border border-slate-700 px-3 py-2.5 text-sm font-mono-num text-[#F8FAFC]"
+              className="w-full rounded-xl bg-[#0A0908] border border-[#3A2E22] px-3 py-2.5 text-sm font-mono-num text-[#FFF8F0]"
             />
           </div>
 
           <div className="grid grid-cols-3 gap-2.5">
             <div>
-              <label className="block text-xs text-[#94A3B8] mb-1">Platform</label>
+              <label className="block text-xs text-[#B8A99A] mb-1">Platform</label>
               <select
                 value={platform}
                 onChange={(e) => setPlatform(e.target.value as 'MT4' | 'MT5')}
-                className="w-full rounded-xl bg-[#080D15] border border-slate-700 px-3 py-2.5 text-sm text-[#F8FAFC]"
+                className="w-full rounded-xl bg-[#0A0908] border border-[#3A2E22] px-3 py-2.5 text-sm text-[#FFF8F0]"
               >
                 <option value="MT5">MT5</option>
                 <option value="MT4">MT4</option>
               </select>
             </div>
             <div>
-              <label className="block text-xs text-[#94A3B8] mb-1">
+              <label className="block text-xs text-[#B8A99A] mb-1">
                 {lang === 'id' ? 'Tipe Akun' : 'Account Type'}
               </label>
               <select
                 value={accountTypeName}
                 onChange={(e) => setAccountTypeName(e.target.value)}
-                className="w-full rounded-xl bg-[#080D15] border border-slate-700 px-3 py-2.5 text-sm text-[#F8FAFC]"
+                className="w-full rounded-xl bg-[#0A0908] border border-[#3A2E22] px-3 py-2.5 text-sm text-[#FFF8F0]"
               >
                 {(selectedBroker?.accountTypes || []).map((t) => (
                   <option key={t.id} value={t.name}>
@@ -252,11 +252,11 @@ export function LinkAccountSheet({
               </select>
             </div>
             <div>
-              <label className="block text-xs text-[#94A3B8] mb-1">Currency</label>
+              <label className="block text-xs text-[#B8A99A] mb-1">Currency</label>
               <select
                 value={accountCurrency}
                 onChange={(e) => setAccountCurrency(e.target.value as 'USD' | 'EUR' | 'USC' | 'IDR')}
-                className="w-full rounded-xl bg-[#080D15] border border-slate-700 px-3 py-2.5 text-sm text-[#F8FAFC]"
+                className="w-full rounded-xl bg-[#0A0908] border border-[#3A2E22] px-3 py-2.5 text-sm text-[#FFF8F0]"
               >
                 <option value="USD">USD</option>
                 <option value="USC">USC</option>
@@ -266,7 +266,7 @@ export function LinkAccountSheet({
             </div>
           </div>
 
-          <div className="rounded-xl bg-[#080D15] border border-slate-800 p-3 text-[11px] text-[#94A3B8]">
+          <div className="rounded-xl bg-[#0A0908] border border-[#241C15] p-3 text-[11px] text-[#B8A99A]">
             {lang === 'id'
               ? 'Keamanan: Juragan FX tidak pernah meminta password trading atau password investor MT4/MT5 Anda.'
               : 'Security notice: Juragan FX never requests MT4/MT5 trading or investor passwords.'}
@@ -285,7 +285,7 @@ export function LinkAccountSheet({
           <button
             type="submit"
             disabled={submitting}
-            className="w-full h-11 rounded-xl bg-[#D4AF37] text-[#080D15] text-sm font-bold disabled:opacity-50"
+            className="w-full h-11 rounded-xl bg-[#F97316] text-[#0A0908] text-sm font-bold disabled:opacity-50"
           >
             {submitting
               ? lang === 'id'
@@ -348,7 +348,7 @@ export function BrokersTab({
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center gap-2 p-1 rounded-xl bg-[#111827] border border-slate-800">
+      <div className="flex items-center gap-2 p-1 rounded-xl bg-[#14110E] border border-[#241C15]">
         {brokers.map((b) => (
           <button
             key={b.id}
@@ -358,8 +358,8 @@ export function BrokersTab({
             }}
             className={`flex-1 py-2.5 px-3 rounded-lg text-xs font-semibold transition-colors ${
               b.code === broker.code
-                ? 'bg-[#D4AF37] text-[#080D15]'
-                : 'text-[#94A3B8] hover:text-[#F8FAFC]'
+                ? 'bg-[#F97316] text-[#0A0908]'
+                : 'text-[#B8A99A] hover:text-[#FFF8F0]'
             }`}
           >
             {b.name}
@@ -367,21 +367,21 @@ export function BrokersTab({
         ))}
       </div>
 
-      <div className="rounded-2xl bg-[#17212F] border border-slate-800 p-5 space-y-4">
+      <div className="rounded-2xl bg-[#171310] border border-[#241C15] p-5 space-y-4">
         <div className="flex items-start justify-between gap-4">
           <BrokerLogo code={broker.code} />
           <a
             href={broker.officialUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center gap-1 text-xs text-[#94A3B8] hover:text-[#F8FAFC]"
+            className="inline-flex items-center gap-1 text-xs text-[#B8A99A] hover:text-[#FFF8F0]"
           >
             <span>Website</span>
             <ExternalLink className="w-3.5 h-3.5" />
           </a>
         </div>
 
-        <p className="text-sm text-[#94A3B8] leading-relaxed">
+        <p className="text-sm text-[#B8A99A] leading-relaxed">
           {lang === 'id' ? broker.descriptionId : broker.descriptionEn}
         </p>
 
@@ -391,13 +391,13 @@ export function BrokersTab({
               href={broker.ibLink}
               target="_blank"
               rel="noopener noreferrer"
-              className="h-11 rounded-xl bg-[#D4AF37] text-[#080D15] text-xs font-bold flex items-center justify-center gap-1.5"
+              className="h-11 rounded-xl bg-[#F97316] text-[#0A0908] text-xs font-bold flex items-center justify-center gap-1.5"
             >
               <span>{lang === 'id' ? 'Buka Akun Baru' : 'Open Account'}</span>
               <ExternalLink className="w-3.5 h-3.5" />
             </a>
           ) : (
-            <div className="h-11 rounded-xl bg-[#080D15] border border-slate-700 text-[#94A3B8] text-[11px] flex items-center justify-center px-2 text-center">
+            <div className="h-11 rounded-xl bg-[#0A0908] border border-[#3A2E22] text-[#B8A99A] text-[11px] flex items-center justify-center px-2 text-center">
               {lang === 'id' ? 'Link partner belum dikonfigurasi admin' : 'Partner link pending admin setup'}
             </div>
           )}
@@ -406,7 +406,7 @@ export function BrokersTab({
               hapticTap();
               setLinkingBrokerId(broker.id);
             }}
-            className="h-11 rounded-xl bg-[#080D15] border border-[#D4AF37]/60 text-[#D4AF37] text-xs font-bold flex items-center justify-center gap-1.5"
+            className="h-11 rounded-xl bg-[#0A0908] border border-[#F97316]/60 text-[#F97316] text-xs font-bold flex items-center justify-center gap-1.5"
           >
             <Plus className="w-4 h-4" />
             <span>{lang === 'id' ? 'Tautkan Akun' : 'Link Account'}</span>
@@ -414,16 +414,16 @@ export function BrokersTab({
         </div>
 
         {broker.ibLink && (
-          <div className="rounded-xl bg-[#080D15] border border-slate-800 px-3 py-2.5 flex items-center justify-between gap-2">
+          <div className="rounded-xl bg-[#0A0908] border border-[#241C15] px-3 py-2.5 flex items-center justify-between gap-2">
             <div className="min-w-0">
-              <div className="text-[10px] uppercase tracking-wide text-[#94A3B8]">
+              <div className="text-[10px] uppercase tracking-wide text-[#B8A99A]">
                 {lang === 'id' ? 'Link Referral Partner Resmi' : 'Official Partner Referral Link'}
               </div>
-              <div className="text-xs font-mono-num text-[#F8FAFC] truncate mt-0.5">{broker.ibLink}</div>
+              <div className="text-xs font-mono-num text-[#FFF8F0] truncate mt-0.5">{broker.ibLink}</div>
             </div>
             <button
               onClick={copyIbLink}
-              className="px-2.5 py-1.5 rounded-lg bg-[#17212F] border border-slate-700 text-[11px] font-medium text-[#D4AF37] flex items-center gap-1 shrink-0"
+              className="px-2.5 py-1.5 rounded-lg bg-[#171310] border border-[#3A2E22] text-[11px] font-medium text-[#F97316] flex items-center gap-1 shrink-0"
             >
               {copiedIbLink ? <Check className="w-3.5 h-3.5 text-[#10B981]" /> : <Copy className="w-3.5 h-3.5" />}
               <span>{copiedIbLink ? (lang === 'id' ? 'Disalin' : 'Copied') : (lang === 'id' ? 'Salin' : 'Copy')}</span>
@@ -433,18 +433,18 @@ export function BrokersTab({
       </div>
 
       {/* Account Types & Dual-Scheme Rebate Rates */}
-      <div className="rounded-2xl bg-[#17212F] border border-slate-800 p-4 space-y-3">
+      <div className="rounded-2xl bg-[#171310] border border-[#241C15] p-4 space-y-3">
         <div className="flex items-center justify-between gap-2">
-          <h3 className="text-sm font-semibold text-[#F8FAFC]">
+          <h3 className="text-sm font-semibold text-[#FFF8F0]">
             {lang === 'id' ? 'Tipe Akun & Estimasi Komisi' : 'Account Types & Commission Estimates'}
           </h3>
-          <span className="text-[11px] font-mono-num text-[#D4AF37]">
+          <span className="text-[11px] font-mono-num text-[#F97316]">
             {lang === 'id'
               ? `Share ${getVipTierRebateRule(config, 'bronze').baseRebatePct}%–${getVipTierRebateRule(config, 'diamond').baseRebatePct}% (Maks ${config.maxTotalPayoutPct}%)`
               : `Share ${getVipTierRebateRule(config, 'bronze').baseRebatePct}%–${getVipTierRebateRule(config, 'diamond').baseRebatePct}% (Max ${config.maxTotalPayoutPct}%)`}
           </span>
         </div>
-        <div className="divide-y divide-slate-800">
+        <div className="divide-y divide-[#241C15]">
           {mergedAccounts.map((t) => {
             const rule = t.commissionRule;
             const syms = ['XAUUSD', 'EURUSD'];
@@ -452,12 +452,12 @@ export function BrokersTab({
               <div key={rule.accountTypeKey} className="py-3 space-y-2 text-xs">
                 <div className="flex items-start justify-between gap-3">
                   <div>
-                    <div className="font-semibold text-[#F8FAFC]">{t.name}</div>
-                    <div className="text-[#94A3B8] mt-0.5">
+                    <div className="font-semibold text-[#FFF8F0]">{t.name}</div>
+                    <div className="text-[#B8A99A] mt-0.5">
                       {t.platform} · Min {t.minDeposit} · {t.spreadInfo}
                     </div>
                   </div>
-                  <div className="text-right font-mono-num font-bold text-[#D4AF37] shrink-0">
+                  <div className="text-right font-mono-num font-bold text-[#F97316] shrink-0">
                     {rule.defaultScheme === 'fixed_per_lot'
                       ? lang === 'id'
                         ? 'Komisi Tetap $/Lot'
@@ -465,7 +465,7 @@ export function BrokersTab({
                       : `${rule.partnerSpreadSharePct}% Spread Share`}
                   </div>
                 </div>
-                <div className="grid grid-cols-2 gap-2 rounded-xl bg-[#080D15] border border-slate-800/80 p-2.5 text-[11px]">
+                <div className="grid grid-cols-2 gap-2 rounded-xl bg-[#0A0908] border border-[#241C15]/80 p-2.5 text-[11px]">
                   {syms.map((symCode) => {
                     const sym = findSymbolSpec(symCode, config.symbols);
                     const partnerFixed = getDefaultPartnerRateUsdPerLot(rule, sym.code);
@@ -484,8 +484,8 @@ export function BrokersTab({
                     });
                     return (
                       <div key={symCode} className="flex items-center justify-between gap-2">
-                        <span className="text-[#94A3B8] font-mono-num">{sym.code}</span>
-                        <span className="font-mono-num text-[#F8FAFC]">
+                        <span className="text-[#B8A99A] font-mono-num">{sym.code}</span>
+                        <span className="font-mono-num text-[#FFF8F0]">
                           {rule.defaultScheme === 'fixed_per_lot'
                             ? `Mitra $${partnerFixed.toFixed(2)} → ~$${est.memberCashbackPerLotUsd.toFixed(2)}`
                             : `${rule.partnerSpreadSharePct}% → ~$${est.memberCashbackPerLotUsd.toFixed(2)}/lot`}
@@ -498,8 +498,8 @@ export function BrokersTab({
             );
           })}
         </div>
-        <div className="flex items-start gap-2 pt-2 border-t border-slate-800 text-[11px] text-[#94A3B8]">
-          <Info className="w-3.5 h-3.5 text-[#D4AF37] shrink-0 mt-0.5" />
+        <div className="flex items-start gap-2 pt-2 border-t border-[#241C15] text-[11px] text-[#B8A99A]">
+          <Info className="w-3.5 h-3.5 text-[#F97316] shrink-0 mt-0.5" />
           <span>
             {lang === 'id'
               ? 'Angka di atas adalah estimasi simulasi level awal. Cashback aktual bergantung pada jenis akun, simbol, level mitra, dan laporan komisi broker.'
@@ -509,12 +509,12 @@ export function BrokersTab({
       </div>
 
       {/* Step-by-step instructions */}
-      <div className="rounded-2xl bg-[#17212F] border border-slate-800 p-4 space-y-3">
+      <div className="rounded-2xl bg-[#171310] border border-[#241C15] p-4 space-y-3">
         <div className="flex items-center gap-2">
           <button
             onClick={() => setInstructionMode('new')}
             className={`px-3 py-1.5 rounded-lg text-xs font-medium ${
-              instructionMode === 'new' ? 'bg-[#D4AF37]/20 text-[#D4AF37]' : 'text-[#94A3B8]'
+              instructionMode === 'new' ? 'bg-[#F97316]/20 text-[#F97316]' : 'text-[#B8A99A]'
             }`}
           >
             {lang === 'id' ? 'Daftar Akun Baru' : 'New Account'}
@@ -522,25 +522,25 @@ export function BrokersTab({
           <button
             onClick={() => setInstructionMode('existing')}
             className={`px-3 py-1.5 rounded-lg text-xs font-medium ${
-              instructionMode === 'existing' ? 'bg-[#D4AF37]/20 text-[#D4AF37]' : 'text-[#94A3B8]'
+              instructionMode === 'existing' ? 'bg-[#F97316]/20 text-[#F97316]' : 'text-[#B8A99A]'
             }`}
           >
             {lang === 'id' ? 'Tautkan Akun Lama' : 'Link Existing'}
           </button>
         </div>
 
-        <ol className="space-y-2.5 text-xs text-[#94A3B8]">
+        <ol className="space-y-2.5 text-xs text-[#B8A99A]">
           {steps.map((s, idx) => (
             <li key={idx} className="flex items-start gap-2.5">
-              <span className="w-5 h-5 rounded-full bg-[#080D15] border border-slate-700 text-[#D4AF37] font-mono-num text-[11px] flex items-center justify-center shrink-0">
+              <span className="w-5 h-5 rounded-full bg-[#0A0908] border border-[#3A2E22] text-[#F97316] font-mono-num text-[11px] flex items-center justify-center shrink-0">
                 {idx + 1}
               </span>
-              <span className="leading-relaxed text-[#F8FAFC]/90">{s}</span>
+              <span className="leading-relaxed text-[#FFF8F0]/90">{s}</span>
             </li>
           ))}
         </ol>
 
-        <div className="pt-3 border-t border-slate-800 text-[11px] text-[#94A3B8] space-y-1">
+        <div className="pt-3 border-t border-[#241C15] text-[11px] text-[#B8A99A] space-y-1">
           <div>{broker.termsText}</div>
           <div>{broker.licensingInfo}</div>
         </div>
@@ -601,7 +601,7 @@ export function TradingAccountsView({
     }
     if (status === 'pending') {
       return (
-        <span className="inline-flex items-center gap-1 text-xs font-medium text-[#D4AF37]">
+        <span className="inline-flex items-center gap-1 text-xs font-medium text-[#F97316]">
           <Clock className="w-3.5 h-3.5" /> Pending
         </span>
       );
@@ -615,13 +615,13 @@ export function TradingAccountsView({
     }
     if (status === 'revoked') {
       return (
-        <span className="inline-flex items-center gap-1 text-xs font-medium text-[#D4B475]">
+        <span className="inline-flex items-center gap-1 text-xs font-medium text-[#E8A05C]">
           <ShieldAlert className="w-3.5 h-3.5" /> Revoked
         </span>
       );
     }
     return (
-      <span className="inline-flex items-center gap-1 text-xs font-medium text-[#94A3B8]">
+      <span className="inline-flex items-center gap-1 text-xs font-medium text-[#B8A99A]">
         <ShieldAlert className="w-3.5 h-3.5" /> {status}
       </span>
     );
@@ -630,12 +630,12 @@ export function TradingAccountsView({
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between">
-        <h2 className="text-base font-bold text-[#F8FAFC]">
+        <h2 className="text-base font-bold text-[#FFF8F0]">
           {lang === 'id' ? 'Akun Trading Terdaftar' : 'Trading Accounts'}
         </h2>
         <button
           onClick={() => setShowAdd(true)}
-          className="px-3.5 py-2 rounded-xl bg-[#D4AF37] text-[#080D15] text-xs font-bold flex items-center gap-1.5"
+          className="px-3.5 py-2 rounded-xl bg-[#F97316] text-[#0A0908] text-xs font-bold flex items-center gap-1.5"
         >
           <Plus className="w-3.5 h-3.5" />
           <span>{lang === 'id' ? 'Tambah Akun' : 'Add Account'}</span>
@@ -645,22 +645,22 @@ export function TradingAccountsView({
       {loading ? (
         <div className="space-y-3">
           {[1, 2].map((i) => (
-            <div key={i} className="h-20 rounded-2xl bg-[#17212F] animate-pulse" />
+            <div key={i} className="h-20 rounded-2xl bg-[#171310] animate-pulse" />
           ))}
         </div>
       ) : accounts.length === 0 ? (
-        <div className="rounded-2xl bg-[#17212F] border border-slate-800 p-8 text-center space-y-3">
-          <p className="text-sm font-semibold text-[#F8FAFC]">
+        <div className="rounded-2xl bg-[#171310] border border-[#241C15] p-8 text-center space-y-3">
+          <p className="text-sm font-semibold text-[#FFF8F0]">
             {lang === 'id' ? 'Belum ada akun trading tertaut' : 'No linked trading accounts yet'}
           </p>
-          <p className="text-xs text-[#94A3B8]">
+          <p className="text-xs text-[#B8A99A]">
             {lang === 'id'
               ? 'Daftarkan nomor akun MT4/MT5 Exness Anda untuk verifikasi cashback.'
               : 'Submit your Exness MT4/MT5 account number for partner verification.'}
           </p>
           <button
             onClick={() => setShowAdd(true)}
-            className="px-4 py-2 rounded-xl bg-[#D4AF37] text-[#080D15] text-xs font-bold"
+            className="px-4 py-2 rounded-xl bg-[#F97316] text-[#0A0908] text-xs font-bold"
           >
             {lang === 'id' ? 'Tautkan Akun Pertama' : 'Link First Account'}
           </button>
@@ -668,15 +668,15 @@ export function TradingAccountsView({
       ) : (
         <div className="space-y-3">
           {accounts.map((a) => (
-            <div key={a.id} className="rounded-2xl bg-[#17212F] border border-slate-800 p-4 space-y-2">
+            <div key={a.id} className="rounded-2xl bg-[#171310] border border-[#241C15] p-4 space-y-2">
               <div className="flex items-center justify-between gap-3">
                 <div className="flex items-center gap-2.5">
                   <BrokerLogo code={a.brokerCode} />
-                  <span className="font-mono-num text-sm font-bold text-[#F8FAFC]">#{a.accountNumber}</span>
+                  <span className="font-mono-num text-sm font-bold text-[#FFF8F0]">#{a.accountNumber}</span>
                 </div>
                 {renderStatus(a.status)}
               </div>
-              <div className="text-xs text-[#94A3B8] flex flex-wrap items-center gap-2">
+              <div className="text-xs text-[#B8A99A] flex flex-wrap items-center gap-2">
                 <span>{a.platform}</span>
                 <span>·</span>
                 <span>{a.accountTypeName}</span>
@@ -686,7 +686,7 @@ export function TradingAccountsView({
                 <span>{new Date(a.registeredAt).toLocaleDateString()}</span>
               </div>
               {(a.revokedReason || a.rejectedReason || a.verificationNote) && (
-                <div className="text-xs text-[#94A3B8] pt-1 border-t border-slate-800">
+                <div className="text-xs text-[#B8A99A] pt-1 border-t border-[#241C15]">
                   {a.revokedReason || a.rejectedReason || a.verificationNote}
                 </div>
               )}

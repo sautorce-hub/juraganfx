@@ -1549,3 +1549,61 @@ export const memberActivityEvents = pgTable(
   },
   (table) => [uniqueIndex('member_activity_uniq').on(table.userId, table.action, table.eventDate)]
 );
+
+// 21. Robot Trading XAU (VIP Gold+, posisi PAPER/latihan harga asli)
+export const robotBots = pgTable(
+  'robot_bots',
+  {
+    id: serial('id').primaryKey(),
+    userId: integer('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    // breakout_momentum | pullback_tren | reversal_range_sesi | ekspansi_volatilitas | custom_premium
+    strategy: text('strategy').notNull(),
+    symbol: text('symbol').notNull().default('XAU/USD'),
+    timeframe: text('timeframe').notNull().default('M5'), // M5 | M15
+    lotSize: numeric('lot_size', { precision: 12, scale: 4 }).notNull().default('0.0100'),
+    riskPct: numeric('risk_pct', { precision: 6, scale: 2 }).notNull().default('1.00'),
+    tpPips: integer('tp_pips').notNull().default(150),
+    slPips: integer('sl_pips').notNull().default(150),
+    activeStartWib: text('active_start_wib').notNull().default('14:00'),
+    activeEndWib: text('active_end_wib').notNull().default('23:00'),
+    isActive: boolean('is_active').notNull().default(true),
+    // Robot kustom: metadata file upload (.mq5/.mq4), TIDAK pernah dieksekusi otomatis
+    customFileName: text('custom_file_name'),
+    customFilePath: text('custom_file_path'),
+    customFileSize: integer('custom_file_size'),
+    customStatus: text('custom_status'), // menunggu_konversi
+    lastSignalBarTime: integer('last_signal_bar_time'), // dedup entry per candle pemicu
+    lastEvaluatedAt: timestamp('last_evaluated_at', { withTimezone: true }),
+    lastReason: text('last_reason'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index('robot_bots_user_idx').on(table.userId, table.isActive)]
+);
+
+export const robotPositions = pgTable(
+  'robot_positions',
+  {
+    id: serial('id').primaryKey(),
+    botId: integer('bot_id').notNull().references(() => robotBots.id, { onDelete: 'cascade' }),
+    userId: integer('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    symbol: text('symbol').notNull().default('XAU/USD'),
+    side: text('side').notNull(), // BUY | SELL (paper/latihan, bukan order broker)
+    lotSize: numeric('lot_size', { precision: 12, scale: 4 }).notNull().default('0.0100'),
+    entryPrice: numeric('entry_price', { precision: 18, scale: 6 }).notNull(),
+    stopLossPrice: numeric('stop_loss_price', { precision: 18, scale: 6 }).notNull(),
+    takeProfitPrice: numeric('take_profit_price', { precision: 18, scale: 6 }).notNull(),
+    exitPrice: numeric('exit_price', { precision: 18, scale: 6 }),
+    status: text('status').notNull().default('open'), // open | closed
+    closeReason: text('close_reason'), // take_profit | stop_loss | max_hold
+    resultPips: numeric('result_pips', { precision: 14, scale: 2 }),
+    maxHoldMinutes: integer('max_hold_minutes').notNull().default(90),
+    openedAt: timestamp('opened_at', { withTimezone: true }).notNull().defaultNow(),
+    closedAt: timestamp('closed_at', { withTimezone: true }),
+  },
+  (table) => [
+    index('robot_positions_bot_idx').on(table.botId, table.status),
+    index('robot_positions_user_idx').on(table.userId, table.status),
+  ]
+);

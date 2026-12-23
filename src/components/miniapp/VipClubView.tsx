@@ -61,17 +61,17 @@ export function getVipCardClass(tierSlug?: string | null): string {
 export function getVipBadgeStyle(tierSlug?: string | null): string {
   switch ((tierSlug || '').toLowerCase()) {
     case 'diamond':
-      return 'bg-[#0B0E14] text-[#F7E093] border-[#F3D97E]/65';
+      return 'bg-[#0D0B09] text-[#F7E093] border-[#FFB25E]/65';
     case 'platinum':
-      return 'bg-slate-400/15 text-[#E8F1FF] border-[#CBE0FF]/55';
+      return 'bg-[#B8A99A]/15 text-[#FFF1E0] border-[#FFE3C2]/55';
     case 'gold':
-      return 'bg-[#D4AF37]/20 text-[#F3D97E] border-[#D4AF37]/50';
+      return 'bg-[#F97316]/20 text-[#FFB25E] border-[#F97316]/50';
     case 'silver':
-      return 'bg-slate-300/15 text-slate-200 border-slate-300/40';
+      return 'bg-[#D6C9BB]/15 text-[#EDE4D8] border-[#D6C9BB]/40';
     case 'bronze':
       return 'bg-amber-700/20 text-[#F1B789] border-amber-600/40';
     default:
-      return 'bg-slate-800 text-slate-300 border-slate-600';
+      return 'bg-[#241C15] text-[#D6C9BB] border-[#57493A]';
   }
 }
 
@@ -147,10 +147,10 @@ export function VipClubView({
   }
   if (!vip) {
     return (
-      <div className="rounded-2xl jfx-glass p-5 text-xs text-[#CBD5E1] space-y-3">
+      <div className="rounded-2xl jfx-glass p-5 text-xs text-[#EDE4D8] space-y-3">
         <p>{loadError || (lang === 'id' ? 'Data VIP Club belum termuat.' : 'VIP Club data not loaded.')}</p>
         <button onClick={() => { setLoading(true); loadVipAndUpgrade().finally(() => setLoading(false)); }}
-          className="px-3.5 py-2 rounded-xl bg-[#D4AF37] text-[#080D15] font-bold">
+          className="px-3.5 py-2 rounded-xl bg-[#F97316] text-[#0A0908] font-bold">
           {lang === 'id' ? 'Coba Lagi' : 'Retry'}
         </button>
       </div>
@@ -280,7 +280,7 @@ export function VipClubView({
   return (
     <div className="space-y-5">
       {/* Separated Status Strip: Membership, Broker, IB */}
-      <div className="rounded-2xl jfx-glass border border-slate-800 p-3.5 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+      <div className="rounded-2xl jfx-glass border border-[#241C15] p-3.5 flex flex-wrap items-center justify-between gap-2 text-[11px]">
         <div className="flex flex-wrap items-center gap-2">
           <span
             className={`px-2.5 py-1 rounded-lg border font-bold ${
@@ -288,7 +288,7 @@ export function VipClubView({
                 ? 'bg-[#10B981]/15 border-[#10B981]/40 text-[#6EE7B7]'
                 : membershipStatus === 'expired'
                 ? 'bg-amber-500/15 border-amber-400/40 text-amber-300'
-                : 'bg-[#111827] border-slate-700 text-[#CBD5E1]'
+                : 'bg-[#14110E] border-[#3A2E22] text-[#EDE4D8]'
             }`}
           >
             Membership:{' '}
@@ -307,8 +307,8 @@ export function VipClubView({
           <span
             className={`px-2.5 py-1 rounded-lg border font-semibold ${
               brokerConnected
-                ? 'bg-sky-500/15 border-sky-400/40 text-sky-300'
-                : 'bg-[#111827] border-slate-700 text-[#94A3B8]'
+                ? 'bg-orange-500/15 border-orange-400/40 text-orange-300'
+                : 'bg-[#14110E] border-[#3A2E22] text-[#B8A99A]'
             }`}
           >
             Broker:{' '}
@@ -323,8 +323,8 @@ export function VipClubView({
           <span
             className={`px-2.5 py-1 rounded-lg border font-semibold ${
               ibVerified
-                ? 'bg-[#D4AF37]/15 border-[#D4AF37]/40 text-[#F3D97E]'
-                : 'bg-[#111827] border-slate-700 text-[#94A3B8]'
+                ? 'bg-[#F97316]/15 border-[#F97316]/40 text-[#FFB25E]'
+                : 'bg-[#14110E] border-[#3A2E22] text-[#B8A99A]'
             }`}
           >
             IB:{' '}
@@ -344,7 +344,7 @@ export function VipClubView({
               hapticTap();
               onNavigate('onboarding');
             }}
-            className="text-[#D4AF37] font-semibold hover:underline"
+            className="text-[#F97316] font-semibold hover:underline"
           >
             {lang === 'id' ? 'Hubungkan Broker (Opsional) →' : 'Connect Broker (Optional) →'}
           </button>
@@ -353,13 +353,13 @@ export function VipClubView({
 
       {/* Membership Activation Callout */}
       {!hasVipAccess && (
-        <div className="jfx-glass-gold rounded-2xl p-5 border border-[#D4AF37]/40 space-y-3">
+        <div className="jfx-glass-gold rounded-2xl p-5 border border-[#F97316]/40 space-y-3">
           <div className="flex items-start gap-3">
-            <div className="w-10 h-10 rounded-xl bg-[#D4AF37]/12 border border-[#D4AF37]/30 flex items-center justify-center shrink-0">
-              <Crown className="w-4 h-4 text-[#F3D97E]" />
+            <div className="w-10 h-10 rounded-xl bg-[#F97316]/12 border border-[#F97316]/30 flex items-center justify-center shrink-0">
+              <Crown className="w-4 h-4 text-[#FFB25E]" />
             </div>
             <div>
-              <div className="text-[10px] font-bold uppercase tracking-widest text-[#C9A84C]">
+              <div className="text-[10px] font-bold uppercase tracking-widest text-[#F59E0B]">
                 {membershipStatus === 'expired'
                   ? lang === 'id'
                     ? 'PERPANJANG MEMBERSHIP'
@@ -368,7 +368,7 @@ export function VipClubView({
                   ? 'AKTIFKAN VIP VIA IB'
                   : 'ACTIVATE VIP VIA IB'}
               </div>
-              <h2 className="font-display font-bold text-base text-[#F8FAFC] mt-0.5">
+              <h2 className="font-display font-bold text-base text-[#FFF8F0] mt-0.5">
                 {membershipStatus === 'expired'
                   ? lang === 'id'
                     ? 'Membership VIP Anda Kedaluwarsa'
@@ -377,7 +377,7 @@ export function VipClubView({
                   ? 'Aktifkan Membership VIP via Pendaftaran IB'
                   : 'Activate VIP Membership via IB Registration'}
               </h2>
-              <p className="text-xs text-[#CBD5E1] mt-1 leading-relaxed">
+              <p className="text-xs text-[#EDE4D8] mt-1 leading-relaxed">
                 {lang === 'id'
                   ? 'Daftar lewat link IB, hubungkan akun broker Exness yang terverifikasi, lalu naik tier Bronze hingga Diamond berdasarkan volume lot terverifikasi untuk membuka sinyal VIP, AI Outlook, Misi, Reward Store, dan VIP Community.'
                   : 'Register via the IB link, connect a verified Exness broker account, then climb Bronze through Diamond by verified lot volume to unlock VIP signals, AI Outlook, Missions, Reward Store, and VIP Community.'}
@@ -391,7 +391,7 @@ export function VipClubView({
                 hapticTap();
                 onNavigate('onboarding');
               }}
-              className="flex-1 min-w-[180px] h-11 rounded-xl bg-gradient-to-r from-[#D4AF37] to-[#B6891B] text-[#070B12] font-bold text-xs flex items-center justify-center gap-1.5"
+              className="flex-1 min-w-[180px] h-11 rounded-xl bg-gradient-to-r from-[#F97316] to-[#EA580C] text-[#050505] font-bold text-xs flex items-center justify-center gap-1.5"
             >
               <QrCode className="w-4 h-4" />
               <span>{lang === 'id' ? 'Daftar IB / Hubungkan Broker' : 'Register IB / Connect Broker'}</span>
@@ -402,7 +402,7 @@ export function VipClubView({
                 hapticTap();
                 onNavigate('onboarding');
               }}
-              className="h-11 px-4 rounded-xl bg-[#080D15]/80 border border-slate-700 text-xs font-semibold text-[#F8FAFC]"
+              className="h-11 px-4 rounded-xl bg-[#0A0908]/80 border border-[#3A2E22] text-xs font-semibold text-[#FFF8F0]"
             >
               {lang === 'id' ? 'Atau Hubungkan Broker' : 'Or Connect Broker'}
             </button>
@@ -426,11 +426,11 @@ export function VipClubView({
 
       {/* VIP Tier Progress Panel (Verified Lot Volume under IB) */}
       {!isDiamond && (
-        <div className="rounded-2xl jfx-glass p-4 space-y-4 border border-[#D4AF37]/25">
+        <div className="rounded-2xl jfx-glass p-4 space-y-4 border border-[#F97316]/25">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h3 className="text-sm font-bold text-[#F8FAFC] flex items-center gap-1.5">
-                <ArrowUpRight className="w-4 h-4 text-[#D4AF37]" />
+              <h3 className="text-sm font-bold text-[#FFF8F0] flex items-center gap-1.5">
+                <ArrowUpRight className="w-4 h-4 text-[#F97316]" />
                 <span>
                   {hasVipAccess
                     ? lang === 'id'
@@ -441,7 +441,7 @@ export function VipClubView({
                     : 'Activate VIP Membership'}
                 </span>
               </h3>
-              <p className="text-[11px] text-[#94A3B8]">
+              <p className="text-[11px] text-[#B8A99A]">
                 {lang === 'id'
                   ? 'Naik tier otomatis lewat volume lot trading terverifikasi di bawah IB Juragan FX.'
                   : 'Progress automatically via verified trading lot volume under Juragan FX IB.'}
@@ -471,49 +471,49 @@ export function VipClubView({
             const progressPct = kejar ? kejar.progressPct : vip.lotsProgressPct;
             return (
             <div className="space-y-3 text-xs">
-              <div className="rounded-xl bg-[#080D15]/80 border border-slate-800 p-3.5 space-y-3">
+              <div className="rounded-xl bg-[#0A0908]/80 border border-[#241C15] p-3.5 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <div className="text-[10px] uppercase tracking-wider text-[#D4AF37] font-bold">
+                    <div className="text-[10px] uppercase tracking-wider text-[#F97316] font-bold">
                       {lang === 'id' ? 'PROGRAM KEJAR LOT TRADING' : 'LOT VOLUME QUALIFICATION'}
                     </div>
-                    <div className="font-bold text-sm text-[#F8FAFC] mt-0.5">
+                    <div className="font-bold text-sm text-[#FFF8F0] mt-0.5">
                       {lang === 'id' ? `Target Berikutnya: ${targetName}` : `Target Tier: ${targetName}`}
                     </div>
                   </div>
-                  <span className="px-2.5 py-1 rounded-lg bg-[#D4AF37]/15 border border-[#D4AF37]/40 font-mono-num font-bold text-[#F3D97E]">
+                  <span className="px-2.5 py-1 rounded-lg bg-[#F97316]/15 border border-[#F97316]/40 font-mono-num font-bold text-[#FFB25E]">
                     {progressPct}%
                   </span>
                 </div>
 
-                <div className="h-2 rounded-full bg-slate-900 overflow-hidden">
+                <div className="h-2 rounded-full bg-[#100D0A] overflow-hidden">
                   <div
-                    className="h-full rounded-full bg-gradient-to-r from-[#B8891F] via-[#E5C158] to-[#FFF0B3] transition-all duration-500"
+                    className="h-full rounded-full bg-gradient-to-r from-[#EA580C] via-[#E5C158] to-[#FFF0B3] transition-all duration-500"
                     style={{ width: `${Math.min(100, Math.max(0, progressPct))}%` }}
                   />
                 </div>
 
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
-                  <div className="rounded-lg bg-[#111827] border border-slate-800 p-2">
-                    <div className="text-[10px] text-[#94A3B8]">
+                  <div className="rounded-lg bg-[#14110E] border border-[#241C15] p-2">
+                    <div className="text-[10px] text-[#B8A99A]">
                       {lang === 'id' ? 'Lot Terverifikasi' : 'Verified Lots'}
                     </div>
-                    <div className="font-mono-num font-bold text-[#F3D97E] mt-0.5">{verifiedLotsDisplay} Lots</div>
+                    <div className="font-mono-num font-bold text-[#FFB25E] mt-0.5">{verifiedLotsDisplay} Lots</div>
                   </div>
-                  <div className="rounded-lg bg-[#111827] border border-slate-800 p-2">
-                    <div className="text-[10px] text-[#94A3B8]">
+                  <div className="rounded-lg bg-[#14110E] border border-[#241C15] p-2">
+                    <div className="text-[10px] text-[#B8A99A]">
                       {lang === 'id' ? 'Syarat Lot Target' : 'Required Lots'}
                     </div>
-                    <div className="font-mono-num font-bold text-[#F8FAFC] mt-0.5">{requiredLotsDisplay} Lots</div>
+                    <div className="font-mono-num font-bold text-[#FFF8F0] mt-0.5">{requiredLotsDisplay} Lots</div>
                   </div>
-                  <div className="rounded-lg bg-[#111827] border border-slate-800 p-2">
-                    <div className="text-[10px] text-[#94A3B8]">
+                  <div className="rounded-lg bg-[#14110E] border border-[#241C15] p-2">
+                    <div className="text-[10px] text-[#B8A99A]">
                       {lang === 'id' ? 'Kekurangan Lot' : 'Remaining Lots'}
                     </div>
                     <div className="font-mono-num font-bold text-amber-300 mt-0.5">{remainingLotsDisplay} Lots</div>
                   </div>
-                  <div className="rounded-lg bg-[#111827] border border-slate-800 p-2">
-                    <div className="text-[10px] text-[#94A3B8]">
+                  <div className="rounded-lg bg-[#14110E] border border-[#241C15] p-2">
+                    <div className="text-[10px] text-[#B8A99A]">
                       {lang === 'id' ? 'Periode Evaluasi' : 'Eligibility Period'}
                     </div>
                     <div className="font-semibold text-[#6EE7B7] mt-0.5 leading-tight">
@@ -524,7 +524,7 @@ export function VipClubView({
                   </div>
                 </div>
 
-                <div className="rounded-lg bg-[#10B981]/10 border border-[#10B981]/30 p-2.5 text-[11px] text-[#CBD5E1] space-y-1">
+                <div className="rounded-lg bg-[#10B981]/10 border border-[#10B981]/30 p-2.5 text-[11px] text-[#EDE4D8] space-y-1">
                   <div className="font-semibold text-[#6EE7B7]">
                     {lang === 'id'
                       ? 'Gratis Tanpa Pembelian Jika Memenuhi Syarat Lot'
@@ -547,10 +547,10 @@ export function VipClubView({
                         key={t.id}
                         className={`rounded-lg p-2 border font-mono-num ${
                           isCurrent
-                            ? 'bg-[#D4AF37]/15 border-[#D4AF37]/60 text-[#F3D97E]'
+                            ? 'bg-[#F97316]/15 border-[#F97316]/60 text-[#FFB25E]'
                             : passed
                             ? 'bg-[#10B981]/10 border-[#10B981]/30 text-[#6EE7B7]'
-                            : 'bg-[#111827] border-slate-800 text-[#94A3B8]'
+                            : 'bg-[#14110E] border-[#241C15] text-[#B8A99A]'
                         }`}
                       >
                         <div className="font-sans font-bold text-[11px] truncate">{t.name}</div>
@@ -569,7 +569,7 @@ export function VipClubView({
                   hapticTap();
                   onNavigate('accounts');
                 }}
-                className="w-full h-10 rounded-xl bg-[#131C2B] border border-[#D4AF37]/40 text-[#F3D97E] font-bold hover:bg-[#192437] transition-colors"
+                className="w-full h-10 rounded-xl bg-[#1A1510] border border-[#F97316]/40 text-[#FFB25E] font-bold hover:bg-[#241C15] transition-colors"
               >
                 {lang === 'id' ? 'Kelola Akun Trading & Pantau Volume Lot' : 'Manage Trading Accounts & Track Lots'}
               </button>
@@ -582,12 +582,12 @@ export function VipClubView({
       {/* Unlocked vs Locked VIP Ecosystem Capabilities */}
       <div className="rounded-2xl jfx-glass p-4 space-y-3">
         <div className="flex items-center justify-between">
-          <h3 className="text-sm font-bold text-[#F8FAFC]">
+          <h3 className="text-sm font-bold text-[#FFF8F0]">
             {lang === 'id' ? 'Akses Fitur & Ekosistem VIP' : 'VIP Ecosystem Access'}
           </h3>
           <button
             onClick={() => handleFeatureClick('badges', 'rewards_loyalty')}
-            className="text-xs font-semibold text-[#D4AF37] flex items-center gap-1"
+            className="text-xs font-semibold text-[#F97316] flex items-center gap-1"
           >
             <Award className="w-3.5 h-3.5" />
             <span>{lang === 'id' ? 'Lencana' : 'Badges'}</span>
@@ -604,23 +604,23 @@ export function VipClubView({
                 onClick={() => handleFeatureClick(feat.view, feat.gateKey)}
                 className={`p-3 rounded-xl border text-left flex items-center justify-between gap-3 transition-colors ${
                   unlocked
-                    ? 'bg-[#080D15]/75 border-[#10B981]/35 hover:border-[#D4AF37]/60'
-                    : 'bg-[#080D15]/45 border-slate-800/80 opacity-85 hover:opacity-100 hover:border-[#D4AF37]/40'
+                    ? 'bg-[#0A0908]/75 border-[#10B981]/35 hover:border-[#F97316]/60'
+                    : 'bg-[#0A0908]/45 border-[#241C15]/80 opacity-85 hover:opacity-100 hover:border-[#F97316]/40'
                 }`}
               >
                 <div className="flex items-center gap-2.5 min-w-0">
                   <div
                     className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
-                      unlocked ? 'bg-[#10B981]/15 text-[#10B981]' : 'bg-slate-800 text-[#94A3B8]'
+                      unlocked ? 'bg-[#10B981]/15 text-[#10B981]' : 'bg-[#241C15] text-[#B8A99A]'
                     }`}
                   >
                     {feat.icon}
                   </div>
                   <div className="min-w-0">
-                    <div className="text-xs font-semibold text-[#F8FAFC] truncate">
+                    <div className="text-xs font-semibold text-[#FFF8F0] truncate">
                       {lang === 'id' ? feat.labelId : feat.labelEn}
                     </div>
-                    <div className="text-[10px] text-[#94A3B8] mt-0.5 flex items-center gap-1.5 flex-wrap">
+                    <div className="text-[10px] text-[#B8A99A] mt-0.5 flex items-center gap-1.5 flex-wrap">
                       {unlocked ? (
                         <span>{lang === 'id' ? 'Aktif di tier Anda' : 'Active on your tier'}</span>
                       ) : gate ? (
@@ -634,7 +634,7 @@ export function VipClubView({
                 {unlocked ? (
                   <CheckCircle2 className="w-4 h-4 text-[#10B981] shrink-0" />
                 ) : (
-                  <Lock className="w-4 h-4 text-[#94A3B8] shrink-0" />
+                  <Lock className="w-4 h-4 text-[#B8A99A] shrink-0" />
                 )}
               </button>
             );
@@ -645,10 +645,10 @@ export function VipClubView({
       {/* Full 5-Tier Comparison Matrix */}
       <div className="rounded-2xl jfx-glass p-4 space-y-3">
         <div>
-          <h3 className="text-sm font-bold text-[#F8FAFC]">
+          <h3 className="text-sm font-bold text-[#FFF8F0]">
             {lang === 'id' ? 'Matriks 5 Tier VIP Juragan FX (Bronze – Diamond)' : '5-Tier VIP Comparison Matrix'}
           </h3>
-          <p className="text-[11px] text-[#94A3B8]">
+          <p className="text-[11px] text-[#B8A99A]">
             {lang === 'id'
               ? 'Persyaratan volume lot broker terverifikasi, kuota AI harian, dan persentase rebate dikelola dinamis dari Admin Dashboard.'
               : 'Verified broker lot thresholds, daily AI quotas, and rebate caps configured dynamically from Admin Dashboard.'}
@@ -658,7 +658,7 @@ export function VipClubView({
         <div className="overflow-x-auto -mx-2 px-2">
           <table className="w-full min-w-[740px] text-left text-xs border-collapse">
             <thead>
-              <tr className="border-b border-slate-700/70 text-[#94A3B8]">
+              <tr className="border-b border-[#3A2E22]/70 text-[#B8A99A]">
                 <th className="py-2.5 pr-3 font-medium">
                   {lang === 'id' ? 'Kriteria & Benefit' : 'Criteria & Benefits'}
                 </th>
@@ -669,7 +669,7 @@ export function VipClubView({
                       <span
                         className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold border ${getVipBadgeStyle(
                           tier.tier
-                        )} ${isCurrent ? 'ring-1 ring-[#D4AF37]' : ''}`}
+                        )} ${isCurrent ? 'ring-1 ring-[#F97316]' : ''}`}
                       >
                         {tier.name}
                       </span>
@@ -678,84 +678,84 @@ export function VipClubView({
                 })}
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-800/80 tabular-nums">
+            <tbody className="divide-y divide-[#241C15]/80 tabular-nums">
               <tr>
-                <td className="py-2.5 pr-3 text-[#94A3B8]">
+                <td className="py-2.5 pr-3 text-[#B8A99A]">
                   {lang === 'id' ? 'Min. Volume Terverifikasi' : 'Min. Verified Lots'}
                 </td>
                 {tiers.map((tier) => (
-                  <td key={tier.id} className="py-2.5 px-2 text-center font-mono-num text-[#F8FAFC]">
+                  <td key={tier.id} className="py-2.5 px-2 text-center font-mono-num text-[#FFF8F0]">
                     {Number(tier.minVolumeLots).toFixed(0)} Lots
                   </td>
                 ))}
               </tr>
               <tr>
-                <td className="py-2.5 pr-3 text-[#94A3B8]">
+                <td className="py-2.5 pr-3 text-[#B8A99A]">
                   {lang === 'id' ? 'Rebate Dasar / Maks Booster' : 'Base Rebate / Max Cap'}
                 </td>
                 {tiers.map((tier) => {
                   const rule = getVipTierRebateRule(rebateConfig, tier.tier);
                   return (
-                    <td key={tier.id} className="py-2.5 px-2 text-center font-mono-num font-bold text-[#D4AF37]">
-                      {rule.baseRebatePct}% <span className="text-[#94A3B8] font-normal">/ {rule.maxWithBoosterPct}%</span>
+                    <td key={tier.id} className="py-2.5 px-2 text-center font-mono-num font-bold text-[#F97316]">
+                      {rule.baseRebatePct}% <span className="text-[#B8A99A] font-normal">/ {rule.maxWithBoosterPct}%</span>
                     </td>
                   );
                 })}
               </tr>
               <tr>
-                <td className="py-2.5 pr-3 text-[#94A3B8]">
+                <td className="py-2.5 pr-3 text-[#B8A99A]">
                   {lang === 'id' ? 'Kuota AI Harian' : 'Daily AI Quota'}
                 </td>
                 {tiers.map((tier) => (
-                  <td key={tier.id} className="py-2.5 px-2 text-center font-mono-num text-sky-300 font-semibold">
+                  <td key={tier.id} className="py-2.5 px-2 text-center font-mono-num text-orange-300 font-semibold">
                     {tier.aiDailyQuota ?? 5} / hr
                   </td>
                 ))}
               </tr>
               <tr>
-                <td className="py-2.5 pr-3 text-[#94A3B8]">Signals & Scanner</td>
+                <td className="py-2.5 pr-3 text-[#B8A99A]">Signals & Scanner</td>
                 {tiers.map((tier) => (
                   <td key={tier.id} className="py-2.5 px-2 text-center">
                     {tier.featuresJson?.vipSignals || tier.featuresJson?.premiumSignals || tier.vipSignalsAccess ? (
                       <CheckCircle2 className="w-4 h-4 text-[#10B981] mx-auto" />
                     ) : (
-                      <span className="text-slate-600">—</span>
+                      <span className="text-[#57493A]">—</span>
                     )}
                   </td>
                 ))}
               </tr>
               <tr>
-                <td className="py-2.5 pr-3 text-[#94A3B8]">AI + Journal + Risk</td>
+                <td className="py-2.5 pr-3 text-[#B8A99A]">AI + Journal + Risk</td>
                 {tiers.map((tier) => (
                   <td key={tier.id} className="py-2.5 px-2 text-center">
                     {tier.featuresJson?.aiAnalysis && tier.featuresJson?.smartJournal ? (
-                      <CheckCircle2 className="w-4 h-4 text-sky-400 mx-auto" />
+                      <CheckCircle2 className="w-4 h-4 text-orange-400 mx-auto" />
                     ) : (
-                      <span className="text-slate-600">—</span>
+                      <span className="text-[#57493A]">—</span>
                     )}
                   </td>
                 ))}
               </tr>
               <tr>
-                <td className="py-2.5 pr-3 text-[#94A3B8]">
+                <td className="py-2.5 pr-3 text-[#B8A99A]">
                   {lang === 'id' ? 'Indikator Quant & Concierge' : 'Quant & Concierge'}
                 </td>
                 {tiers.map((tier) => (
                   <td key={tier.id} className="py-2.5 px-2 text-center">
                     {tier.tier === 'diamond' || tier.featuresJson?.exclusiveIndicators ? (
-                      <Gem className="w-4 h-4 text-sky-300 mx-auto" />
+                      <Gem className="w-4 h-4 text-orange-300 mx-auto" />
                     ) : (
-                      <span className="text-slate-600">—</span>
+                      <span className="text-[#57493A]">—</span>
                     )}
                   </td>
                 ))}
               </tr>
               <tr>
-                <td className="py-2.5 pr-3 text-[#94A3B8]">
+                <td className="py-2.5 pr-3 text-[#B8A99A]">
                   {lang === 'id' ? 'Prioritas Penarikan' : 'Withdrawal Priority'}
                 </td>
                 {tiers.map((tier) => (
-                  <td key={tier.id} className="py-2.5 px-2 text-center text-[11px] font-semibold text-[#F8FAFC]">
+                  <td key={tier.id} className="py-2.5 px-2 text-center text-[11px] font-semibold text-[#FFF8F0]">
                     {formatWithdrawalPriority(tier.withdrawalPriority, lang)}
                   </td>
                 ))}
@@ -769,10 +769,10 @@ export function VipClubView({
       <div className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h3 className="text-sm font-bold text-[#F8FAFC]">
+            <h3 className="text-sm font-bold text-[#FFF8F0]">
               {lang === 'id' ? 'Koleksi Kartu Level VIP' : 'VIP Membership Tier Collection'}
             </h3>
-            <p className="text-[11px] text-[#94A3B8]">
+            <p className="text-[11px] text-[#B8A99A]">
               {lang === 'id'
                 ? 'Syarat volume lot terverifikasi dan konfigurasi resmi dari Admin Dashboard.'
                 : 'Verified lot requirements and settings configured dynamically from the Admin Dashboard.'}
@@ -800,20 +800,20 @@ export function VipClubView({
       {/* Membership History Audit */}
       {vip.history && vip.history.length > 0 && (
         <div className="rounded-2xl jfx-glass p-4 space-y-3">
-          <div className="flex items-center gap-2 text-sm font-bold text-[#F8FAFC]">
-            <History className="w-4 h-4 text-[#D4AF37]" />
+          <div className="flex items-center gap-2 text-sm font-bold text-[#FFF8F0]">
+            <History className="w-4 h-4 text-[#F97316]" />
             <span>{lang === 'id' ? 'Riwayat Perubahan Membership' : 'Membership History'}</span>
           </div>
-          <div className="divide-y divide-slate-800/80 text-xs">
+          <div className="divide-y divide-[#241C15]/80 text-xs">
             {vip.history.map((h) => (
               <div key={h.id} className="py-2.5 flex items-center justify-between gap-2">
                 <div>
-                  <div className="font-semibold text-[#F8FAFC]">
+                  <div className="font-semibold text-[#FFF8F0]">
                     {(h.previousTier || 'none').toUpperCase()} → {h.newTier.toUpperCase()}
                   </div>
-                  <div className="text-[11px] text-[#94A3B8]">{h.reason || h.changeType}</div>
+                  <div className="text-[11px] text-[#B8A99A]">{h.reason || h.changeType}</div>
                 </div>
-                <span className="text-[11px] text-[#94A3B8] shrink-0">
+                <span className="text-[11px] text-[#B8A99A] shrink-0">
                   {new Date(h.createdAt).toLocaleDateString()}
                 </span>
               </div>
@@ -878,31 +878,31 @@ export function DiamondConciergeView({
   return (
     <div className="space-y-4">
       <div className="jfx-vip-diamond rounded-2xl p-5 space-y-3">
-        <div className="flex items-center gap-2 text-sky-300 text-xs font-bold uppercase tracking-wider">
+        <div className="flex items-center gap-2 text-orange-300 text-xs font-bold uppercase tracking-wider">
           <Sparkles className="w-4 h-4" />
           <span>DIAMOND PRIORITY CONCIERGE</span>
         </div>
-        <h2 className="font-display font-bold text-lg text-[#F8FAFC]">
+        <h2 className="font-display font-bold text-lg text-[#FFF8F0]">
           {lang === 'id' ? 'Layanan Privat & Antrean Penarikan Diamond' : 'Diamond Concierge & Priority Lane'}
         </h2>
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
-          <div className="rounded-xl bg-[#080D15]/75 border border-slate-800 p-3">
-            <div className="text-[#94A3B8]">Withdrawal SLA</div>
-            <div className="font-bold text-[#F3D97E] mt-0.5">{data.withdrawalSla}</div>
+          <div className="rounded-xl bg-[#0A0908]/75 border border-[#241C15] p-3">
+            <div className="text-[#B8A99A]">Withdrawal SLA</div>
+            <div className="font-bold text-[#FFB25E] mt-0.5">{data.withdrawalSla}</div>
           </div>
-          <div className="rounded-xl bg-[#080D15]/75 border border-slate-800 p-3">
-            <div className="text-[#94A3B8]">AI Quota Harian</div>
-            <div className="font-bold font-mono-num text-sky-300 mt-0.5">{data.aiDailyQuota} Request/hari</div>
+          <div className="rounded-xl bg-[#0A0908]/75 border border-[#241C15] p-3">
+            <div className="text-[#B8A99A]">AI Quota Harian</div>
+            <div className="font-bold font-mono-num text-orange-300 mt-0.5">{data.aiDailyQuota} Request/hari</div>
           </div>
-          <div className="rounded-xl bg-[#080D15]/75 border border-slate-800 p-3">
-            <div className="text-[#94A3B8]">Direct Concierge</div>
+          <div className="rounded-xl bg-[#0A0908]/75 border border-[#241C15] p-3">
+            <div className="text-[#B8A99A]">Direct Concierge</div>
             <div className="font-bold text-[#10B981] mt-0.5">{data.conciergeHandle}</div>
           </div>
         </div>
-        <ul className="space-y-1.5 text-xs text-[#F8FAFC]/90 pt-1">
+        <ul className="space-y-1.5 text-xs text-[#FFF8F0]/90 pt-1">
           {data.dedicatedPerks.map((p, idx) => (
             <li key={idx} className="flex items-start gap-2">
-              <CheckCircle2 className="w-4 h-4 text-sky-300 shrink-0 mt-0.5" />
+              <CheckCircle2 className="w-4 h-4 text-orange-300 shrink-0 mt-0.5" />
               <span>{p}</span>
             </li>
           ))}

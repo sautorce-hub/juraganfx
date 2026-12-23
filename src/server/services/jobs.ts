@@ -20,6 +20,7 @@ import { replayRecentHistoricalSignalsIfEmpty, runAutomatedSignalScan, SIGNAL_AL
 import { evaluateSignalLifecycleTick } from './signalMonitor.ts';
 import { processNotificationQueue } from './telegram.ts';
 import { checkXauPriceAlerts } from './memberFeatures.ts';
+import { runRobotTradingTick } from './robotTrading.ts';
 
 const WORKER_ID = `worker-${crypto.randomBytes(4).toString('hex')}`;
 let jobTimer: NodeJS.Timeout | null = null;
@@ -360,6 +361,21 @@ async function runJobByKeyInner(
       return res;
     }
 
+
+    if (jobKey === 'robot_trading_engine') {
+      const res = await runRobotTradingTick();
+      const msg = `Robot paper dievaluasi ${res.evaluated}, dibuka ${res.opened}, ditutup ${res.closed}, harga ${res.price ?? 'n/a'}.`;
+      await recordJobRun({
+        jobKey,
+        status: 'success',
+        recordsProcessed: res.opened + res.closed,
+        message: msg,
+        startedAt,
+        intervalSeconds: job.intervalSeconds,
+      });
+      return res;
+    }
+
     await releaseJobLock(jobKey, 'skipped', 'No handler', job.intervalSeconds);
     return { skipped: true };
   } catch (err) {
@@ -384,6 +400,7 @@ const JOB_EXECUTION_PRIORITY: Record<string, number> = {
   signal_engine_scan: 3,
   market_scanner: 4,
   notification_dispatcher: 5,
+  robot_trading_engine: 6,
 };
 
 export async function runDueBackgroundJobs() {

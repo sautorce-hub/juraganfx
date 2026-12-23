@@ -8,7 +8,7 @@ import { MiniAppView, PairAiMarketSummaryDto } from './types.ts';
 function biasCls(bias: PairAiMarketSummaryDto['aiMarketBias']): string {
   if (bias === 'Bullish') return 'bg-[#10B981]/15 border-[#10B981]/40 text-[#10B981]';
   if (bias === 'Bearish') return 'bg-[#EF4444]/15 border-[#EF4444]/40 text-[#FCA5A5]';
-  return 'bg-slate-500/15 border-slate-400/40 text-[#CBD5E1]';
+  return 'bg-[#8A7B6B]/15 border-[#B8A99A]/40 text-[#EDE4D8]';
 }
 
 export function MarketBriefingCard({ lang, onNavigate }: { lang: Lang; onNavigate: (view: MiniAppView) => void }) {
@@ -69,18 +69,18 @@ export function MarketBriefingCard({ lang, onNavigate }: { lang: Lang; onNavigat
     <div className="rounded-2xl jfx-glass p-4 space-y-3">
       <div className="flex items-center justify-between gap-3">
         <div className="flex items-center gap-2 min-w-0">
-          <Sparkles className="w-4 h-4 text-[#D4AF37] shrink-0" />
-          <span className="text-xs font-bold text-[#F8FAFC] truncate">
+          <Sparkles className="w-4 h-4 text-[#F97316] shrink-0" />
+          <span className="text-xs font-bold text-[#FFF8F0] truncate">
             {lang === 'id' ? 'Briefing Pasar Hari Ini' : 'Today Market Briefing'}
           </span>
-          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border border-[#38BDF8]/40 bg-[#38BDF8]/10 text-[10px] font-bold text-sky-300 shrink-0">
+          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border border-[#FB923C]/40 bg-[#FB923C]/10 text-[10px] font-bold text-orange-300 shrink-0">
             <Bot className="w-3 h-3" /> AI
           </span>
         </div>
         <button
           type="button"
           onClick={() => onNavigate('ai_outlook')}
-          className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-[#D4AF37] shrink-0"
+          className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-[#F97316] shrink-0"
         >
           {lang === 'id' ? 'Analisis lengkap' : 'Full analysis'}
           <ChevronRight className="w-3.5 h-3.5" />
@@ -88,19 +88,19 @@ export function MarketBriefingCard({ lang, onNavigate }: { lang: Lang; onNavigat
       </div>
 
       {summaries.map((s) => (
-        <div key={s.instrument} className="rounded-xl bg-[#0B111C] border border-slate-800/70 p-3 space-y-1.5">
+        <div key={s.instrument} className="rounded-xl bg-[#0D0B09] border border-[#241C15]/70 p-3 space-y-1.5">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-bold text-[#F8FAFC] font-mono-num">{s.instrument}</span>
+            <span className="text-xs font-bold text-[#FFF8F0] font-mono-num">{s.instrument}</span>
             <span className={`px-2 py-0.5 rounded-md border text-[10px] font-bold ${biasCls(s.aiMarketBias)}`}>
               {s.aiMarketBias.toUpperCase()}
               {s.aiConfidenceScore !== null ? ` · ${s.aiConfidenceScore}` : ''}
             </span>
           </div>
-          <p className="text-[11px] leading-relaxed text-[#94A3B8]">
+          <p className="text-[11px] leading-relaxed text-[#B8A99A]">
             {s.summary.length > 150 ? `${s.summary.slice(0, 147)}…` : s.summary}
           </p>
           {(s.supportLevels[0] !== undefined || s.resistanceLevels[0] !== undefined) && (
-            <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-[10px] font-mono-num tabular-nums text-slate-400">
+            <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-[10px] font-mono-num tabular-nums text-[#B8A99A]">
               {s.supportLevels[0] !== undefined && <span>Support {s.supportLevels[0].toLocaleString('en-US')}</span>}
               {s.resistanceLevels[0] !== undefined && <span>Resistance {s.resistanceLevels[0].toLocaleString('en-US')}</span>}
             </div>
@@ -109,7 +109,7 @@ export function MarketBriefingCard({ lang, onNavigate }: { lang: Lang; onNavigat
       ))}
 
       {nextNews && (
-        <div className="flex items-center gap-2 text-[11px] text-slate-300 min-w-0">
+        <div className="flex items-center gap-2 text-[11px] text-[#D6C9BB] min-w-0">
           <BellRing className="w-3.5 h-3.5 text-amber-300 shrink-0" />
           <span className="truncate">
             {nextNews.title} ({nextNews.currency})

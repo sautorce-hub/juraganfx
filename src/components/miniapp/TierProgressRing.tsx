@@ -51,7 +51,7 @@ export function TierProgressRing({
     >
       <span className="relative shrink-0 w-[72px] h-[72px]">
         <svg viewBox="0 0 72 72" className="w-[72px] h-[72px] -rotate-90">
-          <circle cx="36" cy="36" r={r} fill="none" stroke="#1E293B" strokeWidth="7" />
+          <circle cx="36" cy="36" r={r} fill="none" stroke="#211A13" strokeWidth="7" />
           <circle
             cx="36"
             cy="36"
@@ -66,18 +66,18 @@ export function TierProgressRing({
           />
           <defs>
             <linearGradient id="tierRingGold" x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0%" stopColor="#B8891F" />
-              <stop offset="100%" stopColor="#F3D97E" />
+              <stop offset="0%" stopColor="#EA580C" />
+              <stop offset="100%" stopColor="#FFB25E" />
             </linearGradient>
           </defs>
         </svg>
         <span className="absolute inset-0 flex flex-col items-center justify-center">
-          <span className="text-sm font-extrabold text-[#F8FAFC] font-mono-num tabular-nums">{pct}%</span>
+          <span className="text-sm font-extrabold text-[#FFF8F0] font-mono-num tabular-nums">{pct}%</span>
         </span>
       </span>
       <span className="min-w-0 flex-1">
-        <span className="flex items-center gap-1.5 text-xs font-bold text-[#F8FAFC]">
-          <Crown className="w-3.5 h-3.5 text-[#D4AF37] shrink-0" />
+        <span className="flex items-center gap-1.5 text-xs font-bold text-[#FFF8F0]">
+          <Crown className="w-3.5 h-3.5 text-[#F97316] shrink-0" />
           {nextTier
             ? lang === 'id'
               ? `Menuju ${nextTier.name}`
@@ -86,7 +86,7 @@ export function TierProgressRing({
               ? 'Tier puncak tercapai'
               : 'Top tier reached'}
         </span>
-        <span className="block text-[11px] leading-relaxed text-[#94A3B8] mt-1">
+        <span className="block text-[11px] leading-relaxed text-[#B8A99A] mt-1">
           {nextTier
             ? remaining.length > 0
               ? lang === 'id'
@@ -99,7 +99,7 @@ export function TierProgressRing({
               ? 'Kamu di tier tertinggi. Seluruh fitur terbuka.'
               : 'You are at the top tier. All features unlocked.'}
         </span>
-        <span className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-[#D4AF37] mt-1">
+        <span className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-[#F97316] mt-1">
           {lang === 'id' ? 'Lihat progres VIP' : 'View VIP progress'}
           <ChevronRight className="w-3.5 h-3.5" />
         </span>

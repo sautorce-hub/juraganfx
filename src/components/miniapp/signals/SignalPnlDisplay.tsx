@@ -15,11 +15,11 @@ interface Props {
 
 export function getPnlSemanticColor(value?: number | null): string {
   if (value === null || value === undefined || !Number.isFinite(value)) {
-    return 'text-slate-400';
+    return 'text-[#B8A99A]';
   }
   if (value > 0.04) return 'text-[#10B981]';
   if (value < -0.04) return 'text-[#EF4444]';
-  return 'text-sky-300';
+  return 'text-orange-300';
 }
 
 export function SignalPnlDisplay({
@@ -46,7 +46,7 @@ export function SignalPnlDisplay({
       <div className="inline-flex items-baseline gap-1.5 flex-wrap justify-end">
         <span className={`${sizeCls} ${colorCls}`}>{text}</span>
         {showPct && hasVal && pct !== null && pct !== undefined && Number.isFinite(pct) && (
-          <span className="text-[11px] text-slate-400 font-medium">
+          <span className="text-[11px] text-[#B8A99A] font-medium">
             ({formatSignedPctText(pct)})
           </span>
         )}

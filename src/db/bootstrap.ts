@@ -1395,6 +1395,65 @@ CREATE TABLE IF NOT EXISTS ib_change_requests (
 );
 CREATE INDEX IF NOT EXISTS ib_change_user_idx ON ib_change_requests(user_id, created_at);
 CREATE INDEX IF NOT EXISTS ib_change_status_idx ON ib_change_requests(status, created_at);
+ALTER TABLE ib_change_requests ADD COLUMN IF NOT EXISTS auto_check_status TEXT;
+ALTER TABLE ib_change_requests ADD COLUMN IF NOT EXISTS auto_check_note TEXT;
+ALTER TABLE ib_change_requests ADD COLUMN IF NOT EXISTS last_auto_check_at TIMESTAMPTZ;
+ALTER TABLE ib_change_requests ADD COLUMN IF NOT EXISTS auto_check_count INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE robot_bots ADD COLUMN IF NOT EXISTS ea_account_id INTEGER;
+ALTER TABLE robot_positions ADD COLUMN IF NOT EXISTS ea_account_id INTEGER;
+CREATE TABLE IF NOT EXISTS ea_pairing_codes (
+  id SERIAL PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  code_hash TEXT NOT NULL,
+  expires_at TIMESTAMPTZ NOT NULL,
+  used_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS ea_pairing_user_idx ON ea_pairing_codes(user_id, created_at);
+CREATE TABLE IF NOT EXISTS ea_bridge_accounts (
+  id SERIAL PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  token_hash TEXT NOT NULL,
+  login TEXT NOT NULL,
+  server TEXT NOT NULL,
+  mode TEXT NOT NULL DEFAULT 'demo',
+  balance NUMERIC(18,2),
+  equity NUMERIC(18,2),
+  currency TEXT,
+  xau_symbol TEXT,
+  algo_trading BOOLEAN,
+  positions_json TEXT,
+  last_heartbeat_at TIMESTAMPTZ,
+  revoked_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE(user_id, login, server)
+);
+CREATE INDEX IF NOT EXISTS ea_bridge_user_idx ON ea_bridge_accounts(user_id);
+CREATE TABLE IF NOT EXISTS ea_commands (
+  id SERIAL PRIMARY KEY,
+  ea_account_id INTEGER NOT NULL REFERENCES ea_bridge_accounts(id) ON DELETE CASCADE,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  bot_id INTEGER,
+  position_id INTEGER,
+  type TEXT NOT NULL,
+  side TEXT,
+  lot_size NUMERIC(12,4),
+  stop_loss_price NUMERIC(18,6),
+  take_profit_price NUMERIC(18,6),
+  magic INTEGER NOT NULL DEFAULT 770001,
+  comment TEXT,
+  ticket TEXT,
+  idempotency_key TEXT NOT NULL UNIQUE,
+  status TEXT NOT NULL DEFAULT 'pending',
+  result_json TEXT,
+  error TEXT,
+  expires_at TIMESTAMPTZ NOT NULL,
+  sent_at TIMESTAMPTZ,
+  completed_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS ea_commands_account_idx ON ea_commands(ea_account_id, status, created_at);
 `;
 
 export async function bootstrapDatabase(): Promise<void> {
@@ -1434,8 +1493,8 @@ export async function bootstrapDatabase(): Promise<void> {
       icon: 'shield',
       color: '#CD7F32',
       badgeStyle: 'bronze',
-      descriptionId: 'Keanggotaan awal bagi member Juragan FX setelah minimal 1 akun trading IB terverifikasi (rebate dasar 50%, maks. 65%).',
-      descriptionEn: 'Starter tier unlocked once at least 1 IB trading account is verified under Juragan FX (50% base rebate, max 65% w/ booster).',
+      descriptionId: 'Keanggotaan awal bagi member Juragan FX setelah minimal 1 akun trading IB terverifikasi (rebate dasar 20%, maks. 25%).',
+      descriptionEn: 'Starter tier unlocked once at least 1 IB trading account is verified under Juragan FX (20% base rebate, max 25% w/ booster).',
       cashbackBonusPct: '0.0000',
       minVerifiedAccounts: 1,
       minVolumeLots: '0.000000',
@@ -1462,7 +1521,7 @@ export async function bootstrapDatabase(): Promise<void> {
         autoUpgrade: true,
       },
       benefitsJson: [
-        'Rebate dasar 50% dari komisi mitra (maks. 65% dengan Cashback Booster)',
+        'Rebate dasar 20% dari komisi mitra (maks. 25% dengan Cashback Booster)',
         'Akses dompet cashback, penarikan saldo, referral & Reward Store',
         'Sinyal pilihan & kalkulator risiko dasar',
       ],
@@ -1475,8 +1534,8 @@ export async function bootstrapDatabase(): Promise<void> {
       icon: 'award',
       color: '#CBD5E1',
       badgeStyle: 'silver',
-      descriptionId: 'Terbuka mulai 10 lot volume trading terverifikasi di jaringan Juragan FX (rebate dasar 60%, maks. 75%).',
-      descriptionEn: 'Unlocked at 10 verified trading lots under Juragan FX partner network (60% base rebate, max 75% w/ booster).',
+      descriptionId: 'Terbuka mulai 10 lot volume trading terverifikasi di jaringan Juragan FX (rebate dasar 30%, maks. 35%).',
+      descriptionEn: 'Unlocked at 10 verified trading lots under Juragan FX partner network (30% base rebate, max 35% w/ booster).',
       cashbackBonusPct: '10.0000',
       minVerifiedAccounts: 1,
       minVolumeLots: '10.000000',
@@ -1504,7 +1563,7 @@ export async function bootstrapDatabase(): Promise<void> {
         autoUpgrade: true,
       },
       benefitsJson: [
-        'Rebate dasar 60% dari komisi mitra (maks. 75% dengan Cashback Booster)',
+        'Rebate dasar 30% dari komisi mitra (maks. 35% dengan Cashback Booster)',
         'AI News Analyzer, Live Chat VIP & komunitas Telegram edukasi',
         'Penarikan jalur Fast Queue & kuota AI 15 analisis/hari',
       ],
@@ -1517,8 +1576,8 @@ export async function bootstrapDatabase(): Promise<void> {
       icon: 'crown',
       color: '#D4AF37',
       badgeStyle: 'gold',
-      descriptionId: 'Akses Sinyal AI VIP, Market Scanner, dan komunitas Gold mulai 50 lot terverifikasi (rebate dasar 70%, maks. 85%).',
-      descriptionEn: 'Unlocks Premium VIP Signals, Market Scanner, and Gold Telegram community at 50 verified lots (70% base rebate, max 85% w/ booster).',
+      descriptionId: 'Akses Sinyal AI VIP, Market Scanner, dan komunitas Gold mulai 50 lot terverifikasi (rebate dasar 40%, maks. 45%).',
+      descriptionEn: 'Unlocks Premium VIP Signals, Market Scanner, and Gold Telegram community at 50 verified lots (40% base rebate, max 45% w/ booster).',
       cashbackBonusPct: '20.0000',
       minVerifiedAccounts: 1,
       minVolumeLots: '50.000000',
@@ -1549,7 +1608,7 @@ export async function bootstrapDatabase(): Promise<void> {
         autoUpgrade: true,
       },
       benefitsJson: [
-        'Rebate dasar 70% dari komisi mitra (maks. 85% dengan Cashback Booster)',
+        'Rebate dasar 40% dari komisi mitra (maks. 45% dengan Cashback Booster)',
         'Sinyal Trading AI VIP lengkap & Market Scanner + Watchlist Alert',
         'Komunitas Telegram Gold, prioritas penarikan & kuota AI 30/hari',
       ],
@@ -1562,9 +1621,9 @@ export async function bootstrapDatabase(): Promise<void> {
       icon: 'gem',
       color: '#E5B95C',
       badgeStyle: 'platinum',
-      descriptionId: 'Membuka AI Daily Market Outlook, Smart Journal, dan Risk Guardian mulai 200 lot terverifikasi (rebate dasar 80%, maks. 90%).',
-      descriptionEn: 'Unlocks AI Daily Market Outlook, Smart Journal, and Risk Guardian at 200 verified lots (80% base rebate, max 90% w/ booster).',
-      cashbackBonusPct: '30.0000',
+      descriptionId: 'Membuka AI Daily Market Outlook, Smart Journal, dan Risk Guardian mulai 200 lot terverifikasi (rebate dasar 45%, maks. 48%).',
+      descriptionEn: 'Unlocks AI Daily Market Outlook, Smart Journal, and Risk Guardian at 200 verified lots (45% base rebate, max 48% w/ booster).',
+      cashbackBonusPct: '25.0000',
       minVerifiedAccounts: 1,
       minVolumeLots: '200.000000',
       minLifetimeCashbackUsd: '1000.000000',
@@ -1602,7 +1661,7 @@ export async function bootstrapDatabase(): Promise<void> {
         autoUpgrade: true,
       },
       benefitsJson: [
-        'Rebate dasar 80% dari komisi mitra (maks. 90% dengan Cashback Booster)',
+        'Rebate dasar 45% dari komisi mitra (maks. 48% dengan Cashback Booster)',
         'AI Daily Market Outlook, Smart Trading Journal & Risk Guardian penuh',
         'Komunitas Platinum Inner Circle & kuota AI 60 analisis/hari',
       ],
@@ -1617,7 +1676,7 @@ export async function bootstrapDatabase(): Promise<void> {
       badgeStyle: 'diamond',
       descriptionId: 'Tier puncak absolut dengan akses penuh SELURUH fitur premium, Indikator Kuantitatif Eksklusif, Diamond Vault & Priority Concierge (500+ lot).',
       descriptionEn: 'Apex membership unlocking ALL premium features, Exclusive Quant Indicators, Diamond Vault & Priority Concierge (500+ verified lots).',
-      cashbackBonusPct: '35.0000',
+      cashbackBonusPct: '30.0000',
       minVerifiedAccounts: 1,
       minVolumeLots: '500.000000',
       minLifetimeCashbackUsd: '2500.000000',
@@ -1656,7 +1715,7 @@ export async function bootstrapDatabase(): Promise<void> {
         autoUpgrade: true,
       },
       benefitsJson: [
-        'Rebate dasar 85% dari komisi mitra (maks. 90% dengan Cashback Booster)',
+        'Rebate dasar 50% dari komisi mitra (maks. 50% dengan Cashback Booster)',
         'Membuka SELURUH fitur premium tanpa batas termasuk Indikator Quant Eksklusif',
         'Akses Diamond Vault, Priority Concierge & antrean penarikan tercepat Diamond',
         'Kuota analisis AI tertinggi (150/hari) & bonus loyalitas 3.000 poin/bulan',
@@ -1668,7 +1727,15 @@ export async function bootstrapDatabase(): Promise<void> {
     await db
       .insert(memberships)
       .values(t)
-      .onConflictDoNothing({ target: memberships.tier });
+      .onConflictDoUpdate({
+        target: memberships.tier,
+        set: {
+          descriptionId: t.descriptionId,
+          descriptionEn: t.descriptionEn,
+          benefitsJson: t.benefitsJson,
+          cashbackBonusPct: t.cashbackBonusPct,
+        },
+      });
   }
 
   // Safely migrate/seed proposed monthly & yearly VIP pricing without wiping custom admin configurations or historical invoices
@@ -1977,15 +2044,16 @@ export async function bootstrapDatabase(): Promise<void> {
     }
   }
 
-  // Enforce global maximum 90% rebate cap across existing percentage-based account types and rules
+  // Aturan owner 23 Des 2026: cashback member MAKS 50% untuk perhitungan
+  // baru (ledger/riwayat lama tidak diubah retroaktif).
   await executeRawSql(`
     UPDATE broker_account_types
-    SET rebate_rate = 90.000000
-    WHERE rebate_model = 'commission_percentage' AND rebate_rate > 90;
+    SET rebate_rate = 50.000000
+    WHERE rebate_model = 'commission_percentage' AND rebate_rate > 50;
 
     UPDATE cashback_rules
-    SET rate_value = 90.000000
-    WHERE model = 'commission_percentage' AND rate_value > 90;
+    SET rate_value = 50.000000
+    WHERE model = 'commission_percentage' AND rate_value > 50;
   `);
 
   // Broker integration statuses reflecting actual environment configuration
@@ -2131,6 +2199,7 @@ export async function bootstrapDatabase(): Promise<void> {
     { jobKey: 'membership_lifecycle', brokerCode: null, intervalSeconds: 3600, isEnabled: true },
     { jobKey: 'community_access_sync', brokerCode: null, intervalSeconds: 1800, isEnabled: true },
     { jobKey: 'ib_affiliation_audit', brokerCode: null, intervalSeconds: 1800, isEnabled: true },
+    { jobKey: 'ib_change_auto_recheck', brokerCode: null, intervalSeconds: 3600, isEnabled: true },
     { jobKey: 'reward_expiration', brokerCode: null, intervalSeconds: 3600, isEnabled: true },
     { jobKey: 'notification_dispatcher', brokerCode: null, intervalSeconds: 60, isEnabled: true },
     { jobKey: 'xau_price_alerts', brokerCode: null, intervalSeconds: 60, isEnabled: true },

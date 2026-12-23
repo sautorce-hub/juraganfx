@@ -1,4 +1,7 @@
-import { Router } from 'express';
+import fs from 'node:fs';
+import path from 'node:path';
+import { Router, type NextFunction, type Request, type Response } from 'express';
+import rateLimit from 'express-rate-limit';
 import { z } from 'zod';
 import { ROBOT_STRATEGY_CODES } from '../../lib/robotEngine.ts';
 import { AuthenticatedRequest, requireFeatureGate, requireUserAuth } from '../middleware/auth.ts';
@@ -17,16 +20,27 @@ import {
   listRobots,
   setRobotActive,
 } from '../services/robotTrading.ts';
+import {
+  authenticateEaToken,
+  createEaPairingCode,
+  eaHeartbeat,
+  listEaAccounts,
+  nextEaCommand,
+  pairEaBridge,
+  reportEaCommandResult,
+  revokeEaAccount,
+} from '../services/eaBridge.ts';
 
 /**
  * Robot Trading XAU — gerbang VIP Gold (feature gate robot_trading)
  * ditegakkan di API, bukan hanya UI. Tanpa login 401, tier < Gold 403.
- * Mode Paper/Demo/Live; demo/live via akun MT5 Exness + MetaApi.
- * Password MT5 tidak pernah masuk response. Upload kustom tidak dieksekusi.
+ * Mode Paper/Demo/Live; demo/live via EA Bridge di MT5 member (utama,
+ * tanpa password MT5) atau MetaApi (fallback). Upload kustom tidak dieksekusi.
  */
 export const robotRouter = Router();
 robotRouter.use('/member/robots', requireUserAuth, requireFeatureGate('robot_trading'));
 robotRouter.use('/member/mt5-accounts', requireUserAuth, requireFeatureGate('robot_trading'));
+robotRouter.use('/member/ea-accounts', requireUserAuth, requireFeatureGate('robot_trading'));
 
 const timeWib = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Format jam HH:MM');
 const botFields = {
@@ -41,6 +55,7 @@ const botFields = {
   isActive: z.boolean().default(true),
   executionMode: z.enum(['paper', 'demo', 'live']).default('paper'),
   mt5AccountId: z.number().int().positive().nullable().optional(),
+  eaAccountId: z.number().int().positive().nullable().optional(),
   maxDailyLossUsd: z.number().min(1).max(100000).default(50),
   liveRiskConfirmed: z.boolean().optional(),
 };
@@ -132,4 +147,107 @@ robotRouter.delete('/member/mt5-accounts/:id', async (req: AuthenticatedRequest,
 
 robotRouter.delete('/member/robots/:id', async (req: AuthenticatedRequest, res, next) => {
   try { res.json(await deleteRobot(req.user!.id, Number(req.params.id))); } catch (e) { next(e); }
+});
+
+// --- EA Bridge MT5 (tanpa MetaApi): pairing + akun EA member ---
+robotRouter.get('/member/ea-accounts', async (req: AuthenticatedRequest, res, next) => {
+  try { res.json(await listEaAccounts(req.user!.id)); } catch (e) { next(e); }
+});
+
+robotRouter.post('/member/ea-accounts/pairing-code', async (req: AuthenticatedRequest, res, next) => {
+  try { res.status(201).json(await createEaPairingCode(req.user!.id)); } catch (e) { next(e); }
+});
+
+robotRouter.delete('/member/ea-accounts/:id', async (req: AuthenticatedRequest, res, next) => {
+  try { res.json(await revokeEaAccount(req.user!.id, Number(req.params.id))); } catch (e) { next(e); }
+});
+
+robotRouter.get('/member/ea-accounts/download', (_req: AuthenticatedRequest, res, next) => {
+  try {
+    const candidates = [
+      path.join(process.cwd(), 'ea', 'JuraganFX_Bridge.mq5'),
+      path.join(process.cwd(), 'public', 'JuraganFX_Bridge.mq5'),
+      path.join(process.cwd(), 'dist', 'JuraganFX_Bridge.mq5'),
+    ];
+    const file = candidates.find((c) => fs.existsSync(c));
+    if (!file) {
+      res.status(404).json({ error: 'File EA belum tersedia di server.' });
+      return;
+    }
+    res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+    res.setHeader('Content-Disposition', 'attachment; filename="JuraganFX_Bridge.mq5"');
+    res.send(fs.readFileSync(file, 'utf8'));
+  } catch (e) { next(e); }
+});
+
+// --- API untuk EA di MT5 member (autentikasi token EA, bukan sesi member) ---
+const eaPairLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 30, standardHeaders: true, legacyHeaders: false });
+const eaPollLimiter = rateLimit({ windowMs: 60 * 1000, max: 120, standardHeaders: true, legacyHeaders: false });
+
+const eaAccountInfo = {
+  login: z.string().trim().min(4).max(20),
+  server: z.string().trim().min(3).max(80),
+  mode: z.enum(['demo', 'live']),
+  balance: z.number().nullable().optional(),
+  equity: z.number().nullable().optional(),
+  currency: z.string().max(10).nullable().optional(),
+  xauSymbol: z.string().max(30).nullable().optional(),
+  algoTrading: z.boolean().nullable().optional(),
+};
+
+type EaRequest = Request & { eaAccount?: Awaited<ReturnType<typeof authenticateEaToken>> };
+async function requireEaAuth(req: EaRequest, res: Response, next: NextFunction) {
+  const header = req.headers.authorization || '';
+  const token = header.startsWith('Bearer ') ? header.slice(7) : '';
+  const account = await authenticateEaToken(token).catch(() => null);
+  if (!account) {
+    res.status(401).json({ error: 'Token EA tidak valid atau sudah dicabut. Pairing ulang dari Mini App.' });
+    return;
+  }
+  req.eaAccount = account;
+  next();
+}
+
+robotRouter.post('/ea-bridge/pair', eaPairLimiter, async (req, res, next) => {
+  try {
+    const input = z.object({ code: z.string().trim().min(6).max(30), ...eaAccountInfo }).parse(req.body);
+    const { code, ...info } = input;
+    res.json(await pairEaBridge(code, info));
+  } catch (e) { next(e); }
+});
+
+robotRouter.post('/ea-bridge/heartbeat', eaPollLimiter, requireEaAuth, async (req: EaRequest, res, next) => {
+  try {
+    const input = z
+      .object({
+        ...eaAccountInfo,
+        positions: z.array(z.record(z.string(), z.unknown())).max(50).optional(),
+        closedDeals: z.array(z.record(z.string(), z.unknown())).max(50).optional(),
+      })
+      .parse(req.body);
+    res.json(await eaHeartbeat(req.eaAccount!, input));
+  } catch (e) { next(e); }
+});
+
+robotRouter.get('/ea-bridge/next-command', eaPollLimiter, requireEaAuth, async (req: EaRequest, res, next) => {
+  try { res.json(await nextEaCommand(req.eaAccount!)); } catch (e) { next(e); }
+});
+
+robotRouter.post('/ea-bridge/command-result', eaPollLimiter, requireEaAuth, async (req: EaRequest, res, next) => {
+  try {
+    const input = z
+      .object({
+        commandId: z.number().int().positive(),
+        success: z.boolean(),
+        ticket: z.string().max(40).nullable().optional(),
+        orderId: z.string().max(40).nullable().optional(),
+        price: z.number().nullable().optional(),
+        profitUsd: z.number().nullable().optional(),
+        symbol: z.string().max(30).nullable().optional(),
+        error: z.string().max(500).nullable().optional(),
+        retcode: z.number().int().nullable().optional(),
+      })
+      .parse(req.body);
+    res.json(await reportEaCommandResult(req.eaAccount!, input));
+  } catch (e) { next(e); }
 });

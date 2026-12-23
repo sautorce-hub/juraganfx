@@ -21,6 +21,7 @@ import { evaluateSignalLifecycleTick } from './signalMonitor.ts';
 import { processNotificationQueue } from './telegram.ts';
 import { checkXauPriceAlerts } from './memberFeatures.ts';
 import { runRobotTradingTick } from './robotTrading.ts';
+import { runIbChangeAutoRecheck } from './ibChange.ts';
 
 const WORKER_ID = `worker-${crypto.randomBytes(4).toString('hex')}`;
 let jobTimer: NodeJS.Timeout | null = null;
@@ -325,6 +326,20 @@ async function runJobByKeyInner(
         jobKey,
         status: 'success',
         recordsProcessed: res.checkedAccounts,
+        message: msg,
+        startedAt,
+        intervalSeconds: job.intervalSeconds,
+      });
+      return res;
+    }
+
+    if (jobKey === 'ib_change_auto_recheck') {
+      const res = await runIbChangeAutoRecheck();
+      const msg = `Ganti IB auto-recheck: dicek ${res.checked}, terverifikasi otomatis ${res.verified}.`;
+      await recordJobRun({
+        jobKey,
+        status: 'success',
+        recordsProcessed: res.checked,
         message: msg,
         startedAt,
         intervalSeconds: job.intervalSeconds,

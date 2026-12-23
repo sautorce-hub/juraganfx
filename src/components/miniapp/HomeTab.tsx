@@ -535,8 +535,8 @@ export function HomeTab({
             </div>
             <p className="text-[11px] text-[#B8A99A] leading-relaxed mt-1">
               {lang === 'id'
-                ? `Estimasi kasar: komisi mitra rata-rata $8/lot x rate Bronze ${bronzeRate}%. Rate naik hingga 70% di Diamond.`
-                : `Rough estimate: average partner commission $8/lot x Bronze rate ${bronzeRate}%. Rates rise to 70% at Diamond.`}
+                ? `Estimasi kasar: komisi mitra rata-rata $8/lot x rate Bronze ${bronzeRate}%. Rate naik hingga 50% di Diamond.`
+                : `Rough estimate: average partner commission $8/lot x Bronze rate ${bronzeRate}%. Rates rise to 50% at Diamond.`}
             </p>
           </div>
           <div>

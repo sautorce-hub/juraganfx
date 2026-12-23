@@ -369,13 +369,13 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
     expect(job.skippedRows).toBe(1);
     expect(job.failedRows).toBe(1);
 
-    // u2 (Bronze) should have received 40% of $20 = $8.00
+    // u2 (Bronze) should have received 20% of $20 = $4.00 (ladder maks 50%)
     const [w2] = await db.select().from(wallets).where(eq(wallets.userId, u2.id));
-    expect(Number(w2.availableBalance)).toBeCloseTo(8.0, 4);
+    expect(Number(w2.availableBalance)).toBeCloseTo(4.0, 4);
 
-    // u1 (referrer) should have received 20% of platform revenue ($12.00 * 20% = $2.40)
+    // u1 (referrer) should have received 20% of platform revenue ($16.00 * 20% = $3.20)
     const [w1] = await db.select().from(wallets).where(eq(wallets.userId, u1.id));
-    expect(Number(w1.availableBalance)).toBeCloseTo(2.4, 4);
+    expect(Number(w1.availableBalance)).toBeCloseTo(3.2, 4);
 
     // Test commission reversal
     const [comm] = await db
@@ -641,7 +641,7 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
         tradingAccountId: acct.id,
         symbol: 'XAU/USD',
         volumeLots: '12.000000',
-        commissionUsd: '130.000000',
+        commissionUsd: '300.000000',
         status: 'confirmed',
         periodDate: '2026-11-28',
         sourceType: 'api',
@@ -663,7 +663,7 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
         tradingAccountId: acct.id,
         symbol: 'EUR/USD',
         volumeLots: '40.000000',
-        commissionUsd: '400.000000',
+        commissionUsd: '800.000000',
         status: 'confirmed',
         periodDate: '2026-11-28',
         sourceType: 'api',
@@ -685,7 +685,7 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
         tradingAccountId: acct.id,
         symbol: 'EUR/USD',
         volumeLots: '150.000000',
-        commissionUsd: '1300.000000',
+        commissionUsd: '2000.000000',
         status: 'confirmed',
         periodDate: '2026-11-28',
         sourceType: 'api',
@@ -720,7 +720,7 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
         tradingAccountId: acct.id,
         symbol: 'XAU/USD',
         volumeLots: '300.000000',
-        commissionUsd: '2300.000000',
+        commissionUsd: '4000.000000',
         status: 'confirmed',
         periodDate: '2026-11-28',
         sourceType: 'api',
@@ -840,9 +840,9 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
       .returning();
 
     await processVerifiedBrokerCommission(commBoost.id);
-    // Bronze base 40% + 3% booster = $43.00 cashback (under Bronze max 50%)
+    // Bronze base 20% + 3% booster = $23.00 cashback (under Bronze max 25%)
     const [walletAfterBoost] = await db.select().from(wallets).where(eq(wallets.userId, gamer.id));
-    expect(Number(walletAfterBoost.availableBalance)).toBeCloseTo(43.0, 4);
+    expect(Number(walletAfterBoost.availableBalance)).toBeCloseTo(23.0, 4);
 
     // Cash conversion item must be rejected by default when enable_points_cash_conversion is false
     await expect(redeemStoreItem(gamer.id, usd2.id)).rejects.toThrow();
@@ -861,7 +861,7 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
 
     await redeemStoreItem(gamer.id, usd2.id);
     const [walletAfterUsd] = await db.select().from(wallets).where(eq(wallets.userId, gamer.id));
-    expect(Number(walletAfterUsd.availableBalance)).toBeCloseTo(45.0, 4); // $43 booster cashback + $2 redemption
+    expect(Number(walletAfterUsd.availableBalance)).toBeCloseTo(25.0, 4); // $23 booster cashback + $2 redemption
 
     // Restore non-cash default for subsequent tests
     await db
@@ -1557,14 +1557,14 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
       },
       1
     );
-    expect(saved.baseMemberSharePct).toBe(40);
-    expect(saved.maxTotalPayoutPct).toBe(90);
+    expect(saved.baseMemberSharePct).toBe(20); // config lama 40 ter-clamp ladder baru
+    expect(saved.maxTotalPayoutPct).toBe(50); // maks 50% member
     expect(saved.vipTiers.map((t) => [t.tier, t.baseRebatePct, t.maxWithBoosterPct])).toEqual([
-      ['bronze', 40, 50],
-      ['silver', 50, 60],
-      ['gold', 60, 70],
-      ['platinum', 65, 75],
-      ['diamond', 70, 80],
+      ['bronze', 20, 25],
+      ['silver', 30, 35],
+      ['gold', 40, 45],
+      ['platinum', 45, 48],
+      ['diamond', 50, 50],
     ]);
     const reloaded = await getRebateSystemConfig();
     expect(
@@ -1574,7 +1574,7 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
       )
     ).toBeCloseTo(2.25, 4);
 
-    // Engine respects Platinum 65% base + Cashback Boosters -> capped strictly at 75% ($7.50 on $10.00)
+    // Engine respects Platinum 45% base + Cashback Boosters -> capped strictly at 48% ($4.80 on $10.00)
     const { user: capUser } = await upsertTelegramUser({
       id: '300020',
       first_name: 'CapTester',
@@ -1594,7 +1594,7 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
     const storeItems = await db.select().from(rewardStoreItems);
     const booster3 = storeItems.find((i) => i.code === 'booster_3_3d')!;
     const booster5 = storeItems.find((i) => i.code === 'booster_5_7d') || booster3;
-    // Stack boosters so uncapped = 65% (Platinum) + 3% + 5% + 5% = 78% > 75% cap
+    // Stack boosters so uncapped = 45% (Platinum) + 3% + 5% + 5% = 58% > 48% cap
     await redeemStoreItem(capUser.id, booster3.id);
     await redeemStoreItem(capUser.id, booster5.id);
     await redeemStoreItem(capUser.id, booster5.id);
@@ -1618,14 +1618,14 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
     const cbRes = await processVerifiedBrokerCommission(capComm.id);
     expect(cbRes.processed).toBe(true);
     const [capWallet] = await db.select().from(wallets).where(eq(wallets.userId, capUser.id));
-    expect(Number(capWallet.availableBalance)).toBeCloseTo(7.5, 4); // Capped strictly at Platinum 75% of $10.00
+    expect(Number(capWallet.availableBalance)).toBeCloseTo(4.8, 4); // Capped strictly at Platinum 48% of $10.00
     expect(Number(capWallet.availableBalance)).toBeLessThanOrEqual(10);
 
-    // Restore default 40% / 90% 5-tier rebate config
+    // Restore default ladder maks 50% (Bronze 20% / global cap 50%)
     await saveRebateSystemConfig(
       {
-        baseMemberSharePct: 50,
-        maxTotalPayoutPct: 90,
+        baseMemberSharePct: 20,
+        maxTotalPayoutPct: 50,
         vipTiers: DEFAULT_REBATE_CONFIG.vipTiers,
         accounts: DEFAULT_REBATE_CONFIG.accounts,
       },
@@ -1943,7 +1943,7 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
           tradingAccountId: acct.id,
           symbol: 'XAU/USD',
           volumeLots: '200.000000',
-          commissionUsd: '2600.000000',
+          commissionUsd: '6000.000000',
           status: 'confirmed',
           periodDate: '2026-11-28',
           sourceType: 'api',
@@ -2004,7 +2004,7 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
           tradingAccountId: acct.id,
           symbol: 'EUR/USD',
           volumeLots: '300.000000',
-          commissionUsd: '2300.000000',
+          commissionUsd: '6000.000000',
           status: 'confirmed',
           periodDate: '2026-11-28',
           sourceType: 'api',
@@ -2336,7 +2336,7 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
         'EXN-AUDIT-4007'
       );
 
-      // Credit legitimate cashback earned while under IB ($60.00)
+      // Credit legitimate cashback earned while under IB ($30.00, Bronze 20%)
       const [comm] = await db
         .insert(brokerCommissions)
         .values({
@@ -2355,7 +2355,7 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
       await processVerifiedBrokerCommission(comm.id);
 
       const [walletBeforeRev] = await db.select().from(wallets).where(eq(wallets.userId, authRev.user.id));
-      expect(Number(walletBeforeRev.availableBalance)).toBeCloseTo(60.0, 4);
+      expect(Number(walletBeforeRev.availableBalance)).toBeCloseTo(30.0, 4); // Bronze 20% dari $150
 
       // Broker API feed marks account as detached from IB Admin
       await db
@@ -2376,7 +2376,7 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
       const auditBody = (await auditRes.json()) as { result: { revokedAccounts: number } };
       expect(auditBody.result.revokedAccounts).toBeGreaterThanOrEqual(1);
 
-      // Member features locked with 403 & membership cleared, while earned balance ($60) is preserved
+      // Member features locked with 403 & membership cleared, while earned balance ($30) is preserved
       expect(
         (await fetch(`${baseUrl}/api/signals`, { headers: { Authorization: `Bearer ${authRev.token}` } })).status
       ).toBe(403);
@@ -4450,7 +4450,7 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
           externalTxId: `TEST-LOT-PROMO-${Date.now()}`,
           symbol: 'XAU/USD',
           volumeLots: '220.000000',
-          commissionUsd: '2600.000000',
+          commissionUsd: '6000.000000',
           status: 'confirmed',
           periodDate: '2026-11-29',
           sourceType: 'api',
@@ -6286,7 +6286,7 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
           accountNumber: kejarAcct.accountNumber,
           externalTxId: 'KEJAR-LOT-52',
           volumeLots: '52.000000',
-          commissionUsd: '650.000000',
+          commissionUsd: '1500.000000',
           status: 'confirmed',
           periodDate: '2026-11-30',
           sourceType: 'api',

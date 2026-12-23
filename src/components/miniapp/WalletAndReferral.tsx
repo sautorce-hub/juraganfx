@@ -823,8 +823,8 @@ export function ReferralTab({ lang }: { lang: Lang }) {
 
         <p className="text-xs text-[#EDE4D8] leading-relaxed">
           {lang === 'id'
-            ? 'Undang teman daftar lewat link IB dan hubungkan akun broker terverifikasi. Mereka mendapat cashback sampai 70%, kamu mendapat reward referral dari pendapatan platform.'
-            : 'Invite friends to register via the IB link and connect a verified broker account. They earn up to 70% cashback, and you earn a referral reward from platform revenue.'}
+            ? 'Undang teman daftar lewat link IB dan hubungkan akun broker terverifikasi. Mereka mendapat cashback sampai 50%, kamu mendapat reward referral dari pendapatan platform.'
+            : 'Invite friends to register via the IB link and connect a verified broker account. They earn up to 50% cashback, and you earn a referral reward from platform revenue.'}
         </p>
 
         <div className="rounded-xl bg-[#0A0908] border border-[#241C15] px-3 py-2.5 text-xs font-mono-num text-[#FFF8F0] break-all">

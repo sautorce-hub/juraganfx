@@ -324,7 +324,7 @@ export function IbLevelRankView({
 
   return (
     <section className="text-white" style={{ fontFamily: "'Nunito', 'Plus Jakarta Sans', sans-serif" }}>
-      <PageTitle title="Level & Rank" sub="Ladder cashback IB Juragan FX: 40% sampai 70% dari komisi terkonfirmasi." />
+      <PageTitle title="Level & Rank" sub="Ladder cashback IB Juragan FX: 20% sampai 50% dari komisi terkonfirmasi." />
       <div className={`${card} space-y-3`}>
         <div className="flex items-center justify-between gap-3">
           <div>

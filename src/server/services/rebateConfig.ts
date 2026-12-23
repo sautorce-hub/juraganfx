@@ -58,8 +58,10 @@ function sanitizeVipTiers(
     for (const incoming of rawTiers) {
       const def = byTier.get(incoming.tier);
       if (!def) continue;
-      const clampedMax = Math.min(globalMaxPayoutPct, Math.max(1, Number(incoming.maxWithBoosterPct) || def.maxWithBoosterPct));
-      const clampedBase = Math.min(clampedMax, Math.max(1, Number(incoming.baseRebatePct) || def.baseRebatePct));
+      // Aturan owner 23 Des 2026: cashback member maks 50%, ladder tier
+      // tidak boleh melewati default (config DB lama otomatis ter-clamp).
+      const clampedMax = Math.min(50, def.maxWithBoosterPct, globalMaxPayoutPct, Math.max(1, Number(incoming.maxWithBoosterPct) || def.maxWithBoosterPct));
+      const clampedBase = Math.min(def.baseRebatePct, clampedMax, Math.max(1, Number(incoming.baseRebatePct) || def.baseRebatePct));
       byTier.set(incoming.tier, {
         tier: incoming.tier,
         name: incoming.name?.trim() || def.name,
@@ -70,7 +72,7 @@ function sanitizeVipTiers(
   }
   return ['bronze', 'silver', 'gold', 'platinum', 'diamond'].map((k) => {
     const item = byTier.get(k as VipTierKey)!;
-    const maxWithBoosterPct = Math.min(globalMaxPayoutPct, Math.max(1, item.maxWithBoosterPct));
+    const maxWithBoosterPct = Math.min(50, globalMaxPayoutPct, Math.max(1, item.maxWithBoosterPct));
     const baseRebatePct = Math.min(maxWithBoosterPct, Math.max(1, item.baseRebatePct));
     return {
       ...item,
@@ -142,7 +144,7 @@ export async function getRebateSystemConfigWithDb(
         baseMemberSharePct = Math.min(100, Math.max(1, parsed.baseMemberSharePct));
       }
       if (typeof parsed.maxTotalPayoutPct === 'number' && Number.isFinite(parsed.maxTotalPayoutPct)) {
-        maxTotalPayoutPct = Math.min(100, Math.max(1, parsed.maxTotalPayoutPct));
+        maxTotalPayoutPct = Math.min(50, Math.max(1, parsed.maxTotalPayoutPct));
       }
       if (Array.isArray(parsed.vipTiers) && parsed.vipTiers.length > 0) {
         rawVipTiers = parsed.vipTiers;
@@ -165,7 +167,7 @@ export async function getRebateSystemConfigWithDb(
 
   const rawMax = byKey.get(MAX_TOTAL_PAYOUT_KEY);
   if (rawMax && Number.isFinite(Number(rawMax))) {
-    maxTotalPayoutPct = Math.min(100, Math.max(1, Number(rawMax)));
+    maxTotalPayoutPct = Math.min(50, Math.max(1, Number(rawMax)));
   }
 
   // Ensure base never exceeds configured max total payout ceiling
@@ -200,7 +202,7 @@ export async function getEffectivePayoutBounds(): Promise<{
   maxTotalPayoutPct: string;
 }> {
   const cfg = await getRebateSystemConfig();
-  const cappedMax = Math.min(100, Math.max(1, cfg.maxTotalPayoutPct));
+  const cappedMax = Math.min(50, Math.max(1, cfg.maxTotalPayoutPct));
   const cappedBase = Math.min(cappedMax, Math.max(1, cfg.baseMemberSharePct));
   return {
     baseMemberSharePct: cappedBase.toFixed(6),
@@ -213,7 +215,7 @@ export async function saveRebateSystemConfig(
   adminId: number | null
 ): Promise<RebateSystemConfig> {
   const parsed = updateRebateConfigSchema.parse(input);
-  const maxTotalPayoutPct = Math.min(100, Math.max(1, parsed.maxTotalPayoutPct));
+  const maxTotalPayoutPct = Math.min(50, Math.max(1, parsed.maxTotalPayoutPct));
   const vipTiers = sanitizeVipTiers(parsed.vipTiers, maxTotalPayoutPct);
   const bronzeRule = vipTiers.find((t) => t.tier === 'bronze')!;
   if (!parsed.vipTiers) {
@@ -292,7 +294,7 @@ export async function getVipTierRebateBoundsTx(
 }> {
   const cfg = await getRebateSystemConfigWithDb(txDb);
   const rule = getVipTierRebateRule(cfg, tierSlug);
-  const globalMax = Math.min(100, Math.max(1, cfg.maxTotalPayoutPct));
+  const globalMax = Math.min(50, Math.max(1, cfg.maxTotalPayoutPct));
   const tierMax = Math.min(globalMax, Math.max(1, rule.maxWithBoosterPct));
   const tierBase = Math.min(tierMax, Math.max(1, rule.baseRebatePct));
   return {

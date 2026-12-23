@@ -25,7 +25,8 @@ import type { DashboardPayload, MiniAppView } from './types.ts';
 /**
  * Robot Trading XAU (VIP Gold+) — tema hitam-oranye.
  * Mode Paper (latihan), Demo, Live (order asli akun MT5 Exness via
- * MetaApi). Strategi belum terbukti, tidak ada janji profit.
+ * EA Bridge di MT5 member, MetaApi fallback). Strategi belum terbukti,
+ * tidak ada janji profit.
  */
 export interface RobotTradingViewProps {
   data: DashboardPayload;
@@ -69,6 +70,21 @@ interface Mt5AccountDto {
   lastError: string | null;
 }
 
+interface EaAccountDto {
+  id: number;
+  mode: 'demo' | 'live';
+  server: string;
+  loginMasked: string;
+  online: boolean;
+  revoked: boolean;
+  balance: number | null;
+  equity: number | null;
+  currency: string | null;
+  xauSymbol: string | null;
+  algoTrading: boolean | null;
+  lastHeartbeatAt: string | null;
+}
+
 interface RobotBotDto {
   id: number;
   name: string;
@@ -91,6 +107,7 @@ interface RobotBotDto {
   lastReason: string | null;
   executionMode?: string;
   mt5AccountId?: number | null;
+  eaAccountId?: number | null;
   maxDailyLossUsd?: number;
   openPosition: RobotPositionDto | null;
   stats: { totalTrades: number; wins: number; losses: number; winRatePct: number | null; totalPips: number };
@@ -144,6 +161,7 @@ export function RobotTradingView({ data, onNavigate, initialTab }: RobotTradingV
   const [customFile, setCustomFile] = useState<File | null>(null);
   const [executionMode, setExecutionMode] = useState<'paper' | 'demo' | 'live'>('paper');
   const [mt5AccountId, setMt5AccountId] = useState<number | null>(null);
+  const [eaAccountId, setEaAccountId] = useState<number | null>(null);
   const [maxDailyLoss, setMaxDailyLoss] = useState('50');
   const [liveAgree, setLiveAgree] = useState(false);
   const [liveType, setLiveType] = useState('');
@@ -157,20 +175,26 @@ export function RobotTradingView({ data, onNavigate, initialTab }: RobotTradingV
   const [mt5Password, setMt5Password] = useState('');
   const [mt5Agree, setMt5Agree] = useState(false);
   const [mt5Busy, setMt5Busy] = useState<number | 'create' | null>(null);
+  const [eaAccounts, setEaAccounts] = useState<EaAccountDto[]>([]);
+  const [pairingCode, setPairingCode] = useState<string | null>(null);
+  const [pairingBusy, setPairingBusy] = useState(false);
+  const [copied, setCopied] = useState<string | null>(null);
 
   const gate = data.featureAccess?.gates?.robot_trading;
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const [list, st, mt5] = await Promise.all([
+      const [list, st, mt5, ea] = await Promise.all([
         apiRequest<{ bots: RobotBotDto[] }>('/api/member/robots'),
         apiRequest<RobotStatsDto>('/api/member/robots/stats'),
         apiRequest<{ accounts: Mt5AccountDto[]; metaApiConfigured: boolean }>('/api/member/mt5-accounts'),
+        apiRequest<{ accounts: EaAccountDto[] }>('/api/member/ea-accounts'),
       ]);
       setBots(list.bots);
       setStats(st);
       setMt5Accounts(mt5.accounts);
+      setEaAccounts(ea.accounts);
       setMetaApiConfigured(mt5.metaApiConfigured);
       setLocked(false);
     } catch (err) {
@@ -210,7 +234,8 @@ export function RobotTradingView({ data, onNavigate, initialTab }: RobotTradingV
         activeEndWib: activeEnd,
         isActive: startOn,
         executionMode,
-        mt5AccountId: executionMode === 'paper' ? null : mt5AccountId,
+        mt5AccountId: executionMode === 'paper' || eaAccountId ? null : mt5AccountId,
+        eaAccountId: executionMode === 'paper' ? null : eaAccountId,
         maxDailyLossUsd: Number(maxDailyLoss),
         liveRiskConfirmed: executionMode === 'live' ? liveAgree && liveType.trim() === 'LIVE' : undefined,
       };
@@ -352,6 +377,68 @@ export function RobotTradingView({ data, onNavigate, initialTab }: RobotTradingV
     }
   };
 
+  const copyText = async (id: string, text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(id);
+      hapticResult('success');
+      setTimeout(() => setCopied(null), 2000);
+    } catch {
+      setMsg({ ok: false, text: 'Gagal menyalin. Salin manual teksnya.' });
+    }
+  };
+
+  const createPairing = async () => {
+    setPairingBusy(true);
+    setMsg(null);
+    try {
+      const res = await apiRequest<{ code: string; ttlMinutes: number }>(
+        '/api/member/ea-accounts/pairing-code',
+        { method: 'POST' }
+      );
+      setPairingCode(res.code);
+      hapticResult('success');
+      setMsg({
+        ok: true,
+        text: `Kode pairing dibuat, berlaku ${res.ttlMinutes} menit dan hanya bisa dipakai sekali. Isi kode ini di input EA JuraganFX_Bridge di MT5 kamu.`,
+      });
+    } catch (err) {
+      setMsg({ ok: false, text: err instanceof Error ? err.message : 'Gagal membuat kode pairing.' });
+    } finally {
+      setPairingBusy(false);
+    }
+  };
+
+  const revokeEa = async (account: EaAccountDto) => {
+    if (!window.confirm(`Cabut token EA akun ${account.mode} ${account.loginMasked} (${account.server})? Bot yang memakainya dimatikan dan EA langsung tidak bisa terhubung.`)) return;
+    setMt5Busy(account.id);
+    try {
+      await apiRequest(`/api/member/ea-accounts/${account.id}`, { method: 'DELETE' });
+      hapticResult('success');
+      await load();
+    } catch (err) {
+      setMsg({ ok: false, text: err instanceof Error ? err.message : 'Gagal mencabut token EA.' });
+    } finally {
+      setMt5Busy(null);
+    }
+  };
+
+  const downloadEa = async () => {
+    try {
+      const text = await apiRequest<string>('/api/member/ea-accounts/download');
+      const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'JuraganFX_Bridge.mq5';
+      a.click();
+      URL.revokeObjectURL(url);
+      setMsg({ ok: true, text: 'File JuraganFX_Bridge.mq5 diunduh. Salin ke folder MQL5/Experts di MT5 kamu.' });
+    } catch (err) {
+      setMsg({ ok: false, text: err instanceof Error ? err.message : 'Gagal mengunduh EA.' });
+    }
+  };
+
   const emergencyStop = async () => {
     const close = window.confirm(
       'STOP DARURAT: matikan SEMUA bot sekarang?\n\nOK = matikan + tutup posisi robot.\nBatal = tidak jadi.'
@@ -417,7 +504,8 @@ export function RobotTradingView({ data, onNavigate, initialTab }: RobotTradingV
       <p className="mb-4 flex items-start gap-1.5 text-xs leading-relaxed text-zinc-400">
         <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-400" />
         Mode Paper = latihan harga asli. Mode Demo/Live = order asli ke akun MT5 Exness kamu via
-        MetaApi. Strategi belum terbukti, tidak ada janji profit. Mode Live memakai uang asli.
+        EA Bridge di MT5 kamu sendiri (tanpa MetaApi, password MT5 tidak pernah diminta).
+        Strategi belum terbukti, tidak ada janji profit. Mode Live memakai uang asli.
       </p>
 
       <div className="mb-4 grid grid-cols-5 gap-1 rounded-2xl border border-orange-500/25 bg-zinc-950 p-1">
@@ -649,38 +737,57 @@ export function RobotTradingView({ data, onNavigate, initialTab }: RobotTradingV
                       {executionMode === 'paper'
                         ? 'Latihan di harga asli, tanpa order ke broker.'
                         : executionMode === 'demo'
-                          ? 'Order asli ke akun demo MT5 Exness kamu via MetaApi.'
+                          ? 'Order asli ke akun demo MT5 Exness kamu via EA Bridge di MT5 kamu.'
                           : 'Order asli ke akun LIVE Exness — uang asli, risiko rugi nyata.'}
                     </p>
                   </div>
                   {executionMode !== 'paper' && (
                     <>
                       <div>
-                        <label className={labelCls}>Akun Exness {executionMode}</label>
+                        <label className={labelCls}>Akun EA Bridge {executionMode} (utama, tanpa MetaApi)</label>
                         <select
                           className={inputCls}
-                          value={mt5AccountId ?? ''}
-                          onChange={(e) => setMt5AccountId(e.target.value ? Number(e.target.value) : null)}
+                          value={eaAccountId ?? ''}
+                          onChange={(e) => { setEaAccountId(e.target.value ? Number(e.target.value) : null); if (e.target.value) setMt5AccountId(null); }}
                         >
-                          <option value="">— pilih akun terhubung —</option>
-                          {mt5Accounts
-                            .filter((a) => a.mode === executionMode)
+                          <option value="">— pilih EA online —</option>
+                          {eaAccounts
+                            .filter((a) => a.mode === executionMode && !a.revoked)
                             .map((a) => (
-                              <option key={a.id} value={a.id} disabled={a.status !== 'terhubung'}>
-                                {a.loginMasked} · {a.server} · {a.statusLabel}
+                              <option key={a.id} value={a.id} disabled={!a.online}>
+                                EA {a.loginMasked} · {a.server} · {a.online ? 'Online' : 'Offline'}
                                 {a.balance !== null ? ` · $${a.balance}` : ''}
                               </option>
                             ))}
                         </select>
-                        {mt5Accounts.filter((a) => a.mode === executionMode && a.status === 'terhubung').length === 0 && (
+                        {eaAccounts.filter((a) => a.mode === executionMode && a.online).length === 0 && (
                           <button
                             onClick={() => setTab('accounts')}
                             className="mt-2 w-full rounded-xl border border-orange-500/50 py-2.5 text-sm font-bold text-orange-300"
                           >
-                            Hubungkan akun {executionMode} dulu di tab Akun Exness
+                            Pasang EA Bridge dulu di tab Akun Exness
                           </button>
                         )}
                       </div>
+                      {metaApiConfigured && (
+                        <div>
+                          <label className={labelCls}>Atau akun MetaApi {executionMode}</label>
+                          <select
+                            className={inputCls}
+                            value={mt5AccountId ?? ''}
+                            onChange={(e) => { setMt5AccountId(e.target.value ? Number(e.target.value) : null); if (e.target.value) setEaAccountId(null); }}
+                          >
+                            <option value="">— pilih akun MetaApi terhubung —</option>
+                            {mt5Accounts
+                              .filter((a) => a.mode === executionMode)
+                              .map((a) => (
+                                <option key={a.id} value={a.id} disabled={a.status !== 'terhubung'}>
+                                  {a.loginMasked} · {a.server} · {a.statusLabel}
+                                </option>
+                              ))}
+                          </select>
+                        </div>
+                      )}
                       <div>
                         <label className={labelCls}>Maks rugi per hari (USD)</label>
                         <input className={inputCls} type="number" min="1" max="100000" value={maxDailyLoss} onChange={(e) => setMaxDailyLoss(e.target.value)} />
@@ -731,7 +838,7 @@ export function RobotTradingView({ data, onNavigate, initialTab }: RobotTradingV
                 {submitting ? 'Menyimpan…' : strategy === 'custom_premium' ? 'Upload Robot Kustom' : 'Buat Bot'}
               </button>
               <p className="text-center text-[11px] text-zinc-500">
-                10 pips = $1.00 pergerakan XAU. Mode demo/live mengirim order asli via MetaApi.
+                10 pips = $1.00 pergerakan XAU. Mode demo/live mengirim order asli via EA Bridge di MT5 kamu.
               </p>
             </div>
           </div>
@@ -786,17 +893,121 @@ export function RobotTradingView({ data, onNavigate, initialTab }: RobotTradingV
         </div>
       ) : tab === 'accounts' ? (
         <div className="space-y-3">
-          {!metaApiConfigured && (
-            <div className="rounded-2xl border border-amber-500/50 bg-amber-500/10 p-4 text-sm leading-relaxed text-amber-200">
-              <p className="font-extrabold">Menunggu aktivasi MetaApi admin</p>
+          <div className="rounded-2xl border border-emerald-500/40 bg-emerald-500/5 p-4">
+            <p className="font-extrabold text-emerald-300">EA Bridge MT5 (tanpa MetaApi) — jalur utama</p>
+            <p className="mt-1 text-xs leading-relaxed text-zinc-300">
+              Pasang EA <b>JuraganFX_Bridge</b> di MT5 Exness kamu sendiri (demo atau live).
+              EA menerima perintah bot dari server Juragan FX dan membuka order langsung di akunmu.
+              <b className="text-emerald-300"> Password MT5 tidak pernah diminta dan tidak pernah disimpan di server.</b>
+            </p>
+            <ol className="mt-3 list-decimal space-y-1.5 pl-5 text-xs leading-relaxed text-zinc-300">
+              <li>Unduh file EA di bawah, salin ke folder <b>MQL5/Experts</b> di MT5, compile di MetaEditor (F7) bila perlu.</li>
+              <li>Di MT5: <b>Tools &gt; Options &gt; Expert Advisors</b>, centang <b>Allow WebRequest for listed URL</b>, tambahkan <b>https://app.spudgo.fun</b>.</li>
+              <li>Nyalakan tombol <b>Algo Trading</b> di MT5.</li>
+              <li>Tekan <b>Buat Kode Pairing</b> di bawah, lalu pasang EA di chart <b>XAUUSD</b> Exness (demo dulu) dan isi kode pairing di input EA.</li>
+              <li>Status akun di bawah harus berubah jadi <b>Online</b>. Setelah itu buat bot mode Demo dan pilih akun EA ini.</li>
+            </ol>
+            <p className="mt-2 text-[11px] leading-relaxed text-amber-300">
+              MT5 harus tetap menyala agar EA online. Uji di akun demo dulu; mode live memakai uang asli dan risiko sendiri.
+            </p>
+            <div className="mt-3 grid grid-cols-2 gap-2">
+              <button
+                onClick={() => void downloadEa()}
+                className="rounded-xl bg-gradient-to-r from-emerald-600 to-teal-500 py-3 text-sm font-extrabold text-white transition active:scale-[0.99]"
+              >
+                Unduh EA (.mq5)
+              </button>
+              <button
+                disabled={pairingBusy}
+                onClick={() => void createPairing()}
+                className="rounded-xl bg-gradient-to-r from-orange-600 to-amber-500 py-3 text-sm font-extrabold text-black transition active:scale-[0.99] disabled:opacity-50"
+              >
+                {pairingBusy ? 'Membuat…' : 'Buat Kode Pairing'}
+              </button>
+            </div>
+            {pairingCode && (
+              <div className="mt-3 rounded-xl border border-orange-500/50 bg-black px-3 py-3 text-center">
+                <p className="text-[11px] uppercase tracking-wide text-zinc-500">Kode pairing (sekali pakai, 15 menit)</p>
+                <p className="mt-1 font-mono text-2xl font-extrabold tracking-widest text-orange-300">{pairingCode}</p>
+                <button
+                  onClick={() => void copyText('pairing', pairingCode)}
+                  className="mt-2 rounded-lg border border-orange-500/50 px-4 py-1.5 text-xs font-bold text-orange-300"
+                >
+                  {copied === 'pairing' ? 'Tersalin ✓' : 'Salin Kode'}
+                </button>
+              </div>
+            )}
+          </div>
+
+          {eaAccounts.filter((a) => !a.revoked).length === 0 ? (
+            <div className={`${card} text-center`}>
+              <PlugZap className="mx-auto mb-2 h-9 w-9 text-emerald-400/70" />
+              <p className="text-sm text-zinc-400">Belum ada EA terhubung. Ikuti langkah EA Bridge di atas, mulai dari akun demo.</p>
+              <button onClick={() => void load()} className="mt-3 rounded-xl border border-emerald-500/50 px-4 py-2 text-sm font-bold text-emerald-300">
+                Cek Lagi Status EA
+              </button>
+            </div>
+          ) : (
+            eaAccounts.filter((a) => !a.revoked).map((a) => (
+              <div key={a.id} className={card}>
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <p className="font-bold">
+                      EA {a.loginMasked}{' '}
+                      <span className={`rounded-full px-2 py-0.5 text-[10px] font-extrabold ${a.mode === 'live' ? 'bg-red-500/20 text-red-300' : 'bg-sky-500/20 text-sky-300'}`}>
+                        {a.mode.toUpperCase()}
+                      </span>
+                    </p>
+                    <p className="text-xs text-zinc-500">{a.server}{a.xauSymbol ? ` · ${a.xauSymbol}` : ''}</p>
+                  </div>
+                  <span className={`rounded-full px-2.5 py-0.5 text-[10px] font-extrabold ${a.online ? 'bg-emerald-500/15 text-emerald-300' : 'bg-zinc-800 text-zinc-400'}`}>
+                    {a.online ? '● ONLINE' : 'OFFLINE'}
+                  </span>
+                </div>
+                {(a.balance !== null || a.equity !== null) && (
+                  <div className="mt-3 grid grid-cols-2 gap-2 text-center text-[11px]">
+                    <div className="rounded-lg bg-black/60 py-2"><p className="text-zinc-500">Balance</p><p className="font-bold">{a.balance !== null ? `$${a.balance.toFixed(2)}` : '-'}</p></div>
+                    <div className="rounded-lg bg-black/60 py-2"><p className="text-zinc-500">Equity</p><p className="font-bold">{a.equity !== null ? `$${a.equity.toFixed(2)}` : '-'}</p></div>
+                  </div>
+                )}
+                {a.algoTrading === false && (
+                  <p className="mt-2 text-[11px] text-amber-300">Algo Trading di MT5 mati — nyalakan tombol Algo Trading agar EA bisa order.</p>
+                )}
+                {a.lastHeartbeatAt && (
+                  <p className="mt-2 text-[11px] text-zinc-500">
+                    Heartbeat terakhir: {new Date(a.lastHeartbeatAt).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' })} WIB
+                  </p>
+                )}
+                <div className="mt-3 flex gap-2">
+                  <button
+                    onClick={() => void load()}
+                    className="flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-emerald-500/50 py-2.5 text-sm font-bold text-emerald-300"
+                  >
+                    <PlugZap className="h-4 w-4" /> Cek Status
+                  </button>
+                  <button
+                    disabled={mt5Busy === a.id}
+                    onClick={() => void revokeEa(a)}
+                    className="flex items-center justify-center gap-1.5 rounded-xl border border-red-500/40 px-4 py-2.5 text-sm font-bold text-red-300 disabled:opacity-50"
+                  >
+                    <Unplug className="h-4 w-4" /> Cabut Token
+                  </button>
+                </div>
+              </div>
+            ))
+          )}
+
+          {!metaApiConfigured ? (
+            <div className="rounded-2xl border border-zinc-700 bg-zinc-950 p-4 text-sm leading-relaxed text-zinc-400">
+              <p className="font-extrabold text-zinc-300">MetaApi (opsional, belum aktif)</p>
               <p className="mt-1 text-xs">
-                Form ini sudah bisa menyimpan akunmu terenkripsi. Tes koneksi dan order demo/live
-                aktif setelah admin memasang token MetaApi di server. Mode Paper tetap jalan.
+                Kamu tidak perlu MetaApi: pakai EA Bridge di atas. Form login MetaApi di bawah hanya
+                alternatif bila admin mengaktifkannya nanti.
               </p>
             </div>
-          )}
+          ) : null}
           <div className={card}>
-            <p className="mb-1 font-bold text-orange-300">Hubungkan Akun MT5 Exness</p>
+            <p className="mb-1 font-bold text-orange-300">Hubungkan Akun MT5 via MetaApi (opsional)</p>
             <p className="mb-3 text-[11px] leading-relaxed text-zinc-500">
               Pakai nomor akun, server, dan <b className="text-zinc-300">password trading MT5</b> —
               bukan password investor (read-only, tidak bisa order) dan bukan password web Exness.
@@ -862,7 +1073,7 @@ export function RobotTradingView({ data, onNavigate, initialTab }: RobotTradingV
                 <span className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md border ${mt5Agree ? 'border-orange-400 bg-orange-500 text-black' : 'border-zinc-600'}`}>
                   {mt5Agree ? '✓' : ''}
                 </span>
-                Saya mengizinkan Juragan FX menghubungkan akun ini via MetaApi untuk Robot Trading
+                Saya mengizinkan Juragan FX menghubungkan akun ini via MetaApi (alternatif EA Bridge)
                 dan paham risikonya, terutama mode Live memakai uang asli.
               </button>
               <button
@@ -946,7 +1157,7 @@ export function RobotTradingView({ data, onNavigate, initialTab }: RobotTradingV
           <div className={card}>
             <p className="mb-2 flex items-center gap-2 font-bold text-orange-300"><ShieldAlert className="h-4 w-4" /> Risiko &amp; kejujuran</p>
             <ul className="list-disc space-y-2 pl-5 text-sm leading-relaxed text-zinc-300">
-              <li>Paper = latihan tanpa order. Demo/Live = order asli ke akun MT5 Exness kamu via MetaApi; Live memakai uang asli.</li>
+              <li>Paper = latihan tanpa order. Demo/Live = order asli ke akun MT5 Exness kamu via EA Bridge di MT5 kamu (password tidak pernah diminta) atau MetaApi bila aktif; Live memakai uang asli. MT5 harus tetap menyala agar EA online.</li>
               <li>Semua strategi belum terbukti menguntungkan; breakout adalah live-test yang riset out-of-sample-nya masih minus. Hasil paper bisa berbeda dari hasil asli (spread, slippage, eksekusi).</li>
               <li>Robot kustom .mq5/.mq4 hanya disimpan dan menunggu konversi — tidak dijalankan otomatis di server.</li>
               <li>Trading XAU berisiko tinggi. Jangan pakai lot/risiko yang tidak sanggup kamu tanggung.</li>

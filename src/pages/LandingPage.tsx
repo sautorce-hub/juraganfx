@@ -509,8 +509,8 @@ export function LandingPage({
                   </div>
                   <div className="text-[11px] text-slate-500 mt-0.5">
                     {isEn
-                      ? 'Bronze 40% → Diamond 70%'
-                      : 'Bronze 40% → Diamond 70%'}
+                      ? 'Bronze 20% → Diamond 50%'
+                      : 'Bronze 20% → Diamond 50%'}
                   </div>
                 </div>
 
@@ -705,8 +705,8 @@ export function LandingPage({
               </h3>
               <p className="text-xs sm:text-sm text-slate-400 leading-relaxed">
                 {isEn
-                  ? 'Automatic volume-based tier progression—scaling base rebate from 40% (Bronze) up to 70% (Diamond), strictly capped with Cashback Booster for sustainable payouts.'
-                  : 'Kenaikan tier otomatis berbasis volume lot broker—rebate dasar meningkat dari 40% (Bronze) hingga 70% (Diamond), dengan batas aman maksimal booster agar payout tetap berkelanjutan.'}
+                  ? 'Automatic volume-based tier progression—scaling base rebate from 20% (Bronze) up to 50% (Diamond), strictly capped with Cashback Booster for sustainable payouts.'
+                  : 'Kenaikan tier otomatis berbasis volume lot broker—rebate dasar meningkat dari 20% (Bronze) hingga 50% (Diamond), dengan batas aman maksimal booster agar payout tetap berkelanjutan.'}
               </p>
               <div className="pt-2 border-t border-white/[0.07] grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
                 {(data?.rebateConfig?.vipTiers?.length

@@ -39,9 +39,9 @@ export interface BrokerAccountCommissionRule {
 }
 
 export interface RebateSystemConfig {
-  /** Base percentage of received partner commission shared to Bronze member (default 50%) */
+  /** Base percentage of received partner commission shared to Bronze member (20%) */
   baseMemberSharePct: number;
-  /** Global hard ceiling % across highest tier + Cashback Booster (default 90%, never > 100%) */
+  /** Global hard ceiling % across highest tier + Cashback Booster (maks 50% member) */
   maxTotalPayoutPct: number;
   /** 5-tier VIP rebate & safe booster cap rules */
   vipTiers: VipTierRebateRule[];
@@ -52,40 +52,40 @@ export interface RebateSystemConfig {
   updatedAt?: string;
 }
 
-// Tier rebate ladder (owner decision 10 Dec 2026): Diamond tops out at
-// 70%, not 85% — the owner keeps at least 30% of partner commission
-// before referral. Caps are base + 10 so boosters never push a tier
-// past its ceiling either.
+// Tier rebate ladder (keputusan owner 23 Dec 2026): cashback member
+// MAKS 50%. Bronze 20 / Silver 30 / Gold 40 / Platinum 45 / Diamond 50,
+// cap booster 25/35/45/48/50 — booster tidak pernah melewati 50%.
+// Berlaku perhitungan baru; ledger/riwayat lama tidak diubah retroaktif.
 export const DEFAULT_VIP_TIER_REBATE_RULES: VipTierRebateRule[] = [
   {
     tier: 'bronze',
     name: 'Bronze',
-    baseRebatePct: 40,
-    maxWithBoosterPct: 50,
+    baseRebatePct: 20,
+    maxWithBoosterPct: 25,
   },
   {
     tier: 'silver',
     name: 'Silver',
-    baseRebatePct: 50,
-    maxWithBoosterPct: 60,
+    baseRebatePct: 30,
+    maxWithBoosterPct: 35,
   },
   {
     tier: 'gold',
     name: 'Gold',
-    baseRebatePct: 60,
-    maxWithBoosterPct: 70,
+    baseRebatePct: 40,
+    maxWithBoosterPct: 45,
   },
   {
     tier: 'platinum',
     name: 'Platinum',
-    baseRebatePct: 65,
-    maxWithBoosterPct: 75,
+    baseRebatePct: 45,
+    maxWithBoosterPct: 48,
   },
   {
     tier: 'diamond',
     name: 'Diamond',
-    baseRebatePct: 70,
-    maxWithBoosterPct: 80,
+    baseRebatePct: 50,
+    maxWithBoosterPct: 50,
   },
 ];
 
@@ -346,8 +346,8 @@ export const DEFAULT_ACCOUNT_COMMISSION_RULES: BrokerAccountCommissionRule[] = [
 export const FALLBACK_USD_IDR_RATE = 18365;
 
 export const DEFAULT_REBATE_CONFIG: RebateSystemConfig = {
-  baseMemberSharePct: 40,
-  maxTotalPayoutPct: 90,
+  baseMemberSharePct: 20,
+  maxTotalPayoutPct: 50,
   vipTiers: DEFAULT_VIP_TIER_REBATE_RULES,
   accounts: DEFAULT_ACCOUNT_COMMISSION_RULES,
   symbols: DEFAULT_REBATE_SYMBOLS,

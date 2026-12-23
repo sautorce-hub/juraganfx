@@ -90,7 +90,7 @@ export function AdminDashboard({ onExitToLanding }: { onExitToLanding: () => voi
   const [ibChangeList, setIbChangeList] = useState<Array<{
     id: number; userLabel?: string; exnessAccountNumber: string; fullName: string;
     email: string | null; note: string | null; status: string; statusLabel: string;
-    adminNote: string | null; hasProof: boolean; createdAt: string;
+    adminNote: string | null; autoCheckNote?: string | null; hasProof: boolean; createdAt: string;
   }>>([]);
   const [ibChangeNotes, setIbChangeNotes] = useState<Record<number, string>>({});
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -1140,7 +1140,7 @@ export function AdminDashboard({ onExitToLanding }: { onExitToLanding: () => voi
               </div>
               {ibChangeList.length === 0 && (
                 <div className="rounded-2xl border border-slate-800 bg-[#111827] p-5 text-sm text-slate-400">
-                  Belum ada pengajuan ganti IB.
+                  Belum ada pendaftaran akun baru ganti IB.
                 </div>
               )}
               {ibChangeList.map((r) => (
@@ -1158,6 +1158,7 @@ export function AdminDashboard({ onExitToLanding }: { onExitToLanding: () => voi
                     </span>
                   </div>
                   {r.note && <p className="text-sm text-slate-300">Catatan member: {r.note}</p>}
+                  {r.autoCheckNote && <p className="text-sm text-cyan-300">Cek otomatis API Exness: {r.autoCheckNote}</p>}
                   {r.adminNote && <p className="text-sm text-amber-300">Catatan admin: {r.adminNote}</p>}
                   <div className="flex flex-wrap gap-2">
                     <input
@@ -1202,14 +1203,14 @@ export function AdminDashboard({ onExitToLanding }: { onExitToLanding: () => voi
                               authMode: 'admin',
                               body: JSON.stringify({ status: st, adminNote: ibChangeNotes[r.id] || undefined }),
                             });
-                            setActionMsg(`Pengajuan #${r.id} -> ${st}. Member dinotifikasi via bot.`);
+                            setActionMsg(`Pendaftaran #${r.id} -> ${st} (fallback manual admin). Member dinotifikasi via bot.`);
                             await loadSectionData('ib_change');
                           } catch (e) {
                             setActionMsg(e instanceof Error ? e.message : 'Gagal mengubah status.');
                           }
                         }}
                       >
-                        {st === 'menunggu' ? 'Menunggu' : st === 'diproses' ? 'Diproses' : st === 'disetujui' ? 'Disetujui' : 'Ditolak'}
+                        {st === 'menunggu' ? 'Menunggu Sinkronisasi' : st === 'diproses' ? 'Verifikasi Admin' : st === 'disetujui' ? 'Terverifikasi (Manual)' : 'Ditolak'}
                       </button>
                     ))}
                   </div>

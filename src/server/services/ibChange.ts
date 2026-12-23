@@ -3,14 +3,21 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { and, desc, eq } from 'drizzle-orm';
 import { db } from '../../db/index.ts';
-import { ibChangeRequests, users } from '../../db/schema.ts';
+import { brokers, ibChangeRequests, users } from '../../db/schema.ts';
 import { LedgerError } from './ledger.ts';
 import { dispatchTelegramNotification } from './telegram.ts';
+import { submitUserTradingAccount } from './ibVerification.ts';
 
 /**
- * Pengajuan Ganti IB / Pindah IB ke Juragan FX. Status dikelola admin;
- * persetujuan akhir mengikuti ketentuan Exness, tidak dijanjikan.
- * Bukti screenshot opsional: gambar saja, maks 3 MB, disimpan di luar
+ * Ganti IB ke Juragan FX: member sendiri yang minta ganti partner ke
+ * Exness (tutorial di Mini App), lalu setelah disetujui Exness member
+ * mendaftarkan akun MT5 barunya di form. Verifikasi di Juragan FX
+ * OTOMATIS via API partner Exness (submitUserTradingAccount): ditemukan
+ * di bawah IB = langsung Terverifikasi + akun terhubung + tier/VIP
+ * diperbarui + notifikasi bot, tanpa admin klik. Belum ditemukan =
+ * Menunggu sinkronisasi Exness, dicek ulang berkala otomatis.
+ * Admin panel hanya fallback manual (API gagal/LEFT/sengketa).
+ * Bukti email persetujuan opsional: gambar saja, maks 3 MB, di luar
  * folder public, hanya admin & pemilik yang bisa akses.
  */
 
@@ -18,9 +25,9 @@ export const IB_CHANGE_STATUSES = ['menunggu', 'diproses', 'disetujui', 'ditolak
 export type IbChangeStatus = (typeof IB_CHANGE_STATUSES)[number];
 
 export const IB_CHANGE_STATUS_LABELS: Record<IbChangeStatus, string> = {
-  menunggu: 'Menunggu',
-  diproses: 'Diproses',
-  disetujui: 'Disetujui',
+  menunggu: 'Menunggu sinkronisasi Exness',
+  diproses: 'Menunggu verifikasi admin',
+  disetujui: 'Terverifikasi',
   ditolak: 'Ditolak',
 };
 
@@ -40,6 +47,10 @@ export function serializeIbChange(row: IbChangeRow, opts?: { admin?: boolean; us
     status: row.status,
     statusLabel: IB_CHANGE_STATUS_LABELS[row.status as IbChangeStatus] ?? row.status,
     adminNote: row.adminNote,
+    autoCheckStatus: row.autoCheckStatus,
+    autoCheckNote: row.autoCheckNote,
+    lastAutoCheckAt: row.lastAutoCheckAt ? row.lastAutoCheckAt.toISOString() : null,
+    autoCheckCount: row.autoCheckCount,
     hasProof: Boolean(row.proofFilePath),
     proofFileName: row.proofFileName,
     reviewedAt: row.reviewedAt ? row.reviewedAt.toISOString() : null,
@@ -86,7 +97,7 @@ export async function createIbChangeRequest(userId: number, input: IbChangeInput
     .from(ibChangeRequests)
     .where(and(eq(ibChangeRequests.userId, userId), eq(ibChangeRequests.exnessAccountNumber, accountNumber)));
   if (active.some((r) => r.status === 'menunggu' || r.status === 'diproses')) {
-    throw new LedgerError('Pengajuan ganti IB untuk akun ini masih berjalan. Cek statusnya di bawah.', 409);
+    throw new LedgerError('Akun ini sudah didaftarkan dan masih menunggu sinkronisasi/verifikasi. Cek statusnya di bawah, atau tekan Cek Ulang Sekarang.', 409);
   }
 
   let proofPath: string | null = null;
@@ -124,11 +135,130 @@ export async function createIbChangeRequest(userId: number, input: IbChangeInput
         proofMime,
       })
       .returning();
-    return serializeIbChange(row);
+    // Verifikasi otomatis langsung via API partner Exness.
+    const checked = await autoVerifyIbChangeRequest(row).catch(() => row);
+    return serializeIbChange(checked);
   } catch (err) {
     if (proofPath) await fs.unlink(proofPath).catch(() => null);
     throw err;
   }
+}
+
+/**
+ * Cek otomatis satu pendaftaran akun baru ke API partner Exness.
+ * - Ditemukan di bawah IB Juragan FX: status Terverifikasi, akun
+ *   terhubung ke member, tier/VIP diperbarui, notifikasi bot terkirim
+ *   (semua oleh submitUserTradingAccount), tanpa admin klik.
+ * - Belum ditemukan / API belum tersedia: Menunggu sinkronisasi Exness,
+ *   dicek ulang berkala oleh job ib_change_auto_recheck.
+ * - LEFT: Ditolak dengan pesan khusus ganti IB kembali.
+ * API error tidak pernah memverifikasi palsu.
+ */
+export async function autoVerifyIbChangeRequest(row: IbChangeRow): Promise<IbChangeRow> {
+  const now = new Date();
+  let status: IbChangeStatus = 'menunggu';
+  let autoCheckStatus = 'belum_ditemukan';
+  let note =
+    'Akun baru belum ditemukan di daftar klien IB Juragan FX pada API Exness. Data Exness bisa butuh waktu sinkron; sistem mengecek ulang otomatis tiap jam.';
+  try {
+    const [exness] = await db.select().from(brokers).where(eq(brokers.code, 'exness'));
+    if (!exness) throw new LedgerError('Broker Exness tidak ditemukan di sistem.', 500);
+    const result = await submitUserTradingAccount({
+      userId: row.userId,
+      brokerId: exness.id,
+      accountNumber: row.exnessAccountNumber,
+      platform: 'MT5',
+    });
+    const account = result.account;
+    if (account.status === 'verified') {
+      status = 'disetujui';
+      autoCheckStatus = 'terverifikasi_api';
+      note = 'Terverifikasi otomatis via API partner Exness: akun ditemukan di bawah IB Juragan FX, terhubung ke profilmu, tier/VIP diperbarui.';
+    } else if (account.status === 'rejected') {
+      const reason = account.rejectedReason || account.verificationNote || '';
+      if (/LEFT|keluar/i.test(reason)) {
+        status = 'ditolak';
+        autoCheckStatus = 'left';
+        note =
+          'Akun ini terdeteksi LEFT (sudah keluar dari jaringan IB Juragan FX). Minta ganti partner kembali ke Juragan FX lewat live chat Exness memakai link IB Juragan FX, buka akun MT5 baru setelah disetujui, lalu daftarkan lagi di sini.';
+      } else {
+        status = 'menunggu';
+        autoCheckStatus = 'belum_ditemukan';
+        note =
+          'Akun baru belum ditemukan di daftar klien IB Juragan FX pada API Exness. Pastikan ganti partner sudah disetujui Exness dan akun ini akun baru setelah persetujuan; sistem mengecek ulang otomatis tiap jam.';
+      }
+    } else {
+      status = 'menunggu';
+      autoCheckStatus = 'api_error';
+      note =
+        'API partner Exness belum bisa memastikan akun ini sekarang. Status menunggu sinkronisasi Exness dan akan dicek ulang otomatis; tidak ada verifikasi palsu.';
+    }
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Cek API Exness gagal.';
+    if (/sudah diklaim oleh member lain/i.test(message)) {
+      status = 'diproses';
+      autoCheckStatus = 'api_error';
+      note = 'Nomor akun ini sudah terhubung ke member lain. Admin akan memeriksa manual (fallback) dengan bukti persetujuan Exness.';
+    } else if (/sudah terdaftar di profil Anda/i.test(message)) {
+      status = 'menunggu';
+      autoCheckStatus = 'belum_ditemukan';
+      note = 'Akun sudah terdaftar di profilmu dan menunggu hasil sinkronisasi Exness. Sistem mengecek ulang otomatis tiap jam.';
+    } else {
+      status = 'menunggu';
+      autoCheckStatus = 'api_error';
+      note = `Cek otomatis API Exness belum berhasil (${message.slice(0, 160)}). Akan dicek ulang otomatis; admin hanya fallback bila berlarut.`;
+    }
+  }
+  const [updated] = await db
+    .update(ibChangeRequests)
+    .set({
+      status,
+      autoCheckStatus,
+      autoCheckNote: note,
+      lastAutoCheckAt: now,
+      autoCheckCount: (row.autoCheckCount || 0) + 1,
+      reviewedAt: status === 'disetujui' ? now : row.reviewedAt,
+      updatedAt: now,
+    })
+    .where(eq(ibChangeRequests.id, row.id))
+    .returning();
+  return updated;
+}
+
+/** Tombol Cek Ulang Sekarang (rate limit 5 menit per pendaftaran). */
+export async function recheckMyIbChangeRequest(userId: number, id: number) {
+  const [row] = await db
+    .select()
+    .from(ibChangeRequests)
+    .where(and(eq(ibChangeRequests.id, id), eq(ibChangeRequests.userId, userId)));
+  if (!row) throw new LedgerError('Pendaftaran akun tidak ditemukan.', 404);
+  if (row.status === 'disetujui') return serializeIbChange(row);
+  if (row.lastAutoCheckAt && Date.now() - row.lastAutoCheckAt.getTime() < 5 * 60_000) {
+    throw new LedgerError('Baru saja dicek. Tunggu 5 menit sebelum cek ulang manual; sistem juga mengecek otomatis tiap jam.', 429);
+  }
+  const checked = await autoVerifyIbChangeRequest(row);
+  return serializeIbChange(checked);
+}
+
+/** Job berkala: cek ulang pendaftaran menunggu sinkronisasi (maks 7 hari). */
+export async function runIbChangeAutoRecheck(now = new Date()) {
+  const rows = await db
+    .select()
+    .from(ibChangeRequests)
+    .where(eq(ibChangeRequests.status, 'menunggu'))
+    .orderBy(desc(ibChangeRequests.createdAt))
+    .limit(100);
+  let checked = 0;
+  let verified = 0;
+  for (const row of rows) {
+    if (now.getTime() - row.createdAt.getTime() > 7 * 24 * 3600_000) continue;
+    if (row.lastAutoCheckAt && now.getTime() - row.lastAutoCheckAt.getTime() < 55 * 60_000) continue;
+    if (checked >= 50) break;
+    const result = await autoVerifyIbChangeRequest(row).catch(() => null);
+    checked += 1;
+    if (result?.status === 'disetujui') verified += 1;
+  }
+  return { checked, verified };
 }
 
 export async function listMyIbChangeRequests(userId: number) {
@@ -171,7 +301,7 @@ export async function adminReviewIbChangeRequest(
   adminNote?: string | null
 ) {
   const [row] = await db.select().from(ibChangeRequests).where(eq(ibChangeRequests.id, id));
-  if (!row) throw new LedgerError('Pengajuan tidak ditemukan.', 404);
+  if (!row) throw new LedgerError('Pendaftaran akun tidak ditemukan.', 404);
   const [updated] = await db
     .update(ibChangeRequests)
     .set({
@@ -188,7 +318,7 @@ export async function adminReviewIbChangeRequest(
       userId: row.userId,
       category: 'announcement',
       title: `Ganti IB: ${IB_CHANGE_STATUS_LABELS[status]}`,
-      body: `Pengajuan pindah IB akun Exness ${row.exnessAccountNumber} sekarang berstatus ${IB_CHANGE_STATUS_LABELS[status]}.${adminNote?.trim() ? ` Catatan admin: ${adminNote.trim()}` : ''} Proses akhir mengikuti ketentuan Exness. Cek detailnya di Mini App menu Ganti IB.`,
+      body: `Pendaftaran akun baru Exness ${row.exnessAccountNumber} sekarang berstatus ${IB_CHANGE_STATUS_LABELS[status]}.${adminNote?.trim() ? ` Catatan admin: ${adminNote.trim()}` : ''} Cek detailnya di Mini App menu Ganti IB.`,
     }).catch(() => null);
   }
   return serializeIbChange(updated, { admin: true });

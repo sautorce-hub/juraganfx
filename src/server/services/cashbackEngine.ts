@@ -282,8 +282,8 @@ export async function processVerifiedBrokerCommission(commissionId: number) {
     } else {
       // An explicit per-tier/instrument rule's rateValue IS the total
       // member share: the tier bonus must not stack on top of it, or a
-      // rule set to 70% would silently pay 70% + bonus (e.g. 90% for
-      // Gold). Only the promo booster stacks, capped at the tier max.
+      // rule set to 40% would silently pay 40% + bonus. Only the promo
+      // booster stacks, capped at the tier max (maks 50% member).
       // (The fixed-per-lot path below is different: its rate is $/lot,
       // so the tier bonus is a genuine multiplier there, not a
       // double-counted percentage.)
@@ -291,8 +291,8 @@ export async function processVerifiedBrokerCommission(commissionId: number) {
       if (cmpDec(effectiveRate, tierMaxCapPct) > 0) {
         effectiveRate = tierMaxCapPct;
       }
-      if (cmpDec(effectiveRate, '100.000000') > 0) {
-        effectiveRate = '100.000000';
+      if (cmpDec(effectiveRate, '50.000000') > 0) {
+        effectiveRate = '50.000000';
       }
       cashbackUsd = pctDec(commission.commissionUsd, effectiveRate);
     }

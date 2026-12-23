@@ -680,7 +680,7 @@ export function BetaHub({
             <div className="flex flex-wrap gap-2">
               {[
                 ['Harga XAU sekarang?', () => xau ? `XAU/USD $${price.toFixed(2)} dari ${xau.source}, ${new Date(xau.timestamp).toLocaleTimeString('id-ID')} WIB. Bid ${xau.bid ? '$' + xau.bid.toFixed(2) : '—'}, ask ${xau.ask ? '$' + xau.ask.toFixed(2) : '—'}.` : 'Harga live sedang dimuat, coba lagi sebentar.'],
-                ['Rebate saya berapa?', () => `Tier kamu ${data.user.membershipTier}. Saldo dompet $${balance.toFixed(2)}, cashback seumur hidup $${lifetime.toFixed(2)}. Ladder: Bronze 40%, Silver 50%, Gold 60%, Platinum 65%, Diamond 70% dari komisi partner terkonfirmasi.`],
+                ['Rebate saya berapa?', () => `Tier kamu ${data.user.membershipTier}. Saldo dompet $${balance.toFixed(2)}, cashback seumur hidup $${lifetime.toFixed(2)}. Ladder: Bronze 20%, Silver 30%, Gold 40%, Platinum 45%, Diamond 50% dari komisi partner terkonfirmasi.`],
                 ['Poin saya?', () => `Kamu punya ${points} JFX Points, streak check-in ${streak} hari. Tambah poin lewat misi harian dan Pusat Reward.`],
                 ['Cara jadi VIP?', () => 'VIP didapat lewat registrasi dan verifikasi akun Exness di bawah jaringan IB Juragan FX, tanpa bayar.'],
                 ['Sinyal aktif?', () => 'Sinyal XAU live-test breakout hanya M5 dan M15, jam aktif 14:00–04:00 WIB. Logikanya belum terbukti menguntungkan, hasilnya ditampilkan apa adanya di menu Sinyal.'],
@@ -1069,17 +1069,17 @@ export function BetaHub({
           {ibMenu.map((m, i) => menuButton(m.label, m.target, m.color, m.icon, i, m.gateTarget))}
         </div>
 
-        {/* Banner Program IB: cashback tier asli 40-70% */}
+        {/* Banner Program IB: cashback tier asli 20-50% */}
         <button
           onClick={() => onNavigate('ib_level')}
           className="mt-3 w-full text-left rounded-3xl p-4 border border-[#F97316]/60 bg-gradient-to-r from-[#1C1206] via-[#12100D] to-black shadow-[0_0_32px_-12px_rgba(249,115,22,0.8)] active:scale-[0.99] transition-transform"
         >
           <p className="text-[10px] font-black tracking-[0.22em] text-[#F97316]">PROGRAM IB JURAGAN FX</p>
           <p className="font-black text-[17px] leading-snug mt-1">
-            Cashback komisi <span className="text-[#FFB25E]">40% – 70%</span> sesuai level IB
+            Cashback komisi <span className="text-[#FFB25E]">20% – 50%</span> sesuai level IB
           </p>
           <p className="text-[11px] text-[#B8A99A] mt-1">
-            Bronze 40% · Silver 50% · Gold 60% · Platinum 65% · Diamond 70% dari komisi partner terkonfirmasi.
+            Bronze 20% · Silver 30% · Gold 40% · Platinum 45% · Diamond 50% dari komisi partner terkonfirmasi.
           </p>
           <span className="inline-flex mt-2.5 px-3 py-1.5 rounded-full bg-gradient-to-r from-[#F97316] to-[#F59E0B] text-black text-[11px] font-black">
             Lihat Level &amp; Rank

@@ -14,12 +14,13 @@ import {
   createIbChangeRequest,
   getIbChangeProof,
   listMyIbChangeRequests,
+  recheckMyIbChangeRequest,
 } from '../services/ibChange.ts';
 
 /**
- * Ganti IB / Pindah IB ke Juragan FX.
- * Member: login Telegram saja (termasuk belum terverifikasi — justru
- * mereka yang butuh pindah IB). Admin: review dari panel admin.
+ * Ganti IB ke Juragan FX: member minta ganti partner sendiri ke Exness
+ * (tutorial), lalu mendaftarkan akun baru; verifikasi OTOMATIS via API
+ * partner Exness + cek ulang berkala. Admin hanya fallback manual.
  */
 export const ibChangeRouter = Router();
 
@@ -53,6 +54,16 @@ ibChangeRouter.post('/member/ib-change', requireUserAuth, async (req: Authentica
     res.status(201).json({ request });
   } catch (e) { next(e); }
 });
+
+ibChangeRouter.post(
+  '/member/ib-change/:id/recheck',
+  requireUserAuth,
+  async (req: AuthenticatedRequest, res, next) => {
+    try {
+      res.json({ request: await recheckMyIbChangeRequest(req.user!.id, Number(req.params.id)) });
+    } catch (e) { next(e); }
+  }
+);
 
 ibChangeRouter.get(
   '/member/ib-change/:id/proof',

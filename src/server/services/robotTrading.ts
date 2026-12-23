@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { and, desc, eq } from 'drizzle-orm';
+import { and, desc, eq, inArray } from 'drizzle-orm';
 import { db } from '../../db/index.ts';
 import { robotBots, robotPositions } from '../../db/schema.ts';
 import {
@@ -28,15 +28,16 @@ import {
   pickXauSymbol,
 } from './metaApi.ts';
 import { MT5_MAGIC, getOwnedMt5Account } from './mt5Accounts.ts';
+import { eaIsOnline, enqueueEaCommand, getOwnedEaAccount } from './eaBridge.ts';
 import { fetchCandlesFromProvider, getStoredCandles } from './ohlcvProvider.ts';
 
 /**
  * Robot Trading XAU (VIP Gold+): bot strategi Juragan FX.
  * - Paper: latihan di harga XAUUSD asli, tanpa order broker.
- * - Demo/Live: order asli ke akun MT5 Exness member lewat MetaApi, hanya
- *   bila akun status terhubung terverifikasi, mode cocok, dan (live)
- *   konfirmasi risiko eksplisit. Tanpa METAAPI_TOKEN tidak ada order
- *   demo/live yang terkirim.
+ * - Demo/Live: order asli ke akun MT5 Exness member lewat EA Bridge
+ *   (EA di MT5 member, jalur utama tanpa MetaApi) atau MetaApi (fallback
+ *   bila token admin ada), hanya bila akun terhubung/online, mode cocok,
+ *   dan (live) konfirmasi risiko eksplisit.
  * File robot kustom (.mq5/.mq4) hanya disimpan + metadata, tidak dijalankan.
  */
 
@@ -59,15 +60,44 @@ export async function assertRobotExecutionAllowed(
   userId: number,
   mode: RobotExecutionMode,
   mt5AccountId: number | null | undefined,
-  liveRiskConfirmed?: boolean
+  liveRiskConfirmed?: boolean,
+  eaAccountId?: number | null
 ) {
   if (mode === 'paper') return null;
   if (robotKillSwitchOn()) {
     throw new LedgerError('Eksekusi demo/live sedang dimatikan admin (kill switch). Bot hanya bisa paper.', 503);
   }
+  if (mode === 'live' && liveRiskConfirmed !== true) {
+    throw new LedgerError(
+      'Mode LIVE wajib konfirmasi risiko: centang persetujuan dan ketik LIVE di form bot.',
+      400
+    );
+  }
+  // Jalur utama: EA Bridge di MT5 member (tanpa MetaApi, tanpa password).
+  if (eaAccountId) {
+    const ea = await getOwnedEaAccount(userId, eaAccountId);
+    if (!ea) throw new LedgerError('Akun EA tidak ditemukan.', 404);
+    if (ea.revokedAt) throw new LedgerError('Token EA akun ini sudah dicabut. Pairing ulang EA-nya.', 400);
+    if (ea.mode !== mode) {
+      throw new LedgerError(
+        `Akun EA yang dipilih mode ${ea.mode}, tidak cocok dengan bot mode ${mode}. Pasang EA di akun ${mode} dulu.`,
+        400
+      );
+    }
+    if (!eaIsOnline(ea)) {
+      throw new LedgerError(
+        'EA di MT5 kamu sedang offline (heartbeat terakhir lebih dari 60 detik). Nyalakan MT5 + EA sampai status Online di tab Akun Exness.',
+        400
+      );
+    }
+    if (ea.algoTrading === false) {
+      throw new LedgerError('Algo Trading di MT5 kamu mati. Nyalakan tombol Algo Trading di MT5.', 400);
+    }
+    return { kind: 'ea' as const, account: ea };
+  }
   if (!isMetaApiConfigured()) {
     throw new LedgerError(
-      'MetaApi belum diaktifkan admin, jadi bot demo/live belum bisa jalan. Pakai mode Paper dulu.',
+      'Bot demo/live butuh EA Bridge online di MT5 kamu (tab Akun Exness) atau MetaApi aktif. Pakai mode Paper dulu, atau hubungkan EA.',
       503
     );
   }
@@ -88,13 +118,7 @@ export async function assertRobotExecutionAllowed(
   if (account.investorMode) {
     throw new LedgerError('Akun terhubung read-only (password investor), robot tidak bisa order.', 400);
   }
-  if (mode === 'live' && liveRiskConfirmed !== true) {
-    throw new LedgerError(
-      'Mode LIVE wajib konfirmasi risiko: centang persetujuan dan ketik LIVE di form bot.',
-      400
-    );
-  }
-  return account;
+  return { kind: 'metaapi' as const, account };
 }
 
 export interface RobotBotInput {
@@ -110,6 +134,7 @@ export interface RobotBotInput {
   isActive: boolean;
   executionMode?: RobotExecutionMode;
   mt5AccountId?: number | null;
+  eaAccountId?: number | null;
   maxDailyLossUsd?: number;
   liveRiskConfirmed?: boolean;
 }
@@ -153,7 +178,7 @@ function botStats(positions: RobotPositionRow[]) {
   const wins = closed.filter((p) => Number(p.resultPips || 0) > 0).length;
   return {
     totalTrades: closed.length,
-    openTrades: positions.length - closed.length,
+    openTrades: positions.filter((p) => p.status === 'open' || p.status === 'pending_open').length,
     wins,
     losses: closed.length - wins,
     winRatePct: closed.length > 0 ? Number(((wins / closed.length) * 100).toFixed(1)) : null,
@@ -163,7 +188,7 @@ function botStats(positions: RobotPositionRow[]) {
 
 function serializeBot(bot: RobotBotRow, positions: RobotPositionRow[], currentPrice?: number | null) {
   const meta = robotStrategyMeta(bot.strategy);
-  const open = positions.find((p) => p.status === 'open');
+  const open = positions.find((p) => p.status === 'open' || p.status === 'pending_open');
   return {
     id: bot.id,
     name: bot.name,
@@ -186,6 +211,7 @@ function serializeBot(bot: RobotBotRow, positions: RobotPositionRow[], currentPr
     lastReason: bot.lastReason,
     executionMode: bot.executionMode,
     mt5AccountId: bot.mt5AccountId,
+    eaAccountId: bot.eaAccountId,
     maxDailyLossUsd: Number(bot.maxDailyLossUsd),
     openPosition: open ? serializePosition(open, currentPrice) : null,
     stats: botStats(positions),
@@ -227,7 +253,7 @@ export async function listRobots(userId: number) {
     killSwitch: robotKillSwitchOn(),
     maxLot: robotMaxLot(),
     disclaimer:
-      'Mode Paper = latihan harga asli tanpa order. Mode Demo/Live mengirim order asli ke akun MT5 Exness kamu lewat MetaApi. Strategi belum terbukti dan tidak menjanjikan profit; mode Live memakai uang asli.',
+      'Mode Paper = latihan harga asli tanpa order. Mode Demo/Live mengirim order asli ke akun MT5 Exness kamu lewat EA Bridge di MT5 kamu (atau MetaApi bila aktif). Strategi belum terbukti dan tidak menjanjikan profit; mode Live memakai uang asli.',
   };
 }
 
@@ -248,7 +274,7 @@ export async function createRobot(userId: number, input: RobotBotInput) {
     throw new LedgerError(`Lot bot demo/live maksimal ${robotMaxLot()} (batas aman server).`, 400);
   }
   if (input.isActive) {
-    await assertRobotExecutionAllowed(userId, executionMode, input.mt5AccountId, input.liveRiskConfirmed);
+    await assertRobotExecutionAllowed(userId, executionMode, input.mt5AccountId, input.liveRiskConfirmed, input.eaAccountId);
   } else if (executionMode === 'live' && input.liveRiskConfirmed !== true) {
     throw new LedgerError('Mode LIVE wajib konfirmasi risiko: centang persetujuan dan ketik LIVE di form bot.', 400);
   }
@@ -268,7 +294,8 @@ export async function createRobot(userId: number, input: RobotBotInput) {
       activeEndWib: input.activeEndWib,
       isActive: input.isActive,
       executionMode,
-      mt5AccountId: executionMode === 'paper' ? null : (input.mt5AccountId ?? null),
+      mt5AccountId: executionMode === 'paper' || input.eaAccountId ? null : (input.mt5AccountId ?? null),
+      eaAccountId: executionMode === 'paper' ? null : (input.eaAccountId ?? null),
       maxDailyLossUsd: (input.maxDailyLossUsd ?? 50).toFixed(2),
       lastReason: input.isActive
         ? `Bot dibuat mode ${executionMode}, menunggu evaluasi engine.`
@@ -294,7 +321,8 @@ export async function setRobotActive(
       userId,
       bot.executionMode as RobotExecutionMode,
       bot.mt5AccountId,
-      liveRiskConfirmed
+      liveRiskConfirmed,
+      bot.eaAccountId
     );
   }
   const [updated] = await db
@@ -492,7 +520,7 @@ export async function runRobotTradingTick(deps: RobotTickDeps = {}) {
   const openPositions = await db
     .select()
     .from(robotPositions)
-    .where(eq(robotPositions.status, 'open'));
+    .where(inArray(robotPositions.status, ['open', 'pending_open']));
   const activeBots = await db.select().from(robotBots).where(eq(robotBots.isActive, true));
   const tradableBots = activeBots.filter((b) => b.strategy !== 'custom_premium');
   if (openPositions.length === 0 && tradableBots.length === 0) {
@@ -524,6 +552,29 @@ export async function runRobotTradingTick(deps: RobotTickDeps = {}) {
     const tp = Number(pos.takeProfitPrice);
     const sl = Number(pos.stopLossPrice);
     const heldMinutes = (now.getTime() - pos.openedAt.getTime()) / 60_000;
+
+    if (pos.executionMode !== 'paper' && pos.eaAccountId) {
+      // Posisi EA Bridge: TP/SL dieksekusi MT5 member, heartbeat EA yang
+      // menyinkronkan penutupan broker; engine hanya batas waktu via
+      // perintah CLOSE ke antrean EA.
+      stillOpenBotIds.add(pos.botId);
+      if (pos.status === 'open' && heldMinutes >= pos.maxHoldMinutes && pos.brokerTicket) {
+        const ea = await getOwnedEaAccount(pos.userId, pos.eaAccountId).catch(() => null);
+        if (ea && eaIsOnline(ea)) {
+          await enqueueEaCommand({
+            eaAccountId: ea.id,
+            userId: pos.userId,
+            botId: pos.botId,
+            positionId: pos.id,
+            type: 'CLOSE',
+            ticket: String(pos.brokerTicket),
+            idempotencyKey: `ea-close-pos${pos.id}-maxhold`,
+            ttlSeconds: 300,
+          }).catch(() => null);
+        }
+      }
+      continue;
+    }
 
     if (pos.executionMode !== 'paper' && pos.mt5AccountId && pos.brokerTicket) {
       // Posisi broker: TP/SL di broker, engine hanya batas waktu + sinkron.
@@ -598,8 +649,8 @@ export async function runRobotTradingTick(deps: RobotTickDeps = {}) {
       reasonText = `Posisi ${mode} masih terbuka, menunggu TP/SL/batas waktu.`;
     } else if (mode !== 'paper' && robotKillSwitchOn()) {
       reasonText = 'Kill switch admin aktif: order demo/live dihentikan, bot tidak membuka posisi.';
-    } else if (mode !== 'paper' && !isMetaApiConfigured()) {
-      reasonText = 'MetaApi belum diaktifkan admin: order demo/live tidak dikirim.';
+    } else if (mode !== 'paper' && !bot.eaAccountId && !isMetaApiConfigured()) {
+      reasonText = 'EA Bridge belum terhubung dan MetaApi belum aktif: order demo/live tidak dikirim.';
     } else {
       const todayLoss = mode === 'paper' ? 0 : await botTodayLossUsd(bot.id, now);
       if (mode !== 'paper' && todayLoss >= Number(bot.maxDailyLossUsd)) {
@@ -654,7 +705,46 @@ export async function runRobotTradingTick(deps: RobotTickDeps = {}) {
             reasonText = `Posisi paper ${side} dibuka di ${price.toFixed(2)} (TP ${bot.tpPips} pips, SL ${bot.slPips} pips). ${reasonText}`;
           } else {
             try {
-              const account = await assertRobotExecutionAllowed(bot.userId, mode, bot.mt5AccountId, true);
+              const exec = await assertRobotExecutionAllowed(bot.userId, mode, bot.mt5AccountId, true, bot.eaAccountId);
+              if (exec?.kind === 'ea') {
+                const volume = Math.min(Number(bot.lotSize), robotMaxLot());
+                const [posRow] = await db
+                  .insert(robotPositions)
+                  .values({
+                    botId: bot.id,
+                    userId: bot.userId,
+                    symbol: 'XAU/USD',
+                    side,
+                    lotSize: volume.toFixed(4),
+                    entryPrice: price.toFixed(6),
+                    stopLossPrice: stopLoss.toFixed(6),
+                    takeProfitPrice: takeProfit.toFixed(6),
+                    status: 'pending_open',
+                    maxHoldMinutes: meta.maxHoldMinutes,
+                    openedAt: now,
+                    executionMode: mode,
+                    eaAccountId: exec.account.id,
+                    brokerSymbol: exec.account.xauSymbol,
+                  })
+                  .returning();
+                await enqueueEaCommand({
+                  eaAccountId: exec.account.id,
+                  userId: bot.userId,
+                  botId: bot.id,
+                  positionId: posRow.id,
+                  type: 'OPEN',
+                  side,
+                  lotSize: volume,
+                  stopLossPrice: stopLoss,
+                  takeProfitPrice: takeProfit,
+                  idempotencyKey: `ea-open-bot${bot.id}-${evaluation.signalBarTime}`,
+                  ttlSeconds: 180,
+                });
+                stillOpenBotIds.add(bot.id);
+                opened += 1;
+                reasonText = `Perintah ${mode.toUpperCase()} ${side} ${volume} lot dikirim ke EA di MT5 kamu (TP ${bot.tpPips} pips, SL ${bot.slPips} pips), menunggu EA mengeksekusi. ${reasonText}`;
+              } else {
+              const account = exec?.kind === 'metaapi' ? exec.account : null;
               if (!account?.metaapiAccountId) throw new LedgerError('Akun MT5 tidak terhubung.', 400);
               const region = account.region || 'london';
               let symbol = account.xauSymbol;
@@ -695,6 +785,7 @@ export async function runRobotTradingTick(deps: RobotTickDeps = {}) {
               stillOpenBotIds.add(bot.id);
               opened += 1;
               reasonText = `Order ${mode.toUpperCase()} ${side} ${symbol} ${volume} lot terkirim ke Exness (ticket ${result.positionId || result.orderId || '-'}), TP ${bot.tpPips} pips SL ${bot.slPips} pips. ${reasonText}`;
+              }
             } catch (err) {
               reasonText = `Order ${mode} gagal: ${err instanceof Error ? err.message.slice(0, 240) : 'error tidak dikenal'}`;
             }
@@ -728,15 +819,40 @@ export async function emergencyStopRobots(userId: number, closePositions: boolea
 
   let closedCount = 0;
   let closeErrors = 0;
+  let queuedEaCloses = 0;
   if (closePositions) {
     const open = await db
       .select()
       .from(robotPositions)
-      .where(and(eq(robotPositions.userId, userId), eq(robotPositions.status, 'open')));
+      .where(
+        and(
+          eq(robotPositions.userId, userId),
+          inArray(robotPositions.status, ['open', 'pending_open'])
+        )
+      );
     const live = await getXauLive('M5').catch(() => null);
     const price = live && live.available ? live.price : null;
     for (const pos of open) {
       try {
+        if (pos.executionMode !== 'paper' && pos.eaAccountId) {
+          const ea = await getOwnedEaAccount(userId, pos.eaAccountId);
+          if (!ea || !eaIsOnline(ea)) {
+            closeErrors += 1;
+            continue;
+          }
+          await enqueueEaCommand({
+            eaAccountId: ea.id,
+            userId,
+            botId: pos.botId,
+            positionId: pos.id,
+            type: 'STOP',
+            ticket: pos.brokerTicket ? String(pos.brokerTicket) : null,
+            idempotencyKey: `ea-stop-pos${pos.id}-${now.getTime()}`,
+            ttlSeconds: 300,
+          });
+          queuedEaCloses += 1;
+          continue;
+        }
         if (pos.executionMode !== 'paper' && pos.mt5AccountId && pos.brokerTicket) {
           const account = await getOwnedMt5Account(userId, pos.mt5AccountId);
           if (!account?.metaapiAccountId || !isMetaApiConfigured()) {
@@ -756,5 +872,5 @@ export async function emergencyStopRobots(userId: number, closePositions: boolea
       }
     }
   }
-  return { stopped: true, closedPositions: closedCount, closeErrors };
+  return { stopped: true, closedPositions: closedCount, closeErrors, queuedEaCloses };
 }

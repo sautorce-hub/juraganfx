@@ -34,8 +34,8 @@ const SIMULATED_LEDGER_FLOW: SimulatedLedgerItem[] = [
     broker: 'Exness Raw Spread',
     lots: '1.00 Lot',
     cashbackUsd: 1.2,
-    channelId: 'Platinum 65% · IDR Instan',
-    channelEn: 'Platinum 65% · Instant IDR',
+    channelId: 'Platinum 45% · IDR Instan',
+    channelEn: 'Platinum 45% · Instant IDR',
   },
   {
     id: 'sim-2',
@@ -43,8 +43,8 @@ const SIMULATED_LEDGER_FLOW: SimulatedLedgerItem[] = [
     broker: 'Exness Standard',
     lots: '0.50 Lot',
     cashbackUsd: 1.75,
-    channelId: 'Gold 60% · USDT TRC20',
-    channelEn: 'Gold 60% · USDT TRC20',
+    channelId: 'Gold 40% · USDT TRC20',
+    channelEn: 'Gold 40% · USDT TRC20',
   },
   {
     id: 'sim-3',
@@ -52,8 +52,8 @@ const SIMULATED_LEDGER_FLOW: SimulatedLedgerItem[] = [
     broker: 'Exness Pro',
     lots: '2.00 Lot',
     cashbackUsd: 0.6,
-    channelId: 'Silver 50% · Bank BCA',
-    channelEn: 'Silver 50% · BCA Transfer',
+    channelId: 'Silver 30% · Bank BCA',
+    channelEn: 'Silver 30% · BCA Transfer',
   },
 ];
 

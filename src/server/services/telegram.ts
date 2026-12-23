@@ -265,10 +265,10 @@ export function getTelegramBot(): Bot | null {
   const WELCOME_CAPTION =
     `👑 *Selamat datang di Juragan FX Official*\n` +
     `_Forex IB Partner — fokus Exness + XAU/USD_\n\n` +
-    `💰 Cashback rebate IB 40–70% sesuai level\n` +
+    `💰 Cashback rebate IB 20–50% sesuai level\n` +
     `📈 Sinyal XAU M5/M15 (live-test, hasil apa adanya)\n` +
     `🤖 Robot Trading demo/live akun MT5 Exness\n` +
-    `🔄 Ganti IB / pindah IB ke Juragan FX\n` +
+    `🔄 Ganti IB: tutorial minta ganti partner sendiri ke Exness + verifikasi otomatis\n` +
     `🏦 Penarikan cashback transparan\n\n` +
     `_Catatan: Juragan FX adalah platform IB, bukan broker dan tidak menerima deposit. Deposit tetap di akun Exness kamu sendiri._`;
 
@@ -345,8 +345,8 @@ export function getTelegramBot(): Bot | null {
   bot.command('ganti_ib', async (ctx) => {
     await pageReply(
       ctx,
-      '🔄 *Ganti IB / Pindah IB ke Juragan FX*\nSudah punya akun Exness di IB lain? Ajukan pindah IB, pantau statusnya, dan ikuti panduan langkahnya di Mini App. Persetujuan akhir mengikuti ketentuan Exness.',
-      '🔄 Ajukan Ganti IB',
+      '🔄 *Ganti IB ke Juragan FX*\nKamu sendiri yang minta ganti partner ke Exness lewat live chat di Personal Area (tutorial + template pesan siap salin di Mini App). Setelah disetujui Exness dan membuka akun MT5 baru, daftarkan akun barumu di Mini App — verifikasi berjalan otomatis via API Exness.',
+      '🔄 Tutorial Ganti IB',
       'ganti_ib'
     );
   });
@@ -363,7 +363,7 @@ export function getTelegramBot(): Bot | null {
   bot.command('cashback', async (ctx) => {
     await pageReply(
       ctx,
-      '💰 *Pusat Cashback*\nCashback rebate 40–70% dari komisi partner terkonfirmasi, sesuai level IB kamu.',
+      '💰 *Pusat Cashback*\nCashback rebate 20–50% dari komisi partner terkonfirmasi, sesuai level IB kamu.',
       '💰 Buka Pusat Cashback',
       'cashback'
     );
@@ -514,10 +514,10 @@ export async function setupTelegramBotProfile(): Promise<boolean> {
   try {
     await bot.api.setMyCommands(BOT_COMMANDS);
     await bot.api.setMyDescription(
-      'Juragan FX Official — Forex IB Partner fokus Exness + XAU/USD. Cashback rebate IB 40–70%, Sinyal XAU M5/M15, Robot Trading demo/live, Ganti IB, dan penarikan transparan. Platform IB, bukan broker; deposit tetap di akun Exness kamu.'
+      'Juragan FX Official — Forex IB Partner fokus Exness + XAU/USD. Cashback rebate IB 20–50%, Sinyal XAU M5/M15, Robot Trading demo/live, Ganti IB, dan penarikan transparan. Platform IB, bukan broker; deposit tetap di akun Exness kamu.'
     );
     await bot.api.setMyShortDescription(
-      'IB Partner Exness + XAU: cashback 40–70%, sinyal, robot trading demo/live.'
+      'IB Partner Exness + XAU: cashback 20–50%, sinyal, robot trading demo/live.'
     );
     return true;
   } catch (err) {

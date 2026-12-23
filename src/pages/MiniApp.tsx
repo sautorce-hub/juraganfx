@@ -889,7 +889,7 @@ export function MiniApp({ onExitToLanding }: { onExitToLanding: () => void }) {
             'robot',
             <RobotTradingView data={dashboard} onNavigate={navigateToView} initialTab={robotInitialTab} />
           )}
-        {view === 'ganti_ib' && <GantiIbView />}
+        {view === 'ganti_ib' && <GantiIbView brokers={dashboard.brokers} />}
         {view === 'market' && renderGatedView('market', <MarketOverviewView lang={lang} />)}
         {view === 'signals' &&
           renderGatedView('signals', <SignalsIntelligenceView lang={lang} onNavigate={navigateToView} />)}

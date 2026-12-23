@@ -1571,6 +1571,7 @@ export const robotBots = pgTable(
     // paper | demo | live — demo/live hanya via akun MT5 Exness terhubung MetaApi
     executionMode: text('execution_mode').notNull().default('paper'),
     mt5AccountId: integer('mt5_account_id'),
+    eaAccountId: integer('ea_account_id'),
     maxDailyLossUsd: numeric('max_daily_loss_usd', { precision: 12, scale: 2 }).notNull().default('50.00'),
     // Robot kustom: metadata file upload (.mq5/.mq4), TIDAK pernah dieksekusi otomatis
     customFileName: text('custom_file_name'),
@@ -1604,6 +1605,7 @@ export const robotPositions = pgTable(
     resultPips: numeric('result_pips', { precision: 14, scale: 2 }),
     executionMode: text('execution_mode').notNull().default('paper'), // paper | demo | live
     mt5AccountId: integer('mt5_account_id'),
+    eaAccountId: integer('ea_account_id'),
     brokerSymbol: text('broker_symbol'),
     brokerTicket: text('broker_ticket'), // positionId MetaApi/MT5
     brokerOrderId: text('broker_order_id'),
@@ -1675,6 +1677,10 @@ export const ibChangeRequests = pgTable(
     email: text('email'),
     note: text('note'),
     status: text('status').notNull().default('menunggu'), // menunggu | diproses | disetujui | ditolak
+    autoCheckStatus: text('auto_check_status'), // terverifikasi_api | belum_ditemukan | left | api_error
+    autoCheckNote: text('auto_check_note'),
+    lastAutoCheckAt: timestamp('last_auto_check_at', { withTimezone: true }),
+    autoCheckCount: integer('auto_check_count').notNull().default(0),
     adminNote: text('admin_note'),
     proofFileName: text('proof_file_name'),
     proofFilePath: text('proof_file_path'),
@@ -1688,5 +1694,78 @@ export const ibChangeRequests = pgTable(
   (table) => [
     index('ib_change_user_idx').on(table.userId, table.createdAt),
     index('ib_change_status_idx').on(table.status, table.createdAt),
+  ]
+);
+
+// 24. EA Bridge MT5 (tanpa MetaApi): EA JuraganFX_Bridge di MT5 member
+// polling perintah. Password MT5 TIDAK pernah diminta/disimpan di jalur ini;
+// autentikasi token EA (hash SHA-256 di DB, token asli hanya di EA member).
+export const eaPairingCodes = pgTable(
+  'ea_pairing_codes',
+  {
+    id: serial('id').primaryKey(),
+    userId: integer('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    codeHash: text('code_hash').notNull(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    usedAt: timestamp('used_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index('ea_pairing_user_idx').on(table.userId, table.createdAt)]
+);
+
+export const eaBridgeAccounts = pgTable(
+  'ea_bridge_accounts',
+  {
+    id: serial('id').primaryKey(),
+    userId: integer('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    tokenHash: text('token_hash').notNull(),
+    login: text('login').notNull(),
+    server: text('server').notNull(),
+    mode: text('mode').notNull().default('demo'), // demo | live (dari heartbeat EA)
+    balance: numeric('balance', { precision: 18, scale: 2 }),
+    equity: numeric('equity', { precision: 18, scale: 2 }),
+    currency: text('currency'),
+    xauSymbol: text('xau_symbol'),
+    algoTrading: boolean('algo_trading'),
+    positionsJson: text('positions_json'),
+    lastHeartbeatAt: timestamp('last_heartbeat_at', { withTimezone: true }),
+    revokedAt: timestamp('revoked_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index('ea_bridge_user_idx').on(table.userId),
+    uniqueIndex('ea_bridge_user_login_server_uniq').on(table.userId, table.login, table.server),
+  ]
+);
+
+export const eaCommands = pgTable(
+  'ea_commands',
+  {
+    id: serial('id').primaryKey(),
+    eaAccountId: integer('ea_account_id').notNull().references(() => eaBridgeAccounts.id, { onDelete: 'cascade' }),
+    userId: integer('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    botId: integer('bot_id'),
+    positionId: integer('position_id'),
+    type: text('type').notNull(), // OPEN | CLOSE | STOP
+    side: text('side'), // BUY | SELL
+    lotSize: numeric('lot_size', { precision: 12, scale: 4 }),
+    stopLossPrice: numeric('stop_loss_price', { precision: 18, scale: 6 }),
+    takeProfitPrice: numeric('take_profit_price', { precision: 18, scale: 6 }),
+    magic: integer('magic').notNull().default(770001),
+    comment: text('comment'),
+    ticket: text('ticket'),
+    idempotencyKey: text('idempotency_key').notNull(),
+    status: text('status').notNull().default('pending'), // pending | sent | done | failed | expired
+    resultJson: text('result_json'),
+    error: text('error'),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    sentAt: timestamp('sent_at', { withTimezone: true }),
+    completedAt: timestamp('completed_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index('ea_commands_account_idx').on(table.eaAccountId, table.status, table.createdAt),
+    uniqueIndex('ea_commands_idempotency_uniq').on(table.idempotencyKey),
   ]
 );

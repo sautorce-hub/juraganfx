@@ -14,7 +14,12 @@ import {
   SymbolMarketSpec,
 } from '../../lib/signalMetrics.ts';
 import { closedSessionMillis, isMarketSessionOpen } from './ohlcvProvider.ts';
-import { SIGNAL_EXIT_POLICY, SIGNAL_TP1_PARTIAL_FRACTION } from '../../lib/signalPolicy.ts';
+import {
+  BREAKOUT_MOMENTUM_XAU,
+  SIGNAL_EXIT_POLICY,
+  SIGNAL_EXIT_POLICY_BREAKOUT,
+  SIGNAL_TP1_PARTIAL_FRACTION,
+} from '../../lib/signalPolicy.ts';
 
 export interface RealTimeQuoteInfo {
   symbol: string;
@@ -381,7 +386,15 @@ export interface UserRiskContext {
   maxRiskPerTradePct?: number | null;
 }
 
-export function getSignalMaxDurationMinutes(instrument: string): number {
+export function getSignalMaxDurationMinutes(
+  instrument: string,
+  exitPolicy?: string | null
+): number {
+  // Breakout live-test signals (23 Dec 2026) expire after 90 minutes,
+  // exactly as backtested; older signals keep their original window.
+  if (exitPolicy === SIGNAL_EXIT_POLICY_BREAKOUT) {
+    return BREAKOUT_MOMENTUM_XAU.maxDurationMinutes;
+  }
   const norm = instrument.trim().toUpperCase();
   if (norm === 'BTC/USD') return 360; // 6 hours
   return 240; // 4 hours default / XAU/USD
@@ -488,6 +501,8 @@ export function formatSignalDisplayStatus(
     }
     if (partialPolicy && sig.status === 'tp2_reached') return 'TP2 HIT';
     switch (sig.status) {
+      case 'tp1_reached':
+        return partialPolicy ? 'TP1 PARSIAL' : 'TP HIT';
       case 'tp3_reached':
         return 'TP HIT';
       case 'sl_reached':
@@ -561,6 +576,7 @@ export function computeSignalLiveMetrics(
   const ind = (sig.indicatorsJson || {}) as Record<string, unknown>;
   const exitPolicy = typeof ind.exitPolicy === 'string' ? ind.exitPolicy : null;
   const partialPolicy = exitPolicy === SIGNAL_EXIT_POLICY;
+  const fullTpPolicy = exitPolicy === SIGNAL_EXIT_POLICY_BREAKOUT;
   const isLiveRunning =
     !sig.closedAt && ['active', 'be_active', 'tp1_reached', 'tp2_reached'].includes(sig.status);
 
@@ -644,10 +660,12 @@ export function computeSignalLiveMetrics(
 
   const mfeVal = sig.mfeR !== null ? Number(sig.mfeR) : 0;
   // Break Even arms only when TP1 (1R) is reached — a +0.5R drift must not arm it.
+  // Breakout 1:1 exit has no break-even arm at all.
   const beActive =
-    Boolean(ind.beActive) ||
-    ['be_active', 'tp1_reached', 'tp2_reached', 'break_even'].includes(sig.status) ||
-    mfeVal >= 1;
+    !fullTpPolicy &&
+    (Boolean(ind.beActive) ||
+      ['be_active', 'tp1_reached', 'tp2_reached', 'break_even'].includes(sig.status) ||
+      mfeVal >= 1);
   const tp3Hit = sig.status === 'tp3_reached' || Boolean(ind.tp3Hit);
   const tp2Hit =
     tp3Hit ||
@@ -874,7 +892,7 @@ export function computeSignalLiveMetrics(
     sig.closedAt && sig.durationMinutes !== null && sig.durationMinutes !== undefined
       ? sig.durationMinutes
       : Math.max(0, Math.round((endMs - entryStartMs) / 60000));
-  const maxDurationMinutes = getSignalMaxDurationMinutes(sig.instrument);
+  const maxDurationMinutes = getSignalMaxDurationMinutes(sig.instrument, exitPolicy);
 
   return {
     entryPriceUsed: entryPriceUsed !== null ? Number(entryPriceUsed.toFixed(decimals)) : null,
@@ -984,6 +1002,8 @@ export async function evaluateSignalLifecycleTick(options?: {
 
     const existingInd = ((sig.indicatorsJson || {}) as Record<string, unknown>);
     const partialPolicy = existingInd.exitPolicy === SIGNAL_EXIT_POLICY;
+    // Breakout live-test: TP=1R closes fully, no partial/BE, 90m expiry.
+    const fullTpPolicy = existingInd.exitPolicy === SIGNAL_EXIT_POLICY_BREAKOUT;
     const existingNotified = Array.isArray(existingInd.notifiedMilestones)
       ? existingInd.notifiedMilestones.map(String)
       : [];
@@ -1044,7 +1064,13 @@ export async function evaluateSignalLifecycleTick(options?: {
       };
     };
 
-    const maxDurationMs = getSignalMaxDurationMinutes(sig.instrument) * 60 * 1000;
+    const maxDurationMs =
+      getSignalMaxDurationMinutes(
+        sig.instrument,
+        typeof existingInd.exitPolicy === 'string' ? existingInd.exitPolicy : null
+      ) *
+      60 *
+      1000;
     const publishedAtMs = new Date(sig.publishedAt).getTime();
     let entryTriggeredAt: string | null =
       typeof existingInd.entryTriggeredAt === 'string' ? existingInd.entryTriggeredAt : null;
@@ -1195,6 +1221,7 @@ export async function evaluateSignalLifecycleTick(options?: {
     };
 
     for (const c of candles) {
+      if (fullTpPolicy && tp1Hit) break; // 1R TP already closed the position
       const openMs = new Date(c.openTime).getTime();
       if (openMs > evalExpiresMs) {
         break;
@@ -1226,7 +1253,7 @@ export async function evaluateSignalLifecycleTick(options?: {
         const hitTp2 = tp2 !== null && high >= tp2;
         const hitTp3 = tp3 !== null && high >= tp3;
 
-        if (hitSl && (hitTp1 || hitTp2 || hitTp3) && nextStatus === 'active') {
+        if (!fullTpPolicy && hitSl && (hitTp1 || hitTp2 || hitTp3) && nextStatus === 'active') {
           nextStatus = 'outcome_uncertain';
           evalNote = 'Both SL and TP bounds were touched within the same OHLC candle without tick-level order.';
           break;
@@ -1279,7 +1306,7 @@ export async function evaluateSignalLifecycleTick(options?: {
           break;
         }
 
-        if (hitTp3 && tp3 !== null && !tp3Hit && !partialPolicy) {
+        if (hitTp3 && tp3 !== null && !tp3Hit && !partialPolicy && !fullTpPolicy) {
           const prev = nextStatus;
           if (!beActive) {
             beActive = true;
@@ -1299,7 +1326,7 @@ export async function evaluateSignalLifecycleTick(options?: {
           evalNote = `TP3 reached at candle ${candleIso}`;
           queueMilestone('TP3_HIT', prev, nextStatus, evalNote, tp3, entryMid);
           break;
-        } else if ((hitTp2 || (partialPolicy && hitTp3)) && tp2 !== null && !tp2Hit && nextStatus !== 'tp2_reached') {
+        } else if (!fullTpPolicy && (hitTp2 || (partialPolicy && hitTp3)) && tp2 !== null && !tp2Hit && nextStatus !== 'tp2_reached') {
           const prev = nextStatus;
           if (!beActive) {
             beActive = true;
@@ -1338,7 +1365,7 @@ export async function evaluateSignalLifecycleTick(options?: {
         const hitTp2 = tp2 !== null && low <= tp2;
         const hitTp3 = tp3 !== null && low <= tp3;
 
-        if (hitSl && (hitTp1 || hitTp2 || hitTp3) && nextStatus === 'active') {
+        if (!fullTpPolicy && hitSl && (hitTp1 || hitTp2 || hitTp3) && nextStatus === 'active') {
           nextStatus = 'outcome_uncertain';
           evalNote = 'Both SL and TP bounds were touched within the same OHLC candle without tick-level order.';
           break;
@@ -1391,7 +1418,7 @@ export async function evaluateSignalLifecycleTick(options?: {
           break;
         }
 
-        if (hitTp3 && tp3 !== null && !tp3Hit && !partialPolicy) {
+        if (hitTp3 && tp3 !== null && !tp3Hit && !partialPolicy && !fullTpPolicy) {
           const prev = nextStatus;
           if (!beActive) {
             beActive = true;
@@ -1411,7 +1438,7 @@ export async function evaluateSignalLifecycleTick(options?: {
           evalNote = `TP3 reached at candle ${candleIso}`;
           queueMilestone('TP3_HIT', prev, nextStatus, evalNote, tp3, entryMid);
           break;
-        } else if ((hitTp2 || (partialPolicy && hitTp3)) && tp2 !== null && !tp2Hit && nextStatus !== 'tp2_reached') {
+        } else if (!fullTpPolicy && (hitTp2 || (partialPolicy && hitTp3)) && tp2 !== null && !tp2Hit && nextStatus !== 'tp2_reached') {
           const prev = nextStatus;
           if (!beActive) {
             beActive = true;
@@ -1448,13 +1475,14 @@ export async function evaluateSignalLifecycleTick(options?: {
       Number.isFinite(quote.price) &&
       quote.price > 0 &&
       (options?.liveQuotes !== undefined || quote.status === 'live');
-    const stillOpenBeforeTerminal = [
-      'pending_entry',
-      'active',
-      'be_active',
-      'tp1_reached',
-      'tp2_reached',
-    ].includes(nextStatus);
+    const stillOpenBeforeTerminal =
+      [
+        'pending_entry',
+        'active',
+        'be_active',
+        'tp1_reached',
+        'tp2_reached',
+      ].includes(nextStatus) && !(fullTpPolicy && tp1Hit);
     const notExpiredYet = evalExpiresMs > now.getTime();
 
     if (quoteIsLiveEligible && stillOpenBeforeTerminal && quote && notExpiredYet) {
@@ -1513,7 +1541,7 @@ export async function evaluateSignalLifecycleTick(options?: {
               evalNote = `Stop Loss hit on live spot (${spot}) from ${quote.source}`;
               queueMilestone('SL_HIT', prev, nextStatus, evalNote, sl, null);
             }
-          } else if (tp3 !== null && spot >= tp3 && !tp3Hit && !partialPolicy) {
+          } else if (tp3 !== null && spot >= tp3 && !tp3Hit && !partialPolicy && !fullTpPolicy) {
             const prev = nextStatus;
             if (!beActive) {
               beActive = true;
@@ -1532,7 +1560,7 @@ export async function evaluateSignalLifecycleTick(options?: {
             realizedR = Number(((tp3 - entryMid) / risk).toFixed(2));
             evalNote = `TP3 hit on live spot (${spot}) from ${quote.source}`;
             queueMilestone('TP3_HIT', prev, nextStatus, evalNote, tp3, entryMid);
-          } else if (tp2 !== null && ((spot >= tp2) || (partialPolicy && tp3 !== null && spot >= tp3)) && !tp2Hit && nextStatus !== 'tp2_reached') {
+          } else if (!fullTpPolicy && tp2 !== null && ((spot >= tp2) || (partialPolicy && tp3 !== null && spot >= tp3)) && !tp2Hit && nextStatus !== 'tp2_reached') {
             const prev = nextStatus;
             if (!beActive) {
               beActive = true;
@@ -1600,7 +1628,7 @@ export async function evaluateSignalLifecycleTick(options?: {
               evalNote = `Stop Loss hit on live spot (${spot}) from ${quote.source}`;
               queueMilestone('SL_HIT', prev, nextStatus, evalNote, sl, null);
             }
-          } else if (tp3 !== null && spot <= tp3 && !tp3Hit && !partialPolicy) {
+          } else if (tp3 !== null && spot <= tp3 && !tp3Hit && !partialPolicy && !fullTpPolicy) {
             const prev = nextStatus;
             if (!beActive) {
               beActive = true;
@@ -1619,7 +1647,7 @@ export async function evaluateSignalLifecycleTick(options?: {
             realizedR = Number(((entryMid - tp3) / risk).toFixed(2));
             evalNote = `TP3 hit on live spot (${spot}) from ${quote.source}`;
             queueMilestone('TP3_HIT', prev, nextStatus, evalNote, tp3, entryMid);
-          } else if (tp2 !== null && ((spot <= tp2) || (partialPolicy && tp3 !== null && spot <= tp3)) && !tp2Hit && nextStatus !== 'tp2_reached') {
+          } else if (!fullTpPolicy && tp2 !== null && ((spot <= tp2) || (partialPolicy && tp3 !== null && spot <= tp3)) && !tp2Hit && nextStatus !== 'tp2_reached') {
             const prev = nextStatus;
             if (!beActive) {
               beActive = true;
@@ -1662,8 +1690,12 @@ export async function evaluateSignalLifecycleTick(options?: {
       realizedR = Number(partialTp1CreditR.toFixed(4));
     }
 
-    // Strict max signal duration expiry (4h XAU/USD, 6h BTC/USD)
-    const isAlreadyTerminal = (partialPolicy && nextStatus === 'tp2_reached') || [
+    if (fullTpPolicy) beActive = false; // 1:1 full close has no BE arm
+
+    // Strict max signal duration expiry (90m breakout, 4h XAU/USD, 6h BTC/USD)
+    const isAlreadyTerminal =
+      (partialPolicy && nextStatus === 'tp2_reached') ||
+      (fullTpPolicy && nextStatus === 'tp1_reached') || [
       'tp3_reached',
       'sl_reached',
       'break_even',
@@ -1702,12 +1734,14 @@ export async function evaluateSignalLifecycleTick(options?: {
       } else {
         realizedR = 0;
       }
-      evalNote = `Signal exceeded max duration (${Math.round(maxDurationMs / 3600000)}h) without completing target — marked EXPIRED (not counted as WIN/LOSS; milestone R preserved for record).`;
+      evalNote = `Signal exceeded max duration (${Math.round(maxDurationMs / 60000)} menit) without completing target — marked EXPIRED (not counted as WIN/LOSS; milestone R preserved for record).`;
       queueMilestone('EXPIRED', prev, nextStatus, evalNote, entryMid, null);
       }
     }
 
-    const isTerminal = (partialPolicy && nextStatus === 'tp2_reached') || [
+    const isTerminal =
+      (partialPolicy && nextStatus === 'tp2_reached') ||
+      (fullTpPolicy && nextStatus === 'tp1_reached') || [
       'tp3_reached',
       'sl_reached',
       'break_even',
@@ -1764,7 +1798,9 @@ export async function evaluateSignalLifecycleTick(options?: {
       };
 
       let settledExitPrice: number | null = null;
-      if (nextStatus === 'tp3_reached' && tp3 !== null) {
+      if (fullTpPolicy && nextStatus === 'tp1_reached') {
+        settledExitPrice = tp1;
+      } else if (nextStatus === 'tp3_reached' && tp3 !== null) {
         settledExitPrice = tp3;
       } else if (nextStatus === 'sl_reached') {
         settledExitPrice = sl;
@@ -1907,7 +1943,7 @@ export async function evaluateSignalLifecycleTick(options?: {
               realizedR,
               beActive,
               partialTp1: partialPolicy,
-              exitPolicy: partialPolicy ? SIGNAL_EXIT_POLICY : null,
+              exitPolicy: partialPolicy ? SIGNAL_EXIT_POLICY : fullTpPolicy ? SIGNAL_EXIT_POLICY_BREAKOUT : null,
             },
           });
         }

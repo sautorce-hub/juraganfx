@@ -101,6 +101,7 @@ import { candleSyncMinAgeMs, closedSessionMillis, persistMarketCandles, validate
 import {
   analyzeMultiIndicatorSetup,
   computeStructuredSlAndRTargets,
+  evaluateBreakoutMomentumXau,
   evaluateMtfPullbackXau,
   evaluateStrategyModule,
   isSignalPairAllowed,
@@ -110,8 +111,11 @@ import {
   validateSignalCandidate,
 } from '../server/services/signalEngine.ts';
 import {
+  BREAKOUT_MOMENTUM_XAU,
   isSignalGenerationLondonPause,
   SIGNAL_EXIT_POLICY,
+  SIGNAL_EXIT_POLICY_BREAKOUT,
+  SIGNAL_FORMATION_LOGIC,
   SIGNAL_FORMATION_PAUSED,
   SIGNAL_GENERATION_DISABLED_STRATEGIES,
   SIGNAL_GENERATION_DISABLED_TIMEFRAMES,
@@ -6581,6 +6585,120 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
     m5Tiny[78] = { ...m5Tiny[78], high: 2100.1, low: 2099.9, close: 2100 };
     const mtfTiny = evaluateMtfPullbackXau({ m5Bars: m5Tiny, m15Bars: h1Up, now: mtfNow, decimals: 3 });
     expect(mtfTiny.decision).toBe('NO_TRADE');
+
+    // breakout_momentum live-test logic (23 Dec 2026, exact research params)
+    expect(SIGNAL_FORMATION_LOGIC).toBe('breakout_momentum_xau');
+    expect(BREAKOUT_MOMENTUM_XAU.maxDurationMinutes).toBe(90);
+    const m15Flat = Array.from({ length: 120 }, (_, i) => ({
+      time: 1700000000 + i * 900, open: 2100, high: 2103, low: 2097, close: 2100, volume: 1, isClosed: true,
+    }));
+    const m5Break = Array.from({ length: 80 }, (_, i) => ({
+      time: 1700000000 + i * 300, open: 2100, high: 2102, low: 2098, close: 2100, volume: 1, isClosed: true,
+    }));
+    m5Break[79] = { ...m5Break[79], open: 2100, high: 2105, low: 2099.5, close: 2104 };
+    const brkBuy = evaluateBreakoutMomentumXau({ m5Bars: m5Break, m15Bars: m15Flat, now: mtfNow, decimals: 3 });
+    expect(brkBuy.decision).toBe('BUY');
+    expect(brkBuy.candidate?.strategyCode).toBe('breakout_momentum');
+    const brkRisk = brkBuy.candidate!.entryMin - brkBuy.candidate!.stopLoss;
+    expect(brkRisk).toBeGreaterThanOrEqual(1.2);
+    expect(brkRisk).toBeLessThanOrEqual(9);
+    expect(brkBuy.candidate!.tp1 - brkBuy.candidate!.entryMin).toBeCloseTo(brkRisk, 2); // TP = 1R
+    expect(brkBuy.candidate!.tp2).toBe(brkBuy.candidate!.tp1);
+    expect(brkBuy.candidate!.tp3).toBe(brkBuy.candidate!.tp1);
+    expect(brkBuy.candidate!.riskReward).toBe(1);
+    // Body too small -> no trade even though close breaks the 6-bar high
+    const m5WeakBody = m5Break.map((b) => ({ ...b }));
+    m5WeakBody[79] = { ...m5WeakBody[79], open: 2102.4, high: 2103, low: 2098, close: 2102.5 };
+    expect(
+      evaluateBreakoutMomentumXau({ m5Bars: m5WeakBody, m15Bars: m15Flat, now: mtfNow, decimals: 3 }).decision
+    ).toBe('NO_TRADE');
+    // Volatility filter: M15 ATR below its 96-bar median -> no trade
+    const m15Calming = Array.from({ length: 120 }, (_, i) => {
+      const half = i < 96 ? 5 : 0.5;
+      return { time: 1700000000 + i * 900, open: 2100, high: 2100 + half, low: 2100 - half, close: 2100, volume: 1, isClosed: true };
+    });
+    const brkCalm = evaluateBreakoutMomentumXau({ m5Bars: m5Break, m15Bars: m15Calming, now: mtfNow, decimals: 3 });
+    expect(brkCalm.decision).toBe('NO_TRADE');
+    expect(brkCalm.reasons.join(' ')).toContain('volatilitas M15');
+    // Outside active hours / weekend freeze -> no trade
+    expect(
+      evaluateBreakoutMomentumXau({ m5Bars: m5Break, m15Bars: m15Flat, now: new Date(Date.UTC(2026, 11, 16, 22, 0)), decimals: 3 }).decision
+    ).toBe('NO_TRADE');
+    expect(
+      evaluateBreakoutMomentumXau({ m5Bars: m5Break, m15Bars: m15Flat, now: new Date(Date.UTC(2026, 11, 19, 10, 0)), decimals: 3 }).decision
+    ).toBe('NO_TRADE');
+    // Not enough closed M15 bars for the 96-bar median -> no trade
+    expect(
+      evaluateBreakoutMomentumXau({ m5Bars: m5Break, m15Bars: m15Flat.slice(0, 60), now: mtfNow, decimals: 3 }).decision
+    ).toBe('NO_TRADE');
+
+    // Breakout lifecycle: TP 1R closes fully (no partial/BE), 90m window
+    const brkNow = new Date(Date.UTC(2026, 11, 23, 8, 0));
+    const [brkSignal] = await db
+      .insert(tradingSignals)
+      .values([
+        {
+          signalKey: 'XAU/USD:M5:BUY:breakout_momentum_test',
+          instrument: 'XAU/USD',
+          direction: 'BUY',
+          timeframe: 'M5',
+          entryRange: '2700.00 - 2700.00',
+          entryMin: '2700.000000',
+          entryMax: '2700.000000',
+          stopLoss: '2696.00',
+          stopLossNum: '2696.000000',
+          tp1: '2704.00',
+          tp1Num: '2704.000000',
+          tp2: '2704.00',
+          tp2Num: '2704.000000',
+          tp3: '2704.00',
+          tp3Num: '2704.000000',
+          riskReward: '1:1.00',
+          strategyCode: 'breakout_momentum',
+          confluenceScore: 0,
+          status: 'active',
+          approvalStatus: 'approved',
+          indicatorsJson: {
+            exitPolicy: SIGNAL_EXIT_POLICY_BREAKOUT,
+            partialTp1Fraction: 0,
+            partialTp1RealizedR: null,
+            finalTarget: 'TP',
+            beActive: false,
+            tp1Hit: false,
+            tp2Hit: false,
+            tp3Hit: false,
+          },
+          publishedAt: new Date(brkNow.getTime() - 10 * 60_000),
+          expiresAt: new Date(brkNow.getTime() + 80 * 60_000),
+          analysis: 'Breakout 1R full-close test',
+        },
+      ])
+      .returning();
+    await evaluateSignalLifecycleTick({
+      liveQuotes: new Map([
+        [
+          'XAU/USD',
+          {
+            symbol: 'XAU/USD',
+            price: 2704.5,
+            source: 'test',
+            fetchedAt: brkNow.toISOString(),
+            status: 'live' as const,
+          },
+        ],
+      ]),
+      now: brkNow,
+    });
+    const [brkClosed] = await db.select().from(tradingSignals).where(eq(tradingSignals.id, brkSignal.id));
+    expect(brkClosed.status).toBe('tp1_reached');
+    expect(brkClosed.closedAt).not.toBeNull();
+    expect(Number(brkClosed.realizedR)).toBeCloseTo(1, 4);
+    expect(Number(brkClosed.realizedPips)).toBe(40);
+    const brkMetrics = computeSignalLiveMetrics(brkClosed, null);
+    expect(brkMetrics.displayStatus).toBe('TP HIT');
+    expect(brkMetrics.beActive).toBe(false);
+    expect(brkMetrics.maxDurationMinutes).toBe(90);
+    expect(brkMetrics.partialTp1Pips).toBeNull();
 
     const m30Scan = await runAutomatedSignalScan({
       timeframes: ['M30'],

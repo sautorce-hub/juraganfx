@@ -600,6 +600,16 @@ export function SignalsIntelligenceView({ lang, onNavigate }: Props) {
         lang={lang}
       />
 
+      {/* Live-test honesty label: breakout logic is not proven yet */}
+      <div className="rounded-2xl bg-amber-500/10 border border-amber-400/25 px-3.5 py-2.5 text-[11px] text-amber-200 inline-flex items-center gap-1.5">
+        <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+        <span>
+          {lang === 'id'
+            ? 'Live-test breakout M5/M15 — belum terbukti, hasil dipantau apa adanya.'
+            : 'Breakout M5/M15 live test — not proven yet, results tracked as they come.'}
+        </span>
+      </div>
+
       {/* B2. Market Regime Strip */}
       <div className="rounded-2xl bg-[#0D1017] border border-white/[0.07] px-3.5 py-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-[11px]">
         <span className="inline-flex items-center gap-1.5 text-slate-300">

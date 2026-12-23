@@ -180,6 +180,7 @@ const STRATEGY_LABELS: Record<string, { id: string; en: string }> = {
   mean_reversion: { id: 'Mean Reversion', en: 'Mean Reversion' },
   multi_indicator: { id: 'Multi-Indicator Quant', en: 'Multi-Indicator Quant' },
   mtf_pullback: { id: 'MTF Pullback XAU', en: 'MTF Pullback XAU' },
+  breakout_momentum: { id: 'Breakout Momentum XAU (live-test)', en: 'Breakout Momentum XAU (live test)' },
   manual: { id: 'Analyst Desk', en: 'Analyst Desk' },
 };
 

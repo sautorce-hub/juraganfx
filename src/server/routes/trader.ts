@@ -1722,7 +1722,10 @@ traderRouter.get(
               isLotEstimated: true,
               lotBasis: 'Estimasi (VIP terkunci)',
               durationMinutes: sig.durationMinutes ?? 0,
-              maxDurationMinutes: getSignalMaxDurationMinutes(sig.instrument),
+              maxDurationMinutes: getSignalMaxDurationMinutes(
+                sig.instrument,
+                typeof sigInd.exitPolicy === 'string' ? sigInd.exitPolicy : null
+              ),
               displayStatus: formatSignalDisplayStatus(sig, false),
               analysis: `Khusus member ${reqTier.toUpperCase()} VIP ke atas atau pemegang Voucher Akses Sinyal VIP.`,
             };

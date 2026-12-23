@@ -2,9 +2,11 @@ import { and, desc, eq, gte, inArray, lte, sql } from 'drizzle-orm';
 import { db } from '../../db/index.ts';
 import { resolveSymbolMarketSpec } from '../../lib/signalMetrics.ts';
 import {
+  BREAKOUT_MOMENTUM_XAU,
   isSignalGenerationLondonPause,
   MTF_PULLBACK_XAU,
   SIGNAL_EXIT_POLICY,
+  SIGNAL_EXIT_POLICY_BREAKOUT,
   SIGNAL_FORMATION_LOGIC,
   SIGNAL_FORMATION_PAUSED,
   SIGNAL_GENERATION_DISABLED_STRATEGIES,
@@ -231,6 +233,31 @@ function atrLastResearch(bars: OhlcvBar[], period = 14): number | null {
   return atr;
 }
 
+// Full ATR14 series with the same ewm(alpha=1/14, adjust=False) smoothing,
+// needed for the M15 volatility filter (ATR vs its 96-bar median).
+function atrSeriesResearch(bars: OhlcvBar[], period = 14): number[] {
+  const out: number[] = [];
+  let atr: number | null = null;
+  for (let i = 0; i < bars.length; i++) {
+    const b = bars[i];
+    const pc = i > 0 ? bars[i - 1].close : null;
+    const tr =
+      pc === null
+        ? b.high - b.low
+        : Math.max(b.high - b.low, Math.abs(b.high - pc), Math.abs(b.low - pc));
+    atr = atr === null ? tr : tr / period + atr * (1 - 1 / period);
+    out.push(atr);
+  }
+  return out;
+}
+
+function median(values: number[]): number | null {
+  if (values.length === 0) return null;
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2 === 1 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+}
+
 export interface MtfPullbackEvaluation {
   decision: 'BUY' | 'SELL' | 'NO_TRADE';
   candidate: StrategyCandidate | null;
@@ -349,6 +376,144 @@ export function evaluateMtfPullbackXau(params: {
     invalidationConditions: `Close M5 kembali melewati EMA63 berlawanan arah ${direction} membatalkan setup pullback.`,
   };
   return { decision: direction, candidate, reasons: candidate.rawReasons, atr, ema63, m15Bias };
+}
+
+export interface BreakoutMomentumEvaluation {
+  decision: 'BUY' | 'SELL' | 'NO_TRADE';
+  candidate: StrategyCandidate | null;
+  reasons: string[];
+  atr: number | null;
+  m15Atr: number | null;
+  m15AtrMedian96: number | null;
+}
+
+/**
+ * breakout_momentum XAU logic exactly as backtested in the >10/day research
+ * (see BREAKOUT_MOMENTUM_XAU in signalPolicy; OOS 11.84/day, PF 0.780,
+ * -13,490 pips — unproven, live-tested at the user's explicit choice).
+ * Input bars must be CLOSED bars only; the last M5 bar is the signal bar.
+ * Entry is the signal bar close (research entered at next bar open; live
+ * scan publishes right after the M5 close, the closest live equivalent,
+ * same convention as the previous pullback logic).
+ */
+export function evaluateBreakoutMomentumXau(params: {
+  m5Bars: OhlcvBar[];
+  m15Bars: OhlcvBar[];
+  now?: Date;
+  decimals?: number;
+}): BreakoutMomentumEvaluation {
+  const now = params.now ?? new Date();
+  const dec = params.decimals ?? 3;
+  const cfg = BREAKOUT_MOMENTUM_XAU;
+  const noTrade = (
+    reasons: string[],
+    extra?: Partial<BreakoutMomentumEvaluation>
+  ): BreakoutMomentumEvaluation => ({
+    decision: 'NO_TRADE',
+    candidate: null,
+    reasons,
+    atr: extra?.atr ?? null,
+    m15Atr: extra?.m15Atr ?? null,
+    m15AtrMedian96: extra?.m15AtrMedian96 ?? null,
+  });
+
+  const dow = now.getUTCDay();
+  const hour = now.getUTCHours();
+  const weekendFreeze =
+    (dow === 5 && hour >= 20) || dow === 6 || (dow === 0 && hour < 22);
+  if (weekendFreeze) {
+    return noTrade(['Freeze weekend XAU: tidak ada entry Jumat 20:00 UTC - Minggu 22:00 UTC.']);
+  }
+  if (hour < cfg.activeStartHourUtc || hour >= cfg.activeEndHourUtc) {
+    return noTrade([
+      `Di luar jam aktif breakout 07:00-21:00 UTC (sekarang ${String(hour).padStart(2, '0')}:00 UTC).`,
+    ]);
+  }
+  const minM5 = cfg.donchianBars + cfg.atrPeriod + 1;
+  if (params.m5Bars.length < minM5 || params.m15Bars.length < cfg.m15AtrMedianBars) {
+    return noTrade([
+      `Data candle tertutup kurang untuk breakout (M5 ${params.m5Bars.length}/${minM5}, M15 ${params.m15Bars.length}/${cfg.m15AtrMedianBars}).`,
+    ]);
+  }
+
+  const m5 = params.m5Bars;
+  const last = m5[m5.length - 1];
+  const prior = m5.slice(-1 - cfg.donchianBars, -1);
+  const donHigh = Math.max(...prior.map((b) => b.high));
+  const donLow = Math.min(...prior.map((b) => b.low));
+  const range = last.high - last.low;
+  const bodyRatio = range > 0 ? Math.abs(last.close - last.open) / range : 0;
+  const atr = atrLastResearch(m5, cfg.atrPeriod);
+  const m15AtrSeries = atrSeriesResearch(params.m15Bars, cfg.atrPeriod);
+  const m15Atr = m15AtrSeries[m15AtrSeries.length - 1] ?? null;
+  const m15AtrMedian96 = median(m15AtrSeries.slice(-cfg.m15AtrMedianBars));
+  if (atr === null || !(atr > 0) || m15Atr === null || m15AtrMedian96 === null) {
+    return noTrade(['Indikator ATR M5/M15 belum valid untuk breakout.'], {
+      atr,
+      m15Atr,
+      m15AtrMedian96,
+    });
+  }
+
+  const volOk = m15Atr >= m15AtrMedian96;
+  const buy = last.close > donHigh && bodyRatio >= cfg.minBodyRatio && last.close > last.open && volOk;
+  const sell = last.close < donLow && bodyRatio >= cfg.minBodyRatio && last.close < last.open && volOk;
+  if (!buy && !sell) {
+    const brokeUp = last.close > donHigh;
+    const brokeDown = last.close < donLow;
+    return noTrade(
+      [
+        `Belum ada setup breakout: close M5 ${brokeUp ? 'menembus high' : brokeDown ? 'menembus low' : 'belum menembus'} ` +
+          `${cfg.donchianBars} bar sebelumnya, body ${(bodyRatio * 100).toFixed(0)}% range (syarat >=${cfg.minBodyRatio * 100}%), ` +
+          `volatilitas M15 ${volOk ? 'terpenuhi' : 'di bawah median 96 bar'}.`,
+      ],
+      { atr, m15Atr, m15AtrMedian96 }
+    );
+  }
+
+  const slDist = cfg.slAtrMultiple * atr;
+  if (slDist < cfg.slMinUsd || slDist > cfg.slMaxUsd) {
+    return noTrade(
+      [
+        `Jarak SL breakout $${slDist.toFixed(2)} di luar batas riset $${cfg.slMinUsd}-$${cfg.slMaxUsd}; sinyal dilewati.`,
+      ],
+      { atr, m15Atr, m15AtrMedian96 }
+    );
+  }
+
+  const direction: 'BUY' | 'SELL' = buy ? 'BUY' : 'SELL';
+  const sign = buy ? 1 : -1;
+  const entry = roundPrice(last.close, dec);
+  const tp = roundPrice(entry + sign * slDist, dec);
+  const candidate: StrategyCandidate = {
+    strategyCode: 'breakout_momentum',
+    decision: direction,
+    entryMin: entry,
+    entryMax: entry,
+    stopLoss: roundPrice(entry - sign * slDist, dec),
+    // TP = 1R full close; tp2/tp3 mirror the single target so no surface
+    // can present a farther target than the tested 1:1 exit.
+    tp1: tp,
+    tp2: tp,
+    tp3: tp,
+    riskReward: 1,
+    rawReasons: [
+      `Breakout M5: close menembus ${buy ? 'high' : 'low'} ${cfg.donchianBars} bar sebelumnya (${(buy ? donHigh : donLow).toFixed(dec)})`,
+      `Body candle ${(bodyRatio * 100).toFixed(0)}% range (>=${cfg.minBodyRatio * 100}%) searah breakout`,
+      `Volatilitas M15 terpenuhi: ATR14 M15 ${m15Atr.toFixed(2)} >= median 96 bar ${m15AtrMedian96.toFixed(2)}`,
+      `SL 0,9xATR14 M5 = $${slDist.toFixed(2)}; TP 1R tutup penuh (1:1), maks 90 menit`,
+      'Live-test breakout M5/M15, belum terbukti',
+    ],
+    scoreBreakdown: {
+      trendScore: 0,
+      momentumScore: 0,
+      structureScore: 0,
+      volatilityScore: 0,
+      candlestickScore: 0,
+    },
+    invalidationConditions: `Close M5 kembali ke dalam range ${cfg.donchianBars} bar berlawanan arah ${direction} membatalkan setup breakout.`,
+  };
+  return { decision: direction, candidate, reasons: candidate.rawReasons, atr, m15Atr, m15AtrMedian96 };
 }
 
 interface StructuredSlAndTargetsResult {
@@ -1520,6 +1685,7 @@ function buildDetailedSignalIndicatorsJson(
       };
 
   const resolvedAiMeta = aiMeta !== undefined ? aiMeta : (existingIndicators?.aiMeta ?? null);
+  const isBreakoutCandidate = candidate.strategyCode === 'breakout_momentum';
   const exitPolicyFields = existingIndicators
     ? existingIndicators.exitPolicy
       ? {
@@ -1529,6 +1695,13 @@ function buildDetailedSignalIndicatorsJson(
           finalTarget: existingIndicators.finalTarget ?? 'TP2',
         }
       : {}
+    : isBreakoutCandidate
+    ? {
+        exitPolicy: SIGNAL_EXIT_POLICY_BREAKOUT,
+        partialTp1Fraction: 0,
+        partialTp1RealizedR: null,
+        finalTarget: 'TP',
+      }
     : {
         exitPolicy: SIGNAL_EXIT_POLICY,
         partialTp1Fraction: SIGNAL_TP1_PARTIAL_FRACTION,
@@ -1541,8 +1714,8 @@ function buildDetailedSignalIndicatorsJson(
     ...preservedBe,
     ...exitPolicyFields,
     tp1R: 1.0,
-    tp2R: 1.5,
-    tp3R: 2.0,
+    tp2R: isBreakoutCandidate ? 1.0 : 1.5,
+    tp3R: isBreakoutCandidate ? 1.0 : 2.0,
     conservativeRiskRangePct: '0.50-1.00',
     ema20: snap.ema20,
     ema50: snap.ema50,
@@ -1748,7 +1921,7 @@ export async function runAutomatedSignalScan(options?: {
   // Explicit override for tests; production uses SIGNAL_FORMATION_LOGIC.
   // The memory-DB test harness defaults to the legacy confluence path so
   // its long-standing AI-validation scenarios keep exercising that code.
-  logic?: 'mtf_pullback_xau' | 'legacy_confluence';
+  logic?: 'breakout_momentum_xau' | 'mtf_pullback_xau' | 'legacy_confluence';
 }): Promise<{
   scannedInstruments: number;
   signalsGenerated: number;
@@ -1851,8 +2024,8 @@ export async function runAutomatedSignalScan(options?: {
     const formationLogic =
       options?.logic ??
       (process.env.TEST_USE_MEMORY_DB === 'true' ? 'legacy_confluence' : SIGNAL_FORMATION_LOGIC);
-    if (formationLogic === 'mtf_pullback_xau') {
-      // M5 entry + M15 trend bias only (22 Dec 2026); scanner evaluates
+    if (formationLogic === 'breakout_momentum_xau' || formationLogic === 'mtf_pullback_xau') {
+      // M5 entry + M15 context only (22 Dec 2026); scanner evaluates
       // exactly these two timeframes, nothing else.
       allowedTimeframes.length = 0;
       allowedTimeframes.push('M5', 'M15');
@@ -1934,7 +2107,12 @@ export async function runAutomatedSignalScan(options?: {
 
         const approvalStatus = publicationMode === 'manual' ? 'pending_approval' : 'approved';
         const signalStatus = approvalStatus === 'approved' ? 'active' : 'pending_entry';
-        const expiresAt = new Date(now.getTime() + getSignalMaxDurationMs(inst.symbol));
+        const expiresAt = new Date(
+          now.getTime() +
+            (formationLogic === 'breakout_momentum_xau'
+              ? BREAKOUT_MOMENTUM_XAU.maxDurationMinutes * 60 * 1000
+              : getSignalMaxDurationMs(inst.symbol))
+        );
 
         // Load strictly M5+M15 context (only signal timeframes since 22 Dec 2026)
         const mtfSnapshotMap: Partial<
@@ -1952,7 +2130,9 @@ export async function runAutomatedSignalScan(options?: {
           };
         }
 
-        if (formationLogic === 'mtf_pullback_xau') {
+        if (formationLogic === 'breakout_momentum_xau' || formationLogic === 'mtf_pullback_xau') {
+          const isBreakout = formationLogic === 'breakout_momentum_xau';
+          const strategyCode = isBreakout ? 'breakout_momentum' : 'mtf_pullback';
           setupsEvaluated++;
           const m5Ctx = mtfSnapshotMap.M5;
           const m15Ctx = mtfSnapshotMap.M15;
@@ -1960,22 +2140,29 @@ export async function runAutomatedSignalScan(options?: {
             rejectedReasons.push({
               symbol: inst.symbol,
               timeframe: 'M5',
-              strategy: 'mtf_pullback',
-              reasons: ['Data candle M5 stale atau belum ter-update untuk logic mtf_pullback.'],
+              strategy: strategyCode,
+              reasons: [`Data candle M5 stale atau belum ter-update untuk logic ${strategyCode}.`],
             });
             continue;
           }
-          const evaluation = evaluateMtfPullbackXau({
-            m5Bars: m5Ctx.closedBars,
-            m15Bars: m15Ctx?.closedBars ?? [],
-            now,
-            decimals: inst.decimals,
-          });
+          const evaluation = isBreakout
+            ? evaluateBreakoutMomentumXau({
+                m5Bars: m5Ctx.closedBars,
+                m15Bars: m15Ctx?.closedBars ?? [],
+                now,
+                decimals: inst.decimals,
+              })
+            : evaluateMtfPullbackXau({
+                m5Bars: m5Ctx.closedBars,
+                m15Bars: m15Ctx?.closedBars ?? [],
+                now,
+                decimals: inst.decimals,
+              });
           if (!evaluation.candidate) {
             rejectedReasons.push({
               symbol: inst.symbol,
               timeframe: 'M5',
-              strategy: 'mtf_pullback',
+              strategy: strategyCode,
               reasons: evaluation.reasons,
             });
             continue;
@@ -1986,7 +2173,7 @@ export async function runAutomatedSignalScan(options?: {
               timeframe: 'M5',
               strategy: 'formation_pause',
               reasons: [
-                'Pembentukan sinyal dijeda (SIGNAL_FORMATION_PAUSED); setup mtf_pullback lolos tetapi tidak diterbitkan.',
+                `Pembentukan sinyal dijeda (SIGNAL_FORMATION_PAUSED); setup ${strategyCode} lolos tetapi tidak diterbitkan.`,
               ],
             });
             continue;
@@ -2006,7 +2193,7 @@ export async function runAutomatedSignalScan(options?: {
             publicationMode,
             approvalStatus,
             signalStatus,
-            strategyName: 'MTF Pullback XAU (tes live)',
+            strategyName: isBreakout ? 'Breakout Momentum XAU (live-test, belum terbukti)' : 'MTF Pullback XAU (tes live)',
             now,
             aiMeta: null,
           });
@@ -2018,7 +2205,7 @@ export async function runAutomatedSignalScan(options?: {
               timeframe: 'M5',
               strategy: 'single_active_pair_guard',
               reasons: [
-                `Sinyal aktif ${existingActive?.direction ?? ''} sudah terbuka untuk ${inst.symbol}; setup mtf_pullback baru dilewati (satu posisi aktif).`,
+                `Sinyal aktif ${existingActive?.direction ?? ''} sudah terbuka untuk ${inst.symbol}; setup ${strategyCode} baru dilewati (satu posisi aktif).`,
               ],
             });
           }
@@ -2439,7 +2626,7 @@ export async function replayRecentHistoricalSignalsIfEmpty(): Promise<number> {
   if (process.env.ENABLE_SIGNAL_REPLAY !== 'true') {
     return 0;
   }
-  if (SIGNAL_FORMATION_PAUSED || SIGNAL_FORMATION_LOGIC === 'mtf_pullback_xau') {
+  if (SIGNAL_FORMATION_PAUSED || SIGNAL_FORMATION_LOGIC === 'breakout_momentum_xau') {
     return 0;
   }
   if (process.env.NODE_ENV === 'test' || process.env.TEST_USE_MEMORY_DB === 'true') {

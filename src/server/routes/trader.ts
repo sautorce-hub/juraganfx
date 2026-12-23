@@ -683,16 +683,14 @@ traderRouter.get('/dashboard', requireUserAuth, async (req: AuthenticatedRequest
     const exclusiveIndAllowed =
       featureAccess.gates.exclusive_indicators.allowed || featureAccess.isVipSuperAdmin;
 
-    const formattedSignals = hasMembershipAccess
+    const formattedSignals = vipSignalAccess
       ? latestSignals.map((sig) => {
           const baseReqTier = sig.minMembershipTier || (sig.vipOnly ? 'gold' : 'bronze');
           const baseRank = getTierRank(baseReqTier);
-          const effectiveMinRank =
-            baseReqTier !== 'bronze' || sig.vipOnly ? Math.max(baseRank, vipSignalsMinRank) : 1;
+          const effectiveMinRank = Math.max(baseRank, vipSignalsMinRank, getTierRank('gold'));
           const tierAllowed =
             featureAccess.isVipSuperAdmin ||
-            userTierRank >= effectiveMinRank ||
-            (vipSignalAccess && effectiveMinRank <= getTierRank('gold'));
+            userTierRank >= effectiveMinRank;
           const indJson = (sig.indicatorsJson || null) as Record<string, unknown> | null;
           const beActive =
             Boolean(indJson?.beActive) ||
@@ -729,7 +727,7 @@ traderRouter.get('/dashboard', requireUserAuth, async (req: AuthenticatedRequest
                 indicatorsJson: null,
                 marketStructureJson: null,
                 supportingLevelsJson: null,
-                analysis: `Memerlukan tier ${baseReqTier.toUpperCase()} VIP atau Voucher Akses Sinyal VIP.`,
+                analysis: 'Sinyal XAU khusus member VIP Gold ke atas.',
               }
             : {
                 ...sig,
@@ -1461,7 +1459,7 @@ traderRouter.post(
 traderRouter.get(
   '/signals',
   requireUserAuth,
-  requireFeatureGate('signals_basic'),
+  requireFeatureGate('signals_vip'),
   async (req: AuthenticatedRequest, res, next) => {
     try {
       const snapshot = await resolveFeatureAccess(req);
@@ -1667,15 +1665,11 @@ traderRouter.get(
 
       const recentEvents = milestoneEvents
         .filter((ev) => {
-          const reqTier = ev.minMembershipTier || (ev.vipOnly ? 'gold' : 'bronze');
-          const effectiveMinRank =
-            reqTier !== 'bronze' || ev.vipOnly
-              ? Math.max(getTierRank(reqTier), vipSignalsMinRank)
-              : 1;
+          const reqTier = ev.minMembershipTier || 'gold';
+          const effectiveMinRank = Math.max(getTierRank(reqTier), vipSignalsMinRank, getTierRank('gold'));
           return (
             snapshot.isVipSuperAdmin ||
-            userRank >= effectiveMinRank ||
-            (vipSignalAccess && effectiveMinRank <= getTierRank('gold'))
+            userRank >= effectiveMinRank
           );
         })
         .map(({ minMembershipTier: _m, vipOnly: _v, ...rest }) => rest);
@@ -1734,15 +1728,11 @@ traderRouter.get(
         aiRejectedSetups,
         recentEvents,
         signals: list.map((sig) => {
-          const reqTier = sig.minMembershipTier || (sig.vipOnly ? 'gold' : 'bronze');
-          const effectiveMinRank =
-            reqTier !== 'bronze' || sig.vipOnly
-              ? Math.max(getTierRank(reqTier), vipSignalsMinRank)
-              : 1;
+          const reqTier = sig.minMembershipTier || 'gold';
+          const effectiveMinRank = Math.max(getTierRank(reqTier), vipSignalsMinRank, getTierRank('gold'));
           const unlocked =
             snapshot.isVipSuperAdmin ||
-            userRank >= effectiveMinRank ||
-            (vipSignalAccess && effectiveMinRank <= getTierRank('gold'));
+            userRank >= effectiveMinRank;
           const upperSym = sig.instrument.toUpperCase();
           const decimals = instDecimalsMap.get(upperSym) ?? 2;
           const sigInd = (sig.indicatorsJson || {}) as Record<string, unknown>;
@@ -1797,7 +1787,7 @@ traderRouter.get(
                 typeof sigInd.exitPolicy === 'string' ? sigInd.exitPolicy : null
               ),
               displayStatus: formatSignalDisplayStatus(sig, false),
-              analysis: `Khusus member ${reqTier.toUpperCase()} VIP ke atas atau pemegang Voucher Akses Sinyal VIP.`,
+              analysis: 'Sinyal XAU khusus member VIP Gold ke atas.',
             };
           }
 
@@ -1836,7 +1826,7 @@ traderRouter.get(
 traderRouter.get(
   '/signals/performance',
   requireUserAuth,
-  requireFeatureGate('signals_basic'),
+  requireFeatureGate('signals_vip'),
   async (req: AuthenticatedRequest, res, next) => {
     try {
       await evaluateSignalLifecycleTick().catch(() => null);
@@ -1850,12 +1840,11 @@ traderRouter.get(
       const format = typeof req.query.format === 'string' ? req.query.format : 'json';
       const perfSnapshot = await resolveFeatureAccess(req);
       const perfTier = await getUserEffectiveTier(db, req.user!.id);
-      const perfVipAccess = await hasActiveVipSignalAccess(db, req.user!.id);
       const perfVipMinRank = getTierRank(perfSnapshot.gates.signals_vip.minTier);
       const signalUnlocked = (sig: { vipOnly?: boolean | null; minMembershipTier?: string | null }) => {
-        const reqTier = sig.minMembershipTier || (sig.vipOnly ? 'gold' : 'bronze');
-        const minRank = reqTier !== 'bronze' || sig.vipOnly ? Math.max(getTierRank(reqTier), perfVipMinRank) : 1;
-        return perfSnapshot.isVipSuperAdmin || perfTier.rank >= minRank || (perfVipAccess && minRank <= getTierRank('gold'));
+        const reqTier = sig.minMembershipTier || 'gold';
+        const minRank = Math.max(getTierRank(reqTier), perfVipMinRank, getTierRank('gold'));
+        return perfSnapshot.isVipSuperAdmin || perfTier.rank >= minRank;
       };
 
       const [stats, aiEvaluation, instSpecs, riskRows] = await Promise.all([
@@ -1979,7 +1968,7 @@ traderRouter.get(
 traderRouter.get(
   '/signals/ai-summary',
   requireUserAuth,
-  requireFeatureGate('signals_basic'),
+  requireFeatureGate('signals_vip'),
   async (req: AuthenticatedRequest, res, next) => {
     try {
       const rawInst = typeof req.query.instrument === 'string' ? req.query.instrument.trim().toUpperCase() : 'XAU/USD';
@@ -2001,7 +1990,7 @@ traderRouter.get(
 traderRouter.post(
   '/signals/ai-summary/refresh',
   requireUserAuth,
-  requireFeatureGate('signals_basic'),
+  requireFeatureGate('signals_vip'),
   async (req: AuthenticatedRequest, res, next) => {
     try {
       if (req.isDevPreview) {
@@ -2029,7 +2018,7 @@ traderRouter.post(
 traderRouter.get(
   '/signals/ai-evaluation',
   requireUserAuth,
-  requireFeatureGate('signals_basic'),
+  requireFeatureGate('signals_vip'),
   async (req: AuthenticatedRequest, res, next) => {
     try {
       const instrument =
@@ -2051,7 +2040,7 @@ traderRouter.get(
 traderRouter.get(
   '/signals/:id/chart',
   requireUserAuth,
-  requireFeatureGate('signals_basic'),
+  requireFeatureGate('signals_vip'),
   async (req: AuthenticatedRequest, res, next) => {
     try {
       const signalId = Number(req.params.id);
@@ -2062,16 +2051,15 @@ traderRouter.get(
 
       const snapshot = await resolveFeatureAccess(req);
       const effTier = await getUserEffectiveTier(db, req.user!.id);
-      const vipSignalAccess = await hasActiveVipSignalAccess(db, req.user!.id);
-      const reqTier = sig.minMembershipTier || (sig.vipOnly ? 'gold' : 'bronze');
-      const effectiveMinRank =
-        reqTier !== 'bronze' || sig.vipOnly
-          ? Math.max(getTierRank(reqTier), getTierRank(snapshot.gates.signals_vip.minTier))
-          : 1;
+      const reqTier = sig.minMembershipTier || 'gold';
+      const effectiveMinRank = Math.max(
+        getTierRank(reqTier),
+        getTierRank(snapshot.gates.signals_vip.minTier),
+        getTierRank('gold')
+      );
       const unlocked =
         snapshot.isVipSuperAdmin ||
-        effTier.rank >= effectiveMinRank ||
-        (vipSignalAccess && effectiveMinRank <= getTierRank('gold'));
+        effTier.rank >= effectiveMinRank;
 
       if (!unlocked) {
         return res.status(403).json({
@@ -2162,7 +2150,7 @@ traderRouter.get(
 traderRouter.get(
   '/signals/:id/history',
   requireUserAuth,
-  requireFeatureGate('signals_basic'),
+  requireFeatureGate('signals_vip'),
   async (req: AuthenticatedRequest, res, next) => {
     try {
       const signalId = Number(req.params.id);
@@ -2172,11 +2160,13 @@ traderRouter.get(
       }
       const snapshot = await resolveFeatureAccess(req);
       const effTier = await getUserEffectiveTier(db, req.user!.id);
-      const vipAccess = await hasActiveVipSignalAccess(db, req.user!.id);
-      const reqTier = sig.minMembershipTier || (sig.vipOnly ? 'gold' : 'bronze');
-      const minRank = reqTier !== 'bronze' || sig.vipOnly
-        ? Math.max(getTierRank(reqTier), getTierRank(snapshot.gates.signals_vip.minTier)) : 1;
-      const unlocked = snapshot.isVipSuperAdmin || effTier.rank >= minRank || (vipAccess && minRank <= getTierRank('gold'));
+      const reqTier = sig.minMembershipTier || 'gold';
+      const minRank = Math.max(
+        getTierRank(reqTier),
+        getTierRank(snapshot.gates.signals_vip.minTier),
+        getTierRank('gold')
+      );
+      const unlocked = snapshot.isVipSuperAdmin || effTier.rank >= minRank;
       if (!unlocked) {
         return res.status(403).json({ error: 'Riwayat sinyal ini khusus member VIP tier lebih tinggi.' });
       }

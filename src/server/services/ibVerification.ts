@@ -103,7 +103,7 @@ export async function saveFeatureGatesConfig(
     const prevFeatures = (tierRow.featuresJson || {}) as Record<string, boolean>;
     const updatedFeatures = {
       ...prevFeatures,
-      selectedSignals: tierMeetsMin(tSlug, payload.gates.signals_basic.minTier),
+      selectedSignals: tierMeetsMin(tSlug, payload.gates.signals_vip.minTier),
       premiumSignals: tierMeetsMin(tSlug, payload.gates.signals_vip.minTier),
       marketScanner: tierMeetsMin(tSlug, payload.gates.market_scanner.minTier),
       aiAnalysis: tierMeetsMin(tSlug, payload.gates.ai_outlook.minTier),
@@ -287,13 +287,6 @@ export async function getUserFeatureAccessSnapshot(
       allowed = false;
       reason = membershipStatus === 'expired' ? 'membership_expired' : 'membership_inactive';
     } else if (currentRank >= reqRank) {
-      allowed = true;
-      reason = 'ok';
-    } else if (
-      key === 'signals_vip' &&
-      effective.features.premiumSignals &&
-      reqRank <= getTierRank('gold')
-    ) {
       allowed = true;
       reason = 'ok';
     } else if (

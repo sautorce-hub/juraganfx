@@ -598,7 +598,7 @@ export function VipMembershipCard({
         <div className={`relative z-10 grid grid-cols-3 gap-2 pt-3 border-t ${theme.dividerClass} text-xs`}>
           <button
             type="button"
-            onClick={() => onNavigateAction('signals', 'signals_basic')}
+            onClick={() => onNavigateAction('signals', 'signals_vip')}
             className="min-h-[44px] px-2 rounded-xl bg-black/40 border border-white/15 text-[#FFF8F0] font-semibold flex items-center justify-center gap-1.5 hover:border-[#F97316]/70 transition-colors whitespace-nowrap"
           >
             <TrendingUp className="w-3.5 h-3.5 text-[#10B981] shrink-0" />

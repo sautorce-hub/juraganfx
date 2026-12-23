@@ -266,7 +266,7 @@ export function getTelegramBot(): Bot | null {
     `👑 *Selamat datang di Juragan FX Official*\n` +
     `_Forex IB Partner — fokus Exness + XAU/USD_\n\n` +
     `💰 Cashback rebate IB 20–50% sesuai level\n` +
-    `📈 Sinyal XAU M5/M15 (live-test, hasil apa adanya)\n` +
+    `📈 Sinyal XAU M5/M15 khusus VIP Gold ke atas (live-test, hasil apa adanya)\n` +
     `🤖 Robot Trading demo/live akun MT5 Exness\n` +
     `🔄 Ganti IB: tutorial minta ganti partner sendiri ke Exness + verifikasi otomatis\n` +
     `🏦 Penarikan cashback transparan\n\n` +
@@ -354,7 +354,7 @@ export function getTelegramBot(): Bot | null {
   bot.command('sinyal', async (ctx) => {
     await pageReply(
       ctx,
-      '📈 *Sinyal XAU M5/M15*\nLive-test breakout, hasil ditampilkan apa adanya di Mini App. Bukan jaminan profit.',
+      '📈 *Sinyal XAU M5/M15 — khusus VIP Gold ke atas*\nLive-test breakout, hasil ditampilkan apa adanya di Mini App. Bukan jaminan profit.',
       '📈 Lihat Sinyal XAU',
       'sinyal'
     );
@@ -514,10 +514,10 @@ export async function setupTelegramBotProfile(): Promise<boolean> {
   try {
     await bot.api.setMyCommands(BOT_COMMANDS);
     await bot.api.setMyDescription(
-      'Juragan FX Official — Forex IB Partner fokus Exness + XAU/USD. Cashback rebate IB 20–50%, Sinyal XAU M5/M15, Robot Trading demo/live, Ganti IB, dan penarikan transparan. Platform IB, bukan broker; deposit tetap di akun Exness kamu.'
+      'Juragan FX Official — Forex IB Partner fokus Exness + XAU/USD. Cashback rebate IB 20–50%, Sinyal XAU M5/M15 khusus Gold+, Robot Trading demo/live, Ganti IB, dan penarikan transparan. Platform IB, bukan broker; deposit tetap di akun Exness kamu.'
     );
     await bot.api.setMyShortDescription(
-      'IB Partner Exness + XAU: cashback 20–50%, sinyal, robot trading demo/live.'
+      'IB Partner Exness + XAU: cashback 20–50%, sinyal XAU khusus Gold+, robot trading demo/live.'
     );
     return true;
   } catch (err) {
@@ -693,6 +693,20 @@ export async function processNotificationQueue(limit = 25) {
     }
 
     let targetChatId = item.chatId?.trim() || '';
+    const signalPayloadId = (item.payloadJson as Record<string, unknown> | null)?.signalId;
+    if (signalPayloadId && item.userId) {
+      const [recipient] = await db.select().from(users).where(eq(users.id, item.userId));
+      const [recipientTier] = recipient?.membershipId
+        ? await db.select().from(memberships).where(eq(memberships.id, recipient.membershipId))
+        : [null];
+      if (!recipientTier || recipientTier.rank < 3) {
+        await db
+          .update(notificationQueue)
+          .set({ status: 'skipped', lastError: 'Sinyal XAU khusus VIP Gold ke atas' })
+          .where(eq(notificationQueue.id, item.id));
+        continue;
+      }
+    }
     if (!targetChatId && item.userId) {
       const [u] = await db.select().from(users).where(eq(users.id, item.userId));
       const [prefs] = await db.select().from(userPreferences).where(eq(userPreferences.userId, item.userId));

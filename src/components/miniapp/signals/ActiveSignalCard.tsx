@@ -150,7 +150,7 @@ export function ActiveSignalCard({ signal, lang, onSelect, onUnlockRequest }: Pr
                 </div>
                 <div className="text-[11px] text-[#B8A99A] truncate">
                   {lang === 'id'
-                    ? 'Upgrade ke Gold VIP atau gunakan Voucher Akses Sinyal.'
+                    ? 'Sinyal XAU khusus VIP Gold ke atas. Naik tier via IB untuk membuka.'
                     : 'Upgrade to Gold VIP or activate a Signal Voucher.'}
                 </div>
               </div>

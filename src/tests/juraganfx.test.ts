@@ -784,8 +784,11 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
     const booster3 = storeItems.find((i) => i.code === 'booster_3_3d')!;
     const usd2 = storeItems.find((i) => i.code === 'wallet_usd_2')!;
 
-    await redeemStoreItem(gamer.id, vipVoucher.id);
-    expect(await hasActiveVipSignalAccess(db, gamer.id)).toBe(true);
+    // Sinyal XAU khusus Gold ke atas: voucher sinyal lama dinonaktifkan dan
+    // tidak lagi membuka akses untuk tier di bawah Gold.
+    expect(vipVoucher.isActive).toBe(false);
+    await expect(redeemStoreItem(gamer.id, vipVoucher.id)).rejects.toThrow();
+    expect(await hasActiveVipSignalAccess(db, gamer.id)).toBe(false);
 
     // Check /api/signals over HTTP unlocks vipOnly signal entryRange for gamer
     const app = createExpressApp();
@@ -809,12 +812,9 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
       const sigRes = await fetch(`${baseUrl}/api/signals`, {
         headers: { Authorization: `Bearer ${token}` },
       });
-      expect(sigRes.status).toBe(200);
-      const sigJson = (await sigRes.json()) as { vipSignalAccess: boolean; signals: Array<{ vipOnly: boolean; locked?: boolean; entryRange: string }> };
-      expect(sigJson.vipSignalAccess).toBe(true);
-      const vipSig = sigJson.signals.find((s) => s.vipOnly);
-      expect(vipSig?.locked).toBe(false);
-      expect(vipSig?.entryRange).toBe('2640.00 - 2642.00');
+      expect(sigRes.status).toBe(403);
+      const sigJson = (await sigRes.json()) as { minTier?: string };
+      expect(sigJson.minTier).toBe('gold');
     } finally {
       await new Promise<void>((resolve, reject) => server.close((e) => (e ? reject(e) : resolve())));
     }
@@ -874,8 +874,8 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
       .where(eq(rewardStoreItems.id, usd2.id));
 
     const rewardsState = await getRewardsOverview(db, gamer.id);
-    expect(rewardsState.activeBoosters.length).toBeGreaterThanOrEqual(2);
-    expect(rewardsState.recentRedemptions.length).toBe(3);
+    expect(rewardsState.activeBoosters.length).toBeGreaterThanOrEqual(1);
+    expect(rewardsState.recentRedemptions.length).toBe(2);
   });
 
   it('enforces Platinum VIP rules, membership expiration downgrade, membership_history, and backend 403 permission gates', async () => {
@@ -1816,9 +1816,10 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
       expect(okJson.ibStatus).toBe('verified');
       expect(okJson.membershipTier).toBe('bronze');
 
+      // Bronze terverifikasi IB tetap tidak bisa membuka Sinyal XAU (khusus Gold ke atas).
       expect(
         (await fetch(`${baseUrl}/api/signals`, { headers: { Authorization: `Bearer ${authA.token}` } })).status
-      ).toBe(200);
+      ).toBe(403);
       expect(
         (await fetch(`${baseUrl}/api/vip`, { headers: { Authorization: `Bearer ${authA.token}` } })).status
       ).toBe(200);

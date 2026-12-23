@@ -715,9 +715,9 @@ export async function getActiveCashbackBoosterPct(tx: DbOrTx, userId: number): P
 export async function hasActiveVipSignalAccess(tx: DbOrTx, userId: number): Promise<boolean> {
   const eff = await getUserEffectiveTier(tx, userId);
   if (eff.isVipSuperAdmin) return true;
-  if (eff.rank === 0) return false;
-  if (eff.membership?.vipSignalsAccess || eff.features.premiumSignals) return true;
-  return false;
+  // Sinyal XAU khusus VIP Gold ke atas (rank >= 3). Voucher sinyal lama
+  // tidak lagi membuka akses; voucher Gold sementara menaikkan rank efektif.
+  return eff.rank >= 3;
 }
 
 export async function getUserEffectiveTier(tx: DbOrTx, userId: number) {
@@ -842,23 +842,12 @@ export async function getUserEffectiveTier(tx: DbOrTx, userId: number) {
   }
 
   const features = { ...((matched?.featuresJson || {}) as Record<string, boolean>) };
-  if (matched?.vipSignalsAccess) {
+  if (matched && matched.rank >= 3) {
     features.premiumSignals = true;
+    features.selectedSignals = true;
   } else {
-    const activeVipVouchers = await tx
-      .select()
-      .from(rewardRedemptions)
-      .where(
-        and(
-          eq(rewardRedemptions.userId, userId),
-          eq(rewardRedemptions.rewardType, 'vip_signal_voucher'),
-          eq(rewardRedemptions.status, 'active'),
-          gt(rewardRedemptions.expiresAt, now)
-        )
-      );
-    if (activeVipVouchers.length > 0) {
-      features.premiumSignals = true;
-    }
+    features.premiumSignals = false;
+    features.selectedSignals = false;
   }
 
   const journalVouchers = await tx

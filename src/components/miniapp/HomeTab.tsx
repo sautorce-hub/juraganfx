@@ -52,7 +52,7 @@ import { TierProgressRing } from './TierProgressRing.tsx';
 
 export const VIEW_GATE_MAP: Partial<Record<MiniAppView, FeatureGateKey>> = {
   vip: 'vip_club',
-  signals: 'signals_basic',
+  signals: 'signals_vip',
   scanner: 'market_scanner',
   ai_outlook: 'ai_outlook',
   journal: 'trading_journal',
@@ -101,6 +101,7 @@ export function HomeTab({
   const { user, wallet, stats, vip, rewardPoints, featureAccess } = data;
   const ibVerified = featureAccess ? featureAccess.ibVerified : user.ibVerified !== false;
   const isVipSuperAdmin = Boolean(featureAccess?.isVipSuperAdmin || user.isVipSuperAdmin);
+  const signalGateAllowed = Boolean(isVipSuperAdmin || featureAccess?.gates?.signals_vip?.allowed);
   const hasMembershipAccess = Boolean(
     featureAccess?.hasActiveMembership || (featureAccess?.currentRank ?? 0) > 0 || isVipSuperAdmin
   );
@@ -956,7 +957,7 @@ export function HomeTab({
               {lang === 'id' ? 'Semua' : 'All'}
             </button>
           </div>
-          {!hasMembershipAccess ? (
+          {!signalGateAllowed ? (
             teaser && teaserBadge ? (
               <div className="py-1 space-y-2.5">
                 <div className="flex items-center gap-2 text-xs flex-wrap">
@@ -979,8 +980,8 @@ export function HomeTab({
                 </div>
                 <p className="text-xs text-[#B8A99A] leading-relaxed">
                   {lang === 'id'
-                    ? 'Hasil sinyal VIP terbaru. Detail entry & level hanya untuk member — daftar via link IB untuk membuka akses penuh.'
-                    : 'Latest VIP signal result. Entry details and levels are members-only — register via the IB link for full access.'}
+                    ? 'Hasil sinyal terbaru. Sinyal XAU khusus VIP Gold ke atas — naik tier via IB untuk membuka entry, SL, dan TP.'
+                    : 'Latest signal result. XAU signals are for Gold VIP and above — climb tiers via IB to unlock entry, SL, and TP.'}
                 </p>
                 <button
                   onClick={() => {
@@ -990,7 +991,7 @@ export function HomeTab({
                   className="h-9 px-4 rounded-xl bg-gradient-to-r from-[#F97316] to-[#EA580C] text-[#050505] text-xs font-extrabold inline-flex items-center gap-1.5"
                 >
                   <Lock className="w-3.5 h-3.5" />
-                  <span>{lang === 'id' ? 'Buka Akses Sinyal' : 'Unlock Signals'}</span>
+                  <span>{lang === 'id' ? 'Jadi VIP via IB' : 'Become VIP via IB'}</span>
                 </button>
               </div>
             ) : (
@@ -998,8 +999,8 @@ export function HomeTab({
                 <Lock className="w-3.5 h-3.5 text-[#C2703D] shrink-0" />
                 <span>
                   {lang === 'id'
-                    ? 'Khusus Member · Daftar via link IB untuk membuka akses sinyal.'
-                    : 'Members Only · Register via the IB link to unlock signals.'}
+                    ? 'Sinyal XAU khusus VIP Gold ke atas · Naik tier via IB untuk membuka akses.'
+                    : 'XAU signals are for Gold VIP and above · Climb tiers via IB to unlock access.'}
                 </span>
               </div>
             )

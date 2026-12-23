@@ -91,7 +91,7 @@ type OnboardingChoice =
 export function formatIbStatusReason(reason: string | null | undefined, lang: Lang): string {
   if (!reason) {
     return lang === 'id'
-      ? 'Wajib untuk VIP: hubungkan akun trading Exness di bawah IB Juragan FX untuk membuka rebate, cashback, sinyal, dan fitur member.'
+      ? 'Wajib untuk VIP: hubungkan akun trading Exness di bawah IB Juragan FX untuk membuka rebate dan cashback. Sinyal XAU khusus VIP Gold ke atas.'
       : 'Optional: link an Exness trading account to unlock broker rebates, cashback, and lot volume stats.';
   }
   const normalized = reason.trim().toLowerCase();
@@ -339,8 +339,8 @@ export function IbOnboardingView({
             </h1>
             <p className="text-xs text-[#EDE4D8] mt-1 leading-relaxed">
               {lang === 'id'
-                ? 'Tautkan minimal satu akun trading Exness di bawah IB resmi Admin Juragan FX untuk mengaktifkan membership Bronze, cashback rebate, sinyal, VIP Club, dan seluruh fitur member.'
-                : 'Verify at least one Exness trading account under Juragan FX IB to unlock Bronze membership, rebates, signals, VIP Club, and member tools.'}
+                ? 'Tautkan minimal satu akun trading Exness di bawah IB resmi Admin Juragan FX untuk mengaktifkan membership Bronze, cashback rebate, dan VIP Club. Sinyal XAU khusus VIP Gold ke atas.'
+                : 'Verify at least one Exness trading account under Juragan FX IB to unlock Bronze membership, rebates, and VIP Club. XAU signals are for Gold VIP and above.'}
             </p>
           </div>
           <button

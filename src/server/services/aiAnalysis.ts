@@ -2021,7 +2021,7 @@ export async function runPublicChatbotTurn(params: {
     'Fakta platform Juragan FX:',
     '- Platform Introducing Broker (IB) untuk Exness dengan pencatatan rebate cashback berbasis ledger audit. Fokus Exness dan XAU saja.',
     '- Non-custodial: Juragan FX bukan broker eksekusi, tidak menerima deposit trading, dan TIDAK PERNAH meminta password MT4/MT5.',
-    '- Struktur rebate transparan 5-Tier VIP: Bronze 20% (maks. 25% dgn booster), Silver 30% (35%), Gold 40% (45%), Platinum 45% (48%), Diamond 50% (50%) dari komisi mitra yang diterima. VIP hanya lewat pendaftaran IB dan verifikasi, tidak ada pembelian VIP berbayar. Sinyal XAU M5/M15 adalah live-test breakout yang belum terbukti.',
+    '- Struktur rebate transparan 5-Tier VIP: Bronze 20% (maks. 25% dgn booster), Silver 30% (35%), Gold 40% (45%), Platinum 45% (48%), Diamond 50% (50%) dari komisi mitra yang diterima. VIP hanya lewat pendaftaran IB dan verifikasi, tidak ada pembelian VIP berbayar. Sinyal XAU M5/M15 khusus VIP Gold ke atas dan merupakan live-test breakout yang belum terbukti.',
     '- Mendukung dua skema komisi estimasi broker: Komisi Tetap per Lot (mis. XAUUSD Raw/Zero $1.50, XAUUSDR Pro $1.00) & Bagian Spread (20% Standard/Cent, 17% Pro). Hasil simulasi bersifat estimasi dan bergantung pada aturan broker.',
     '- Metode pencairan cashback: Bank lokal Indonesia (BCA, BRI, BNI, Mandiri, CIMB, BSI), E-Wallet (DANA, OVO, GoPay, ShopeePay), PayPal, dan USDT (TRC20/BEP20).',
     '- Fitur VIP Club gratis sesuai verifikasi akun & aktivitas: sinyal kuantitatif, scanner market, AI outlook, Smart Trading Journal, Risk Guardian, dan JFX Points.',

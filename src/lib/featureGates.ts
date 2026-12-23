@@ -118,10 +118,10 @@ export const DEFAULT_FEATURE_GATE_RULES: Record<FeatureGateKey, FeatureGateRule>
   },
   signals_basic: {
     key: 'signals_basic',
-    labelId: 'Sinyal Trading Pilihan',
-    labelEn: 'Selected Trading Signals',
-    descriptionId: 'Akses sinyal teknikal non-VIP terkurasi beserta SL/TP.',
-    descriptionEn: 'Access curated non-VIP technical setups with SL/TP levels.',
+    labelId: 'Terminal Paper & Kalkulator Trading',
+    labelEn: 'Paper Terminal & Trading Calculators',
+    descriptionId: 'Terminal latihan paper, kalkulator trading, dan ringkasan pasar dasar.',
+    descriptionEn: 'Paper practice terminal, trading calculators, and basic market overview.',
     category: 'intelligence',
     minTier: 'bronze',
   },
@@ -163,10 +163,10 @@ export const DEFAULT_FEATURE_GATE_RULES: Record<FeatureGateKey, FeatureGateRule>
   },
   signals_vip: {
     key: 'signals_vip',
-    labelId: 'Sinyal Trading AI VIP Premium',
-    labelEn: 'Premium VIP AI Trading Signals',
-    descriptionId: 'Sinyal probabilitas tinggi multi-strategi lengkap dengan level TP1/TP2/TP3.',
-    descriptionEn: 'High-confluence multi-strategy VIP setups with TP1/TP2/TP3 targets.',
+    labelId: 'Sinyal XAU Premium',
+    labelEn: 'Premium XAU Signals',
+    descriptionId: 'Sinyal XAU M5/M15 khusus member VIP Gold ke atas, lengkap entry, SL, dan TP.',
+    descriptionEn: 'XAU M5/M15 signals for Gold VIP members and above, with entry, SL, and TP levels.',
     category: 'intelligence',
     minTier: 'gold',
   },
@@ -306,6 +306,10 @@ export function sanitizeFeatureGatesConfig(raw: unknown): FeatureGatesConfig {
       if (candidate !== 'unverified') {
         minTier = candidate;
       }
+    }
+    // Sinyal XAU khusus Gold ke atas: config lama/admin tidak boleh menurunkannya.
+    if (key === 'signals_vip' && TIER_RANK_MAP[minTier] < TIER_RANK_MAP.gold) {
+      minTier = 'gold';
     }
     result[key] = { ...def, minTier };
   }

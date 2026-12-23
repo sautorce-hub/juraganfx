@@ -1509,7 +1509,7 @@ export async function bootstrapDatabase(): Promise<void> {
       featuresJson: {
         basicCalculators: true,
         limitedAnalysis: true,
-        selectedSignals: true,
+        selectedSignals: false,
         vipCommunity: false,
       },
       eligibilityRulesJson: {
@@ -1523,7 +1523,7 @@ export async function bootstrapDatabase(): Promise<void> {
       benefitsJson: [
         'Rebate dasar 20% dari komisi mitra (maks. 25% dengan Cashback Booster)',
         'Akses dompet cashback, penarikan saldo, referral & Reward Store',
-        'Sinyal pilihan & kalkulator risiko dasar',
+        'Terminal paper, kalkulator risiko dasar & edukasi',
       ],
       isActive: true,
     },
@@ -1551,7 +1551,7 @@ export async function bootstrapDatabase(): Promise<void> {
         basicCalculators: true,
         limitedAnalysis: true,
         dailyAnalysis: true,
-        selectedSignals: true,
+        selectedSignals: false,
         vipCommunity: true,
       },
       eligibilityRulesJson: {
@@ -1609,7 +1609,7 @@ export async function bootstrapDatabase(): Promise<void> {
       },
       benefitsJson: [
         'Rebate dasar 40% dari komisi mitra (maks. 45% dengan Cashback Booster)',
-        'Sinyal Trading AI VIP lengkap & Market Scanner + Watchlist Alert',
+        'Sinyal XAU Premium & Market Scanner + Watchlist Alert',
         'Komunitas Telegram Gold, prioritas penarikan & kuota AI 30/hari',
       ],
       isActive: true,
@@ -1734,6 +1734,8 @@ export async function bootstrapDatabase(): Promise<void> {
           descriptionEn: t.descriptionEn,
           benefitsJson: t.benefitsJson,
           cashbackBonusPct: t.cashbackBonusPct,
+          featuresJson: t.featuresJson,
+          vipSignalsAccess: t.vipSignalsAccess,
         },
       });
   }
@@ -2393,8 +2395,8 @@ export async function bootstrapDatabase(): Promise<void> {
       valueNumeric: '1.000000',
       durationDays: 7,
       minMembershipTier: 'bronze',
-      termsText: 'Sinyal bersifat edukasi & analitik teknikal, bukan saran keuangan personal.',
-      isActive: true,
+      termsText: 'Dinonaktifkan: Sinyal XAU khusus VIP Gold ke atas.',
+      isActive: false,
       sortOrder: 3,
     },
     {
@@ -2499,6 +2501,11 @@ export async function bootstrapDatabase(): Promise<void> {
   for (const item of storeSeeds) {
     await db.insert(rewardStoreItems).values(item).onConflictDoNothing({ target: rewardStoreItems.code });
   }
+  // Sinyal XAU khusus Gold ke atas: voucher sinyal lama dinonaktifkan di DB live.
+  await db
+    .update(rewardStoreItems)
+    .set({ isActive: false })
+    .where(eq(rewardStoreItems.code, 'vip_signal_7d'));
 
   // Seed 14 Configurable Market Instruments (explicit point_size, tick_size, pip_size, contract_size)
   const hasMarketApiKey = Boolean(process.env.MARKET_DATA_API_KEY?.trim());

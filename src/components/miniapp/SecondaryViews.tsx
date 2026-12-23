@@ -246,8 +246,8 @@ export function TradingSignalsView({
                     <Lock className="w-4 h-4 shrink-0" />
                     <span>
                       {lang === 'id'
-                        ? 'Sinyal AI VIP Eksklusif (Gold / Platinum / Voucher VIP)'
-                        : 'Exclusive VIP AI Signal (Gold / Platinum / VIP Pass)'}
+                        ? 'Sinyal XAU Premium khusus VIP Gold ke atas'
+                        : 'Premium XAU Signal for Gold VIP and above'}
                     </span>
                   </div>
                   <p className="text-[11px] text-[#B8A99A]">{s.analysis}</p>
@@ -257,13 +257,13 @@ export function TradingSignalsView({
                         onClick={() => onNavigate('vip')}
                         className="px-3 py-1.5 rounded-lg bg-[#F97316] text-[#0A0908] text-[11px] font-bold"
                       >
-                        {lang === 'id' ? 'Upgrade VIP Club' : 'Upgrade VIP Club'}
+                        {lang === 'id' ? 'Lihat Benefit Tier' : 'View Tier Benefits'}
                       </button>
                       <button
-                        onClick={() => onNavigate('rewards')}
+                        onClick={() => onNavigate('onboarding')}
                         className="px-3 py-1.5 rounded-lg bg-[#171310] border border-[#F97316]/40 text-[#FFB25E] text-[11px] font-semibold"
                       >
-                        {lang === 'id' ? 'Tukar Voucher VIP' : 'Redeem VIP Pass'}
+                        {lang === 'id' ? 'Jadi VIP via IB' : 'Become VIP via IB'}
                       </button>
                     </div>
                   )}

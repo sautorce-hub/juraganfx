@@ -186,13 +186,21 @@ export function LockedFeatureView({
             </>
           ) : (
             gate && (
-              <button
-                onClick={() => onOpenUpgradeModal(gate)}
-                className="flex-1 h-11 rounded-xl bg-gradient-to-r from-[#F97316] to-[#EA580C] text-[#050505] font-bold text-xs inline-flex items-center justify-center gap-1.5"
-              >
-                <TrendingUp className="w-4 h-4" />
-                <span>{lang === 'id' ? 'Lihat Upgrade Membership & Benefit' : 'View Upgrade Membership & Benefits'}</span>
-              </button>
+              <>
+                <button
+                  onClick={() => onNavigate('onboarding')}
+                  className="flex-1 h-11 rounded-xl bg-gradient-to-r from-[#F97316] to-[#EA580C] text-[#050505] font-bold text-xs inline-flex items-center justify-center gap-1.5"
+                >
+                  <TrendingUp className="w-4 h-4" />
+                  <span>{lang === 'id' ? 'Jadi VIP via IB' : 'Become VIP via IB'}</span>
+                </button>
+                <button
+                  onClick={() => onOpenUpgradeModal(gate)}
+                  className="h-11 px-4 rounded-xl bg-[#0A0908] border border-[#F97316]/35 text-[#FFB25E] font-semibold text-xs"
+                >
+                  {lang === 'id' ? 'Lihat Benefit Tier' : 'View Tier Benefits'}
+                </button>
+              </>
             )
           )}
           <button

@@ -182,8 +182,8 @@ export function VipClubView({
     {
       gateKey: 'signals_vip',
       legacyKey: 'vipSignals',
-      labelId: 'Sinyal Trading AI VIP',
-      labelEn: 'VIP AI Trading Signals',
+      labelId: 'Sinyal XAU Premium',
+      labelEn: 'Premium XAU Signals',
       view: 'signals',
       icon: <TrendingUp className="w-4 h-4" />,
     },
@@ -379,8 +379,8 @@ export function VipClubView({
               </h2>
               <p className="text-xs text-[#EDE4D8] mt-1 leading-relaxed">
                 {lang === 'id'
-                  ? 'Daftar lewat link IB, hubungkan akun broker Exness yang terverifikasi, lalu naik tier Bronze hingga Diamond berdasarkan volume lot terverifikasi untuk membuka sinyal VIP, AI Outlook, Misi, Reward Store, dan VIP Community.'
-                  : 'Register via the IB link, connect a verified Exness broker account, then climb Bronze through Diamond by verified lot volume to unlock VIP signals, AI Outlook, Missions, Reward Store, and VIP Community.'}
+                  ? 'Daftar lewat link IB, hubungkan akun broker Exness yang terverifikasi, lalu naik tier Bronze hingga Diamond berdasarkan volume lot terverifikasi untuk membuka Sinyal XAU Premium (Gold ke atas), AI Outlook, Misi, Reward Store, dan VIP Community.'
+                  : 'Register via the IB link, connect a verified Exness broker account, then climb Bronze through Diamond by verified lot volume to unlock Premium XAU Signals (Gold and above), AI Outlook, Missions, Reward Store, and VIP Community.'}
               </p>
             </div>
           </div>

@@ -175,7 +175,7 @@ export function GantiIbView({ brokers }: GantiIbViewProps) {
         Sudah punya akun Exness di IB lain? Kamu sendiri yang minta ganti partner ke Exness —
         ikuti tutorial di bawah. Setelah disetujui Exness, daftarkan akun barumu di form bawah
         dan verifikasi di Juragan FX berjalan <b className="text-zinc-200">otomatis via API Exness</b>.
-        Cashback rebate 20–50% sesuai level, plus sinyal dan robot trading.
+        Cashback rebate 20–50% sesuai level. Sinyal XAU dan Robot Trading khusus VIP Gold ke atas.
       </p>
 
       {msg && (

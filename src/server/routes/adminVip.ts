@@ -31,6 +31,7 @@ import { cancelAndRefundRedemption, getUserVipSummary } from '../services/gamifi
 import { runJobByKey } from '../services/jobs.ts';
 import { getSignalMaxDurationMs } from '../services/signalEngine.ts';
 import { enqueueNotification, formatSignalTelegramMessage } from '../services/telegram.ts';
+import { getTierRank } from '../../lib/featureGates.ts';
 
 export const adminVipRouter = Router();
 
@@ -331,8 +332,13 @@ adminVipRouter.post(
         .select()
         .from(telegramCommunities)
         .where(eq(telegramCommunities.isActive, true));
+      const signalTierRank = getTierRank(updated.minMembershipTier || 'gold');
       for (const comm of communities) {
-        if (comm.chatId && comm.minMembershipTier === (updated.minMembershipTier || 'gold')) {
+        // Sinyal XAU khusus Gold ke atas: komunitas Bronze/Silver tidak menerima level sinyal.
+        if (
+          comm.chatId &&
+          getTierRank(comm.minMembershipTier) >= Math.max(signalTierRank, getTierRank('gold'))
+        ) {
           await enqueueNotification({
             chatId: comm.chatId,
             category: 'signal',

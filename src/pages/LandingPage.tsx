@@ -106,8 +106,8 @@ const VIP_TIER_META: Record<
   { dot: string; noteId: string; noteEn: string }
 > = {
   bronze: { dot: '#CD7F32', noteId: 'Dasar & Edukasi', noteEn: 'Core & Education' },
-  silver: { dot: '#CBD5E1', noteId: 'Sinyal & Live Chat', noteEn: 'Signals & Live Chat' },
-  gold: { dot: '#E5B95C', noteId: 'Scanner & Sinyal VIP', noteEn: 'Scanner & VIP Signals' },
+  silver: { dot: '#CBD5E1', noteId: 'Live Chat & Komunitas', noteEn: 'Live Chat & Community' },
+  gold: { dot: '#E5B95C', noteId: 'Sinyal XAU Premium & Scanner', noteEn: 'Premium XAU Signals & Scanner' },
   platinum: { dot: '#F9ECC4', noteId: 'AI & Risk Guardian', noteEn: 'AI & Risk Guardian' },
   diamond: { dot: '#38BDF8', noteId: 'Full Access & Concierge', noteEn: 'Full Access & Concierge' },
 };

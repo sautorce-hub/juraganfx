@@ -494,7 +494,7 @@ export function BetaHub({
       case 'signalroom':
         return panel('Signal Room VIP', (
           <div className="space-y-2 text-sm">
-            <p className="text-white/85">Sinyal XAU <b>live-test breakout</b> hanya di timeframe <b>M5 dan M15</b>, jam aktif 14:00–04:00 WIB. Logika ini belum terbukti menguntungkan (backtest minus), jadi hasil berjalan ditampilkan apa adanya. Tidak ada sinyal karangan di sini.</p>
+            <p className="text-white/85">Sinyal XAU <b>live-test breakout</b> khusus <b>VIP Gold ke atas</b>, hanya di timeframe <b>M5 dan M15</b>, jam aktif 14:00–04:00 WIB. Logika ini belum terbukti menguntungkan (backtest minus), jadi hasil berjalan ditampilkan apa adanya. Tidak ada sinyal karangan di sini.</p>
             <button className={btn} onClick={() => onNavigate('signals')}>Lihat sinyal & riwayat asli</button>
           </div>
         ));
@@ -683,7 +683,7 @@ export function BetaHub({
                 ['Rebate saya berapa?', () => `Tier kamu ${data.user.membershipTier}. Saldo dompet $${balance.toFixed(2)}, cashback seumur hidup $${lifetime.toFixed(2)}. Ladder: Bronze 20%, Silver 30%, Gold 40%, Platinum 45%, Diamond 50% dari komisi partner terkonfirmasi.`],
                 ['Poin saya?', () => `Kamu punya ${points} JFX Points, streak check-in ${streak} hari. Tambah poin lewat misi harian dan Pusat Reward.`],
                 ['Cara jadi VIP?', () => 'VIP didapat lewat registrasi dan verifikasi akun Exness di bawah jaringan IB Juragan FX, tanpa bayar.'],
-                ['Sinyal aktif?', () => 'Sinyal XAU live-test breakout hanya M5 dan M15, jam aktif 14:00–04:00 WIB. Logikanya belum terbukti menguntungkan, hasilnya ditampilkan apa adanya di menu Sinyal.'],
+                ['Sinyal aktif?', () => 'Sinyal XAU khusus VIP Gold ke atas, live-test breakout hanya M5 dan M15, jam aktif 14:00–04:00 WIB. Logikanya belum terbukti menguntungkan, hasilnya ditampilkan apa adanya di menu Sinyal.'],
               ].map(([q, a]) => (
                 <button key={q as string} className={btnGhost} onClick={() => setAiAnswer((a as () => string)())}>{q as string}</button>
               ))}

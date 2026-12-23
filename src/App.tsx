@@ -54,9 +54,29 @@ export default function App() {
     <QueryClientProvider client={queryClient}>
       <Suspense
         fallback={
-          <div className="min-h-[100dvh] bg-[#080D15] flex flex-col items-center justify-center gap-3">
-            <JfxLogo size={42} />
-            <span className="text-xs text-[#94A3B8]">Loading Juragan FX...</span>
+          <div
+            className="min-h-[100dvh] flex flex-col items-center justify-center gap-5 p-6 text-center"
+            style={{
+              background:
+                'radial-gradient(ellipse 90% 45% at 50% -8%, rgba(249,115,22,0.30), transparent 70%), #050505',
+              fontFamily: "'Nunito', 'Plus Jakarta Sans', sans-serif",
+            }}
+          >
+            <JfxLogo size={104} />
+            <div>
+              <div className="text-2xl font-black tracking-tight text-white">
+                Juragan <span className="text-[#F97316]">FX</span>
+              </div>
+              <div className="text-[11px] font-black tracking-[0.28em] text-[#FFB25E] mt-1.5">
+                FOREX IB PARTNER
+              </div>
+            </div>
+            <div className="w-48 h-1.5 rounded-full bg-[rgba(249,115,22,0.22)] overflow-hidden">
+              <div className="h-full w-1/2 rounded-full bg-gradient-to-r from-[#EA580C] via-[#F97316] to-[#F59E0B] animate-pulse" />
+            </div>
+            <p className="text-xs font-semibold text-[#B8A99A] m-0">
+              Mengautentikasi akun Telegram Anda secara otomatis...
+            </p>
           </div>
         }
       >

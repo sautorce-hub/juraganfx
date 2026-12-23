@@ -35,9 +35,24 @@ async function startServer() {
   } else {
     const distDir = path.resolve(process.cwd(), 'dist');
     if (fs.existsSync(distDir)) {
-      app.use(express.static(distDir));
+      app.use(
+        express.static(distDir, {
+          setHeaders: (res, filePath) => {
+            if (filePath.endsWith('index.html')) {
+              // Never cache the entry HTML: Telegram WebView otherwise
+              // flashes the previous splash/logo after a redesign.
+              res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+            } else if (/-[A-Za-z0-9_-]{8,}\.(js|css)$/.test(filePath)) {
+              res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+            } else {
+              res.setHeader('Cache-Control', 'public, max-age=86400');
+            }
+          },
+        })
+      );
       app.get('*', (req, res, next) => {
         if (req.path.startsWith('/api/') || req.path.startsWith('/ws/')) return next();
+        res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
         res.sendFile(path.join(distDir, 'index.html'));
       });
     }

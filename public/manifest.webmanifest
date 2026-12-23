@@ -1,0 +1,11 @@
+{
+  "name": "Juragan FX",
+  "short_name": "Juragan FX",
+  "start_url": "/app",
+  "display": "standalone",
+  "background_color": "#050505",
+  "theme_color": "#050505",
+  "icons": [
+    { "src": "/assets/jfx-logo-onyx-20261223.png", "sizes": "940x940", "type": "image/png", "purpose": "any" }
+  ]
+}

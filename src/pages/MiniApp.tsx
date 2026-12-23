@@ -690,7 +690,7 @@ export function MiniApp({ onExitToLanding }: { onExitToLanding: () => void }) {
             ) : (
               <>
                 <img
-                  src="/assets/jfx-logo-transparan.png"
+                  src="/assets/jfx-logo-onyx-20261223.png"
                   alt="Juragan FX"
                   className="w-10 h-10 object-contain shrink-0 drop-shadow-[0_0_12px_rgba(249,115,22,0.55)]"
                 />

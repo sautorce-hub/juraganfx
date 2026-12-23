@@ -39,7 +39,7 @@ export function JfxLogo({ size = 36 }: { size?: number }) {
 
   return (
     <img
-      src="/assets/jfx-logo-transparan.png"
+      src="/assets/jfx-logo-onyx-20261223.png"
       alt="Juragan FX Logo"
       referrerPolicy="no-referrer"
       onError={() => setImgError(true)}

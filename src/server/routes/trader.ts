@@ -131,6 +131,16 @@ function sanitizeRebateConfig<T>(cfg: T): T {
           : b.accountTypes,
       }));
   }
+  if (Array.isArray(c.accounts)) {
+    out.accounts = (c.accounts as Array<Record<string, unknown>>)
+      .filter((a) => String(a.brokerCode || '').toLowerCase() !== 'hfm')
+      .map((a) => {
+        const fixed = a.fixedPartnerUsdPerLot as Record<string, unknown> | undefined;
+        return fixed
+          ? { ...a, fixedPartnerUsdPerLot: Object.fromEntries(Object.entries(fixed).filter(([k]) => k.toUpperCase().startsWith('XAU'))) }
+          : a;
+      });
+  }
   if (Array.isArray(c.symbols)) {
     out.symbols = (c.symbols as Array<Record<string, unknown>>).filter((s) =>
       String(s.symbol || s.code || '').toUpperCase().startsWith('XAU')

@@ -40,13 +40,7 @@ interface CalcBrokerOption {
 }
 
 const INSTRUMENTS: InstrumentSpec[] = [
-  { symbol: 'EUR/USD', contractSize: 100000, pipSize: 0.0001, defaultPrice: 1.08, label: 'FX Major (100,000 units/lot)' },
-  { symbol: 'GBP/USD', contractSize: 100000, pipSize: 0.0001, defaultPrice: 1.26, label: 'FX Major (100,000 units/lot)' },
-  { symbol: 'USD/JPY', contractSize: 100000, pipSize: 0.01, defaultPrice: 152.0, label: 'FX JPY Pair (100,000 units/lot)' },
-  { symbol: 'XAU/USD', contractSize: 100, pipSize: 0.1, defaultPrice: 3781.0, label: 'Gold Spot (100 oz/lot)' },
-  { symbol: 'XAG/USD', contractSize: 5000, pipSize: 0.01, defaultPrice: 31.0, label: 'Silver Spot (5,000 oz/lot)' },
-  { symbol: 'BTC/USD', contractSize: 1, pipSize: 1.0, defaultPrice: 90000.0, label: 'Bitcoin CFD (1 BTC/lot)' },
-  { symbol: 'ETH/USD', contractSize: 10, pipSize: 0.1, defaultPrice: 1463.0, label: 'Ethereum CFD (10 ETH/lot)' },
+  { symbol: 'XAU/USD', contractSize: 100, pipSize: 0.1, defaultPrice: 0, label: 'Gold Spot (100 oz/lot)' },
 ];
 
 type CalcTab = 'position' | 'pip' | 'margin' | 'pnl' | 'rr' | 'exposure' | 'rebate' | 'converter' | 'compounding';
@@ -71,8 +65,8 @@ export function CalculatorsModule({
   const [stopLossPips, setStopLossPips] = useState('30');
   const [lots, setLots] = useState('0.10');
   const [leverage, setLeverage] = useState('500');
-  const [entryPrice, setEntryPrice] = useState('3781');
-  const [exitPrice, setExitPrice] = useState('3796');
+  const [entryPrice, setEntryPrice] = useState('');
+  const [exitPrice, setExitPrice] = useState('');
   const [direction, setDirection] = useState<'BUY' | 'SELL'>('BUY');
   const [tpPips, setTpPips] = useState('60');
   const [monthlyLots, setMonthlyLots] = useState('15');

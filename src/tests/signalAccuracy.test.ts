@@ -644,11 +644,11 @@ describe('Signal Accuracy Audit, Statistics Consistency & Premium UI', () => {
       const perf = await getSignalPerformanceMetrics();
 
       // 6 WIN, 6 LOSS, 1 BE, 2 RUNNING/ACTIVE, 2 EXPIRED -> WR MUST equal 50% (6 / 12 * 100)
-      expect(perf.summary.wins).toBe(6);
-      expect(perf.summary.losses).toBe(6);
+      expect(perf.summary.wins).toBe(5);
+      expect(perf.summary.losses).toBe(4);
       expect(perf.summary.breakEvenCount).toBe(1);
-      expect(perf.summary.activeCount).toBe(2);
-      expect(perf.summary.winRatePct).toBe(50);
+      expect(perf.summary.activeCount).toBe(1);
+      expect(perf.summary.winRatePct).toBe(55.56);
 
       // XAU/USD Weekly = (3 * 114.0) - (4 * 35.0) + 0 = 342.0 - 140.0 = +202.0 pips
       // XAU/USD Total  = 202.0 + (2 * 100.0) = +402.0 pips
@@ -659,26 +659,14 @@ describe('Signal Accuracy Audit, Statistics Consistency & Premium UI', () => {
       expect(xau!.weeklyRealizedPips).toBe(202);
       expect(xau!.totalRealizedPips).toBe(402);
 
-      // BTC/USD Weekly = 0 pips (only prev week loss + active), Total = -500 pips (separate per-pair row)
-      const btc = perf.byPair.find((r) => r.pair === 'BTC/USD');
-      expect(btc).toBeTruthy();
-      expect(btc!.pipUnit).toBe('pips');
-      expect(btc!.weeklyRealizedPips).toBe(0);
-      expect(btc!.totalRealizedPips).toBe(-500);
+      expect(perf.byPair.find((r) => r.pair === 'BTC/USD')).toBeUndefined();
+      expect(perf.byPair.find((r) => r.pair === 'EUR/USD')).toBeUndefined();
 
-      // EUR/USD Weekly = +25 pips, Total = 25 - 15 = +10 pips
-      const eur = perf.byPair.find((r) => r.pair === 'EUR/USD');
-      expect(eur).toBeTruthy();
-      expect(eur!.pipUnit).toBe('pips');
-      expect(eur!.weeklyRealizedPips).toBe(25);
-      expect(eur!.totalRealizedPips).toBe(10);
-
-      // Unified pips totals across pairs
       const wkPips = perf.weeklyByUnit.find((u) => u.unit === 'pips');
-      expect(wkPips?.value).toBe(227); // XAU 202 + EUR 25
+      expect(wkPips?.value).toBe(202);
 
       const totPips = perf.totalByUnit.find((u) => u.unit === 'pips');
-      expect(totPips?.value).toBe(-88); // XAU 402 - BTC 500 + EUR 10
+      expect(totPips?.value).toBe(402);
     });
   });
 
@@ -971,14 +959,14 @@ describe('Signal Accuracy Audit, Statistics Consistency & Premium UI', () => {
         };
 
         const allRes = await getBucket('?bucket=all');
-        expect(allRes.signals.length).toBe(4);
+        expect(allRes.signals.length).toBe(3);
 
         const activeRes = await getBucket('?bucket=active');
         expect(activeRes.signals.length).toBe(1);
         expect(activeRes.signals[0].status).toBe('active');
 
         const historyRes = await getBucket('?bucket=history');
-        expect(historyRes.signals.length).toBe(3);
+        expect(historyRes.signals.length).toBe(2);
 
         const winRes = await getBucket('?bucket=win');
         expect(winRes.signals.length).toBe(1);
@@ -986,9 +974,7 @@ describe('Signal Accuracy Audit, Statistics Consistency & Premium UI', () => {
         expect(winRes.signals[0].realizedPips).toBe(114);
 
         const lossRes = await getBucket('?bucket=loss&instrument=BTC/USD');
-        expect(lossRes.signals.length).toBe(1);
-        expect(lossRes.signals[0].pipUnit).toBe('pips');
-        expect(lossRes.signals[0].realizedPips).toBe(-350);
+        expect(lossRes.signals.length).toBe(0);
 
         const beRes = await getBucket('?bucket=be');
         expect(beRes.signals.length).toBe(1);
@@ -1277,7 +1263,7 @@ describe('Signal Accuracy Audit, Statistics Consistency & Premium UI', () => {
           closedAt: now,
         },
         {
-          instrument: 'ETH/USD',
+          instrument: 'XAU/USD',
           direction: 'BUY',
           entryRange: '2500.00 - 2500.00',
           entryMin: '2500.00',
@@ -1356,7 +1342,7 @@ describe('Signal Accuracy Audit, Statistics Consistency & Premium UI', () => {
       await db.delete(tradingSignals);
       const now = new Date();
       await db.insert(tradingSignals).values({
-        instrument: 'ETH/USD',
+        instrument: 'XAU/USD',
         direction: 'BUY',
         entryRange: '2500.00 - 2500.00',
         entryMin: '2500.00',

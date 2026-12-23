@@ -110,6 +110,50 @@ import { getUserVipUpgradeState } from '../services/vipQris.ts';
 import { vipIntelligenceRouter } from './vipIntelligence.ts';
 
 export const traderRouter = Router();
+
+// Member/public payloads: Exness + XAU only, no QRIS fields.
+function sanitizeRebateConfig<T>(cfg: T): T {
+  const c = cfg as unknown as Record<string, unknown>;
+  if (!c || typeof c !== 'object') return cfg;
+  const out: Record<string, unknown> = { ...c };
+  if (Array.isArray(c.brokers)) {
+    out.brokers = (c.brokers as Array<Record<string, unknown>>)
+      .filter((b) => String(b.code || '').toLowerCase() !== 'hfm')
+      .map((b) => ({
+        ...b,
+        accountTypes: Array.isArray(b.accountTypes)
+          ? (b.accountTypes as Array<Record<string, unknown>>).map((t) => ({
+              ...t,
+              rules: Array.isArray(t.rules)
+                ? (t.rules as Array<Record<string, unknown>>).filter((r) => String(r.symbol || '').toUpperCase().startsWith('XAU'))
+                : t.rules,
+            }))
+          : b.accountTypes,
+      }));
+  }
+  if (Array.isArray(c.symbols)) {
+    out.symbols = (c.symbols as Array<Record<string, unknown>>).filter((s) =>
+      String(s.symbol || s.code || '').toUpperCase().startsWith('XAU')
+    );
+  }
+  return out as T;
+}
+function sanitizeMembership<T extends Record<string, unknown>>(m: T) {
+  const { qrisPriceIdr: _q, qrisEnabled: _e, monthlyPriceIdr: _m, yearlyPriceIdr: _y, ...rest } = m;
+  return rest;
+}
+function stripQrisDeep(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(stripQrisDeep);
+  if (value && typeof value === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      if (/qris|qrDataUrl|monthlyPriceIdr|yearlyPriceIdr/i.test(k)) continue;
+      out[k] = stripQrisDeep(v);
+    }
+    return out;
+  }
+  return value;
+}
 traderRouter.use(vipIntelligenceRouter);
 
 let publicTickerCache: { fetchedAt: number; payload: unknown } | null = null;
@@ -171,10 +215,10 @@ traderRouter.get('/public/landing', async (_req, res, next) => {
         ...b,
         accountTypes: acctTypes.filter((t) => t.brokerId === b.id),
       })),
-      memberships: tiers,
+      memberships: tiers.map((t) => sanitizeMembership(t as unknown as Record<string, unknown>)),
       articles: featuredArticles,
       promotions: activePromos,
-      rebateConfig,
+      rebateConfig: sanitizeRebateConfig(rebateConfig),
       telegramMiniAppUrl,
       telegramBotUrl: telegramMiniAppUrl,
       exchangeRate: rateInfo,
@@ -202,7 +246,7 @@ traderRouter.get('/public/ticker', async (_req, res) => {
       return res.json({ quotes: [], providerConfigured: false });
     }
     const picks = overview.quotes.filter((q) =>
-      ['XAU/USD', 'EUR/USD', 'GBP/USD', 'BTC/USD'].includes(q.symbol)
+      ['XAU/USD'].includes(q.symbol)
     );
     const payload = { quotes: picks, providerConfigured: overview.providerConfigured };
     publicTickerCache = { fetchedAt: Date.now(), payload };
@@ -247,6 +291,8 @@ traderRouter.get('/public/signal-results/:id/replay', async (req, res) => {
         and(
           eq(tradingSignals.id, signalId),
           eq(tradingSignals.approvalStatus, 'approved'),
+          eq(tradingSignals.instrument, 'XAU/USD'),
+          inArray(tradingSignals.timeframe, ['M5', 'M15']),
           inArray(tradingSignals.status, settledStatuses),
           isNotNull(tradingSignals.closedAt)
         )
@@ -308,6 +354,8 @@ traderRouter.get('/public/signal-results', async (_req, res) => {
       .where(
         and(
           eq(tradingSignals.approvalStatus, 'approved'),
+          eq(tradingSignals.instrument, 'XAU/USD'),
+          inArray(tradingSignals.timeframe, ['M5', 'M15']),
           inArray(tradingSignals.status, settledStatuses),
           isNotNull(tradingSignals.closedAt)
         )
@@ -323,6 +371,8 @@ traderRouter.get('/public/signal-results', async (_req, res) => {
       .where(
         and(
           eq(tradingSignals.approvalStatus, 'approved'),
+          eq(tradingSignals.instrument, 'XAU/USD'),
+          inArray(tradingSignals.timeframe, ['M5', 'M15']),
           inArray(tradingSignals.status, settledStatuses),
           isNotNull(tradingSignals.closedAt)
         )
@@ -346,6 +396,8 @@ traderRouter.get('/public/signal-results', async (_req, res) => {
       .where(
         and(
           eq(tradingSignals.approvalStatus, 'approved'),
+          eq(tradingSignals.instrument, 'XAU/USD'),
+          inArray(tradingSignals.timeframe, ['M5', 'M15']),
           inArray(tradingSignals.status, settledStatuses),
           isNotNull(tradingSignals.closedAt)
         )
@@ -360,6 +412,7 @@ traderRouter.get('/public/signal-results', async (_req, res) => {
       .reduce((sum, r) => sum + (r.realizedPips === null ? 0 : Number(r.realizedPips)), 0);
     return res.json({
       results: results.map((r) => ({
+        id: r.id,
         instrument: r.instrument,
         direction: r.direction,
         timeframe: r.timeframe,
@@ -381,7 +434,8 @@ traderRouter.get('/public/signal-results', async (_req, res) => {
       },
     });
   } catch {
-    return res.json({
+    return res.status(503).json({
+      error: 'Hasil sinyal sementara tidak tersedia.',
       results: [],
       equityCurve: [],
       summary: { total: 0, wins: 0, losses: 0, breakEvens: 0, dailyPips: 0, totalPips: 0 },
@@ -763,7 +817,7 @@ traderRouter.get('/dashboard', requireUserAuth, async (req: AuthenticatedRequest
         ...b,
         accountTypes: acctTypes.filter((t) => t.brokerId === b.id),
       })),
-      rebateConfig,
+      rebateConfig: sanitizeRebateConfig(rebateConfig),
       latestSignals: formattedSignals,
       signalTeaser,
       platformTotals,
@@ -790,7 +844,7 @@ traderRouter.get('/brokers', requireUserAuth, async (_req, res, next) => {
         accountTypes: types.filter((t) => t.brokerId === b.id),
         cashbackRules: rules.filter((r) => r.brokerId === b.id),
       })),
-      rebateConfig,
+      rebateConfig: sanitizeRebateConfig(rebateConfig),
     });
   } catch (err) {
     next(err);
@@ -830,11 +884,16 @@ traderRouter.get('/ib/onboarding', requireUserAuth, async (req: AuthenticatedReq
         ...b,
         accountTypes: types.filter((t) => t.brokerId === b.id),
       })),
-      accounts: userAccounts.map((a) => ({
-        ...a,
-        brokerCode: brokerMap.get(a.brokerId)?.code || '',
-        brokerName: brokerMap.get(a.brokerId)?.name || '',
-      })),
+      accounts: userAccounts
+        .filter((a) => (brokerMap.get(a.brokerId)?.code || '').toLowerCase() !== 'hfm')
+        .map((a) => {
+          const { verificationProof: _vp, ...rest } = a;
+          return {
+            ...rest,
+            brokerCode: brokerMap.get(a.brokerId)?.code || '',
+            brokerName: brokerMap.get(a.brokerId)?.name || '',
+          };
+        }),
     });
   } catch (err) {
     next(err);
@@ -855,11 +914,16 @@ traderRouter.get('/trading-accounts', requireUserAuth, async (req: Authenticated
     const allBrokers = await db.select().from(brokers);
     const brokerMap = new Map(allBrokers.map((b) => [b.id, b]));
     res.json({
-      accounts: rows.map((r) => ({
-        ...r,
-        brokerCode: brokerMap.get(r.brokerId)?.code || '',
-        brokerName: brokerMap.get(r.brokerId)?.name || '',
-      })),
+      accounts: rows
+        .filter((r) => (brokerMap.get(r.brokerId)?.code || '').toLowerCase() !== 'hfm')
+        .map((r) => {
+          const { verificationProof: _vp, ...rest } = r;
+          return {
+            ...rest,
+            brokerCode: brokerMap.get(r.brokerId)?.code || '',
+            brokerName: brokerMap.get(r.brokerId)?.name || '',
+          };
+        }),
     });
   } catch (err) {
     next(err);
@@ -1418,7 +1482,11 @@ traderRouter.get(
 
       await evaluateSignalLifecycleTick().catch(() => null);
 
-      const conditions = [eq(tradingSignals.approvalStatus, 'approved')];
+      const conditions = [
+        eq(tradingSignals.approvalStatus, 'approved'),
+        eq(tradingSignals.instrument, 'XAU/USD'),
+        inArray(tradingSignals.timeframe, [...SIGNAL_ALLOWED_TIMEFRAMES]),
+      ];
       if (instrument) conditions.push(eq(tradingSignals.instrument, instrument));
       if (timeframe) conditions.push(eq(tradingSignals.timeframe, timeframe));
       if (status) {
@@ -1763,10 +1831,22 @@ traderRouter.get(
     try {
       await evaluateSignalLifecycleTick().catch(() => null);
 
-      const instrument = typeof req.query.instrument === 'string' ? req.query.instrument : undefined;
-      const timeframe = typeof req.query.timeframe === 'string' ? req.query.timeframe : undefined;
+      const instrument = 'XAU/USD';
+      const timeframe =
+        typeof req.query.timeframe === 'string' && ['M5', 'M15'].includes(req.query.timeframe.toUpperCase())
+          ? req.query.timeframe.toUpperCase()
+          : undefined;
       const strategyCode = typeof req.query.strategyCode === 'string' ? req.query.strategyCode : undefined;
       const format = typeof req.query.format === 'string' ? req.query.format : 'json';
+      const perfSnapshot = await resolveFeatureAccess(req);
+      const perfTier = await getUserEffectiveTier(db, req.user!.id);
+      const perfVipAccess = await hasActiveVipSignalAccess(db, req.user!.id);
+      const perfVipMinRank = getTierRank(perfSnapshot.gates.signals_vip.minTier);
+      const signalUnlocked = (sig: { vipOnly?: boolean | null; minMembershipTier?: string | null }) => {
+        const reqTier = sig.minMembershipTier || (sig.vipOnly ? 'gold' : 'bronze');
+        const minRank = reqTier !== 'bronze' || sig.vipOnly ? Math.max(getTierRank(reqTier), perfVipMinRank) : 1;
+        return perfSnapshot.isVipSuperAdmin || perfTier.rank >= minRank || (perfVipAccess && minRank <= getTierRank('gold'));
+      };
 
       const [stats, aiEvaluation, instSpecs, riskRows] = await Promise.all([
         getSignalPerformanceMetrics({ instrument, timeframe, strategyCode }),
@@ -1796,6 +1876,9 @@ traderRouter.get(
       if (format === 'csv') {
         const header = 'ID,Instrument,Direction,Timeframe,Strategy,Status,Entry,SL,TP1,TP2,TP3,ExitPrice,RealizedPnl,PnlUnit,RealizedR,MFE_R,MAE_R,DurationMin,PublishedAtWIB,EntryAtWIB,ClosedAtWIB';
         const rows = stats.signals.map((s) => {
+          if (!signalUnlocked(s)) {
+            return `${s.id},${s.instrument},${s.direction},${s.timeframe},${s.strategyCode || 'manual'},${s.status},"VIP ONLY",,,,,,,,,,,${s.durationMinutes ?? ''},"${formatSignalDateTimeWib(s.publishedAt)}","","${s.closedAt ? formatSignalDateTimeWib(s.closedAt) : ''}"`;
+          }
           const m = computeSignalLiveMetrics(s, null, specMap.get(s.instrument.toUpperCase()) ?? null, null);
           const ind = (s.indicatorsJson || {}) as Record<string, unknown>;
           const entryAtIso =
@@ -1828,6 +1911,18 @@ traderRouter.get(
       ]);
 
       const enrichedSignals = stats.signals.map((sig) => {
+        if (!signalUnlocked(sig)) {
+          return {
+            ...sig,
+            locked: true,
+            entryRange: 'VIP ONLY',
+            entryMin: null, entryMax: null,
+            stopLoss: '••••', tp1: '••••', tp2: null, tp3: null,
+            indicatorsJson: null, marketStructureJson: null,
+            supportingLevelsJson: null, confidenceReasonsJson: null, trendStrengthJson: null,
+            aiMeta: null, entryTriggeredAt: sig.publishedAt.toISOString(),
+          };
+        }
         const upperSym = sig.instrument.toUpperCase();
         const sigInd = (sig.indicatorsJson || {}) as Record<string, unknown>;
         const aiMeta = (sigInd.aiMeta as SignalAiMetadata | undefined) ?? null;
@@ -1878,7 +1973,7 @@ traderRouter.get(
   async (req: AuthenticatedRequest, res, next) => {
     try {
       const rawInst = typeof req.query.instrument === 'string' ? req.query.instrument.trim().toUpperCase() : 'XAU/USD';
-      const instrument = rawInst === 'BTC/USD' ? 'BTC/USD' : 'XAU/USD';
+      const instrument = 'XAU/USD'; void rawInst;
       const language = req.query.lang === 'en' ? 'en' : 'id';
       const summary = await getOrRefreshPairAiMarketSummary({
         userId: req.user!.id,
@@ -1904,7 +1999,7 @@ traderRouter.post(
       }
       const input = z
         .object({
-          instrument: z.enum(['XAU/USD', 'BTC/USD']).default('XAU/USD'),
+          instrument: z.enum(['XAU/USD']).default('XAU/USD'),
           language: z.enum(['id', 'en']).default('id'),
         })
         .parse(req.body || {});
@@ -1990,7 +2085,7 @@ traderRouter.get(
         .where(eq(marketInstruments.symbol, sig.instrument))
         .limit(1);
       const requestedTf = typeof req.query.timeframe === 'string' ? req.query.timeframe.toUpperCase() : '';
-      const chartTf = (['M5', 'M15', 'M30', 'H1'].includes(requestedTf) ? requestedTf : sig.timeframe || 'H1') as SupportedTimeframe;
+      const chartTf = (['M5', 'M15'].includes(requestedTf) ? requestedTf : ['M5','M15'].includes(sig.timeframe) ? sig.timeframe : 'M5') as SupportedTimeframe;
       const [candleRes, liveQuoteMap, riskRows] = await Promise.all([
         getStoredCandles(sig.instrument, chartTf, 200),
         getRealTimeQuotesForSymbols([sig.instrument], { maxCacheAgeMs: 5_000 }),
@@ -2058,9 +2153,23 @@ traderRouter.get(
   '/signals/:id/history',
   requireUserAuth,
   requireFeatureGate('signals_basic'),
-  async (req, res, next) => {
+  async (req: AuthenticatedRequest, res, next) => {
     try {
       const signalId = Number(req.params.id);
+      const [sig] = await db.select().from(tradingSignals).where(eq(tradingSignals.id, signalId));
+      if (!sig || sig.approvalStatus !== 'approved') {
+        return res.status(404).json({ error: 'Signal not found' });
+      }
+      const snapshot = await resolveFeatureAccess(req);
+      const effTier = await getUserEffectiveTier(db, req.user!.id);
+      const vipAccess = await hasActiveVipSignalAccess(db, req.user!.id);
+      const reqTier = sig.minMembershipTier || (sig.vipOnly ? 'gold' : 'bronze');
+      const minRank = reqTier !== 'bronze' || sig.vipOnly
+        ? Math.max(getTierRank(reqTier), getTierRank(snapshot.gates.signals_vip.minTier)) : 1;
+      const unlocked = snapshot.isVipSuperAdmin || effTier.rank >= minRank || (vipAccess && minRank <= getTierRank('gold'));
+      if (!unlocked) {
+        return res.status(403).json({ error: 'Riwayat sinyal ini khusus member VIP tier lebih tinggi.' });
+      }
       const history = await db
         .select()
         .from(signalHistory)
@@ -2161,7 +2270,7 @@ traderRouter.get('/promotions', requireUserAuth, async (_req, res, next) => {
 traderRouter.get('/memberships', requireUserAuth, async (_req, res, next) => {
   try {
     const list = await db.select().from(memberships).where(eq(memberships.isActive, true)).orderBy(memberships.rank);
-    res.json({ memberships: list });
+    res.json({ memberships: list.map((t) => sanitizeMembership(t as unknown as Record<string, unknown>)) });
   } catch (err) {
     next(err);
   }
@@ -2483,7 +2592,7 @@ traderRouter.get(
   async (req: AuthenticatedRequest, res, next) => {
     try {
       const data = await getUserVipUpgradeState(req.user!.id);
-      res.json(data);
+      res.json(stripQrisDeep(data));
     } catch (err) {
       next(err);
     }

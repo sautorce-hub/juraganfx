@@ -1128,6 +1128,7 @@ export const marketAlerts = pgTable(
       .notNull()
       .references(() => users.id, { onDelete: 'cascade' }),
     symbol: text('symbol').notNull(),
+    timeframe: text('timeframe').notNull().default('M15'),
     conditionType: text('condition_type').notNull(), // price_above | price_below | scanner_setup | rsi_extreme
     targetValue: numeric('target_value', { precision: 18, scale: 6 }),
     isActive: boolean('is_active').notNull().default(true),

@@ -5,6 +5,7 @@ import { db } from '../../db/index.ts';
 import {
   appSettings,
   auditLogs,
+  brokerAccountTypes,
   brokerClients,
   brokers,
   membershipHistory,
@@ -698,6 +699,18 @@ export async function submitUserTradingAccount(params: {
   if (!broker || !broker.isActive) {
     throw new LedgerError('Broker tidak ditemukan atau sedang nonaktif.', 404);
   }
+  if (broker.code.toLowerCase() === 'hfm') {
+    throw new LedgerError('Juragan FX saat ini fokus Exness. Akun HFM tidak dapat ditautkan.', 400);
+  }
+  if (params.accountTypeId) {
+    const [acctType] = await db
+      .select()
+      .from(brokerAccountTypes)
+      .where(eq(brokerAccountTypes.id, params.accountTypeId));
+    if (!acctType || acctType.brokerId !== broker.id || !acctType.isActive) {
+      throw new LedgerError('Tipe akun tidak valid untuk broker ini.', 400);
+    }
+  }
 
   // Check duplicate trading account claim globally across users
   const existingRows = await db
@@ -1097,7 +1110,7 @@ export async function runPeriodicIbAffiliationAudit(): Promise<{
 
     if (clientMatch) {
       const raw = (clientMatch.rawPayload || {}) as Record<string, unknown>;
-      const rawStatus = String(raw.status || raw.ib_status || '').toLowerCase();
+      const rawStatus = String(raw.status || raw.ib_status || raw.client_status || raw.clientStatus || '').toLowerCase();
       if (
         raw.under_ib === false ||
         raw.affiliated === false ||

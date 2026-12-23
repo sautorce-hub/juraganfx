@@ -4,4 +4,4 @@ Disallow: /app
 Disallow: /admin
 Disallow: /api/
 
-Sitemap: /sitemap.xml
+Sitemap: https://app.spudgo.fun/sitemap.xml

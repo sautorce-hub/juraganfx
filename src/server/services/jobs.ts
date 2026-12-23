@@ -425,7 +425,7 @@ export async function warmMarketIntelligenceOnStartup() {
     await evaluateSignalLifecycleTick();
     const cfg = await getAiRuntimeConfig();
     if (cfg.enabled && cfg.keyPresentForProvider) {
-      for (const sym of ['XAU/USD', 'BTC/USD']) {
+      for (const sym of ['XAU/USD']) {
         const cached = await getOrRefreshPairAiMarketSummary({ userId: null, instrument: sym, language: 'id', forceRefresh: false });
         if (!cached.cached || !cached.isAiGenerated) {
           await getOrRefreshPairAiMarketSummary({ userId: null, instrument: sym, language: 'id', forceRefresh: true }).catch(() => null);

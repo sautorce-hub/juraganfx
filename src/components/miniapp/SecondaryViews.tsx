@@ -359,12 +359,16 @@ export function AcademyView({ lang }: { lang: Lang }) {
   const [academyNotice, setAcademyNotice] = useState<string | null>(null);
 
   const load = async () => {
-    const res = await apiRequest<{ categories: typeof cats; articles: typeof articles; bookmarks: typeof bookmarks }>(
-      '/api/academy'
-    );
-    setCats(res.categories);
-    setArticles(res.articles);
-    setBookmarks(res.bookmarks);
+    try {
+      const res = await apiRequest<{ categories: typeof cats; articles: typeof articles; bookmarks: typeof bookmarks }>(
+        '/api/academy'
+      );
+      setCats(res.categories);
+      setArticles(res.articles);
+      setBookmarks(res.bookmarks);
+    } catch (err) {
+      setAcademyNotice(err instanceof Error ? err.message : 'Akademi gagal dimuat.');
+    }
   };
 
   useEffect(() => {
@@ -374,11 +378,13 @@ export function AcademyView({ lang }: { lang: Lang }) {
   const filtered = articles.filter((a) => {
     const matchesCat = catId === 0 || a.categoryId === catId;
     const title = lang === 'id' ? a.titleId : a.titleEn;
-    const matchesSearch = !search || title.toLowerCase().includes(search.toLowerCase());
+    const summary = lang === 'id' ? a.summaryId : a.summaryEn;
+    const matchesSearch = !search || `${title} ${summary}`.toLowerCase().includes(search.toLowerCase());
     return matchesCat && matchesSearch;
   });
 
   const toggleBookmark = async (articleId: number, progressPct?: number) => {
+    try {
     await apiRequest(`/api/academy/articles/${articleId}/bookmark`, {
       method: 'POST',
       body: JSON.stringify(progressPct !== undefined ? { progressPct } : {}),
@@ -400,11 +406,14 @@ export function AcademyView({ lang }: { lang: Lang }) {
             : `Article completed! +${res.pointsAwarded} JFX Points credited.`
         );
         setTimeout(() => setAcademyNotice(null), 4000);
-      } catch {
-        // Preview sandbox or non-fatal read notice
+      } catch (err) {
+        setAcademyNotice(err instanceof Error ? err.message : 'Poin artikel gagal diklaim.');
       }
     }
     load();
+    } catch (err) {
+      setAcademyNotice(err instanceof Error ? err.message : 'Bookmark gagal disimpan.');
+    }
   };
 
   return (

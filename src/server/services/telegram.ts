@@ -205,6 +205,10 @@ export async function upsertTelegramUser(verified: VerifiedTelegramUser, startPa
 
 let botInstance: Bot | null = null;
 
+export function escapeTelegramMarkdown(text: string): string {
+  return text.replace(/([_*`\[\]])/g, '\\$1');
+}
+
 export function getTelegramBot(): Bot | null {
   const token = process.env.TELEGRAM_BOT_TOKEN?.trim();
   if (!token) return null;
@@ -213,20 +217,22 @@ export function getTelegramBot(): Bot | null {
   const bot = new Bot(token);
   const appUrl = process.env.APP_URL?.trim() || '';
 
-  const launchKeyboard = () => {
+  const launchKeyboard = (startPayload?: string) => {
     const kb = new InlineKeyboard();
-    if (appUrl && appUrl.startsWith('https://')) {
+    const botUsername = (process.env.TELEGRAM_BOT_USERNAME?.trim() || 'juraganfxvip_bot').replace(/^@+/, '');
+    const shortName = process.env.TELEGRAM_MINI_APP_SHORT_NAME?.trim() || 'app';
+    if (startPayload && /^ref_[A-Za-z0-9_-]+$/.test(startPayload)) {
+      kb.url('Buka Juragan FX', `https://t.me/${botUsername}/${shortName}?startapp=${encodeURIComponent(startPayload)}`);
+    } else if (appUrl && appUrl.startsWith('https://')) {
       kb.webApp('Buka Juragan FX', `${appUrl}/app`);
     } else {
-      const botUsername = (process.env.TELEGRAM_BOT_USERNAME?.trim() || 'juraganfxvip_bot').replace(/^@+/, '');
-      const shortName = process.env.TELEGRAM_MINI_APP_SHORT_NAME?.trim() || 'app';
       kb.url('Buka Juragan FX', `https://t.me/${botUsername}/${shortName}`);
     }
     return kb;
   };
 
   bot.command('start', async (ctx) => {
-    const kb = launchKeyboard();
+    const kb = launchKeyboard(typeof ctx.match === 'string' ? ctx.match.trim() : '');
     await ctx.reply(
       `Selamat datang di *Juragan FX* — Trade Smart. Earn More.\n\nPlatform Introducing Broker (IB) untuk memantau rebate cashback Exness, kalkulator risiko, sinyal analisis, dan penarikan dana secara transparan.\n\n_Catatan: Juragan FX adalah platform IB, bukan broker eksekusi dan tidak menerima deposit trading._`,
       {
@@ -244,6 +250,10 @@ export function getTelegramBot(): Bot | null {
   });
 
   bot.command('balance', async (ctx) => {
+    if (ctx.chat?.type !== 'private') {
+      await ctx.reply('Demi keamanan, cek saldo hanya lewat chat pribadi dengan bot.');
+      return;
+    }
     const tgId = ctx.from ? String(ctx.from.id) : '';
     if (!tgId) return;
     const [u] = await db.select().from(users).where(eq(users.telegramId, tgId));
@@ -265,7 +275,9 @@ export function getTelegramBot(): Bot | null {
   });
 
   bot.command('brokers', async (ctx) => {
-    const list = await db.select().from(brokers).where(eq(brokers.isActive, true));
+    const list = (await db.select().from(brokers).where(eq(brokers.isActive, true))).filter(
+      (b) => b.code.toLowerCase() !== 'hfm'
+    );
     const lines = list
       .map((b) => `• *${b.name}*: ${b.ibLink || b.officialUrl}`)
       .join('\n');
@@ -275,6 +287,10 @@ export function getTelegramBot(): Bot | null {
   });
 
   bot.command('referral', async (ctx) => {
+    if (ctx.chat?.type !== 'private') {
+      await ctx.reply('Demi keamanan, tautan referral hanya lewat chat pribadi dengan bot.');
+      return;
+    }
     const tgId = ctx.from ? String(ctx.from.id) : '';
     const [u] = tgId ? await db.select().from(users).where(eq(users.telegramId, tgId)) : [];
     const botUsername = (process.env.TELEGRAM_BOT_USERNAME?.trim() || 'juraganfxvip_bot').replace(/^@+/, '');
@@ -363,7 +379,7 @@ export async function dispatchTelegramNotification(params: {
   }
 
   try {
-    await bot.api.sendMessage(user.telegramId, `*${params.title}*\n${params.body}`, {
+    await bot.api.sendMessage(user.telegramId, `*${escapeTelegramMarkdown(params.title)}*\n${escapeTelegramMarkdown(params.body)}`, {
       parse_mode: 'Markdown',
     });
     const [updated] = await db
@@ -521,7 +537,7 @@ export async function processNotificationQueue(limit = 25) {
     }
 
     try {
-      await bot.api.sendMessage(targetChatId, `*${item.title}*\n${item.body}`, {
+      await bot.api.sendMessage(targetChatId, `*${escapeTelegramMarkdown(item.title)}*\n${escapeTelegramMarkdown(item.body)}`, {
         parse_mode: 'Markdown',
       });
       await db

@@ -160,7 +160,7 @@ export function SignalResultsSection({ lang, onLaunchWebApp }: { lang: Lang; onL
           <div className="rounded-2xl bg-[#0D1017] border border-white/[0.07] p-4">
             <div className="text-[11px] text-slate-400">{isEn ? 'How Signals Are Made' : 'Cara Sinyal Dibuat'}</div>
             <div className="text-sm font-bold text-[#F8FAFC] mt-1 leading-snug">
-              {isEn ? 'Multi-indicator + AI validation' : 'Multi-indikator + validasi AI'}
+              {isEn ? 'XAU M5/M15 live-test breakout' : 'Breakout XAU M5/M15 live-test'}
             </div>
             <div className="text-[11px] text-slate-500 mt-0.5">
               {isEn ? 'No signal is published without passing both gates.' : 'Tidak ada sinyal terbit tanpa lolos kedua gerbang.'}
@@ -197,7 +197,7 @@ export function SignalResultsSection({ lang, onLaunchWebApp }: { lang: Lang; onL
               <p className="text-xs sm:text-sm text-slate-400 leading-relaxed">
                 {isEn
                   ? 'Results appear here automatically as soon as the first signal settles. The history was reset to zero so the record you see is built only from live, validated signals.'
-                  : 'Hasil akan muncul otomatis begitu sinyal pertama selesai. Riwayat di-reset ke nol agar rekam jejak ini dibangun hanya dari sinyal live yang tervalidasi.'}
+                  : 'Hasil akan muncul otomatis begitu sinyal pertama selesai. Riwayat di-reset ke nol agar rekam jejak ini dibangun dari sinyal live-test breakout M5/M15 yang belum terbukti.'}
               </p>
             </div>
           ) : (

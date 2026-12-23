@@ -66,12 +66,15 @@ export async function getCommunitiesForUser(userId: number) {
       const eligible = enabled && gateAllowed && userRank >= reqRank;
       const access = recordMap.get(c.id) || null;
       const chatConfigured = Boolean(c.chatId?.trim());
+      const { chatId: _chatId, inviteLinkCache: _invite, ...publicCommunity } = c as typeof c & { inviteLinkCache?: unknown };
       return {
-        ...c,
+        ...publicCommunity,
         eligible,
         chatConfigured,
         readyForInvite: Boolean(botConfigured && chatConfigured),
-        accessRecord: access,
+        accessRecord: access
+          ? { status: access.status, lastCheckedAt: access.lastCheckedAt }
+          : null,
       };
     }),
   };

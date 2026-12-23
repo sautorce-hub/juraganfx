@@ -139,7 +139,7 @@ export function computeJournalAnalytics(
     avgRMultiple: rCount > 0 ? Number((totalR / rCount).toFixed(2)) : 0,
     maxDrawdownUsd: Number(maxDd.toFixed(2)),
     avgHoldMinutes: holdCount > 0 ? Math.round(totalHoldMin / holdCount) : 0,
-    planAdherencePct: totalTrades > 0 ? Number(((followedCount / totalTrades) * 100).toFixed(1)) : 100,
+    planAdherencePct: totalTrades > 0 ? Number(((followedCount / totalTrades) * 100).toFixed(1)) : 0,
     byInstrument: formatGroups(instMap),
     bySession: formatGroups(sessMap),
     byStrategy: formatGroups(stratMap),
@@ -276,7 +276,9 @@ export async function parseAndImportJournalFile(
         const typeStr = tds.find((c) => /^(buy|sell)$/i.test(c));
         const ticket = /^\d{5,}$/.test(tds[0]) ? tds[0] : null;
         if (!typeStr || !ticket) continue;
-        const symbol = (tds.find((c) => /^[A-Z]{6}|XAUUSD|XAGUSD|BTCUSD/i.test(c)) || 'EUR/USD').toUpperCase();
+        const symbolRaw = tds.find((c) => /^[A-Z]{6}$|XAUUSD|XAGUSD/i.test(c));
+        if (!symbolRaw) continue;
+        const symbol = symbolRaw.toUpperCase();
         const nums = tds.map((c) => Number(c.replace(/\s+/g, '').replace(',', '.'))).filter((n) => Number.isFinite(n));
         if (nums.length >= 4) {
           parsedRows.push({
@@ -291,8 +293,8 @@ export async function parseAndImportJournalFile(
             commissionUsd: nums[6] || 0,
             swapUsd: nums[7] || 0,
             pnlUsd: nums[nums.length - 1] || 0,
-            openTime: new Date(),
-            closeTime: new Date(),
+            openTime: (() => { const d = tds.map((c) => new Date(c.replace(/\./g, '-'))).find((x) => !Number.isNaN(x.getTime())); return d || new Date(NaN); })(),
+            closeTime: (() => { const ds = tds.map((c) => new Date(c.replace(/\./g, '-'))).filter((x) => !Number.isNaN(x.getTime())); return ds[1] || ds[0] || null; })(),
           });
         }
       }
@@ -318,8 +320,11 @@ export async function parseAndImportJournalFile(
       const rawDir = String(findVal(['type', 'direction', 'side']) || '').toUpperCase();
       if (!rawDir.includes('BUY') && !rawDir.includes('SELL')) continue;
       const ticketVal = findVal(['ticket', 'order', 'position', 'deal']);
-      const symRaw = String(findVal(['symbol', 'instrument', 'pair']) || 'EUR/USD').toUpperCase().trim();
-      const lots = Number(findVal(['volume', 'lot', 'size']) || 0.1);
+      const symVal = findVal(['symbol', 'instrument', 'pair']);
+      if (!symVal) continue;
+      const symRaw = String(symVal).toUpperCase().trim();
+      const lots = Number(findVal(['volume', 'lot', 'size']));
+      if (!Number.isFinite(lots) || lots <= 0) continue;
       const entry = Number(findVal(['open price', 'entry', 'price']) || 0);
       const exit = Number(findVal(['close price', 'exit']) || 0) || null;
       const sl = Number(findVal(['s/l', 'sl', 'stop']) || 0) || null;
@@ -336,13 +341,13 @@ export async function parseAndImportJournalFile(
         externalTicket: ticketVal ? String(ticketVal).trim() : null,
         symbol: symRaw.length === 6 && !symRaw.includes('/') ? `${symRaw.slice(0, 3)}/${symRaw.slice(3)}` : symRaw,
         direction: rawDir.includes('SELL') ? 'SELL' : 'BUY',
-        lotSize: Number.isFinite(lots) && lots > 0 ? lots : 0.1,
+        lotSize: lots,
         entryPrice: entry,
         exitPrice: exit,
         stopLoss: sl,
         takeProfit: tp,
-        openTime: openTimeRaw ? new Date(String(openTimeRaw)) : new Date(),
-        closeTime: closeTimeRaw ? new Date(String(closeTimeRaw)) : new Date(),
+        openTime: openTimeRaw ? new Date(String(openTimeRaw)) : new Date(NaN),
+        closeTime: closeTimeRaw ? new Date(String(closeTimeRaw)) : null,
         commissionUsd: comm,
         swapUsd: swap,
         pnlUsd: pnl,
@@ -354,6 +359,7 @@ export async function parseAndImportJournalFile(
   let skippedDuplicates = 0;
 
   for (const r of parsedRows) {
+    if (Number.isNaN(r.openTime.getTime())) continue;
     if (r.externalTicket && existingTickets.has(r.externalTicket)) {
       skippedDuplicates++;
       continue;
@@ -370,14 +376,14 @@ export async function parseAndImportJournalFile(
       exitPrice: r.exitPrice ? r.exitPrice.toFixed(6) : null,
       stopLoss: r.stopLoss ? r.stopLoss.toFixed(6) : null,
       takeProfit: r.takeProfit ? r.takeProfit.toFixed(6) : null,
-      openTime: Number.isNaN(r.openTime.getTime()) ? new Date() : r.openTime,
-      closeTime: r.closeTime && !Number.isNaN(r.closeTime.getTime()) ? r.closeTime : new Date(),
+      openTime: r.openTime,
+      closeTime: r.closeTime && !Number.isNaN(r.closeTime.getTime()) ? r.closeTime : null,
       commissionUsd: (-Math.abs(r.commissionUsd)).toFixed(4), // commission is always a cost (<= 0), same convention as manual entries
       swapUsd: r.swapUsd.toFixed(4),
       pnlUsd: r.pnlUsd.toFixed(4),
       strategyTag: 'MT4/MT5 Statement',
       sessionTag: 'Imported',
-      followedPlan: true,
+      followedPlan: false,
       source: 'mt_import',
     });
     importedRows++;
@@ -413,8 +419,8 @@ export async function getAndEvaluateRiskGuardian(userId: number) {
   }
 
   const now = new Date();
-  const dayStart = new Date(now);
-  dayStart.setUTCHours(0, 0, 0, 0);
+  const wibNow = new Date(now.getTime() + 7 * 3600 * 1000);
+  const dayStart = new Date(Date.UTC(wibNow.getUTCFullYear(), wibNow.getUTCMonth(), wibNow.getUTCDate()) - 7 * 3600 * 1000);
   const weekStart = new Date(now.getTime() - 7 * 86400 * 1000);
 
   const recentEntries = await db

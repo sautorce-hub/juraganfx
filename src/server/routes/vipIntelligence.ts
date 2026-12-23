@@ -130,7 +130,7 @@ vipIntelligenceRouter.get(
         alerts: rows.map((a) => ({
           id: a.id,
           instrument: a.symbol,
-          timeframe: 'H1',
+          timeframe: a.timeframe || 'M15',
           conditionType: a.conditionType,
           thresholdValue: a.targetValue || '0',
           isActive: a.isActive,
@@ -155,7 +155,7 @@ vipIntelligenceRouter.post(
       const input = z
         .object({
           instrument: z.string().min(3).max(20),
-          timeframe: z.string().min(2).max(10).default('H1'),
+          timeframe: z.enum(['M5', 'M15']).default('M15'),
           conditionType: z.enum([
             'price_above',
             'price_below',
@@ -180,7 +180,8 @@ vipIntelligenceRouter.post(
         .insert(marketAlerts)
         .values({
           userId: req.user!.id,
-          symbol: input.instrument.toUpperCase(),
+          symbol: 'XAU/USD',
+          timeframe: input.timeframe,
           conditionType: normalizedCondition,
           targetValue: input.thresholdValue,
           isActive: true,

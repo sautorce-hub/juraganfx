@@ -182,7 +182,7 @@ export function SignalsIntelligenceView({ lang, onNavigate }: Props) {
         if (instrumentFilter) perfParams.set('instrument', instrumentFilter);
         if (timeframeFilter) perfParams.set('timeframe', timeframeFilter);
 
-        const [sigRes, perfRes, calRes] = await Promise.all([
+        const [sigSettled, perfSettled, calRes] = await Promise.allSettled([
           apiRequest<{
             signals: TradingSignalItem[];
             marketHealth?: MarketFeedHealth;
@@ -201,19 +201,22 @@ export function SignalsIntelligenceView({ lang, onNavigate }: Props) {
           }>('/api/economic-calendar').catch(() => null),
         ]);
 
+        if (sigSettled.status === 'rejected') throw sigSettled.reason;
+        const sigRes = sigSettled.value;
+        const perfRes = perfSettled.status === 'fulfilled' ? perfSettled.value : null;
         setSignals(sigRes.signals || []);
         if (sigRes.marketHealth) setMarketHealth(sigRes.marketHealth);
-        else if (perfRes.marketHealth) setMarketHealth(perfRes.marketHealth);
+        else if (perfRes?.marketHealth) setMarketHealth(perfRes.marketHealth);
         if (sigRes.scannerTelemetry) setScannerTelemetry(sigRes.scannerTelemetry);
-        else if (perfRes.scannerTelemetry) setScannerTelemetry(perfRes.scannerTelemetry);
+        else if (perfRes?.scannerTelemetry) setScannerTelemetry(perfRes.scannerTelemetry);
         if (sigRes.sessionStatus) setSessionStatus(sigRes.sessionStatus);
-        if (calRes?.events) setCalendarEvents(calRes.events);
+        if (calRes.status === 'fulfilled' && calRes.value?.events) setCalendarEvents(calRes.value.events);
         if (sigRes.availableInstruments?.length) {
           setAvailableInstruments(sigRes.availableInstruments);
         }
         setWaitSetups(sigRes.waitSetups || []);
         setAiRejectedSetups(sigRes.aiRejectedSetups || []);
-        setPerf(perfRes);
+        if (perfRes) setPerf(perfRes);
         setErrorMsg(null);
 
         const incomingEvents = sigRes.recentEvents || [];
@@ -260,8 +263,8 @@ export function SignalsIntelligenceView({ lang, onNavigate }: Props) {
               `/api/signals/ai-summary?instrument=${encodeURIComponent(pair)}&lang=${lang}`
             );
         setAiSummary(res);
-      } catch {
-        // Keep clean fallback state
+      } catch (err) {
+        setErrorMsg(err instanceof Error ? err.message : 'Ringkasan AI gagal dimuat.');
       } finally {
         setAiLoading(false);
         setAiRefreshing(false);
@@ -374,9 +377,15 @@ export function SignalsIntelligenceView({ lang, onNavigate }: Props) {
 
   const exportCsv = async () => {
     const token = getUserSessionToken();
-    const res = await fetch('/api/signals/performance?format=csv', {
+    const params = new URLSearchParams({ format: 'csv' });
+    if (timeframeFilter) params.set('timeframe', timeframeFilter);
+    const res = await fetch(`/api/signals/performance?${params.toString()}`, {
       headers: token ? { Authorization: `Bearer ${token}` } : {},
     });
+    if (!res.ok) {
+      setErrorMsg(lang === 'id' ? 'Export CSV gagal, coba lagi.' : 'CSV export failed.');
+      return;
+    }
     const blob = await res.blob();
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');

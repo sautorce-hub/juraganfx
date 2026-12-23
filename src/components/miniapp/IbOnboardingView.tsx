@@ -91,7 +91,7 @@ type OnboardingChoice =
 export function formatIbStatusReason(reason: string | null | undefined, lang: Lang): string {
   if (!reason) {
     return lang === 'id'
-      ? 'Opsional: hubungkan akun trading Exness untuk membuka fitur rebate, cashback, dan statistik volume lot.'
+      ? 'Wajib untuk VIP: hubungkan akun trading Exness di bawah IB Juragan FX untuk membuka rebate, cashback, sinyal, dan fitur member.'
       : 'Optional: link an Exness trading account to unlock broker rebates, cashback, and lot volume stats.';
   }
   const normalized = reason.trim().toLowerCase();
@@ -141,7 +141,7 @@ export function getIbStatusBadge(status: IbVerificationStatus, lang: Lang) {
         label: lang === 'id' ? 'IB: Belum Terverifikasi' : 'IB: Unverified',
         sub:
           lang === 'id'
-            ? 'Opsional — wajib hanya untuk fitur rebate, cashback & statistik broker.'
+            ? 'Wajib untuk VIP, rebate, cashback & fitur member.'
             : 'Optional — required only for broker rebates, cashback & account stats.',
         cls: 'bg-[#111827] border-[#D4AF37]/25 text-[#CBD5E1]',
         icon: AlertTriangle,
@@ -804,11 +804,6 @@ export function IbOnboardingView({
                   {(acc.rejectedReason || acc.revokedReason || acc.verificationNote) && (
                     <div className="text-[11px] text-[#94A3B8] bg-[#080D15] rounded-xl px-2.5 py-1.5">
                       {acc.revokedReason || acc.rejectedReason || acc.verificationNote}
-                    </div>
-                  )}
-                  {acc.verificationProof && (
-                    <div className="text-[10px] text-slate-500">
-                      Source: {acc.verificationSource || 'system'} · Proof: {acc.verificationProof}
                     </div>
                   )}
                 </div>

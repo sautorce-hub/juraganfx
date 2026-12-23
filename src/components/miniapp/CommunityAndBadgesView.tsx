@@ -13,7 +13,7 @@ interface CommunityPayload {
   communities: Array<{
     id: number;
     code: string;
-    title: string;
+    name: string;
     descriptionId: string;
     descriptionEn: string;
     minMembershipTier: string;
@@ -165,7 +165,7 @@ export function VipCommunityView({
                 <div className="space-y-1">
                   <div className="font-bold text-sm text-[#F8FAFC] flex items-center gap-2">
                     <Crown className="w-4 h-4 text-[#D4AF37]" />
-                    <span>{comm.title}</span>
+                    <span>{comm.name}</span>
                   </div>
                   <p className="text-[#94A3B8]">{lang === 'id' ? comm.descriptionId : comm.descriptionEn}</p>
                 </div>

@@ -690,11 +690,6 @@ export function TradingAccountsView({
                   {a.revokedReason || a.rejectedReason || a.verificationNote}
                 </div>
               )}
-              {a.verificationProof && (
-                <div className="text-[10px] text-slate-500">
-                  Source: {a.verificationSource || 'system'} · Proof: {a.verificationProof}
-                </div>
-              )}
             </div>
           ))}
         </div>

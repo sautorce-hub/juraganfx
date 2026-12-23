@@ -582,7 +582,7 @@ export function VipChatView({
                 <span>{lang === 'id' ? selectedRoom.nameId : selectedRoom.nameEn}</span>
                 <span className="text-[10px] font-semibold text-[#10B981] inline-flex items-center gap-1 tabular-nums">
                   <span className="w-1.5 h-1.5 rounded-full bg-[#10B981]" />
-                  {Math.max(1, onlineUsers.length)} VIP online
+                  {onlineUsers.length} VIP online
                 </span>
               </div>
               <p className="text-[11px] text-[#94A3B8] truncate">

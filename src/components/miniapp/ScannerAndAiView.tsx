@@ -32,7 +32,7 @@ export function MarketScannerView({
       scannedAt: string;
     }>
   >([]);
-  const [tfFilter, setTfFilter] = useState<'ALL' | 'M15' | 'H1' | 'H4' | 'D1'>('ALL');
+  const [tfFilter, setTfFilter] = useState<'ALL' | 'M5' | 'M15'>('ALL');
   const [alerts, setAlerts] = useState<
     Array<{
       id: number;
@@ -46,7 +46,7 @@ export function MarketScannerView({
   >([]);
   const [lockedError, setLockedError] = useState('');
   const [newInst, setNewInst] = useState('XAU/USD');
-  const [newTf, setNewTf] = useState('H1');
+  const [newTf, setNewTf] = useState('M15');
   const [newCond, setNewCond] = useState<'price_above' | 'price_below' | 'rsi_overbought' | 'rsi_oversold' | 'breakout'>('price_above');
   const [newThresh, setNewThresh] = useState('2700');
 
@@ -71,6 +71,7 @@ export function MarketScannerView({
 
   const createAlert = async (e: React.FormEvent) => {
     e.preventDefault();
+    try {
     await apiRequest('/api/alerts', {
       method: 'POST',
       body: JSON.stringify({
@@ -81,11 +82,18 @@ export function MarketScannerView({
       }),
     });
     load();
+    } catch (err) {
+      setLockedError(err instanceof Error ? err.message : 'Gagal membuat alert.');
+    }
   };
 
   const deleteAlert = async (id: number) => {
-    await apiRequest(`/api/alerts/${id}`, { method: 'DELETE' });
-    load();
+    try {
+      await apiRequest(`/api/alerts/${id}`, { method: 'DELETE' });
+      load();
+    } catch (err) {
+      setLockedError(err instanceof Error ? err.message : 'Gagal menghapus alert.');
+    }
   };
 
   if (lockedError) {
@@ -119,7 +127,7 @@ export function MarketScannerView({
             </h3>
           </div>
           <div className="flex items-center gap-1.5">
-            {(['ALL', 'M15', 'H1', 'H4', 'D1'] as const).map((tf) => (
+            {(['ALL', 'M5', 'M15'] as const).map((tf) => (
               <button
                 key={tf}
                 onClick={() => setTfFilter(tf)}
@@ -208,7 +216,7 @@ export function MarketScannerView({
             onChange={(e) => setNewInst(e.target.value)}
             className="rounded-xl bg-[#080D15] border border-slate-700 px-2.5 py-2 text-[#F8FAFC]"
           >
-            {['XAU/USD', 'EUR/USD', 'GBP/USD', 'USD/JPY'].map((s) => (
+            {['XAU/USD'].map((s) => (
               <option key={s} value={s}>
                 {s}
               </option>
@@ -219,7 +227,7 @@ export function MarketScannerView({
             onChange={(e) => setNewTf(e.target.value)}
             className="rounded-xl bg-[#080D15] border border-slate-700 px-2.5 py-2 text-[#F8FAFC]"
           >
-            {['M15', 'H1', 'H4', 'D1'].map((tf) => (
+            {['M5', 'M15'].map((tf) => (
               <option key={tf} value={tf}>
                 {tf}
               </option>
@@ -414,7 +422,7 @@ export function AiOutlookAndNewsView({
 }) {
   const [tab, setTab] = useState<'outlook' | 'news'>('outlook');
   const [instrument, setInstrument] = useState('');
-  const [timeframe, setTimeframe] = useState<'M15' | 'H1' | 'H4' | 'D1'>('H4');
+  const [timeframe, setTimeframe] = useState<'M5' | 'M15'>('M15');
   const [outlook, setOutlook] = useState<AiOutlookResponse | null>(null);
   const [outlookErr, setOutlookErr] = useState('');
   const [outlookNotice, setOutlookNotice] = useState('');
@@ -576,7 +584,7 @@ export function AiOutlookAndNewsView({
                     className="min-h-[44px] rounded-xl bg-[#080D15] border border-slate-700 px-3 py-2 text-[#F8FAFC] text-xs"
                   >
                     <option value="">Multi-Market Overview</option>
-                    {['XAU/USD', 'EUR/USD', 'GBP/USD', 'USD/JPY'].map((s) => (
+                    {['XAU/USD'].map((s) => (
                       <option key={s} value={s}>
                         {s}
                       </option>
@@ -588,7 +596,7 @@ export function AiOutlookAndNewsView({
                     onChange={(e) => setTimeframe(e.target.value as typeof timeframe)}
                     className="min-h-[44px] rounded-xl bg-[#080D15] border border-slate-700 px-3 py-2 text-[#F8FAFC] text-xs font-mono-num"
                   >
-                    {['M15', 'H1', 'H4', 'D1'].map((tf) => (
+                    {['M5', 'M15'].map((tf) => (
                       <option key={tf} value={tf}>
                         {tf}
                       </option>

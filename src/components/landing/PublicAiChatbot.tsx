@@ -110,7 +110,8 @@ export function PublicAiChatbot({
     try {
       const apiMessages = nextHistory
         .filter((m) => m.id !== 'welcome')
-        .map((m) => ({ role: m.role, content: m.content }));
+        .map((m) => ({ role: m.role, content: m.content }))
+        .slice(-12);
 
       const res = await apiRequest<{ reply: string; model: string }>('/api/public/chat', {
         method: 'POST',

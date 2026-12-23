@@ -61,7 +61,7 @@ import {
   showTelegramBackButton,
 } from '../lib/telegram.ts';
 
-const PRIMARY_TABS: MiniAppView[] = ['home', 'brokers', 'rewards', 'wallet', 'profile'];
+const PRIMARY_TABS: MiniAppView[] = ['home', 'rewards', 'wallet', 'referral', 'profile'];
 const UNVERIFIED_ALLOWED_VIEWS = new Set<MiniAppView>([
   'home',
   'onboarding',
@@ -371,11 +371,15 @@ export function MiniApp({ onExitToLanding }: { onExitToLanding: () => void }) {
   const t = DICTIONARY[lang];
 
   const updatePref = async (patch: Record<string, unknown>) => {
-    await apiRequest('/api/profile/preferences', {
-      method: 'PATCH',
-      body: JSON.stringify(patch),
-    });
-    await loadDashboard();
+    try {
+      await apiRequest('/api/profile/preferences', {
+        method: 'PATCH',
+        body: JSON.stringify(patch),
+      });
+      await loadDashboard();
+    } catch {
+      // Preferensi gagal disimpan; dashboard tetap menampilkan nilai lama.
+    }
   };
 
   if (authState === 'authenticating') {
@@ -642,7 +646,7 @@ export function MiniApp({ onExitToLanding }: { onExitToLanding: () => void }) {
   };
 
   const headerStatusLabel = isVipSuperAdmin
-    ? 'Diamond VIP'
+    ? 'Admin'
     : hasMembershipAccess
     ? dashboard.user.membershipTier
     : membershipStatus === 'expired'
@@ -901,15 +905,10 @@ export function MiniApp({ onExitToLanding }: { onExitToLanding: () => void }) {
             }}
             onNavigate={navigateToView}
             onLogout={async () => {
-              const wasPreview = Boolean(dashboard.isDevPreview);
               await apiRequest('/api/auth/logout', { method: 'POST' }).catch(() => {});
               setUserSessionToken(null);
               setDashboard(null);
-              if (!wasPreview && getTelegramWebApp()?.initData?.trim()) {
-                await authenticateWithTelegram();
-              } else {
-                setAuthState('outside_telegram');
-              }
+              setAuthState('outside_telegram');
             }}
           />
         )}

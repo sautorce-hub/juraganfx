@@ -1271,6 +1271,7 @@ CREATE TABLE IF NOT EXISTS member_daily_mission_claims (
   claimed_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   UNIQUE(user_id, mission_code, mission_date)
 );
+ALTER TABLE market_alerts ADD COLUMN IF NOT EXISTS timeframe TEXT NOT NULL DEFAULT 'M15';
 CREATE TABLE IF NOT EXISTS notification_reads (
   id SERIAL PRIMARY KEY,
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,

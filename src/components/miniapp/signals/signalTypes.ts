@@ -181,6 +181,7 @@ const STRATEGY_LABELS: Record<string, { id: string; en: string }> = {
   multi_indicator: { id: 'Multi-Indicator Quant', en: 'Multi-Indicator Quant' },
   mtf_pullback: { id: 'MTF Pullback XAU', en: 'MTF Pullback XAU' },
   breakout_momentum: { id: 'Breakout Momentum XAU (live-test)', en: 'Breakout Momentum XAU (live test)' },
+  sniper_cepat: { id: 'Sniper Cepat XAU (live-test)', en: 'Fast Sniper XAU (live test)' },
   manual: { id: 'Analyst Desk', en: 'Analyst Desk' },
 };
 

@@ -9,6 +9,17 @@ export const SIGNAL_TP1_PARTIAL_FRACTION = 0.5;
 // Breakout live-test exit (23 Dec 2026): TP = 1R closes the full position,
 // no partial, no break-even; max hold 90 minutes then expired.
 export const SIGNAL_EXIT_POLICY_BREAKOUT = 'tp_1r_full_90m' as const;
+// Sniper cepat first exit (28 Dec 2026): TP = 1.2R closed the full
+// position. Kept so signals stamped with it keep their lifecycle.
+export const SIGNAL_EXIT_POLICY_SNIPER_CEPAT = 'tp_1p2r_full_60m' as const;
+// TP ladder exit ordered by the user 28 Dec 2026 21:18 WIB after TP1/TP2/TP3
+// were shown identical: TP1=1R closes 50% and moves SL to entry, TP2=2R
+// closes 30% and moves SL to TP1, TP3=3R closes the last 20%. Backtest
+// juraganfx-tp-bertingkat-20261228: OOS PF 0.978 (240m) vs 0.949 old exit,
+// still <1 after costs — unproven live-test, never a profit claim.
+export const SIGNAL_EXIT_POLICY_TP_LADDER = 'tp_ladder_1r2r3r_240m' as const;
+export const SIGNAL_TP_LADDER_FRACTIONS = { tp1: 0.5, tp2: 0.3, tp3: 0.2 } as const;
+export const SIGNAL_TP_LADDER_MAX_MINUTES = 240;
 // Only M5 and M15 may form signals (22 Dec 2026); everything else is off.
 export const SIGNAL_GENERATION_DISABLED_TIMEFRAMES = new Set(['M1', 'M30', 'H1', 'H4', 'D1']);
 export const SIGNAL_GENERATION_DISABLED_STRATEGIES = new Set(['mtf_confirmation']);
@@ -27,7 +38,12 @@ export const SIGNAL_LONDON_PAUSE_WIB = { startHour: 14, endHour: 20 } as const;
 // SIGNAL_FORMATION_PAUSED back to true (and redeploy) to stop new signal
 // formation immediately; lifecycle of any active signal is unaffected.
 export const SIGNAL_FORMATION_PAUSED = false;
-export const SIGNAL_FORMATION_LOGIC = 'breakout_momentum_xau' as const;
+// On 28 Dec 2026 the user replaced breakout with sniper cepat candidate A
+// (juraganfx-sniper-cepat-20261228): OOS 7.19 signals/day, PF 0.949,
+// -43.7R after $0.40/trade cost — still NOT proven profitable. The user
+// explicitly chose to live-test it anyway ("Live-test sniper cepat, saya
+// paham risikonya", 28 Dec 18:37 WIB). History is NOT reset.
+export const SIGNAL_FORMATION_LOGIC = 'sniper_cepat_xau' as const;
 // Exact parameters from juraganfx-xau-10perday-20261223/backtest_10perday.py
 // (candidate breakout_momentum), closed bars only:
 // M5 close breaks the high/low of the prior 6 M5 bars, candle body >= 0.4
@@ -47,6 +63,26 @@ export const BREAKOUT_MOMENTUM_XAU = {
   activeStartHourUtc: 7,
   activeEndHourUtc: 21,
   maxDurationMinutes: 90,
+} as const;
+// Exact parameters from juraganfx-sniper-cepat-20261228/backtest_sniper_cepat.py
+// (candidate A sweep_cepat), closed M5 bars only: wick breaks the high/low
+// of the prior 6 M5 bars and closes back inside, rejection body >= 0.35 of
+// range against the sweep, active 07:00-21:00 UTC, SL outside the sweep
+// wick + 0.1xATR14(M5), skipped when risk outside $0.80-$9. Exit is the
+// TP ladder above (TP1 1R/50%/SL entry, TP2 2R/30%/SL TP1, TP3 3R/20%),
+// max hold 240 minutes then remainder closes at market, one active
+// position, no entries Fri 20:00 UTC - Sun 22:00 UTC. No M15 volatility
+// filter (candidate A has none).
+export const SNIPER_CEPAT_XAU = {
+  donchianBars: 6,
+  minBodyRatio: 0.35,
+  atrPeriod: 14,
+  slWickBufferAtrMultiple: 0.1,
+  slMinUsd: 0.8,
+  slMaxUsd: 9,
+  activeStartHourUtc: 7,
+  activeEndHourUtc: 21,
+  maxDurationMinutes: 240,
 } as const;
 // Previous live logic parameters, kept for the legacy evaluator/tests and
 // for reading pullback-era signals. Not used for new formation anymore.

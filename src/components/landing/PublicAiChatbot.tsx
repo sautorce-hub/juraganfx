@@ -11,7 +11,7 @@ interface ChatMessage {
 
 const CHAT_COPY = {
   id: {
-    subtitle: 'Asisten Mitra & Edukasi · Gemini',
+    subtitle: 'Asisten Mitra & Edukasi · GLM',
     welcome:
       'Halo! Saya Juragan AI. Ada yang ingin Anda tanyakan seputar simulasi cashback Exness, cara menautkan akun, atau fitur VIP Juragan FX?',
     quickLabel: 'Pertanyaan cepat:',
@@ -30,7 +30,7 @@ const CHAT_COPY = {
     genericError: 'Gagal terhubung ke layanan asisten AI. Silakan coba lagi.',
   },
   en: {
-    subtitle: 'Partner & Education Assistant · Gemini',
+    subtitle: 'Partner & Education Assistant · GLM',
     welcome:
       'Hello! I am Juragan AI. Ask anything about Exness cashback simulations, linking your trading account, or Juragan FX VIP features.',
     quickLabel: 'Quick questions:',

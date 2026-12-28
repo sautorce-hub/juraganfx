@@ -641,7 +641,11 @@ export function formatSignalTelegramMessage(signal: {
   minMembershipTier?: string;
   analysis?: string;
 }): string {
-  const tpLine = [signal.tp1, signal.tp2, signal.tp3].filter(Boolean).join(' / ');
+  const tpLine = [
+    signal.tp1 ? `TP1 ${signal.tp1} (50%, SL ke entry)` : null,
+    signal.tp2 ? `TP2 ${signal.tp2} (30%, SL ke TP1)` : null,
+    signal.tp3 ? `TP3 ${signal.tp3} (20%)` : null,
+  ].filter(Boolean).join(' / ');
   return [
     `*JURAGAN FX ${signal.minMembershipTier ? signal.minMembershipTier.toUpperCase() : 'VIP'} SIGNAL*`,
     `Pair: *${signal.instrument}* (${signal.timeframe}) · *${signal.direction}*`,

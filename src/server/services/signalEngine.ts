@@ -7,11 +7,14 @@ import {
   MTF_PULLBACK_XAU,
   SIGNAL_EXIT_POLICY,
   SIGNAL_EXIT_POLICY_BREAKOUT,
+  SIGNAL_EXIT_POLICY_SNIPER_CEPAT,
+  SIGNAL_EXIT_POLICY_TP_LADDER,
   SIGNAL_FORMATION_LOGIC,
   SIGNAL_FORMATION_PAUSED,
   SIGNAL_GENERATION_DISABLED_STRATEGIES,
   SIGNAL_GENERATION_DISABLED_TIMEFRAMES,
   SIGNAL_TP1_PARTIAL_FRACTION,
+  SNIPER_CEPAT_XAU,
 } from '../../lib/signalPolicy.ts';
 import {
   appSettings,
@@ -514,6 +517,132 @@ export function evaluateBreakoutMomentumXau(params: {
     invalidationConditions: `Close M5 kembali ke dalam range ${cfg.donchianBars} bar berlawanan arah ${direction} membatalkan setup breakout.`,
   };
   return { decision: direction, candidate, reasons: candidate.rawReasons, atr, m15Atr, m15AtrMedian96 };
+}
+
+export interface SniperCepatEvaluation {
+  decision: 'BUY' | 'SELL' | 'NO_TRADE';
+  candidate: StrategyCandidate | null;
+  reasons: string[];
+  atr: number | null;
+}
+
+/**
+ * sniper_cepat XAU logic exactly as backtested in the sniper cepat research
+ * (see SNIPER_CEPAT_XAU in signalPolicy; OOS 7.19/day, PF 0.949, -43.7R
+ * after costs — unproven, live-tested at the user's explicit choice).
+ * Input bars must be CLOSED bars only; the last M5 bar is the signal bar.
+ * Entry is the signal bar close (research entered at next bar open; live
+ * scan publishes right after the M5 close, the closest live equivalent,
+ * same convention as the previous breakout logic).
+ */
+export function evaluateSniperCepatXau(params: {
+  m5Bars: OhlcvBar[];
+  now?: Date;
+  decimals?: number;
+}): SniperCepatEvaluation {
+  const now = params.now ?? new Date();
+  const dec = params.decimals ?? 3;
+  const cfg = SNIPER_CEPAT_XAU;
+  const noTrade = (reasons: string[], extra?: Partial<SniperCepatEvaluation>): SniperCepatEvaluation => ({
+    decision: 'NO_TRADE',
+    candidate: null,
+    reasons,
+    atr: extra?.atr ?? null,
+  });
+
+  const dow = now.getUTCDay();
+  const hour = now.getUTCHours();
+  const weekendFreeze =
+    (dow === 5 && hour >= 20) || dow === 6 || (dow === 0 && hour < 22);
+  if (weekendFreeze) {
+    return noTrade(['Freeze weekend XAU: tidak ada entry Jumat 20:00 UTC - Minggu 22:00 UTC.']);
+  }
+  if (hour < cfg.activeStartHourUtc || hour >= cfg.activeEndHourUtc) {
+    return noTrade([
+      `Di luar jam aktif sniper cepat 07:00-21:00 UTC (sekarang ${String(hour).padStart(2, '0')}:00 UTC).`,
+    ]);
+  }
+  const minM5 = cfg.donchianBars + cfg.atrPeriod + 1;
+  if (params.m5Bars.length < minM5) {
+    return noTrade([
+      `Data candle tertutup kurang untuk sniper cepat (M5 ${params.m5Bars.length}/${minM5}).`,
+    ]);
+  }
+
+  const m5 = params.m5Bars;
+  const last = m5[m5.length - 1];
+  const prior = m5.slice(-1 - cfg.donchianBars, -1);
+  const donHigh = Math.max(...prior.map((b) => b.high));
+  const donLow = Math.min(...prior.map((b) => b.low));
+  const range = last.high - last.low;
+  const bodyRatio = range > 0 ? Math.abs(last.close - last.open) / range : 0;
+  const atr = atrLastResearch(m5, cfg.atrPeriod);
+  if (atr === null || !(atr > 0)) {
+    return noTrade(['Indikator ATR M5 belum valid untuk sniper cepat.'], { atr });
+  }
+
+  const sell =
+    last.high > donHigh && last.close < donHigh && last.close < last.open && bodyRatio >= cfg.minBodyRatio;
+  const buy =
+    last.low < donLow && last.close > donLow && last.close > last.open && bodyRatio >= cfg.minBodyRatio;
+  if (!buy && !sell) {
+    const sweptUp = last.high > donHigh;
+    const sweptDown = last.low < donLow;
+    return noTrade(
+      [
+        `Belum ada setup sniper cepat: wick M5 ${sweptUp ? 'menyapu high' : sweptDown ? 'menyapu low' : 'belum menyapu'} ` +
+          `${cfg.donchianBars} bar sebelumnya, body ${(bodyRatio * 100).toFixed(0)}% range (syarat >=${cfg.minBodyRatio * 100}%) ` +
+          `dan close balik masuk range dengan rejection searah belum terpenuhi.`,
+      ],
+      { atr }
+    );
+  }
+
+  const direction: 'BUY' | 'SELL' = buy ? 'BUY' : 'SELL';
+  const sign = buy ? 1 : -1;
+  const entry = roundPrice(last.close, dec);
+  const stopLoss = roundPrice(
+    buy ? last.low - cfg.slWickBufferAtrMultiple * atr : last.high + cfg.slWickBufferAtrMultiple * atr,
+    dec
+  );
+  const risk = Math.abs(entry - stopLoss);
+  if (risk < cfg.slMinUsd || risk > cfg.slMaxUsd) {
+    return noTrade(
+      [
+        `Jarak SL sniper cepat $${risk.toFixed(2)} di luar batas riset $${cfg.slMinUsd}-$${cfg.slMaxUsd}; sinyal dilewati.`,
+      ],
+      { atr }
+    );
+  }
+
+  const candidate: StrategyCandidate = {
+    strategyCode: 'sniper_cepat',
+    decision: direction,
+    entryMin: entry,
+    entryMax: entry,
+    stopLoss,
+    // TP ladder (user order 28 Dec 2026): TP1 = 1R (same distance as SL),
+    // TP2 = 2R, TP3 = 3R — three distinct levels on every surface.
+    tp1: roundPrice(entry + sign * risk, dec),
+    tp2: roundPrice(entry + sign * 2 * risk, dec),
+    tp3: roundPrice(entry + sign * 3 * risk, dec),
+    riskReward: 1.7,
+    rawReasons: [
+      `Sweep ${buy ? 'low' : 'high'} ${cfg.donchianBars} bar M5 sebelumnya (${(buy ? donLow : donHigh).toFixed(dec)}), close balik masuk range`,
+      `Rejection body ${(bodyRatio * 100).toFixed(0)}% range (>=${cfg.minBodyRatio * 100}%) berlawanan arah sweep`,
+      `SL di luar wick sweep + 0,1xATR14 M5 = $${risk.toFixed(2)}; TP1 1R tutup 50% SL pindah entry, TP2 2R tutup 30% SL pindah TP1, TP3 3R tutup sisa 20%, maks 240 menit`,
+      'Live-test sniper cepat M5, belum terbukti',
+    ],
+    scoreBreakdown: {
+      trendScore: 0,
+      momentumScore: 0,
+      structureScore: 0,
+      volatilityScore: 0,
+      candlestickScore: 0,
+    },
+    invalidationConditions: `Close M5 menembus kembali ${buy ? 'low' : 'high'} sweep berlawanan arah ${direction} membatalkan setup sniper cepat.`,
+  };
+  return { decision: direction, candidate, reasons: candidate.rawReasons, atr };
 }
 
 interface StructuredSlAndTargetsResult {
@@ -1686,6 +1815,7 @@ function buildDetailedSignalIndicatorsJson(
 
   const resolvedAiMeta = aiMeta !== undefined ? aiMeta : (existingIndicators?.aiMeta ?? null);
   const isBreakoutCandidate = candidate.strategyCode === 'breakout_momentum';
+  const isSniperCepatCandidate = candidate.strategyCode === 'sniper_cepat';
   const exitPolicyFields = existingIndicators
     ? existingIndicators.exitPolicy
       ? {
@@ -1702,6 +1832,13 @@ function buildDetailedSignalIndicatorsJson(
         partialTp1RealizedR: null,
         finalTarget: 'TP',
       }
+    : isSniperCepatCandidate
+    ? {
+        exitPolicy: SIGNAL_EXIT_POLICY_TP_LADDER,
+        partialTp1Fraction: 0.5,
+        partialTp1RealizedR: null,
+        finalTarget: 'TP3',
+      }
     : {
         exitPolicy: SIGNAL_EXIT_POLICY,
         partialTp1Fraction: SIGNAL_TP1_PARTIAL_FRACTION,
@@ -1714,8 +1851,8 @@ function buildDetailedSignalIndicatorsJson(
     ...preservedBe,
     ...exitPolicyFields,
     tp1R: 1.0,
-    tp2R: isBreakoutCandidate ? 1.0 : 1.5,
-    tp3R: isBreakoutCandidate ? 1.0 : 2.0,
+    tp2R: isSniperCepatCandidate ? 2.0 : isBreakoutCandidate ? 1.0 : 1.5,
+    tp3R: isSniperCepatCandidate ? 3.0 : isBreakoutCandidate ? 1.0 : 2.0,
     conservativeRiskRangePct: '0.50-1.00',
     ema20: snap.ema20,
     ema50: snap.ema50,
@@ -1921,7 +2058,7 @@ export async function runAutomatedSignalScan(options?: {
   // Explicit override for tests; production uses SIGNAL_FORMATION_LOGIC.
   // The memory-DB test harness defaults to the legacy confluence path so
   // its long-standing AI-validation scenarios keep exercising that code.
-  logic?: 'breakout_momentum_xau' | 'mtf_pullback_xau' | 'legacy_confluence';
+  logic?: 'sniper_cepat_xau' | 'breakout_momentum_xau' | 'mtf_pullback_xau' | 'legacy_confluence';
 }): Promise<{
   scannedInstruments: number;
   signalsGenerated: number;
@@ -2024,7 +2161,7 @@ export async function runAutomatedSignalScan(options?: {
     const formationLogic =
       options?.logic ??
       (process.env.TEST_USE_MEMORY_DB === 'true' ? 'legacy_confluence' : SIGNAL_FORMATION_LOGIC);
-    if (formationLogic === 'breakout_momentum_xau' || formationLogic === 'mtf_pullback_xau') {
+    if (formationLogic === 'sniper_cepat_xau' || formationLogic === 'breakout_momentum_xau' || formationLogic === 'mtf_pullback_xau') {
       // M5 entry + M15 context only (22 Dec 2026); scanner evaluates
       // exactly these two timeframes, nothing else.
       allowedTimeframes.length = 0;
@@ -2109,7 +2246,9 @@ export async function runAutomatedSignalScan(options?: {
         const signalStatus = approvalStatus === 'approved' ? 'active' : 'pending_entry';
         const expiresAt = new Date(
           now.getTime() +
-            (formationLogic === 'breakout_momentum_xau'
+            (formationLogic === 'sniper_cepat_xau'
+              ? SNIPER_CEPAT_XAU.maxDurationMinutes * 60 * 1000
+              : formationLogic === 'breakout_momentum_xau'
               ? BREAKOUT_MOMENTUM_XAU.maxDurationMinutes * 60 * 1000
               : getSignalMaxDurationMs(inst.symbol))
         );
@@ -2130,9 +2269,10 @@ export async function runAutomatedSignalScan(options?: {
           };
         }
 
-        if (formationLogic === 'breakout_momentum_xau' || formationLogic === 'mtf_pullback_xau') {
+        if (formationLogic === 'sniper_cepat_xau' || formationLogic === 'breakout_momentum_xau' || formationLogic === 'mtf_pullback_xau') {
+          const isSniperCepat = formationLogic === 'sniper_cepat_xau';
           const isBreakout = formationLogic === 'breakout_momentum_xau';
-          const strategyCode = isBreakout ? 'breakout_momentum' : 'mtf_pullback';
+          const strategyCode = isSniperCepat ? 'sniper_cepat' : isBreakout ? 'breakout_momentum' : 'mtf_pullback';
           setupsEvaluated++;
           const m5Ctx = mtfSnapshotMap.M5;
           const m15Ctx = mtfSnapshotMap.M15;
@@ -2145,7 +2285,13 @@ export async function runAutomatedSignalScan(options?: {
             });
             continue;
           }
-          const evaluation = isBreakout
+          const evaluation = isSniperCepat
+            ? evaluateSniperCepatXau({
+                m5Bars: m5Ctx.closedBars,
+                now,
+                decimals: inst.decimals,
+              })
+            : isBreakout
             ? evaluateBreakoutMomentumXau({
                 m5Bars: m5Ctx.closedBars,
                 m15Bars: m15Ctx?.closedBars ?? [],
@@ -2193,7 +2339,7 @@ export async function runAutomatedSignalScan(options?: {
             publicationMode,
             approvalStatus,
             signalStatus,
-            strategyName: isBreakout ? 'Breakout Momentum XAU (live-test, belum terbukti)' : 'MTF Pullback XAU (tes live)',
+            strategyName: isSniperCepat ? 'Sniper Cepat XAU (live-test, belum terbukti)' : isBreakout ? 'Breakout Momentum XAU (live-test, belum terbukti)' : 'MTF Pullback XAU (tes live)',
             now,
             aiMeta: null,
           });
@@ -2626,7 +2772,7 @@ export async function replayRecentHistoricalSignalsIfEmpty(): Promise<number> {
   if (process.env.ENABLE_SIGNAL_REPLAY !== 'true') {
     return 0;
   }
-  if (SIGNAL_FORMATION_PAUSED || SIGNAL_FORMATION_LOGIC === 'breakout_momentum_xau') {
+  if (SIGNAL_FORMATION_PAUSED || SIGNAL_FORMATION_LOGIC === 'sniper_cepat_xau' || SIGNAL_FORMATION_LOGIC === 'breakout_momentum_xau') {
     return 0;
   }
   if (process.env.NODE_ENV === 'test' || process.env.TEST_USE_MEMORY_DB === 'true') {

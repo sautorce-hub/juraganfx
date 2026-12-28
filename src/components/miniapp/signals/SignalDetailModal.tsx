@@ -414,7 +414,7 @@ export function SignalDetailModal({ detail, lang, onClose }: Props) {
               {sig.beActive && sig.effectiveStopLoss !== null && sig.effectiveStopLoss !== undefined ? (
                 <div className="text-[10px] text-orange-300 font-semibold mt-0.5 flex items-center gap-1">
                   <ShieldCheck className="w-3 h-3 shrink-0" />
-                  <span>BE: {Number(sig.effectiveStopLoss).toFixed(dec)}</span>
+                  <span>SL aktif: {Number(sig.effectiveStopLoss).toFixed(dec)}</span>
                 </div>
               ) : sig.beTriggerPrice !== null && sig.beTriggerPrice !== undefined ? (
                 <div className="text-[10px] text-[#B8A99A] mt-0.5">

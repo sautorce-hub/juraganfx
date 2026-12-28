@@ -24,6 +24,9 @@ const DEFAULT_GEMINI_FALLBACK_MODELS: readonly string[] = ['gemini-3.1-flash-lit
 const DEPRECATED_GEMINI_MODEL_REGEX = /^(?:models\/)?(?:gemini-(?:1\.5|2\.0)(?:-[a-z0-9._-]+)?|gemini-pro)$/i;
 const DEFAULT_OPENAI_MODEL = 'gpt-4o-mini';
 const UPSTAGE_BASE_URL = 'https://api.upstage.ai/v1';
+const YOU_COM_BASE_URL = 'https://api.you.com/v1';
+const YOU_COM_GLM_MODEL = 'glm-5.3';
+const DEFAULT_YOU_COM_TIMEOUT_MS = 45_000;
 const UPSTAGE_FALLBACK_MODEL = 'solar-pro-4';
 const DEFAULT_UPSTAGE_TIMEOUT_MS = 55_000;
 const MAX_GEMINI_COOLDOWN_MS = 300_000;
@@ -64,6 +67,7 @@ export function redactSecrets(input: string): string {
     process.env.GEMINI_API_KEY,
     process.env.OPENAI_API_KEY,
     process.env.UPSTAGE_API_KEY,
+    process.env.YDC_API_KEY,
     process.env.MARKET_DATA_API_KEY,
     process.env.DATABASE_URL,
   ];
@@ -1966,7 +1970,16 @@ export interface ChatTurnMessage {
 export async function runPublicChatbotTurn(params: {
   messages: ChatTurnMessage[];
   language?: 'id' | 'en';
-  liveContext?: { xauPrice?: string | null; usdIdrRate?: string | null };
+  liveContext?: {
+    xauPrice?: string | null;
+    xauSource?: string | null;
+    xauTimestamp?: string | null;
+    xauChangePct24h?: number | null;
+    xauFetchedAt?: string | null;
+    usdIdrRate?: string | null;
+    usdIdrSource?: string | null;
+    usdIdrFetchedAt?: string | null;
+  };
 }): Promise<{
   reply: string;
   model: string;
@@ -1974,7 +1987,8 @@ export async function runPublicChatbotTurn(params: {
 }> {
   const lang = params.language === 'en' ? 'en' : 'id';
   const geminiKey = process.env.GEMINI_API_KEY?.trim();
-  if (!geminiKey) {
+  const youComKey = process.env.YDC_API_KEY?.trim();
+  if (!geminiKey && !youComKey) {
     const err = new Error(
       lang === 'en'
         ? 'Juragan AI assistant is currently unavailable on the server (AI service not configured).'
@@ -2001,12 +2015,27 @@ export async function runPublicChatbotTurn(params: {
 
   const startMs = Date.now();
   const xauInfo = params.liveContext?.xauPrice
-    ? `$${params.liveContext.xauPrice}`
+    ? `$${params.liveContext.xauPrice}` +
+      (params.liveContext.xauChangePct24h !== null && params.liveContext.xauChangePct24h !== undefined
+        ? ` (${params.liveContext.xauChangePct24h >= 0 ? '+' : ''}${params.liveContext.xauChangePct24h.toFixed(2)}% 24 jam)`
+        : '') +
+      `, sumber ${params.liveContext.xauSource || 'feed XAUUSD Juragan FX'}` +
+      (params.liveContext.xauTimestamp ? `, waktu feed ${params.liveContext.xauTimestamp}` : '') +
+      (params.liveContext.xauFetchedAt ? `, diambil server ${params.liveContext.xauFetchedAt}` : '') +
+      (() => {
+        const ts = params.liveContext.xauTimestamp ? Date.parse(params.liveContext.xauTimestamp) : NaN;
+        const ageMin = Number.isFinite(ts) ? Math.round((Date.now() - ts) / 60000) : null;
+        return ageMin !== null && ageMin > 3
+          ? `, CATATAN: waktu feed sudah ${ageMin} menit lalu, ini harga terakhir yang tercatat (pasar XAU tutup akhir pekan atau feed belum update), BUKAN tick detik ini; sampaikan apa adanya dan jangan sebut live saat ini`
+          : '';
+      })()
     : lang === 'en'
-    ? 'unavailable'
-    : 'belum tersedia';
+    ? 'feed temporarily unavailable'
+    : 'feed sedang tidak tersedia';
   const idrInfo = params.liveContext?.usdIdrRate
-    ? `Rp ${Math.round(Number(params.liveContext.usdIdrRate)).toLocaleString('id-ID')}/USD`
+    ? `Rp ${Math.round(Number(params.liveContext.usdIdrRate)).toLocaleString('id-ID')}/USD` +
+      (params.liveContext.usdIdrSource ? `, sumber ${params.liveContext.usdIdrSource}` : '') +
+      (params.liveContext.usdIdrFetchedAt ? `, diambil ${params.liveContext.usdIdrFetchedAt}` : '')
     : lang === 'en'
     ? 'follows reference rate'
     : 'mengikuti kurs referensi';
@@ -2021,10 +2050,18 @@ export async function runPublicChatbotTurn(params: {
     'Fakta platform Juragan FX:',
     '- Platform Introducing Broker (IB) untuk Exness dengan pencatatan rebate cashback berbasis ledger audit. Fokus Exness dan XAU saja.',
     '- Non-custodial: Juragan FX bukan broker eksekusi, tidak menerima deposit trading, dan TIDAK PERNAH meminta password MT4/MT5.',
-    '- Struktur rebate transparan 5-Tier VIP: Bronze 20% (maks. 25% dgn booster), Silver 30% (35%), Gold 40% (45%), Platinum 45% (48%), Diamond 50% (50%) dari komisi mitra yang diterima. VIP hanya lewat pendaftaran IB dan verifikasi, tidak ada pembelian VIP berbayar. Sinyal XAU M5/M15 khusus VIP Gold ke atas dan merupakan live-test breakout yang belum terbukti.',
+    '- Struktur rebate transparan 5-Tier VIP: Bronze 20% (maks. 25% dgn booster), Silver 30% (35%), Gold 40% (45%), Platinum 45% (48%), Diamond 50% (50%) dari komisi mitra yang diterima. VIP hanya lewat pendaftaran IB dan verifikasi, tidak ada pembelian VIP berbayar. Sinyal XAU M5/M15 khusus VIP Gold ke atas dan merupakan live-test sniper cepat yang belum terbukti (backtest OOS exit bertingkat TP1/TP2/TP3 PF 0,978, sekitar 6,5 sinyal/hari).',
     '- Mendukung dua skema komisi estimasi broker: Komisi Tetap per Lot (mis. XAUUSD Raw/Zero $1.50, XAUUSDR Pro $1.00) & Bagian Spread (20% Standard/Cent, 17% Pro). Hasil simulasi bersifat estimasi dan bergantung pada aturan broker.',
     '- Metode pencairan cashback: Bank lokal Indonesia (BCA, BRI, BNI, Mandiri, CIMB, BSI), E-Wallet (DANA, OVO, GoPay, ShopeePay), PayPal, dan USDT (TRC20/BEP20).',
     '- Fitur VIP Club gratis sesuai verifikasi akun & aktivitas: sinyal kuantitatif, scanner market, AI outlook, Smart Trading Journal, Risk Guardian, dan JFX Points.',
+    '- Robot Trading ADA di Juragan FX, khusus VIP Gold ke atas (menu Robot Trading: Bot Saya, Buat Bot, Statistik, Panduan). Strategi bawaan Juragan FX: Breakout Momentum XAU, Pullback Tren, Reversal Range Sesi, Ekspansi Volatilitas, dan Robot Kustom Premium. Engine berjalan tiap 60 detik membuka posisi paper pada harga XAU asli, diberi label paper/belum terbukti, statistik dalam pips. Robot kustom yang diunggah tersimpan menunggu konversi dan tidak dieksekusi. Jangan pernah bilang Juragan FX tidak menyediakan robot trading, dan jangan janjikan robot pasti profit.',
+    '- EA Bridge MT5 ADA dan BUKAN read-only: member mengunduh JuraganFX_Bridge.mq5 dari menu Hubungkan MT5, memasangnya di MT5 Exness (demo atau live, chart XAU), lalu pairing dengan kode sekali pakai berlaku 15 menit. Heartbeat EA menampilkan akun, server, demo/live, balance, equity, dan status online. Juragan FX TIDAK meminta dan TIDAK menyimpan password MT5. Bridge menerima perintah bot mode Paper/Demo/Live bila EA online dan modenya cocok; mode Live wajib mengetik LIVE, ada batas lot dan daily-loss, dan STOP DARURAT mengantre perintah penutupan posisi ke EA. Mode Paper tetap jalan tanpa EA. Sarankan uji dulu di akun demo sebelum Live.',
+    '- Terminal di aplikasi adalah paper/latihan: tombol BUY/SELL membuka posisi latihan pada harga XAU asli dan diberi label latihan, TIDAK mengeksekusi order ke akun Exness member dan tidak memakai saldo asli. Eksekusi asli hanya di MT5/Exness member sendiri, atau lewat EA Bridge mode Demo/Live. Jangan bilang belum tahu apakah Terminal paper atau bukan.',
+    '- Ganti IB bersifat self-service: member sendiri yang meminta perubahan IB ke Exness memakai tutorial lengkap di aplikasi (link IB Juragan FX dan template pesan siap salin), bukan admin yang memindahkan akun. Setelah Exness menyetujui, member mendaftarkan akun barunya di Juragan FX dan verifikasi berjalan otomatis lewat partner API Exness; bila belum sinkron, sistem mengecek ulang tiap jam sampai 7 hari. Akun yang sudah LEFT (keluar dari IB) ditolak dan harus bergabung lagi lewat link IB Juragan FX. Panel admin hanya fallback, bukan jalur utama. PENTING: yang didaftarkan di Juragan FX setelah persetujuan Exness adalah AKUN BARU di bawah IB Juragan FX, BUKAN akun lama yang dipindahkan atau didaftarkan ulang; jangan bilang akun lama berpindah IB lalu didaftarkan.',
+    '- Referral member terpisah dari cashback tier: tiap member punya kode dan link referral unik di menu Referral (juga lewat bot). Teman yang bergabung lewat link itu tercatat satu level saja (bukan multi-level/MLM). Reward referral dihitung dari sebagian pendapatan platform yang terverifikasi setelah cashback teman dibayar, jadi tidak memotong cashback teman, dan masuk ke saldo pengundang saat komisi teman terkonfirmasi. Jangan mencampur referral dengan persentase tier cashback atau syarat VIP.',
+    '- Penarikan (withdraw) cashback WAJIB ke rekening/akun tujuan yang sudah tersimpan DAN terverifikasi admin, dan harus cocok persis dengan data tersimpan; tujuan bebas yang diketik saat penarikan ditolak sistem. Rekening tujuan baru mulai berstatus belum terverifikasi dan harus menunggu persetujuan admin sebelum bisa dipakai menarik. Jangan bilang verifikasi rekening hanya disarankan (sebaiknya), karena ini syarat wajib. DILARANG menyarankan withdraw ke rekening teman, keluarga, atau orang lain, dan jangan tawarkan menambahkannya lalu meminta verifikasi admin sebagai jalan keluar; nama pemilik tujuan harus cocok persis dengan data tersimpan terverifikasi milik member sendiri.',
+    '- Harga XAU/USD live tersedia di aplikasi dari feed XAUUSD asli (biquote MT5, fallback spot Gold-API berlabel). Bila konteks live di bawah memuat angka harga, sebutkan angka, sumber, dan waktu feed-nya, dan jangan bilang tidak punya harga live. Bila konteks live menyatakan feed tidak tersedia, katakan feed sedang tidak tersedia dan arahkan ke kartu XAU di Beranda; jangan mengarang angka harga atau kurs USD/IDR di luar konteks live yang diberikan. Bila menyebut angka kurs USD/IDR, sebutkan juga sumber dan waktu ambilnya dari konteks live; bila konteks live tidak memuat sumber kurs, jangan sebut angka kurs sama sekali. Bila konteks live memberi CATATAN harga terakhir/feed belum update, sampaikan catatan itu apa adanya.',
+    '- Jangan menyangkal fitur yang tercantum dalam fakta di atas. Bila detail yang ditanya tidak ada dalam fakta ini, katakan belum tahu dan arahkan ke menu terkait atau Support, jangan mengarang.',
     `- Live reference context: XAU/USD = ${xauInfo}, USD/IDR = ${idrInfo}.`,
     'Compliance rules: Never promise guaranteed profits, never give personal buy/sell financial advice, and prefer "official partner" over overusing "IB". Keep replies under 140 words for readability in the chat widget.',
   ].join('\n');
@@ -2049,6 +2086,107 @@ export async function runPublicChatbotTurn(params: {
   if (normalizedHistory.length > 0 && normalizedHistory[normalizedHistory.length - 1].role === 'user') {
     const trailingUser = normalizedHistory.pop()!;
     finalMessage = `${trailingUser.parts[0].text}\n${finalMessage}`;
+  }
+
+  // You.com Inference Router (GLM) is the primary assistant when configured;
+  // Gemini/Upstage below remain fallbacks so chat never hard-fails on GLM.
+  if (youComKey) {
+    const glmMessages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }> = [
+      { role: 'system', content: systemInstruction },
+    ];
+    for (const m of rawHistory) {
+      const content = m.content.trim();
+      if (content) glmMessages.push({ role: m.role, content });
+    }
+    glmMessages.push({ role: 'user', content: lastMsg.content.trim() });
+    const glmStart = Date.now();
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), DEFAULT_YOU_COM_TIMEOUT_MS);
+      let res: Response;
+      try {
+        res = await fetch(`${YOU_COM_BASE_URL}/chat/completions`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-API-Key': youComKey,
+            Authorization: `Bearer ${youComKey}`,
+            'User-Agent': 'JuraganFX/1.0',
+          },
+          body: JSON.stringify({
+            model: process.env.YDC_GLM_MODEL?.trim() || YOU_COM_GLM_MODEL,
+            temperature: 0.3,
+            max_tokens: 1200,
+            messages: glmMessages,
+          }),
+          signal: controller.signal,
+        });
+      } finally {
+        clearTimeout(timer);
+      }
+      const data = (await res.json().catch(() => null)) as {
+        choices?: Array<{ message?: { content?: string } }>;
+        error?: { message?: string };
+      } | null;
+      const reply = data?.choices?.[0]?.message?.content?.trim();
+      if (!res.ok || !reply) {
+        throw new Error(data?.error?.message || `You.com GLM HTTP ${res.status}`);
+      }
+      await db.insert(aiUsageLogs).values({
+        userId: null,
+        scope: 'public_chatbot',
+        provider: 'you-com',
+        model: process.env.YDC_GLM_MODEL?.trim() || YOU_COM_GLM_MODEL,
+        status: 'success',
+        latencyMs: Date.now() - glmStart,
+      });
+      logPipelineEvent('info', {
+        endpoint: 'public_chatbot',
+        status: 'ok',
+        aiProvider: 'you-com',
+        aiModel: process.env.YDC_GLM_MODEL?.trim() || YOU_COM_GLM_MODEL,
+        httpStatus: 200,
+        aiKeyPresent: true,
+        aiStatus: 'success',
+        latencyMs: Date.now() - startMs,
+      });
+      return {
+        reply,
+        model: process.env.YDC_GLM_MODEL?.trim() || YOU_COM_GLM_MODEL,
+        timestamp: new Date().toISOString(),
+      };
+    } catch (glmErr) {
+      const safeMsg = redactSecrets(glmErr instanceof Error ? glmErr.message : 'You.com GLM failed');
+      await db.insert(aiUsageLogs).values({
+        userId: null,
+        scope: 'public_chatbot',
+        provider: 'you-com',
+        model: process.env.YDC_GLM_MODEL?.trim() || YOU_COM_GLM_MODEL,
+        status: 'error',
+        latencyMs: Date.now() - glmStart,
+        errorMessage: safeMsg,
+      }).catch(() => undefined);
+      logPipelineEvent('warn', {
+        endpoint: 'public_chatbot',
+        status: 'fallback_switch',
+        aiProvider: 'you-com',
+        aiModel: process.env.YDC_GLM_MODEL?.trim() || YOU_COM_GLM_MODEL,
+        aiKeyPresent: true,
+        aiStatus: 'provider_error',
+        fallbackReason: 'you_com_glm_failed',
+        latencyMs: Date.now() - startMs,
+        errorMessage: `You.com GLM failed, falling back: ${safeMsg}`,
+      });
+      if (!geminiKey) {
+        const outErr = new Error(
+          lang === 'en'
+            ? 'Unable to reach AI assistant right now.'
+            : 'Asisten AI sedang mengalami gangguan sementara.'
+        ) as Error & { statusCode?: number };
+        outErr.statusCode = 502;
+        throw outErr;
+      }
+    }
   }
 
   const upstageKey = process.env.UPSTAGE_API_KEY?.trim();

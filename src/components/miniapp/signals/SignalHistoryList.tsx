@@ -38,7 +38,9 @@ export function SignalHistoryList({ signals, lang, onSelect, onUnlockRequest }: 
           sig.tp1 ? `TP1 ${sig.tp1}` : null,
           sig.tp2 ? `TP2 ${sig.tp2}` : null,
           sig.tp3 ? `TP3 ${sig.tp3}` : null,
-          sig.stopLoss ? `SL ${sig.stopLoss}` : null,
+          sig.effectiveStopLoss !== null && sig.effectiveStopLoss !== undefined && sig.beActive
+            ? `SL aktif ${Number(sig.effectiveStopLoss).toFixed(dec)}`
+            : sig.stopLoss ? `SL ${sig.stopLoss}` : null,
         ]
           .filter(Boolean)
           .join(' · ');

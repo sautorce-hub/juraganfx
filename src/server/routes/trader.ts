@@ -429,7 +429,7 @@ traderRouter.get('/public/signal-results', async (_req, res) => {
         status: r.status,
         realizedPips: r.realizedPips === null ? null : Number(r.realizedPips),
         realizedR: r.realizedR === null ? null : Number(r.realizedR),
-        partialTp1: Boolean(((r.indicatorsJson || {}) as Record<string, unknown>).exitPolicy),
+        partialTp1: ['tp1_partial_50_tp2_final','tp_ladder_1r2r3r_240m'].includes(String(((r.indicatorsJson || {}) as Record<string, unknown>).exitPolicy || '')),
         publishedAt: r.publishedAt ? r.publishedAt.toISOString() : null,
         closedAt: r.closedAt ? r.closedAt.toISOString() : null,
       })),
@@ -541,19 +541,28 @@ const publicChatSchema = z.object({
 traderRouter.post('/public/chat', publicChatLimiter, async (req, res, next) => {
   try {
     const { messages, language } = publicChatSchema.parse(req.body);
-    const [rateInfo, ticker] = await Promise.all([
+    const [rateInfo, xauLive, ticker] = await Promise.all([
       getLatestUsdToIdrRate().catch(() => null),
+      getXauLive('M5').catch(() => null),
       publicTickerCache && Date.now() - publicTickerCache.fetchedAt < 60_000
         ? Promise.resolve(publicTickerCache.payload as { quotes?: Array<{ symbol: string; price: string | null }> })
         : Promise.resolve(null),
     ]);
-    const xauPrice = ticker?.quotes?.find((q) => q.symbol === 'XAU/USD')?.price ?? null;
+    const tickerXauPrice = ticker?.quotes?.find((q) => q.symbol === 'XAU/USD')?.price ?? null;
+    const xauPrice =
+      xauLive && xauLive.available && xauLive.price > 0 ? xauLive.price.toFixed(2) : tickerXauPrice;
     const out = await runPublicChatbotTurn({
       messages,
       language,
       liveContext: {
         xauPrice,
+        xauSource: xauLive && xauLive.available ? xauLive.source : tickerXauPrice ? 'ticker publik Juragan FX' : null,
+        xauTimestamp: xauLive && xauLive.available ? xauLive.timestamp : null,
+        xauChangePct24h: xauLive && xauLive.available ? xauLive.changePct24h : null,
+        xauFetchedAt: xauLive && xauLive.available ? xauLive.fetchedAt : null,
         usdIdrRate: rateInfo?.rate ?? null,
+        usdIdrSource: rateInfo?.source ?? null,
+        usdIdrFetchedAt: rateInfo?.fetchedAt ?? null,
       },
     });
     res.json(out);

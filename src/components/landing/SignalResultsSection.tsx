@@ -160,10 +160,10 @@ export function SignalResultsSection({ lang, onLaunchWebApp }: { lang: Lang; onL
           <div className="rounded-2xl bg-[#0D1017] border border-white/[0.07] p-4">
             <div className="text-[11px] text-slate-400">{isEn ? 'How Signals Are Made' : 'Cara Sinyal Dibuat'}</div>
             <div className="text-sm font-bold text-[#F8FAFC] mt-1 leading-snug">
-              {isEn ? 'XAU M5/M15 fast sniper live test' : 'Sniper Cepat XAU M5/M15 live-test'}
+              {isEn ? 'XAU M5/M15 ensemble >10/day live test' : 'Ensemble XAU M5/M15 >10/hari live-test'}
             </div>
             <div className="text-[11px] text-slate-500 mt-0.5">
-              {isEn ? 'No signal is published without passing both gates.' : 'Tidak ada sinyal terbit tanpa lolos kedua gerbang.'}
+              {isEn ? 'Tiered TP 1R/1.8R/2.5R, not proven yet. Zero-account backtest OOS PF 0.982 −1,504 pips; Nov PF 1.016 +338 pips. Exness Zero recommended.' : 'TP bertingkat 1R/1,8R/2,5R, belum terbukti. Backtest biaya Zero OOS PF 0,982 −1.504 pips; Nov PF 1,016 +338 pips. Disarankan akun Zero Exness.'}
             </div>
           </div>
         </div>
@@ -196,8 +196,8 @@ export function SignalResultsSection({ lang, onLaunchWebApp }: { lang: Lang; onL
               </div>
               <p className="text-xs sm:text-sm text-slate-400 leading-relaxed">
                 {isEn
-                  ? 'Results appear here automatically as soon as the first signal settles. The history was reset to zero so the record you see is built only from live, validated signals.'
-                  : 'Hasil akan muncul otomatis begitu sinyal pertama selesai. Rekam jejak dibangun dari sinyal live-test M5/M15 yang belum terbukti, sekarang sniper cepat.'}
+                  ? 'Results appear here automatically as soon as the first ensemble signal settles. History was reset to zero on 29 Dec 2026, so the record is built only from the ensemble live test (not proven yet).'
+                  : 'Hasil akan muncul otomatis begitu sinyal ensemble pertama selesai. Riwayat direset ke nol 29 Des 2026, jadi rekam jejak dibangun hanya dari live-test ensemble yang belum terbukti.'}
               </p>
             </div>
           ) : (

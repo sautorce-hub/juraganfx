@@ -6587,7 +6587,7 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
     expect(mtfTiny.decision).toBe('NO_TRADE');
 
     // breakout_momentum live-test logic (23 Dec 2026, exact research params)
-    expect(SIGNAL_FORMATION_LOGIC).toBe('breakout_momentum_xau');
+    expect(SIGNAL_FORMATION_LOGIC).toBe('ensemble_xau');
     expect(BREAKOUT_MOMENTUM_XAU.maxDurationMinutes).toBe(90);
     const m15Flat = Array.from({ length: 120 }, (_, i) => ({
       time: 1700000000 + i * 900, open: 2100, high: 2103, low: 2097, close: 2100, volume: 1, isClosed: true,

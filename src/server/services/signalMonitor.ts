@@ -501,6 +501,7 @@ export function computeConservativePositionLot(params: {
 export function formatSignalDisplayStatus(
   sig: Pick<typeof tradingSignals.$inferSelect, 'status' | 'closedAt' | 'realizedR'> & {
     indicatorsJson?: unknown;
+    evaluationNotes?: string | null;
   },
   beActive: boolean
 ): string {
@@ -508,6 +509,9 @@ export function formatSignalDisplayStatus(
   const partialPolicy = ind.exitPolicy === SIGNAL_EXIT_POLICY;
   const ladderPolicy = ind.exitPolicy === SIGNAL_EXIT_POLICY_TP_LADDER || ind.exitPolicy === SIGNAL_EXIT_POLICY_TP_LADDER_V1;
   if (ladderPolicy && sig.closedAt) {
+    if (sig.evaluationNotes?.includes('Max duration')) {
+      return ind.tp2Hit ? 'EXPIRED · TP2 HIT' : ind.tp1Hit ? 'EXPIRED · TP1 HIT' : 'EXPIRED';
+    }
     if (sig.status === 'tp3_reached') return 'TP3 HIT';
     if (sig.status === 'sl_reached') return 'SL HIT';
     if (sig.status === 'closed' && ind.tp2Hit) return 'TP2 HIT · SL TP1';

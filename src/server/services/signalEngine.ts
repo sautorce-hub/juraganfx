@@ -3,6 +3,7 @@ import { db } from '../../db/index.ts';
 import { resolveSymbolMarketSpec } from '../../lib/signalMetrics.ts';
 import {
   BREAKOUT_MOMENTUM_XAU,
+  ENSEMBLE_XAU,
   isSignalGenerationLondonPause,
   MTF_PULLBACK_XAU,
   SIGNAL_EXIT_POLICY,
@@ -14,6 +15,7 @@ import {
   SIGNAL_GENERATION_DISABLED_STRATEGIES,
   SIGNAL_GENERATION_DISABLED_TIMEFRAMES,
   SIGNAL_TP1_PARTIAL_FRACTION,
+  SIGNAL_ZERO_NOTE_ID,
   SNIPER_CEPAT_XAU,
 } from '../../lib/signalPolicy.ts';
 import {
@@ -643,6 +645,271 @@ export function evaluateSniperCepatXau(params: {
     invalidationConditions: `Close M5 menembus kembali ${buy ? 'low' : 'high'} sweep berlawanan arah ${direction} membatalkan setup sniper cepat.`,
   };
   return { decision: direction, candidate, reasons: candidate.rawReasons, atr };
+}
+
+
+export interface EnsembleXauEvaluation {
+  decision: 'BUY' | 'SELL' | 'NO_TRADE';
+  candidate: StrategyCandidate | null;
+  reasons: string[];
+  atr: number | null;
+  component: string | null;
+}
+
+/**
+ * ensemble XAU logic exactly as backtested in the >10/day research
+ * (CANDIDATES 5_ensemble in backtest_10perhari.py; see ENSEMBLE_XAU in
+ * signalPolicy). Gabungan failed-breakout trap + sweep longgar + VWAP
+ * mean-reversion longgar + breakout momentum di bar M5 tertutup yang
+ * sama: arah berlawanan di bar sama dibuang semua, arah sama ambil
+ * prioritas trap > sweep > vwap > momentum beserta SL/batas risk
+ * komponen itu (tanpa fallback). Sesi dinilai dari jam bar sinyal
+ * (07:00-21:00 UTC), sama seperti base_ok di backtest. Entry = close
+ * bar sinyal (backtest: open bar berikutnya; scan live terbit tepat
+ * setelah close M5, konvensi live yang sama seperti logic sebelumnya).
+ * Exit TP ladder 1R/50%/SL entry, 1,8R/30%/SL TP1, 2,5R/20%, 240m.
+ */
+export function evaluateEnsembleXau(params: {
+  m5Bars: OhlcvBar[];
+  m15Bars: OhlcvBar[];
+  now?: Date;
+  decimals?: number;
+}): EnsembleXauEvaluation {
+  const dec = params.decimals ?? 3;
+  const cfg = ENSEMBLE_XAU;
+  const noTrade = (
+    reasons: string[],
+    extra?: Partial<EnsembleXauEvaluation>
+  ): EnsembleXauEvaluation => ({
+    decision: 'NO_TRADE',
+    candidate: null,
+    reasons,
+    atr: extra?.atr ?? null,
+    component: extra?.component ?? null,
+  });
+
+  const m5 = params.m5Bars;
+  if (m5.length < 31) {
+    return noTrade([
+      `Data candle tertutup kurang untuk ensemble (M5 ${m5.length}/31).`,
+    ]);
+  }
+  const last = m5[m5.length - 1];
+  const prev = m5[m5.length - 2];
+  const barDate = new Date(last.time * 1000);
+  const dow = barDate.getUTCDay();
+  const hour = barDate.getUTCHours();
+  const weekendFreeze =
+    (dow === 5 && hour >= 20) || dow === 6 || (dow === 0 && hour < 22);
+  if (weekendFreeze) {
+    return noTrade(['Freeze weekend XAU: tidak ada entry Jumat 20:00 UTC - Minggu 22:00 UTC.']);
+  }
+  if (hour < cfg.activeStartHourUtc || hour >= cfg.activeEndHourUtc) {
+    return noTrade([
+      `Di luar jam aktif ensemble 07:00-21:00 UTC (bar sinyal ${String(hour).padStart(2, '0')}:00 UTC).`,
+    ]);
+  }
+
+  const atr = atrLastResearch(m5, cfg.atrPeriod);
+  if (atr === null || !(atr > 0)) {
+    return noTrade(['Indikator ATR M5 belum valid untuk ensemble.']);
+  }
+  const prior = m5.slice(-1 - cfg.donchianBars, -1);
+  const donHigh = Math.max(...prior.map((b) => b.high));
+  const donLow = Math.min(...prior.map((b) => b.low));
+  const prevPrior = m5.slice(-2 - cfg.donchianBars, -2);
+  const prevDonHigh = Math.max(...prevPrior.map((b) => b.high));
+  const prevDonLow = Math.min(...prevPrior.map((b) => b.low));
+  const range = Math.max(last.high - last.low, 1e-9);
+  const bodyRatio = Math.abs(last.close - last.open) / range;
+
+  interface EnsembleComponent {
+    priority: number;
+    code: string;
+    label: string;
+    direction: 'BUY' | 'SELL';
+    stopLoss: number | null; // null = 0,9xATR dari entry (trap/momentum)
+    riskMin: number;
+    riskMax: number;
+    detail: string;
+  }
+  const fired: EnsembleComponent[] = [];
+
+  // 1) failed_breakout_trap (prioritas tertinggi)
+  if (bodyRatio >= cfg.trapMinBodyRatio) {
+    if (prev.close > prevDonHigh && last.close < donHigh && last.close < last.open) {
+      fired.push({
+        priority: 0, code: 'failed_breakout_trap', label: 'Failed breakout trap',
+        direction: 'SELL', stopLoss: null, riskMin: 1.2, riskMax: 9,
+        detail: `Close bar lalu tembus high ${cfg.donchianBars} bar, bar ini close kembali ke dalam (${donHigh.toFixed(dec)}) body ${(bodyRatio * 100).toFixed(0)}% berlawanan -> fade SELL`,
+      });
+    } else if (prev.close < prevDonLow && last.close > donLow && last.close > last.open) {
+      fired.push({
+        priority: 0, code: 'failed_breakout_trap', label: 'Failed breakout trap',
+        direction: 'BUY', stopLoss: null, riskMin: 1.2, riskMax: 9,
+        detail: `Close bar lalu tembus low ${cfg.donchianBars} bar, bar ini close kembali ke dalam (${donLow.toFixed(dec)}) body ${(bodyRatio * 100).toFixed(0)}% berlawanan -> fade BUY`,
+      });
+    }
+  }
+
+  // 2) sweep_longgar
+  if (bodyRatio >= cfg.sweepMinBodyRatio) {
+    if (last.high > donHigh && last.close < donHigh && last.close < last.open) {
+      fired.push({
+        priority: 1, code: 'sweep_longgar', label: 'Sweep longgar',
+        direction: 'SELL',
+        stopLoss: last.high + cfg.sweepSlWickBufferAtrMultiple * atr,
+        riskMin: 0.8, riskMax: 9,
+        detail: `Wick menyapu high ${cfg.donchianBars} bar (${donHigh.toFixed(dec)}), close balik masuk range, rejection body ${(bodyRatio * 100).toFixed(0)}%`,
+      });
+    } else if (last.low < donLow && last.close > donLow && last.close > last.open) {
+      fired.push({
+        priority: 1, code: 'sweep_longgar', label: 'Sweep longgar',
+        direction: 'BUY',
+        stopLoss: last.low - cfg.sweepSlWickBufferAtrMultiple * atr,
+        riskMin: 0.8, riskMax: 9,
+        detail: `Wick menyapu low ${cfg.donchianBars} bar (${donLow.toFixed(dec)}), close balik masuk range, rejection body ${(bodyRatio * 100).toFixed(0)}%`,
+      });
+    }
+  }
+
+  // 3) vwap_mr_longgar: VWAP sesi dari 07:00 UTC tanggal bar sinyal,
+  //    termasuk bar sinyal, bobot tick volume (min 1e-6 seperti backtest).
+  {
+    const dayStartUtc = Date.UTC(
+      barDate.getUTCFullYear(), barDate.getUTCMonth(), barDate.getUTCDate(),
+      cfg.activeStartHourUtc
+    ) / 1000;
+    let pv = 0, vv = 0, p2v = 0;
+    for (const b of m5) {
+      if (b.time < dayStartUtc || b.time > last.time) continue;
+      const tp = (b.high + b.low + b.close) / 3;
+      const w = Math.max(b.volume ?? 0, 1e-6);
+      pv += tp * w; vv += w; p2v += tp * tp * w;
+    }
+    if (vv > 0) {
+      const vwap = pv / vv;
+      const sd = Math.sqrt(Math.max(p2v / vv - vwap * vwap, 1e-9));
+      const z = (last.close - vwap) / sd;
+      const extreme = m5.slice(-cfg.vwapSlExtremeBars);
+      if (sd >= cfg.vwapMinSdUsd && bodyRatio >= cfg.vwapMinBodyRatio) {
+        if (z < -cfg.vwapZThreshold && last.close > last.open && last.close > last.low + 0.5 * range) {
+          fired.push({
+            priority: 2, code: 'vwap_mr_longgar', label: 'VWAP mean-reversion longgar',
+            direction: 'BUY',
+            stopLoss: Math.min(...extreme.map((b) => b.low)) - cfg.vwapSlBufferAtrMultiple * atr,
+            riskMin: 0.8, riskMax: 12,
+            detail: `Harga ${Math.abs(z).toFixed(2)} sd di bawah VWAP sesi (${vwap.toFixed(dec)}), candle berbalik naik body ${(bodyRatio * 100).toFixed(0)}% close melewati tengah range`,
+          });
+        } else if (z > cfg.vwapZThreshold && last.close < last.open && last.close < last.high - 0.5 * range) {
+          fired.push({
+            priority: 2, code: 'vwap_mr_longgar', label: 'VWAP mean-reversion longgar',
+            direction: 'SELL',
+            stopLoss: Math.max(...extreme.map((b) => b.high)) + cfg.vwapSlBufferAtrMultiple * atr,
+            riskMin: 0.8, riskMax: 12,
+            detail: `Harga ${z.toFixed(2)} sd di atas VWAP sesi (${vwap.toFixed(dec)}), candle berbalik turun body ${(bodyRatio * 100).toFixed(0)}% close melewati tengah range`,
+          });
+        }
+      }
+    }
+  }
+
+  // 4) breakout_momentum: ATR M15 tertutup terakhir yang tutupnya tidak
+  //    melewati tutup bar sinyal, vs median 96 nilai ATR M15 terakhir.
+  if (bodyRatio >= cfg.momentumMinBodyRatio) {
+    const m5CloseSec = last.time + 300;
+    const m15Closed = params.m15Bars.filter((b) => b.time + 900 <= m5CloseSec);
+    let volOk = false;
+    if (m15Closed.length >= cfg.m15AtrMedianBars) {
+      const series = atrSeriesResearch(m15Closed, cfg.atrPeriod);
+      const med = median(series.slice(-cfg.m15AtrMedianBars));
+      volOk = med !== null && series[series.length - 1] >= med;
+    }
+    if (volOk && last.close > donHigh && last.close > last.open) {
+      fired.push({
+        priority: 3, code: 'breakout_momentum', label: 'Breakout momentum',
+        direction: 'BUY', stopLoss: null, riskMin: 1.2, riskMax: 9,
+        detail: `Close menembus high ${cfg.donchianBars} bar (${donHigh.toFixed(dec)}) body ${(bodyRatio * 100).toFixed(0)}% searah, volatilitas M15 di atas median 96`,
+      });
+    } else if (volOk && last.close < donLow && last.close < last.open) {
+      fired.push({
+        priority: 3, code: 'breakout_momentum', label: 'Breakout momentum',
+        direction: 'SELL', stopLoss: null, riskMin: 1.2, riskMax: 9,
+        detail: `Close menembus low ${cfg.donchianBars} bar (${donLow.toFixed(dec)}) body ${(bodyRatio * 100).toFixed(0)}% searah, volatilitas M15 di atas median 96`,
+      });
+    }
+  }
+
+  if (fired.length === 0) {
+    return noTrade(
+      [
+        `Belum ada setup ensemble: trap/sweep/VWAP/momentum belum ada yang terpicu di bar M5 ini (body ${(bodyRatio * 100).toFixed(0)}% range, Donchian${cfg.donchianBars} ${donLow.toFixed(dec)}-${donHigh.toFixed(dec)}).`,
+      ],
+      { atr }
+    );
+  }
+  const directions = new Set(fired.map((f) => f.direction));
+  if (directions.size > 1) {
+    return noTrade(
+      [
+        `Setup ensemble dibuang: komponen berlawanan arah di bar yang sama (${fired.map((f) => `${f.label} ${f.direction}`).join(', ')}).`,
+      ],
+      { atr }
+    );
+  }
+
+  const chosen = [...fired].sort((a, b) => a.priority - b.priority)[0];
+  const buy = chosen.direction === 'BUY';
+  const sign = buy ? 1 : -1;
+  const entry = roundPrice(last.close, dec);
+  const stopLoss = roundPrice(
+    chosen.stopLoss ?? entry - sign * cfg.atrSlMultiple * atr,
+    dec
+  );
+  const risk = Math.abs(entry - stopLoss);
+  if (risk < chosen.riskMin || risk > chosen.riskMax) {
+    return noTrade(
+      [
+        `Jarak SL ensemble (${chosen.label}) $${risk.toFixed(2)} di luar batas riset $${chosen.riskMin}-$${chosen.riskMax}; sinyal dilewati.`,
+      ],
+      { atr, component: chosen.code }
+    );
+  }
+
+  const candidate: StrategyCandidate = {
+    strategyCode: 'ensemble_xau',
+    decision: chosen.direction,
+    entryMin: entry,
+    entryMax: entry,
+    stopLoss,
+    // TP ladder: TP1 = 1R (jarak sama SL), TP2 = 1.8R, TP3 = 2.5R.
+    tp1: roundPrice(entry + sign * risk, dec),
+    tp2: roundPrice(entry + sign * 1.8 * risk, dec),
+    tp3: roundPrice(entry + sign * 2.5 * risk, dec),
+    riskReward: 1.54,
+    rawReasons: [
+      `Komponen ensemble terpicu: ${fired.map((f) => f.label).join(' + ')}; dipakai ${chosen.label} (prioritas trap > sweep > VWAP > momentum)`,
+      chosen.detail,
+      `SL $${risk.toFixed(2)} (1R); TP1 1R tutup 50% SL pindah entry, TP2 1,8R tutup 30% SL pindah TP1, TP3 2,5R tutup sisa 20%, maks 240 menit`,
+      'Live-test ensemble XAU >10 sinyal/hari, belum terbukti',
+      SIGNAL_ZERO_NOTE_ID,
+    ],
+    scoreBreakdown: {
+      trendScore: 0,
+      momentumScore: 0,
+      structureScore: 0,
+      volatilityScore: 0,
+      candlestickScore: 0,
+    },
+    invalidationConditions: `SL ensemble ${stopLoss.toFixed(dec)} tertembus membatalkan setup ${chosen.label} ${chosen.direction}; setelah TP1 SL sisa di entry, setelah TP2 SL sisa di TP1.`,
+  };
+  return {
+    decision: chosen.direction,
+    candidate,
+    reasons: candidate.rawReasons,
+    atr,
+    component: chosen.code,
+  };
 }
 
 interface StructuredSlAndTargetsResult {
@@ -1815,7 +2082,8 @@ function buildDetailedSignalIndicatorsJson(
 
   const resolvedAiMeta = aiMeta !== undefined ? aiMeta : (existingIndicators?.aiMeta ?? null);
   const isBreakoutCandidate = candidate.strategyCode === 'breakout_momentum';
-  const isSniperCepatCandidate = candidate.strategyCode === 'sniper_cepat';
+  const isSniperCepatCandidate =
+    candidate.strategyCode === 'sniper_cepat' || candidate.strategyCode === 'ensemble_xau';
   const exitPolicyFields = existingIndicators
     ? existingIndicators.exitPolicy
       ? {
@@ -2058,7 +2326,7 @@ export async function runAutomatedSignalScan(options?: {
   // Explicit override for tests; production uses SIGNAL_FORMATION_LOGIC.
   // The memory-DB test harness defaults to the legacy confluence path so
   // its long-standing AI-validation scenarios keep exercising that code.
-  logic?: 'sniper_cepat_xau' | 'breakout_momentum_xau' | 'mtf_pullback_xau' | 'legacy_confluence';
+  logic?: 'ensemble_xau' | 'sniper_cepat_xau' | 'breakout_momentum_xau' | 'mtf_pullback_xau' | 'legacy_confluence';
 }): Promise<{
   scannedInstruments: number;
   signalsGenerated: number;
@@ -2161,7 +2429,7 @@ export async function runAutomatedSignalScan(options?: {
     const formationLogic =
       options?.logic ??
       (process.env.TEST_USE_MEMORY_DB === 'true' ? 'legacy_confluence' : SIGNAL_FORMATION_LOGIC);
-    if (formationLogic === 'sniper_cepat_xau' || formationLogic === 'breakout_momentum_xau' || formationLogic === 'mtf_pullback_xau') {
+    if (formationLogic === 'ensemble_xau' || formationLogic === 'sniper_cepat_xau' || formationLogic === 'breakout_momentum_xau' || formationLogic === 'mtf_pullback_xau') {
       // M5 entry + M15 context only (22 Dec 2026); scanner evaluates
       // exactly these two timeframes, nothing else.
       allowedTimeframes.length = 0;
@@ -2246,7 +2514,9 @@ export async function runAutomatedSignalScan(options?: {
         const signalStatus = approvalStatus === 'approved' ? 'active' : 'pending_entry';
         const expiresAt = new Date(
           now.getTime() +
-            (formationLogic === 'sniper_cepat_xau'
+            (formationLogic === 'ensemble_xau'
+              ? ENSEMBLE_XAU.maxDurationMinutes * 60 * 1000
+              : formationLogic === 'sniper_cepat_xau'
               ? SNIPER_CEPAT_XAU.maxDurationMinutes * 60 * 1000
               : formationLogic === 'breakout_momentum_xau'
               ? BREAKOUT_MOMENTUM_XAU.maxDurationMinutes * 60 * 1000
@@ -2269,10 +2539,11 @@ export async function runAutomatedSignalScan(options?: {
           };
         }
 
-        if (formationLogic === 'sniper_cepat_xau' || formationLogic === 'breakout_momentum_xau' || formationLogic === 'mtf_pullback_xau') {
+        if (formationLogic === 'ensemble_xau' || formationLogic === 'sniper_cepat_xau' || formationLogic === 'breakout_momentum_xau' || formationLogic === 'mtf_pullback_xau') {
+          const isEnsemble = formationLogic === 'ensemble_xau';
           const isSniperCepat = formationLogic === 'sniper_cepat_xau';
           const isBreakout = formationLogic === 'breakout_momentum_xau';
-          const strategyCode = isSniperCepat ? 'sniper_cepat' : isBreakout ? 'breakout_momentum' : 'mtf_pullback';
+          const strategyCode = isEnsemble ? 'ensemble_xau' : isSniperCepat ? 'sniper_cepat' : isBreakout ? 'breakout_momentum' : 'mtf_pullback';
           setupsEvaluated++;
           const m5Ctx = mtfSnapshotMap.M5;
           const m15Ctx = mtfSnapshotMap.M15;
@@ -2285,7 +2556,14 @@ export async function runAutomatedSignalScan(options?: {
             });
             continue;
           }
-          const evaluation = isSniperCepat
+          const evaluation = isEnsemble
+            ? evaluateEnsembleXau({
+                m5Bars: m5Ctx.closedBars,
+                m15Bars: m15Ctx?.closedBars ?? [],
+                now,
+                decimals: inst.decimals,
+              })
+            : isSniperCepat
             ? evaluateSniperCepatXau({
                 m5Bars: m5Ctx.closedBars,
                 now,
@@ -2339,7 +2617,7 @@ export async function runAutomatedSignalScan(options?: {
             publicationMode,
             approvalStatus,
             signalStatus,
-            strategyName: isSniperCepat ? 'Sniper Cepat XAU (live-test, belum terbukti)' : isBreakout ? 'Breakout Momentum XAU (live-test, belum terbukti)' : 'MTF Pullback XAU (tes live)',
+            strategyName: isEnsemble ? 'Ensemble XAU >10 sinyal/hari (live-test, belum terbukti)' : isSniperCepat ? 'Sniper Cepat XAU (live-test, belum terbukti)' : isBreakout ? 'Breakout Momentum XAU (live-test, belum terbukti)' : 'MTF Pullback XAU (tes live)',
             now,
             aiMeta: null,
           });
@@ -2772,7 +3050,7 @@ export async function replayRecentHistoricalSignalsIfEmpty(): Promise<number> {
   if (process.env.ENABLE_SIGNAL_REPLAY !== 'true') {
     return 0;
   }
-  if (SIGNAL_FORMATION_PAUSED || SIGNAL_FORMATION_LOGIC === 'sniper_cepat_xau' || SIGNAL_FORMATION_LOGIC === 'breakout_momentum_xau') {
+  if (SIGNAL_FORMATION_PAUSED || SIGNAL_FORMATION_LOGIC === 'ensemble_xau' || SIGNAL_FORMATION_LOGIC === 'sniper_cepat_xau' || SIGNAL_FORMATION_LOGIC === 'breakout_momentum_xau') {
     return 0;
   }
   if (process.env.NODE_ENV === 'test' || process.env.TEST_USE_MEMORY_DB === 'true') {

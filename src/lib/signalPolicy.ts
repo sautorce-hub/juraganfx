@@ -44,7 +44,20 @@ export const SIGNAL_FORMATION_PAUSED = false;
 // -43.7R after $0.40/trade cost — still NOT proven profitable. The user
 // explicitly chose to live-test it anyway ("Live-test sniper cepat, saya
 // paham risikonya", 28 Dec 18:37 WIB). History is NOT reset.
-export const SIGNAL_FORMATION_LOGIC = 'sniper_cepat_xau' as const;
+// On 29 Dec 2026 00:00 WIB the user replaced sniper cepat with the
+// >10/day ensemble ("pakai ini aja live nya") after the Exness Zero
+// account-cost backtest (juraganfx-10perhari-xau-asli-20261228/
+// ACCOUNT_ZERO.md, Dukascopy XAUUSD M5, TP ladder 1/1.8/2.5R):
+// Zero cost (commission $5.50/lot/side = 1.1 pips/signal, spread assumed
+// 0) OOS 15.29/day PF 0.982 -1,504 pips; Nov 2026 13.42/day PF 1.016
+// +338 pips. Still NOT proven profitable; live-test at the user's
+// explicit choice. XAUUSD spread on Zero can be non-zero.
+export const SIGNAL_FORMATION_LOGIC = 'ensemble_xau' as const;
+export const SIGNAL_LOGIC_LABEL_ID =
+  'Ensemble XAU >10 sinyal/hari (live-test, belum terbukti)';
+export const SIGNAL_ZERO_NOTE_ID =
+  'Disarankan akun Zero Exness (komisi XAUUSD $5,50/lot/sisi, spread bisa tidak nol). ' +
+  'Backtest biaya Zero: OOS 15,29/hari PF 0,982 -1.504 pips; Nov 13,42/hari PF 1,016 +338 pips — belum terbukti.';
 // Exact parameters from juraganfx-xau-10perday-20261223/backtest_10perday.py
 // (candidate breakout_momentum), closed bars only:
 // M5 close breaks the high/low of the prior 6 M5 bars, candle body >= 0.4
@@ -81,6 +94,46 @@ export const SNIPER_CEPAT_XAU = {
   slWickBufferAtrMultiple: 0.1,
   slMinUsd: 0.8,
   slMaxUsd: 9,
+  activeStartHourUtc: 7,
+  activeEndHourUtc: 21,
+  maxDurationMinutes: 240,
+} as const;
+// Exact ensemble definition from
+// juraganfx-10perhari-xau-asli-20261228/backtest_10perhari.py
+// (CANDIDATES 5_ensemble), closed M5 bars, session 07:00-21:00 UTC,
+// weekend freeze Fri 20:00 UTC - Sun 22:00 UTC, one active position:
+// gabungan 4 komponen di bar yang sama; arah berlawanan di bar sama
+// dibuang semua; arah sama ambil prioritas
+// trap > sweep longgar > VWAP MR longgar > breakout momentum, dan
+// SL/batas risk komponen terpilih yang dipakai (tanpa fallback ke
+// prioritas bawah bila risk di luar batas, sama seperti simulator).
+// 1) failed_breakout_trap: bar lalu close tembus Donchian6, bar ini
+//    close kembali ke dalam + body berlawanan >=0,5 -> fade.
+//    SL 0,9xATR14(M5), risk $1,20-$9.
+// 2) sweep_longgar: wick tembus Donchian6, close balik masuk, body
+//    rejection >=0,25. SL luar wick + 0,1xATR, risk $0,80-$9.
+// 3) vwap_mr_longgar: |z VWAP sesi dari 07:00 UTC| >= 1,0 (sd>=0,3) +
+//    candle berbalik body >=0,35, close melewati tengah range.
+//    SL ekstrem 4 bar terakhir + 0,15xATR, risk $0,80-$12.
+// 4) breakout_momentum: close tembus Donchian6 body >=0,4 searah +
+//    ATR14(M15) >= median 96 bar M15 tertutup. SL 0,9xATR, risk
+//    $1,20-$9.
+// Exit TP ladder 1R/50%/SL entry, 1,8R/30%/SL TP1, 2,5R/20%,
+// maks hold 240 menit.
+export const ENSEMBLE_XAU = {
+  donchianBars: 6,
+  atrPeriod: 14,
+  trapMinBodyRatio: 0.5,
+  sweepMinBodyRatio: 0.25,
+  sweepSlWickBufferAtrMultiple: 0.1,
+  vwapZThreshold: 1.0,
+  vwapMinSdUsd: 0.3,
+  vwapMinBodyRatio: 0.35,
+  vwapSlExtremeBars: 4,
+  vwapSlBufferAtrMultiple: 0.15,
+  momentumMinBodyRatio: 0.4,
+  m15AtrMedianBars: 96,
+  atrSlMultiple: 0.9,
   activeStartHourUtc: 7,
   activeEndHourUtc: 21,
   maxDurationMinutes: 240,

@@ -494,7 +494,7 @@ export function BetaHub({
       case 'signalroom':
         return panel('Signal Room VIP', (
           <div className="space-y-2 text-sm">
-            <p className="text-white/85">Sinyal XAU <b>live-test sniper cepat</b> khusus <b>VIP Gold ke atas</b>, hanya di timeframe <b>M5 dan M15</b>, jam aktif 14:00–04:00 WIB. Logika ini belum terbukti menguntungkan (backtest minus), jadi hasil berjalan ditampilkan apa adanya. Tidak ada sinyal karangan di sini.</p>
+            <p className="text-white/85">Sinyal XAU <b>live-test ensemble &gt;10 sinyal/hari</b> khusus <b>VIP Gold ke atas</b>, timeframe <b>M5/M15</b>, jam aktif 14:00–04:00 WIB, TP bertingkat TP1 1R (50%, SL ke entry) · TP2 1,8R (30%, SL ke TP1) · TP3 2,5R (20%). <b>Belum terbukti</b>: backtest biaya akun Zero Exness OOS 15,29/hari PF 0,982 −1.504 pips; Nov 13,42/hari PF 1,016 +338 pips. Disarankan akun <b>Zero Exness</b> (komisi XAUUSD $5,50/lot/sisi, spread bisa tidak nol). Hasil berjalan ditampilkan apa adanya, tidak ada sinyal karangan.</p>
             <button className={btn} onClick={() => onNavigate('signals')}>Lihat sinyal & riwayat asli</button>
           </div>
         ));
@@ -683,7 +683,7 @@ export function BetaHub({
                 ['Rebate saya berapa?', () => `Tier kamu ${data.user.membershipTier}. Saldo dompet $${balance.toFixed(2)}, cashback seumur hidup $${lifetime.toFixed(2)}. Ladder: Bronze 20%, Silver 30%, Gold 40%, Platinum 45%, Diamond 50% dari komisi partner terkonfirmasi.`],
                 ['Poin saya?', () => `Kamu punya ${points} JFX Points, streak check-in ${streak} hari. Tambah poin lewat misi harian dan Pusat Reward.`],
                 ['Cara jadi VIP?', () => 'VIP didapat lewat registrasi dan verifikasi akun Exness di bawah jaringan IB Juragan FX, tanpa bayar.'],
-                ['Sinyal aktif?', () => 'Sinyal XAU khusus VIP Gold ke atas, live-test sniper cepat hanya M5 dan M15, jam aktif 14:00–04:00 WIB. Logikanya belum terbukti menguntungkan, hasilnya ditampilkan apa adanya di menu Sinyal.'],
+                ['Sinyal aktif?', () => 'Sinyal XAU khusus VIP Gold ke atas, live-test ensemble >10 sinyal/hari M5/M15, jam aktif 14:00–04:00 WIB, TP bertingkat 1R/1,8R/2,5R. Belum terbukti (backtest biaya Zero OOS PF 0,982 −1.504 pips; Nov PF 1,016 +338 pips), disarankan akun Zero Exness. Hasilnya ditampilkan apa adanya di menu Sinyal.'],
               ].map(([q, a]) => (
                 <button key={q as string} className={btnGhost} onClick={() => setAiAnswer((a as () => string)())}>{q as string}</button>
               ))}

@@ -74,4 +74,31 @@ describe('TP ladder exit', () => {
     expect(Number(row.realizedR)).toBeCloseTo(1.24);
     expect(Number(row.realizedPips)).toBeCloseTo(49.6, 0); // 1.24R * 40 pips
   });
+
+  it('lifecycle TP1 -> balik entry = +0.5R partial terkunci, bukan 0/BE penuh', async () => {
+    await db.delete(tradingSignals); await db.delete(marketCandles);
+    const t0 = Math.floor(Date.now() / 1000) - 3600;
+    const [sig] = await db.insert(tradingSignals).values({
+      signalKey: 'XAU/USD:M5:BUY:ladder_be_test', instrument: 'XAU/USD', direction: 'BUY', timeframe: 'M5',
+      entryRange: '3600.00 - 3600.00', entryMin: '3600', entryMax: '3600',
+      stopLoss: '3596.00', stopLossNum: '3596', tp1: '3604.00', tp1Num: '3604',
+      tp2: '3607.20', tp2Num: '3607.2', tp3: '3610.00', tp3Num: '3610',
+      riskReward: '1:1.54', strategyCode: 'ensemble_xau', confluenceScore: 0,
+      status: 'active', approvalStatus: 'approved', publishedAt: new Date(t0 * 1000),
+      expiresAt: new Date((t0 + 4 * 3600) * 1000), analysis: 'ladder BE test',
+      indicatorsJson: { exitPolicy: SIGNAL_EXIT_POLICY_TP_LADDER },
+    }).returning();
+    const candle = (dt: number, high: number, low: number, close: number) =>
+      persistMarketCandles('XAU/USD', 'M5', [{ time: t0 + dt, open: close, high, low, close, volume: 1, isClosed: true }], 'test');
+    await candle(300, 3604.5, 3600.5, 3604); // TP1 hit, SL sisa ke entry
+    await evaluateSignalLifecycleTick({ liveQuotes: new Map() });
+    let [row] = await db.select().from(tradingSignals).where(eq(tradingSignals.id, sig.id));
+    expect(row.status).toBe('tp1_reached');
+    await candle(600, 3603, 3599.5, 3600); // balik ke entry
+    await evaluateSignalLifecycleTick({ liveQuotes: new Map() });
+    [row] = await db.select().from(tradingSignals).where(eq(tradingSignals.id, sig.id));
+    expect(row.status).toBe('closed');
+    expect(Number(row.realizedR)).toBeCloseTo(0.5); // 50% TP1 terkunci
+    expect(Number(row.realizedPips)).toBeCloseTo(20, 0); // 0.5R x 40 pips
+  });
 });

@@ -20,6 +20,7 @@ import {
   SIGNAL_EXIT_POLICY_BREAKOUT,
   SIGNAL_EXIT_POLICY_SNIPER_CEPAT,
   SIGNAL_EXIT_POLICY_TP_LADDER,
+  SIGNAL_EXIT_POLICY_TP_LADDER_V1,
   SIGNAL_TP1_PARTIAL_FRACTION,
   SIGNAL_TP_LADDER_FRACTIONS,
   SIGNAL_TP_LADDER_MAX_MINUTES,
@@ -402,7 +403,7 @@ export function getSignalMaxDurationMinutes(
   if (exitPolicy === SIGNAL_EXIT_POLICY_SNIPER_CEPAT) {
     return SNIPER_CEPAT_XAU.maxDurationMinutes;
   }
-  if (exitPolicy === SIGNAL_EXIT_POLICY_TP_LADDER) {
+  if ((exitPolicy === SIGNAL_EXIT_POLICY_TP_LADDER || exitPolicy === SIGNAL_EXIT_POLICY_TP_LADDER_V1)) {
     return SIGNAL_TP_LADDER_MAX_MINUTES;
   }
   const norm = instrument.trim().toUpperCase();
@@ -505,7 +506,7 @@ export function formatSignalDisplayStatus(
 ): string {
   const ind = (sig.indicatorsJson || {}) as Record<string, unknown>;
   const partialPolicy = ind.exitPolicy === SIGNAL_EXIT_POLICY;
-  const ladderPolicy = ind.exitPolicy === SIGNAL_EXIT_POLICY_TP_LADDER;
+  const ladderPolicy = ind.exitPolicy === SIGNAL_EXIT_POLICY_TP_LADDER || ind.exitPolicy === SIGNAL_EXIT_POLICY_TP_LADDER_V1;
   if (ladderPolicy && sig.closedAt) {
     if (sig.status === 'tp3_reached') return 'TP3 HIT';
     if (sig.status === 'sl_reached') return 'SL HIT';
@@ -594,7 +595,7 @@ export function computeSignalLiveMetrics(
   const ind = (sig.indicatorsJson || {}) as Record<string, unknown>;
   const exitPolicy = typeof ind.exitPolicy === 'string' ? ind.exitPolicy : null;
   const partialPolicy = exitPolicy === SIGNAL_EXIT_POLICY;
-  const ladderPolicy = exitPolicy === SIGNAL_EXIT_POLICY_TP_LADDER;
+  const ladderPolicy = (exitPolicy === SIGNAL_EXIT_POLICY_TP_LADDER || exitPolicy === SIGNAL_EXIT_POLICY_TP_LADDER_V1);
   const fullTpPolicy =
     exitPolicy === SIGNAL_EXIT_POLICY_BREAKOUT || exitPolicy === SIGNAL_EXIT_POLICY_SNIPER_CEPAT;
   const isLiveRunning =
@@ -1041,7 +1042,7 @@ export async function evaluateSignalLifecycleTick(options?: {
 
     const existingInd = ((sig.indicatorsJson || {}) as Record<string, unknown>);
     const partialPolicy = existingInd.exitPolicy === SIGNAL_EXIT_POLICY;
-    const ladderPolicy = existingInd.exitPolicy === SIGNAL_EXIT_POLICY_TP_LADDER;
+    const ladderPolicy = existingInd.exitPolicy === SIGNAL_EXIT_POLICY_TP_LADDER || existingInd.exitPolicy === SIGNAL_EXIT_POLICY_TP_LADDER_V1;
     // Breakout live-test: TP=1R closes fully, no partial/BE, 90m expiry.
     // Sniper cepat live-test: TP=1.2R closes fully, no partial/BE, 60m expiry.
     const fullTpPolicy =
@@ -1319,9 +1320,9 @@ export async function evaluateSignalLifecycleTick(options?: {
         }
 
         if (ladderPolicy && nextStatus === 'tp2_reached' && low <= tp1) {
-          realizedR = 1.3;
+          realizedR = Number((0.5 + 0.3 * (tp2R ?? 1.8) + 0.2).toFixed(4));
           nextStatus = 'closed';
-          evalNote = `TP1+TP2 partials locked; remainder stopped at TP1 level (+1.30R weighted) at ${candleIso}.`;
+          evalNote = `TP1+TP2 partials locked; remainder stopped at TP1 level (weighted) at ${candleIso}.`;
           queueMilestone('BE_CLOSED', 'tp2_reached', nextStatus, evalNote, tp1, tp1);
           break;
         }
@@ -1439,9 +1440,9 @@ export async function evaluateSignalLifecycleTick(options?: {
         }
 
         if (ladderPolicy && nextStatus === 'tp2_reached' && high >= tp1) {
-          realizedR = 1.3;
+          realizedR = Number((0.5 + 0.3 * (tp2R ?? 1.8) + 0.2).toFixed(4));
           nextStatus = 'closed';
-          evalNote = `TP1+TP2 partials locked; remainder stopped at TP1 level (+1.30R weighted) at ${candleIso}.`;
+          evalNote = `TP1+TP2 partials locked; remainder stopped at TP1 level (weighted) at ${candleIso}.`;
           queueMilestone('BE_CLOSED', 'tp2_reached', nextStatus, evalNote, tp1, tp1);
           break;
         }
@@ -1576,9 +1577,9 @@ export async function evaluateSignalLifecycleTick(options?: {
             nextStatus = 'break_even';
             evalNote = `Break Even exit at entry after a TP milestone on live spot (${spot}) — 0R. No partial profit is credited: no partial close is executed (monitoring only).`;
           } else if (ladderPolicy && nextStatus === 'tp2_reached' && spot <= tp1) {
-            realizedR = 1.3;
+            realizedR = Number((0.5 + 0.3 * (tp2R ?? 1.8) + 0.2).toFixed(4));
             nextStatus = 'closed';
-            evalNote = `TP1+TP2 partials locked; remainder stopped at TP1 level on live spot (+1.30R weighted).`;
+            evalNote = `TP1+TP2 partials locked; remainder stopped at TP1 level on live spot (weighted).`;
             queueMilestone('BE_CLOSED', 'tp2_reached', nextStatus, evalNote, tp1, tp1);
           } else if (beActive && spot <= entryMid && nextStatus === 'tp2_reached' && tp2 !== null) {
             realizedR = 0;
@@ -1668,9 +1669,9 @@ export async function evaluateSignalLifecycleTick(options?: {
             nextStatus = 'break_even';
             evalNote = `Break Even exit at entry after a TP milestone on live spot (${spot}) — 0R. No partial profit is credited: no partial close is executed (monitoring only).`;
           } else if (ladderPolicy && nextStatus === 'tp2_reached' && spot >= tp1) {
-            realizedR = 1.3;
+            realizedR = Number((0.5 + 0.3 * (tp2R ?? 1.8) + 0.2).toFixed(4));
             nextStatus = 'closed';
-            evalNote = `TP1+TP2 partials locked; remainder stopped at TP1 level on live spot (+1.30R weighted).`;
+            evalNote = `TP1+TP2 partials locked; remainder stopped at TP1 level on live spot (weighted).`;
             queueMilestone('BE_CLOSED', 'tp2_reached', nextStatus, evalNote, tp1, tp1);
           } else if (beActive && spot >= entryMid && nextStatus === 'tp2_reached' && tp2 !== null) {
             realizedR = 0;
@@ -1753,11 +1754,11 @@ export async function evaluateSignalLifecycleTick(options?: {
       remainderBeClosed = true;
       evalNote = `TP1 partial 50% locked (+0.50R weighted); remainder closed at entry break-even.`;
     } else if (ladderPolicy && nextStatus === 'tp3_reached') {
-      realizedR = 1.7;
-      evalNote = `TP3 reached: 50% TP1 + 30% TP2 + 20% TP3 (+1.70R weighted).`;
+      realizedR = Number((0.5 + 0.3 * (tp2R ?? 1.8) + 0.2 * (tp3 !== null ? Math.abs(tp3 - entryMid) / risk : 2.5)).toFixed(4));
+      evalNote = `TP3 reached: 50% TP1 + 30% TP2 + 20% TP3 (${realizedR.toFixed(2)}R weighted).`;
     } else if (ladderPolicy && tp2Hit && nextStatus === 'tp2_reached') {
-      realizedR = 1.1;
-      evalNote = `TP2 partial 30% locked; SL remainder pindah ke TP1 (locked +1.10R weighted).`;
+      realizedR = Number((0.5 + 0.3 * (tp2R ?? 1.8)).toFixed(4));
+      evalNote = `TP2 partial 30% locked; SL remainder pindah ke TP1 (locked ${realizedR.toFixed(2)}R weighted).`;
     } else if (ladderPolicy && tp1Hit && nextStatus === 'tp1_reached') {
       realizedR = 0.5;
       evalNote = `TP1 partial 50% locked; SL remainder pindah ke entry (locked +0.50R weighted).`;
@@ -1795,9 +1796,9 @@ export async function evaluateSignalLifecycleTick(options?: {
         const remainderPrice = lastEvaluatedPrice ?? entryMid;
         const signedRemainderR = sig.direction === 'BUY' ? (remainderPrice - entryMid) / risk : (entryMid - remainderPrice) / risk;
         const floorR = tp2Hit ? 1 : tp1Hit ? 0 : -1;
-        const capR = tp2Hit ? 3 : tp1Hit ? 2 : 1;
+        const capR = tp2Hit ? (tp3 !== null ? Math.abs(tp3 - entryMid) / risk : 2.5) : tp1Hit ? (tp2R ?? 1.8) : 1;
         const clamped = Math.max(floorR, Math.min(capR, signedRemainderR));
-        const lockedR = (tp1Hit ? 0.5 : 0) + (tp2Hit ? 0.6 : 0);
+        const lockedR = (tp1Hit ? 0.5 : 0) + (tp2Hit ? 0.3 * (tp2R ?? 1.8) : 0);
         const remFrac = tp2Hit ? 0.2 : tp1Hit ? 0.5 : 1;
         nextStatus = 'closed';
         realizedR = Number((lockedR + remFrac * clamped).toFixed(4));

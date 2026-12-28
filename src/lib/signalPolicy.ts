@@ -13,11 +13,12 @@ export const SIGNAL_EXIT_POLICY_BREAKOUT = 'tp_1r_full_90m' as const;
 // position. Kept so signals stamped with it keep their lifecycle.
 export const SIGNAL_EXIT_POLICY_SNIPER_CEPAT = 'tp_1p2r_full_60m' as const;
 // TP ladder exit ordered by the user 28 Dec 2026 21:18 WIB after TP1/TP2/TP3
-// were shown identical: TP1=1R closes 50% and moves SL to entry, TP2=2R
-// closes 30% and moves SL to TP1, TP3=3R closes the last 20%. Backtest
-// juraganfx-tp-bertingkat-20261228: OOS PF 0.978 (240m) vs 0.949 old exit,
-// still <1 after costs — unproven live-test, never a profit claim.
-export const SIGNAL_EXIT_POLICY_TP_LADDER = 'tp_ladder_1r2r3r_240m' as const;
+// were shown identical: TP1=1R closes 50% and moves SL to entry, TP2 closes
+// 30% and moves SL to TP1, TP3 closes the last 20%. Distance chosen by
+// backtest on real Dukascopy XAUUSD M5 (XAU_ASLI.md): D 1R/1.8R/2.5R best
+// of A/B/D OOS PF 0.884, still <1 after costs — unproven live-test.
+export const SIGNAL_EXIT_POLICY_TP_LADDER = 'tp_ladder_1r18r25r_240m' as const;
+export const SIGNAL_EXIT_POLICY_TP_LADDER_V1 = 'tp_ladder_1r2r3r_240m' as const;
 export const SIGNAL_TP_LADDER_FRACTIONS = { tp1: 0.5, tp2: 0.3, tp3: 0.2 } as const;
 export const SIGNAL_TP_LADDER_MAX_MINUTES = 240;
 // Only M5 and M15 may form signals (22 Dec 2026); everything else is off.
@@ -69,7 +70,7 @@ export const BREAKOUT_MOMENTUM_XAU = {
 // of the prior 6 M5 bars and closes back inside, rejection body >= 0.35 of
 // range against the sweep, active 07:00-21:00 UTC, SL outside the sweep
 // wick + 0.1xATR14(M5), skipped when risk outside $0.80-$9. Exit is the
-// TP ladder above (TP1 1R/50%/SL entry, TP2 2R/30%/SL TP1, TP3 3R/20%),
+// TP ladder above (TP1 1R/50%/SL entry, TP2 1.8R/30%/SL TP1, TP3 2.5R/20%),
 // max hold 240 minutes then remainder closes at market, one active
 // position, no entries Fri 20:00 UTC - Sun 22:00 UTC. No M15 volatility
 // filter (candidate A has none).

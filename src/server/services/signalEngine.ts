@@ -621,16 +621,16 @@ export function evaluateSniperCepatXau(params: {
     entryMin: entry,
     entryMax: entry,
     stopLoss,
-    // TP ladder (user order 28 Dec 2026): TP1 = 1R (same distance as SL),
-    // TP2 = 2R, TP3 = 3R — three distinct levels on every surface.
+    // TP ladder (user order 28 Dec 2026, distance D from real-XAU backtest):
+    // TP1 = 1R (same distance as SL), TP2 = 1.8R, TP3 = 2.5R.
     tp1: roundPrice(entry + sign * risk, dec),
-    tp2: roundPrice(entry + sign * 2 * risk, dec),
-    tp3: roundPrice(entry + sign * 3 * risk, dec),
-    riskReward: 1.7,
+    tp2: roundPrice(entry + sign * 1.8 * risk, dec),
+    tp3: roundPrice(entry + sign * 2.5 * risk, dec),
+    riskReward: 1.54,
     rawReasons: [
       `Sweep ${buy ? 'low' : 'high'} ${cfg.donchianBars} bar M5 sebelumnya (${(buy ? donLow : donHigh).toFixed(dec)}), close balik masuk range`,
       `Rejection body ${(bodyRatio * 100).toFixed(0)}% range (>=${cfg.minBodyRatio * 100}%) berlawanan arah sweep`,
-      `SL di luar wick sweep + 0,1xATR14 M5 = $${risk.toFixed(2)}; TP1 1R tutup 50% SL pindah entry, TP2 2R tutup 30% SL pindah TP1, TP3 3R tutup sisa 20%, maks 240 menit`,
+      `SL di luar wick sweep + 0,1xATR14 M5 = $${risk.toFixed(2)}; TP1 1R tutup 50% SL pindah entry, TP2 1,8R tutup 30% SL pindah TP1, TP3 2,5R tutup sisa 20%, maks 240 menit`,
       'Live-test sniper cepat M5, belum terbukti',
     ],
     scoreBreakdown: {
@@ -1851,8 +1851,8 @@ function buildDetailedSignalIndicatorsJson(
     ...preservedBe,
     ...exitPolicyFields,
     tp1R: 1.0,
-    tp2R: isSniperCepatCandidate ? 2.0 : isBreakoutCandidate ? 1.0 : 1.5,
-    tp3R: isSniperCepatCandidate ? 3.0 : isBreakoutCandidate ? 1.0 : 2.0,
+    tp2R: isSniperCepatCandidate ? 1.8 : isBreakoutCandidate ? 1.0 : 1.5,
+    tp3R: isSniperCepatCandidate ? 2.5 : isBreakoutCandidate ? 1.0 : 2.0,
     conservativeRiskRangePct: '0.50-1.00',
     ema20: snap.ema20,
     ema50: snap.ema50,

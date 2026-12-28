@@ -24,14 +24,14 @@ describe('TP ladder exit', () => {
   beforeAll(async () => { await bootstrapDatabase(); });
   afterAll(async () => { await closeDatabase(); });
 
-  it('candidate distinct TP1=1R TP2=2R TP3=3R', () => {
+  it('candidate distinct TP1=1R TP2=1.8R TP3=2.5R', () => {
     const r = evaluateSniperCepatXau({ m5Bars: bars(), now: new Date(Date.UTC(2026, 11, 28, 10, 0)) });
     expect(r.decision).toBe('BUY');
     const c = r.candidate!;
     const risk = Math.abs(c.entryMin - c.stopLoss);
     expect(c.tp1 - c.entryMin).toBeCloseTo(risk, 2);
-    expect(c.tp2 - c.entryMin).toBeCloseTo(2 * risk, 2);
-    expect(c.tp3 - c.entryMin).toBeCloseTo(3 * risk, 2);
+    expect(c.tp2 - c.entryMin).toBeCloseTo(1.8 * risk, 2);
+    expect(c.tp3 - c.entryMin).toBeCloseTo(2.5 * risk, 2);
     expect(new Set([c.tp1, c.tp2, c.tp3]).size).toBe(3);
   });
 
@@ -42,14 +42,14 @@ describe('TP ladder exit', () => {
     expect(formatSignalDisplayStatus({ status: 'closed', closedAt: new Date(), realizedR: '1.3', indicatorsJson: { ...ind, tp2Hit: true } } as any, true)).toBe('TP2 HIT · SL TP1');
   });
 
-  it('lifecycle TP1 -> TP2 -> SL at TP1 = +1.3R weighted, one outcome', async () => {
+  it('lifecycle TP1 -> TP2 -> SL at TP1 = +1.24R weighted, one outcome', async () => {
     await db.delete(tradingSignals); await db.delete(marketCandles);
     const t0 = Math.floor(Date.now() / 1000) - 3600;
     const [sig] = await db.insert(tradingSignals).values({
       signalKey: 'XAU/USD:M5:BUY:ladder_test', instrument: 'XAU/USD', direction: 'BUY', timeframe: 'M5',
       entryRange: '3600.00 - 3600.00', entryMin: '3600', entryMax: '3600',
       stopLoss: '3596.00', stopLossNum: '3596', tp1: '3604.00', tp1Num: '3604',
-      tp2: '3608.00', tp2Num: '3608', tp3: '3612.00', tp3Num: '3612',
+      tp2: '3607.20', tp2Num: '3607.2', tp3: '3610.00', tp3Num: '3610',
       riskReward: '1:1.70', strategyCode: 'sniper_cepat', confluenceScore: 80,
       status: 'active', approvalStatus: 'approved', publishedAt: new Date(t0 * 1000),
       expiresAt: new Date((t0 + 4 * 3600) * 1000), analysis: 'ladder test',
@@ -62,16 +62,16 @@ describe('TP ladder exit', () => {
     let [row] = await db.select().from(tradingSignals).where(eq(tradingSignals.id, sig.id));
     expect(row.status).toBe('tp1_reached'); expect(row.closedAt).toBeNull();
     expect(Number(row.realizedR)).toBeCloseTo(0.5);
-    await candle(600, 3608.5, 3605, 3608); // TP2
+    await candle(600, 3607.5, 3605, 3607.2); // TP2
     await evaluateSignalLifecycleTick({ liveQuotes: new Map() });
     [row] = await db.select().from(tradingSignals).where(eq(tradingSignals.id, sig.id));
     expect(row.status).toBe('tp2_reached'); expect(row.closedAt).toBeNull();
-    expect(Number(row.realizedR)).toBeCloseTo(1.1);
+    expect(Number(row.realizedR)).toBeCloseTo(1.04);
     await candle(900, 3607, 3603.5, 3604); // back to TP1 level
     await evaluateSignalLifecycleTick({ liveQuotes: new Map() });
     [row] = await db.select().from(tradingSignals).where(eq(tradingSignals.id, sig.id));
     expect(row.status).toBe('closed'); expect(row.closedAt).not.toBeNull();
-    expect(Number(row.realizedR)).toBeCloseTo(1.3);
-    expect(Number(row.realizedPips)).toBeCloseTo(52, 0); // 1.3R * 40 pips
+    expect(Number(row.realizedR)).toBeCloseTo(1.24);
+    expect(Number(row.realizedPips)).toBeCloseTo(49.6, 0); // 1.24R * 40 pips
   });
 });

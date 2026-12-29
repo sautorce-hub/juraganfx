@@ -5,7 +5,7 @@ import { hasActiveVipSignalAccess } from './gamification.ts';
 import { enqueueNotification, escapeTelegramMarkdown } from './telegram.ts';
 
 /**
- * Alert sinyal XAU ke bot Telegram (varian B banner premium).
+ * Alert sinyal XAU ke bot Telegram (redesign chart analisa per sinyal).
  * Opt-in eksplisit (signal_alert_opt_in, default false), hanya VIP Gold
  * ke atas. Enqueue idempoten per user/sinyal/tahap; antrean memeriksa
  * ulang opt-in + gate Gold saat pengiriman.
@@ -37,37 +37,52 @@ export function formatSignalAlertCaption(sig: SignalRow, stage: SignalAlertStage
     timeZone: 'Asia/Jakarta', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit',
   });
 
+  const signed = (n: number) => `${n >= 0 ? '+' : ''}${n}`;
   if (stage !== 'NEW') {
     const label: Record<string, string> = {
       TP1_HIT: '✅ *TP1 KENA* — tutup 50%, SL pindah ke entry',
       TP2_HIT: '✅ *TP2 KENA* — tutup 30%, SL pindah ke TP1',
       TP3_HIT: '🏆 *TP3 KENA* — tutup sisa 20%, sinyal selesai',
       SL_HIT: '🛑 *SL KENA* — sinyal selesai',
-      BE_CLOSED: '🛡️ *SL DI ENTRY KENA* — sisa posisi tertutup break-even',
+      BE_CLOSED: '🛡️ *BE* — SL di entry kena, sisa posisi tertutup',
       EXPIRED: '⌛ *SINYAL EXPIRED* — batas waktu tercapai',
+    };
+    const stagePips: Record<string, number> = {
+      TP1_HIT: Math.round(pips(entry, tp1, dir) * 0.5 * 10) / 10,
+      TP2_HIT: tp2 ? Math.round(pips(entry, tp2, dir) * 0.3 * 10) / 10 : 0,
+      TP3_HIT: tp3 ? Math.round(pips(entry, tp3, dir) * 0.2 * 10) / 10 : 0,
+      SL_HIT: pips(entry, sl, dir),
+      BE_CLOSED: 0,
+      EXPIRED: 0,
     };
     const lines = [
       label[stage] || `*Update sinyal ${stage}*`,
-      `${arrow} *${escapeTelegramMarkdown(sig.instrument)} ${dir}* · ${escapeTelegramMarkdown(sig.timeframe)} · VIP GOLD+`,
-      `Entry \`${fmt(entry)}\` · TP1 \`${fmt(tp1)}\`${tp2 ? ` · TP2 \`${fmt(tp2)}\`` : ''}${tp3 ? ` · TP3 \`${fmt(tp3)}\`` : ''} · SL \`${fmt(sl)}\``,
+      `${arrow} *${escapeTelegramMarkdown(sig.instrument)} ${dir}* · ${escapeTelegramMarkdown(sig.timeframe)} · *VIP GOLD+*`,
+      `Entry *${fmt(entry)}* · TP1 *${fmt(tp1)}*${tp2 ? ` · TP2 *${fmt(tp2)}*` : ''}${tp3 ? ` · TP3 *${fmt(tp3)}*` : ''} · SL *${fmt(sl)}*`,
     ];
-    if (totalPips !== null && totalPips !== undefined && Number.isFinite(totalPips)) {
-      lines.push(`Hasil akhir: *${totalPips >= 0 ? '+' : ''}${totalPips.toFixed(1)} pips*`);
+    if (stage === 'TP1_HIT' || stage === 'TP2_HIT' || stage === 'TP3_HIT') {
+      lines.push(`💰 Tahap ini terkunci: *${signed(stagePips[stage])} pips*`);
     }
+    if (totalPips !== null && totalPips !== undefined && Number.isFinite(totalPips)) {
+      const done = stage === 'TP3_HIT' || stage === 'SL_HIT' || stage === 'BE_CLOSED' || stage === 'EXPIRED';
+      lines.push(`${done ? '🏁 Hasil akhir' : '📊 Hasil sementara'}: *${signed(Math.round(totalPips * 10) / 10)} pips*`);
+    }
+    if (stage === 'TP1_HIT') lines.push('🛡️ Sisa 50% aman: SL sekarang di entry.');
+    if (stage === 'TP2_HIT') lines.push('🛡️ Sisa 20% aman: SL sekarang di TP1.');
     lines.push('_Live-test ensemble, belum terbukti profit. Kelola risiko Anda._');
     return lines.join('\n');
   }
 
   const lines = [
-    `${arrow} *SINYAL ${dir} ${escapeTelegramMarkdown(sig.instrument)}* · ${escapeTelegramMarkdown(sig.timeframe)} · VIP GOLD+`,
-    `Entry: \`${fmt(entry)}\` · ${wib} WIB`,
-    `🎯 TP1: \`${fmt(tp1)}\` (${pips(entry, tp1, dir) >= 0 ? '+' : ''}${pips(entry, tp1, dir)} pips · tutup 50%)`,
+    `${arrow} *SINYAL ${dir} ${escapeTelegramMarkdown(sig.instrument)}* · ${escapeTelegramMarkdown(sig.timeframe)} · *VIP GOLD+*`,
+    `📍 Entry *${fmt(entry)}* · ${wib} WIB`,
+    `🎯 *TP1 ${fmt(tp1)}* (${signed(pips(entry, tp1, dir))} pips · tutup 50%)`,
   ];
-  if (tp2) lines.push(`🎯 TP2: \`${fmt(tp2)}\` (${pips(entry, tp2, dir) >= 0 ? '+' : ''}${pips(entry, tp2, dir)} pips · tutup 30%)`);
-  if (tp3) lines.push(`🎯 TP3: \`${fmt(tp3)}\` (${pips(entry, tp3, dir) >= 0 ? '+' : ''}${pips(entry, tp3, dir)} pips · tutup 20%)`);
-  lines.push(`🛑 SL: \`${fmt(sl)}\` (${pips(entry, sl, dir)} pips · risiko maks)`);
-  lines.push('TP1 kena → SL ke entry · TP2 kena → SL ke TP1');
-  lines.push('_Live-test, belum terbukti profit · disarankan akun Zero Exness (komisi $5,50/lot/sisi, spread bisa tidak nol). Bukan jaminan profit._');
+  if (tp2) lines.push(`🎯 *TP2 ${fmt(tp2)}* (${signed(pips(entry, tp2, dir))} pips · tutup 30%)`);
+  if (tp3) lines.push(`🏆 *TP3 ${fmt(tp3)}* (${signed(pips(entry, tp3, dir))} pips · tutup 20%)`);
+  lines.push(`🛑 *SL ${fmt(sl)}* (${pips(entry, sl, dir)} pips · risiko maks)`);
+  lines.push('🔁 TP1 kena → SL ke entry · TP2 kena → SL ke TP1');
+  lines.push('_Live-test, belum terbukti profit · akun Zero Exness disarankan (komisi $5,50/lot/sisi, spread bisa tidak nol). Bukan jaminan profit._');
   return lines.join('\n');
 }
 
@@ -97,7 +112,15 @@ export async function enqueueSignalAlert(sig: SignalRow, stage: SignalAlertStage
       category: 'signal',
       title: stage === 'NEW' ? `Sinyal ${sig.direction} ${sig.instrument}` : `Update sinyal ${sig.instrument} ${stage}`,
       body: caption,
-      payloadJson: { signalAlert: true, signalId: sig.id, stage, direction: sig.direction, caption },
+      payloadJson: {
+        signalAlert: true, signalId: sig.id, stage, direction: sig.direction, caption,
+        timeframe: sig.timeframe, entry: entryMid(sig),
+        tp1: Number(sig.tp1Num || sig.tp1),
+        tp2: sig.tp2Num || sig.tp2 ? Number(sig.tp2Num || sig.tp2) : null,
+        tp3: sig.tp3Num || sig.tp3 ? Number(sig.tp3Num || sig.tp3) : null,
+        sl: Number(sig.stopLossNum || sig.stopLoss),
+        totalPips: totalPips ?? null,
+      },
       idempotencyKey: `signal-alert:${sig.id}:${stage}:${userId}`,
     });
     if (row) queued++;

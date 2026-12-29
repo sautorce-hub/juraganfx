@@ -818,15 +818,35 @@ export async function processNotificationQueue(limit = 25) {
     try {
       if (isSignalAlert) {
         const direction = String(payload.direction || 'BUY').toLowerCase() === 'sell' ? 'sell' : 'buy';
-        const bannerPath = path.join(process.cwd(), 'public', 'assets', `signal-banner-${direction}.png`);
         const botUsername = (process.env.TELEGRAM_BOT_USERNAME?.trim() || 'juraganfxvip_bot').replace(/^@+/, '');
         const shortName = process.env.TELEGRAM_MINI_APP_SHORT_NAME?.trim() || 'app';
         const kb = new InlineKeyboard()
           .url('🚀 Buka Juragan FX', `https://t.me/${botUsername}/${shortName}?startapp=sinyal`)
           .text('🔕 Matikan Alert', 'signal_alert:off');
         const caption = String(payload.caption || item.body);
-        if (fs.existsSync(bannerPath)) {
-          await bot.api.sendPhoto(targetChatId, new InputFile(bannerPath), {
+        // Redesign chart analisa per sinyal; fallback banner statis bila render gagal.
+        let imagePath: string | null = null;
+        if (payload.entry && payload.tp1 && payload.sl) {
+          const { renderSignalChartPng } = await import('./signalChartImage.ts');
+          imagePath = await renderSignalChartPng({
+            signalId: Number(payload.signalId || item.id),
+            stage: String(payload.stage || 'NEW'),
+            direction: String(payload.direction || 'BUY'),
+            timeframe: String(payload.timeframe || 'M5'),
+            entry: Number(payload.entry),
+            tp1: Number(payload.tp1),
+            tp2: payload.tp2 ? Number(payload.tp2) : null,
+            tp3: payload.tp3 ? Number(payload.tp3) : null,
+            sl: Number(payload.sl),
+            totalPips: payload.totalPips !== null && payload.totalPips !== undefined ? Number(payload.totalPips) : null,
+          });
+        }
+        if (!imagePath) {
+          const bannerPath = path.join(process.cwd(), 'public', 'assets', `signal-banner-${direction}.png`);
+          imagePath = fs.existsSync(bannerPath) ? bannerPath : null;
+        }
+        if (imagePath) {
+          await bot.api.sendPhoto(targetChatId, new InputFile(imagePath), {
             caption, parse_mode: 'Markdown', reply_markup: kb,
           });
         } else {

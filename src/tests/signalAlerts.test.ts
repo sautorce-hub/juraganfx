@@ -62,5 +62,38 @@ describe('Alert sinyal bot Telegram varian B', () => {
 
     // Bronze tidak bisa mengaktifkan lewat prefs.
     await expect(setNotifPrefs(bronzeUser.id, { signalAlertOptIn: true })).rejects.toThrow(/Gold/);
+
+    // Caption update tahap TP/SL/BE senada redesign.
+    expect(formatSignalAlertCaption(sig, 'TP1_HIT', 17.5)).toContain('TP1 KENA');
+    expect(formatSignalAlertCaption(sig, 'TP1_HIT', 17.5)).toContain('SL sekarang di entry');
+    expect(formatSignalAlertCaption(sig, 'TP2_HIT', 40.9)).toContain('TP2 KENA');
+    expect(formatSignalAlertCaption(sig, 'TP3_HIT', 62.8)).toContain('Hasil akhir');
+    expect(formatSignalAlertCaption(sig, 'SL_HIT', -43.7)).toContain('SL KENA');
+    expect(formatSignalAlertCaption(sig, 'BE_CLOSED', 17.5)).toContain('BE');
+    expect(formatSignalAlertCaption(sig, 'EXPIRED', 3.2)).toContain('EXPIRED');
+
+    // Payload membawa level untuk gambar chart analisa.
+    const payload = queued[0].payloadJson as Record<string, unknown>;
+    expect(Number(payload.entry)).toBeCloseTo(3616.57);
+    expect(Number(payload.tp1)).toBeCloseTo(3620.07);
+    expect(Number(payload.sl)).toBeCloseTo(3612.2);
+  });
+
+  it('SVG chart analisa memuat indikator dan level sinyal', async () => {
+    const { buildSignalChartSvg } = await import('../server/services/signalChartImage.ts');
+    const candles = Array.from({ length: 160 }, (_, i) => {
+      const c = 3600 + Math.sin(i / 6) * 8 + i * 0.05;
+      return { t: Date.now() - (160 - i) * 300_000, o: c - 1, h: c + 2, l: c - 2, c };
+    });
+    const svg = buildSignalChartSvg({
+      signalId: 1, stage: 'NEW', direction: 'BUY', timeframe: 'M5',
+      entry: 3616.57, tp1: 3620.07, tp2: 3624.45, tp3: 3627.52, sl: 3612.2,
+    }, candles);
+    expect(svg).toContain('EMA20');
+    expect(svg).toContain('VWAP');
+    expect(svg).toContain('RSI 14');
+    expect(svg).toContain('TP1');
+    expect(svg).toContain('ENTRY');
+    expect(svg).toContain('VIP GOLD+');
   });
 });

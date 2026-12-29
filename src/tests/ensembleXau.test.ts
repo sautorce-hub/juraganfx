@@ -40,9 +40,12 @@ describe('ensemble XAU >10/hari (definisi backtest 5_ensemble)', () => {
     expect(c.tp2 - c.entryMin).toBeCloseTo(1.8 * risk, 2);
     expect(c.tp3 - c.entryMin).toBeCloseTo(2.5 * risk, 2);
     expect(new Set([c.tp1, c.tp2, c.tp3]).size).toBe(3);
+    // SL x1,5 cap 60 pips: risk akhir tidak melebihi cap bila risk awal <= cap
+    expect(risk).toBeLessThanOrEqual(6.01);
+    expect(c.rawReasons.join(' ')).toContain('cap 60 pips');
     expect(c.rawReasons.join(' ')).toContain('akun Zero Exness');
     expect(c.rawReasons.join(' ')).toContain('belum terbukti');
-    expect(c.rawReasons.join(' ')).toContain('PF 0,982');
+    expect(c.rawReasons.join(' ')).toContain('PF 1,013');
   });
 
   it('trap menang prioritas atas sweep di bar yang sama', () => {

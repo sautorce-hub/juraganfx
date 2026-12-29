@@ -611,8 +611,8 @@ export function SignalsIntelligenceView({ lang, onNavigate }: Props) {
         <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
         <span>
           {lang === 'id'
-            ? 'Live-test ensemble XAU >10 sinyal/hari M5/M15, TP bertingkat 1R/1,8R/2,5R — belum terbukti. Backtest biaya Zero: OOS 15,29/hari PF 0,982 −1.504 pips; Nov 13,42/hari PF 1,016 +338 pips. Disarankan akun Zero Exness (komisi XAUUSD $5,50/lot/sisi, spread bisa tidak nol).'
-            : 'Ensemble XAU >10 signals/day M5/M15 live test, tiered TP 1R/1.8R/2.5R — not proven yet. Zero-account cost backtest: OOS 15.29/day PF 0.982 −1,504 pips; Nov 13.42/day PF 1.016 +338 pips. Exness Zero account recommended (XAUUSD commission $5.50/lot/side, spread may be non-zero).'}
+            ? 'Live-test ensemble XAU >10 sinyal/hari M5/M15, TP bertingkat 1R/1,8R/2,5R — belum terbukti. Backtest biaya Zero: OOS 13,37/hari PF 1,013 +1.028 pips, SL x1,5 cap 60 pips rata-rata 64 pips. Disarankan akun Zero Exness (komisi XAUUSD $5,50/lot/sisi, spread bisa tidak nol).'
+            : 'Ensemble XAU >10 signals/day M5/M15 live test, tiered TP 1R/1.8R/2.5R — not proven yet. Zero-account cost backtest: OOS 13.37/day PF 1.013 +1,028 pips, SL x1.5 capped at 60 pips, avg SL 64 pips. Exness Zero account recommended (XAUUSD commission $5.50/lot/side, spread may be non-zero).'}
         </span>
       </div>
 

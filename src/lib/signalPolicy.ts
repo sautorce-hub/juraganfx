@@ -49,15 +49,18 @@ export const SIGNAL_FORMATION_PAUSED = false;
 // account-cost backtest (juraganfx-10perhari-xau-asli-20261228/
 // ACCOUNT_ZERO.md, Dukascopy XAUUSD M5, TP ladder 1/1.8/2.5R):
 // Zero cost (commission $5.50/lot/side = 1.1 pips/signal, spread assumed
-// 0) OOS 15.29/day PF 0.982 -1,504 pips; Nov 2026 13.42/day PF 1.016
-// +338 pips. Still NOT proven profitable; live-test at the user's
+// 0) OOS 15.29/day PF 0.982 -1,504 pips. On 29 Dec 2026 15:38 WIB the
+// user approved SL x1.5 capped at 60 pips (SL_WAJAR.md): risk akhir =
+// max(risk awal, min(1.5 x risk awal, $6.00)), TP ladder unchanged.
+// OOS 13.37/day PF 1.013 +1,028 pips, avg SL 64 pips; in-sample still
+// negative PF 0.950. Still NOT proven profitable; live-test at the user's
 // explicit choice. XAUUSD spread on Zero can be non-zero.
 export const SIGNAL_FORMATION_LOGIC = 'ensemble_xau' as const;
 export const SIGNAL_LOGIC_LABEL_ID =
   'Ensemble XAU >10 sinyal/hari (live-test, belum terbukti)';
 export const SIGNAL_ZERO_NOTE_ID =
   'Disarankan akun Zero Exness (komisi XAUUSD $5,50/lot/sisi, spread bisa tidak nol). ' +
-  'Backtest biaya Zero: OOS 15,29/hari PF 0,982 -1.504 pips; Nov 13,42/hari PF 1,016 +338 pips — belum terbukti.';
+  'Backtest biaya Zero: OOS 13,37/hari PF 1,013 +1.028 pips, SL x1,5 cap 60 pips rata-rata 64 pips — belum terbukti.';
 // Exact parameters from juraganfx-xau-10perday-20261223/backtest_10perday.py
 // (candidate breakout_momentum), closed bars only:
 // M5 close breaks the high/low of the prior 6 M5 bars, candle body >= 0.4

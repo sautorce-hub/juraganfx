@@ -88,6 +88,7 @@ CREATE TABLE IF NOT EXISTS user_preferences (
   notify_withdrawal BOOLEAN NOT NULL DEFAULT true,
   notify_referral BOOLEAN NOT NULL DEFAULT true,
   notify_signals BOOLEAN NOT NULL DEFAULT true,
+  signal_alert_opt_in BOOLEAN NOT NULL DEFAULT false,
   notify_announcements BOOLEAN NOT NULL DEFAULT true,
   notify_economic BOOLEAN NOT NULL DEFAULT false,
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
@@ -622,6 +623,7 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS reward_points_balance INTEGER NOT NUL
 ALTER TABLE users ADD COLUMN IF NOT EXISTS reward_points_lifetime INTEGER NOT NULL DEFAULT 0;
 
 ALTER TABLE trading_signals ADD COLUMN IF NOT EXISTS vip_only BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE user_preferences ADD COLUMN IF NOT EXISTS signal_alert_opt_in BOOLEAN NOT NULL DEFAULT false;
 
 CREATE TABLE IF NOT EXISTS reward_point_transactions (
   id SERIAL PRIMARY KEY,

@@ -360,6 +360,53 @@ export function getTelegramBot(): Bot | null {
     );
   });
 
+  const setSignalAlert = async (ctx: { chat?: { type?: string }; from?: { id: number }; reply: Function }, on: boolean | null) => {
+    if (ctx.chat?.type !== 'private') {
+      await ctx.reply('Alert sinyal hanya bisa diatur lewat chat pribadi dengan bot.');
+      return;
+    }
+    const tgId = ctx.from ? String(ctx.from.id) : '';
+    const [u] = tgId ? await db.select().from(users).where(eq(users.telegramId, tgId)) : [];
+    if (!u) {
+      await ctx.reply('Akun Anda belum terdaftar di Juragan FX. Buka Mini App terlebih dahulu melalui /start.');
+      return;
+    }
+    const [prefs] = await db.select().from(userPreferences).where(eq(userPreferences.userId, u.id));
+    if (on === null) {
+      await ctx.reply(
+        `🔔 *Alert Sinyal XAU*: ${prefs?.signalAlertOptIn ? 'AKTIF' : 'NONAKTIF'}\nKhusus VIP Gold ke atas. Ketik /sinyal_alert on untuk mengaktifkan, /sinyal_alert off untuk mematikan.`,
+        { parse_mode: 'Markdown' }
+      );
+      return;
+    }
+    if (on) {
+      const { hasActiveVipSignalAccess } = await import('./gamification.ts');
+      if (!(await hasActiveVipSignalAccess(db, u.id))) {
+        const kb = new InlineKeyboard().url('👑 Jadi VIP via IB', deepLink('aktivasi_ib'));
+        await ctx.reply('🔒 Alert sinyal khusus *VIP Gold ke atas*. Naikkan level VIP kamu lewat IB untuk mengaktifkan.', {
+          parse_mode: 'Markdown', reply_markup: kb,
+        });
+        return;
+      }
+    }
+    await db.insert(userPreferences)
+      .values({ userId: u.id, signalAlertOptIn: on })
+      .onConflictDoUpdate({ target: userPreferences.userId, set: { signalAlertOptIn: on, updatedAt: new Date() } });
+    await ctx.reply(on
+      ? '🔔 *Alert sinyal AKTIF.* Sinyal XAU baru dan update TP/SL akan dikirim ke chat ini. Matikan kapan saja dengan /sinyal_alert off.'
+      : '🔕 *Alert sinyal dimatikan.* Aktifkan lagi dengan /sinyal_alert on.', { parse_mode: 'Markdown' });
+  };
+
+  bot.command('sinyal_alert', async (ctx) => {
+    const arg = typeof ctx.match === 'string' ? ctx.match.trim().toLowerCase() : '';
+    await setSignalAlert(ctx, arg === 'on' ? true : arg === 'off' ? false : null);
+  });
+
+  bot.callbackQuery('signal_alert:off', async (ctx) => {
+    await ctx.answerCallbackQuery({ text: 'Alert sinyal dimatikan' });
+    await setSignalAlert(ctx, false);
+  });
+
   bot.command('cashback', async (ctx) => {
     await pageReply(
       ctx,
@@ -494,6 +541,7 @@ export const BOT_COMMANDS = [
   { command: 'menu', description: 'Menu utama Juragan FX' },
   { command: 'robot', description: 'Robot Trading XAU demo/live' },
   { command: 'sinyal', description: 'Sinyal XAU M5/M15' },
+  { command: 'sinyal_alert', description: 'Alert sinyal XAU ke bot (on/off, khusus Gold+)' },
   { command: 'cashback', description: 'Pusat Cashback rebate IB' },
   { command: 'ganti_ib', description: 'Ganti IB / pindah IB ke Juragan FX' },
   { command: 'hubungkan_mt5', description: 'Hubungkan akun MT5 Exness' },
@@ -697,16 +745,17 @@ export async function processNotificationQueue(limit = 25) {
     }
 
     let targetChatId = item.chatId?.trim() || '';
-    const signalPayloadId = (item.payloadJson as Record<string, unknown> | null)?.signalId;
+    const payload = (item.payloadJson as Record<string, unknown> | null) || {};
+    const isSignalAlert = payload.signalAlert === true;
+    const signalPayloadId = payload.signalId;
     if (signalPayloadId && item.userId) {
-      const [recipient] = await db.select().from(users).where(eq(users.id, item.userId));
-      const [recipientTier] = recipient?.membershipId
-        ? await db.select().from(memberships).where(eq(memberships.id, recipient.membershipId))
-        : [null];
-      if (!recipientTier || recipientTier.rank < 3) {
+      const { hasActiveVipSignalAccess } = await import('./gamification.ts');
+      const [recipientPrefs] = await db.select().from(userPreferences).where(eq(userPreferences.userId, item.userId));
+      const optInOk = !isSignalAlert || recipientPrefs?.signalAlertOptIn === true;
+      if (!optInOk || !(await hasActiveVipSignalAccess(db, item.userId))) {
         await db
           .update(notificationQueue)
-          .set({ status: 'skipped', lastError: 'Sinyal XAU khusus VIP Gold ke atas' })
+          .set({ status: 'skipped', lastError: !optInOk ? 'Alert sinyal tidak diaktifkan user' : 'Sinyal XAU khusus VIP Gold ke atas' })
           .where(eq(notificationQueue.id, item.id));
         continue;
       }
@@ -751,9 +800,27 @@ export async function processNotificationQueue(limit = 25) {
     }
 
     try {
-      await bot.api.sendMessage(targetChatId, `*${escapeTelegramMarkdown(item.title)}*\n${escapeTelegramMarkdown(item.body)}`, {
-        parse_mode: 'Markdown',
-      });
+      if (isSignalAlert) {
+        const direction = String(payload.direction || 'BUY').toLowerCase() === 'sell' ? 'sell' : 'buy';
+        const bannerPath = path.join(process.cwd(), 'public', 'assets', `signal-banner-${direction}.png`);
+        const botUsername = (process.env.TELEGRAM_BOT_USERNAME?.trim() || 'juraganfxvip_bot').replace(/^@+/, '');
+        const shortName = process.env.TELEGRAM_MINI_APP_SHORT_NAME?.trim() || 'app';
+        const kb = new InlineKeyboard()
+          .url('🚀 Buka Juragan FX', `https://t.me/${botUsername}/${shortName}?startapp=sinyal`)
+          .text('🔕 Matikan Alert', 'signal_alert:off');
+        const caption = String(payload.caption || item.body);
+        if (fs.existsSync(bannerPath)) {
+          await bot.api.sendPhoto(targetChatId, new InputFile(bannerPath), {
+            caption, parse_mode: 'Markdown', reply_markup: kb,
+          });
+        } else {
+          await bot.api.sendMessage(targetChatId, caption, { parse_mode: 'Markdown', reply_markup: kb });
+        }
+      } else {
+        await bot.api.sendMessage(targetChatId, `*${escapeTelegramMarkdown(item.title)}*\n${escapeTelegramMarkdown(item.body)}`, {
+          parse_mode: 'Markdown',
+        });
+      }
       await db
         .update(notificationQueue)
         .set({

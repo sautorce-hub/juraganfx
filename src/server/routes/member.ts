@@ -131,6 +131,7 @@ memberRouter.patch('/member/notif-prefs', async (req: AuthenticatedRequest, res,
       notifySignals: z.boolean().optional(),
       notifyAnnouncements: z.boolean().optional(),
       notifyEconomic: z.boolean().optional(),
+      signalAlertOptIn: z.boolean().optional(),
     }).parse(req.body);
     res.json({ prefs: await setNotifPrefs(req.user!.id, input as Record<string, boolean>) });
   } catch (e) { next(e); }

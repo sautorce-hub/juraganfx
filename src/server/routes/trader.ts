@@ -2504,11 +2504,15 @@ const prefSchema = z.object({
   notifySignals: z.boolean().optional(),
   notifyAnnouncements: z.boolean().optional(),
   notifyEconomic: z.boolean().optional(),
+  signalAlertOptIn: z.boolean().optional(),
 });
 
 traderRouter.patch('/profile/preferences', requireUserAuth, async (req: AuthenticatedRequest, res, next) => {
   try {
     const input = prefSchema.parse(req.body);
+    if (input.signalAlertOptIn === true && !(await hasActiveVipSignalAccess(db, req.user!.id))) {
+      return res.status(403).json({ error: 'Alert sinyal khusus VIP Gold ke atas' });
+    }
     const [updated] = await db
       .insert(userPreferences)
       .values({ userId: req.user!.id, ...input, updatedAt: new Date() })

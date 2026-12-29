@@ -19,6 +19,7 @@ import { syncSupportedInstrumentsCandles } from './ohlcvProvider.ts';
 import { replayRecentHistoricalSignalsIfEmpty, runAutomatedSignalScan, SIGNAL_ALLOWED_PAIRS } from './signalEngine.ts';
 import { evaluateSignalLifecycleTick } from './signalMonitor.ts';
 import { processNotificationQueue } from './telegram.ts';
+import { enqueueRecentMilestoneAlerts, enqueueRecentNewSignalAlerts } from './signalAlerts.ts';
 import { checkXauPriceAlerts } from './memberFeatures.ts';
 import { runRobotTradingTick } from './robotTrading.ts';
 import { runIbChangeAutoRecheck } from './ibChange.ts';
@@ -204,6 +205,7 @@ async function runJobByKeyInner(
         timeframes: ['M5', 'M15'],
         symbols: [...SIGNAL_ALLOWED_PAIRS],
       });
+      await enqueueRecentNewSignalAlerts().catch((e) => console.error('signal alert enqueue (new) failed:', e));
       // Lifecycle evaluation is owned solely by the signal_monitor job
       // (30s); running it here too doubled live-quote usage per scan.
       const msg = `Scanned ${res.scannedInstruments} instruments, generated ${res.signalsGenerated}, updated ${res.signalsUpdated}, filtered ${res.rejectedReasons.length}.`;
@@ -220,6 +222,7 @@ async function runJobByKeyInner(
 
     if (jobKey === 'signal_monitor') {
       const res = await evaluateSignalLifecycleTick();
+      await enqueueRecentMilestoneAlerts().catch((e) => console.error('signal alert enqueue (milestone) failed:', e));
       const msg = `Monitored ${res.evaluated} active signals, transitioned ${res.updated}.`;
       await recordJobRun({
         jobKey,

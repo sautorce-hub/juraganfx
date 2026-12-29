@@ -13,7 +13,7 @@ import {
   userPreferences,
   users,
 } from '../../db/schema.ts';
-import { awardRewardPointsTx, getUserTradingMetrics, getUserVipSummary, getWibTimeContext } from './gamification.ts';
+import { awardRewardPointsTx, getUserTradingMetrics, getUserVipSummary, getWibTimeContext, hasActiveVipSignalAccess } from './gamification.ts';
 import { LedgerError } from './ledger.ts';
 import { getXauLive } from './marketData.ts';
 import { dispatchTelegramNotification } from './telegram.ts';
@@ -436,11 +436,15 @@ export async function getNotifPrefs(userId: number) {
     notifySignals: prefs?.notifySignals ?? true,
     notifyAnnouncements: prefs?.notifyAnnouncements ?? true,
     notifyEconomic: prefs?.notifyEconomic ?? false,
+    signalAlertOptIn: prefs?.signalAlertOptIn ?? false,
   };
 }
 
 export async function setNotifPrefs(userId: number, input: Record<string, boolean>) {
-  const allowed = ['notifyRebate', 'notifyWithdrawal', 'notifyReferral', 'notifySignals', 'notifyAnnouncements', 'notifyEconomic'] as const;
+  const allowed = ['notifyRebate', 'notifyWithdrawal', 'notifyReferral', 'notifySignals', 'notifyAnnouncements', 'notifyEconomic', 'signalAlertOptIn'] as const;
+  if (input.signalAlertOptIn === true && !(await hasActiveVipSignalAccess(db, userId))) {
+    throw new LedgerError('Alert sinyal khusus VIP Gold ke atas', 403);
+  }
   const values: Record<string, boolean> = {};
   for (const k of allowed) if (typeof input[k] === 'boolean') values[k] = input[k];
   if (Object.keys(values).length === 0) throw new LedgerError('Tidak ada preferensi yang diubah', 400);

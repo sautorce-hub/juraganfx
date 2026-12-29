@@ -636,6 +636,7 @@ export interface DashboardPayload {
     notifySignals: boolean;
     notifyAnnouncements: boolean;
     notifyEconomic: boolean;
+    signalAlertOptIn?: boolean;
   } | null;
   wallet: {
     id: number;

@@ -145,6 +145,36 @@ export function SignalsIntelligenceView({ lang, onNavigate }: Props) {
   const [aiRefreshing, setAiRefreshing] = useState(false);
 
   const [detailSignal, setDetailSignal] = useState<SignalDetailState | null>(null);
+  const [signalAlertOn, setSignalAlertOn] = useState<boolean | null>(null);
+  const [signalAlertBusy, setSignalAlertBusy] = useState(false);
+  const [signalAlertMsg, setSignalAlertMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    apiRequest<{ prefs: { signalAlertOptIn?: boolean } }>('/api/member/notif-prefs')
+      .then((r) => setSignalAlertOn(Boolean(r.prefs?.signalAlertOptIn)))
+      .catch(() => setSignalAlertOn(false));
+  }, []);
+
+  const toggleSignalAlert = async () => {
+    if (signalAlertBusy || signalAlertOn === null) return;
+    const next = !signalAlertOn;
+    setSignalAlertBusy(true);
+    setSignalAlertMsg(null);
+    try {
+      const r = await apiRequest<{ prefs: { signalAlertOptIn?: boolean } }>('/api/member/notif-prefs', {
+        method: 'PATCH',
+        body: JSON.stringify({ signalAlertOptIn: next }),
+      });
+      setSignalAlertOn(Boolean(r.prefs?.signalAlertOptIn));
+      setSignalAlertMsg(next
+        ? (lang === 'id' ? 'Alert aktif. Sinyal baru + update TP/SL dikirim ke bot Telegram.' : 'Alert on. New signals + TP/SL updates go to the Telegram bot.')
+        : (lang === 'id' ? 'Alert dimatikan.' : 'Alert off.'));
+    } catch {
+      setSignalAlertMsg(lang === 'id' ? 'Gagal mengubah alert. Alert khusus VIP Gold ke atas.' : 'Could not change alert. Gold+ only.');
+    } finally {
+      setSignalAlertBusy(false);
+    }
+  };
   const [toastEvents, setToastEvents] = useState<SignalMilestoneEventDto[]>([]);
 
   const seenEventsRef = useRef<Set<number>>(loadSeenEventIds());
@@ -614,6 +644,30 @@ export function SignalsIntelligenceView({ lang, onNavigate }: Props) {
             ? 'Live-test ensemble XAU >10 sinyal/hari M5/M15, TP bertingkat 0,8R/1,8R/2,5R — belum terbukti. Backtest Nov 2026 biaya Zero: 14,38/hari, TP1 kena 62,6%, PF 1,233 +1.560 pips, SL x1,5 cap 60 pips. Disarankan akun Zero Exness (komisi XAUUSD $5,50/lot/sisi, spread bisa tidak nol).'
             : 'Ensemble XAU >10 signals/day M5/M15 live test, tiered TP 0.8R/1.8R/2.5R — not proven yet. Nov 2026 Zero-account cost backtest: 14.38/day, TP1 hit 62.6%, PF 1.233 +1,560 pips, SL x1.5 capped at 60 pips. Exness Zero account recommended (XAUUSD commission $5.50/lot/side, spread may be non-zero).'}
         </span>
+      </div>
+
+      {/* Alert sinyal ke bot Telegram (opt-in, Gold+) */}
+      <div className="rounded-2xl bg-[#12100D] border border-amber-400/25 px-3.5 py-3 flex items-center justify-between gap-3">
+        <div className="min-w-0">
+          <div className="text-xs font-bold text-white inline-flex items-center gap-1.5">
+            <BellRing className="w-4 h-4 text-amber-400 shrink-0" />
+            {lang === 'id' ? 'Alert Sinyal ke Bot Telegram' : 'Signal Alerts to Telegram Bot'}
+          </div>
+          <div className="text-[11px] text-[#B8A99A] mt-0.5">
+            {signalAlertMsg || (lang === 'id'
+              ? 'Sinyal baru + update TP/SL dikirim ke @juraganfxvip_bot. Khusus VIP Gold ke atas.'
+              : 'New signals + TP/SL updates sent to @juraganfxvip_bot. VIP Gold and above.')}
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={toggleSignalAlert}
+          disabled={signalAlertBusy || signalAlertOn === null}
+          aria-pressed={Boolean(signalAlertOn)}
+          className={`shrink-0 rounded-full px-3.5 py-2 text-[11px] font-extrabold transition ${signalAlertOn ? 'bg-gradient-to-r from-amber-400 to-orange-500 text-black' : 'bg-white/[0.06] border border-white/15 text-[#D6C9BB]'} disabled:opacity-50`}
+        >
+          {signalAlertOn === null ? '…' : signalAlertOn ? (lang === 'id' ? 'AKTIF' : 'ON') : (lang === 'id' ? 'AKTIFKAN' : 'TURN ON')}
+        </button>
       </div>
 
       {/* B2. Market Regime Strip */}

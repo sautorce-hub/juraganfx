@@ -220,6 +220,7 @@ export const userPreferences = pgTable('user_preferences', {
   notifySignals: boolean('notify_signals').notNull().default(true),
   notifyAnnouncements: boolean('notify_announcements').notNull().default(true),
   notifyEconomic: boolean('notify_economic').notNull().default(false),
+  signalAlertOptIn: boolean('signal_alert_opt_in').notNull().default(false),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });
 

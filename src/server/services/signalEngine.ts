@@ -11,6 +11,7 @@ import {
   SIGNAL_EXIT_POLICY_SNIPER_CEPAT,
   SIGNAL_EXIT_POLICY_TP_LADDER,
   SIGNAL_EXIT_POLICY_TP_LADDER_08,
+  SIGNAL_EXIT_POLICY_TP_LADDER_08_16_22,
   SIGNAL_FORMATION_LOGIC,
   SIGNAL_FORMATION_PAUSED,
   SIGNAL_GENERATION_DISABLED_STRATEGIES,
@@ -888,16 +889,16 @@ export function evaluateEnsembleXau(params: {
     entryMin: entry,
     entryMax: entry,
     stopLoss,
-    // TP ladder TP1 0,8R (user 29 Dec 2026 21:12 WIB, WR_NAIK.md),
-    // TP2 = 1.8R, TP3 = 2.5R, partial 50/30/20.
+    // TP ladder TP1 0,8R, TP2 1,6R, TP3 2,2R (user 30 Dec 2026
+    // 00:25 WIB, TP2_DEKAT.md), partial 50/30/20.
     tp1: roundPrice(entry + sign * 0.8 * risk, dec),
-    tp2: roundPrice(entry + sign * 1.8 * risk, dec),
-    tp3: roundPrice(entry + sign * 2.5 * risk, dec),
-    riskReward: 1.44,
+    tp2: roundPrice(entry + sign * 1.6 * risk, dec),
+    tp3: roundPrice(entry + sign * 2.2 * risk, dec),
+    riskReward: 1.32,
     rawReasons: [
       `Komponen ensemble terpicu: ${fired.map((f) => f.label).join(' + ')}; dipakai ${chosen.label} (prioritas trap > sweep > VWAP > momentum)`,
       chosen.detail,
-      `SL $${risk.toFixed(2)} (1R, dilebarkan x1,5 cap 60 pips dari $${riskAwal.toFixed(2)}); TP1 0,8R tutup 50% SL pindah entry, TP2 1,8R tutup 30% SL pindah TP1, TP3 2,5R tutup sisa 20%, maks 240 menit`,
+      `SL $${risk.toFixed(2)} (1R, dilebarkan x1,5 cap 60 pips dari $${riskAwal.toFixed(2)}); TP1 0,8R tutup 50% SL pindah entry, TP2 1,6R tutup 30% SL pindah TP1, TP3 2,2R tutup sisa 20%, maks 240 menit`,
       'Ensemble XAU >10 sinyal/hari',
       SIGNAL_ZERO_NOTE_ID,
     ],
@@ -2111,7 +2112,7 @@ function buildDetailedSignalIndicatorsJson(
     ? {
         exitPolicy:
           candidate.strategyCode === 'ensemble_xau'
-            ? SIGNAL_EXIT_POLICY_TP_LADDER_08
+            ? SIGNAL_EXIT_POLICY_TP_LADDER_08_16_22
             : SIGNAL_EXIT_POLICY_TP_LADDER,
         partialTp1Fraction: 0.5,
         partialTp1RealizedR: null,
@@ -2129,8 +2130,8 @@ function buildDetailedSignalIndicatorsJson(
     ...preservedBe,
     ...exitPolicyFields,
     tp1R: candidate.strategyCode === 'ensemble_xau' ? 0.8 : 1.0,
-    tp2R: isSniperCepatCandidate ? 1.8 : isBreakoutCandidate ? 1.0 : 1.5,
-    tp3R: isSniperCepatCandidate ? 2.5 : isBreakoutCandidate ? 1.0 : 2.0,
+    tp2R: candidate.strategyCode === 'ensemble_xau' ? 1.6 : isSniperCepatCandidate ? 1.8 : isBreakoutCandidate ? 1.0 : 1.5,
+    tp3R: candidate.strategyCode === 'ensemble_xau' ? 2.2 : isSniperCepatCandidate ? 2.5 : isBreakoutCandidate ? 1.0 : 2.0,
     conservativeRiskRangePct: '0.50-1.00',
     ema20: snap.ema20,
     ema50: snap.ema50,

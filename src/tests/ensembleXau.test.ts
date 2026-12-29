@@ -27,7 +27,7 @@ describe('ensemble XAU >10/hari (definisi backtest 5_ensemble)', () => {
     expect(ENSEMBLE_XAU.maxDurationMinutes).toBe(240);
   });
 
-  it('sweep longgar: candidate TP1=0,8R TP2=1,8R TP3=2,5R berbeda + label Zero', () => {
+  it('sweep longgar: candidate TP1=0,8R TP2=1,6R TP3=2,2R berbeda + label Zero', () => {
     const bars = flatBars(40);
     bars.push({ time: T0 + 40 * 300, open: 3599.2, high: 3600.6, low: 3597.5, close: 3600.4, volume: 100, isClosed: true });
     const r = evaluateEnsembleXau({ m5Bars: bars, m15Bars: [] });
@@ -37,15 +37,15 @@ describe('ensemble XAU >10/hari (definisi backtest 5_ensemble)', () => {
     expect(c.strategyCode).toBe('ensemble_xau');
     const risk = Math.abs(c.entryMin - c.stopLoss);
     expect(c.tp1 - c.entryMin).toBeCloseTo(0.8 * risk, 2);
-    expect(c.tp2 - c.entryMin).toBeCloseTo(1.8 * risk, 2);
-    expect(c.tp3 - c.entryMin).toBeCloseTo(2.5 * risk, 2);
+    expect(c.tp2 - c.entryMin).toBeCloseTo(1.6 * risk, 2);
+    expect(c.tp3 - c.entryMin).toBeCloseTo(2.2 * risk, 2);
     expect(new Set([c.tp1, c.tp2, c.tp3]).size).toBe(3);
     // SL x1,5 cap 60 pips: risk akhir tidak melebihi cap bila risk awal <= cap
     expect(risk).toBeLessThanOrEqual(6.01);
     expect(c.rawReasons.join(' ')).toContain('cap 60 pips');
     expect(c.rawReasons.join(' ')).toContain('akun Zero Exness');
     expect(c.rawReasons.join(' ')).not.toContain('belum terbukti');
-    expect(c.rawReasons.join(' ')).toContain('PF 1,233');
+    expect(c.rawReasons.join(' ')).toContain('PF 1,249');
     expect(c.rawReasons.join(' ')).toContain('TP1 0,8R');
   });
 

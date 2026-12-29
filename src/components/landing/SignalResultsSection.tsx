@@ -163,7 +163,7 @@ export function SignalResultsSection({ lang, onLaunchWebApp }: { lang: Lang; onL
               {isEn ? 'XAU M5/M15 ensemble >10/day' : 'Ensemble XAU M5/M15 >10/hari'}
             </div>
             <div className="text-[11px] text-slate-500 mt-0.5">
-              {isEn ? 'Tiered TP 0.8R/1.8R/2.5R. Nov 2026 Zero-account backtest PF 1.233 +1,560 pips, 14.38/day, TP1 hit 62.6%, SL x1.5 cap 60 pips. Exness Zero recommended.' : 'TP bertingkat 0,8R/1,8R/2,5R. Backtest Nov 2026 biaya Zero PF 1,233 +1.560 pips, 14,38/hari, TP1 kena 62,6%, SL x1,5 cap 60 pips. Disarankan akun Zero Exness.'}
+              {isEn ? 'Tiered TP 0.8R/1.6R/2.2R. Nov 2026 Zero-account backtest PF 1.249 +1,693 pips, 14.81/day, TP1 hit 63.3%, SL x1.5 cap 60 pips. Exness Zero recommended.' : 'TP bertingkat 0,8R/1,6R/2,2R. Backtest Nov 2026 biaya Zero PF 1,249 +1.693 pips, 14,81/hari, TP1 kena 63,3%, SL x1,5 cap 60 pips. Disarankan akun Zero Exness.'}
             </div>
           </div>
         </div>

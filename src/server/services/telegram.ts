@@ -253,7 +253,7 @@ export function getTelegramBot(): Bot | null {
       .url('📈 Sinyal XAU', deepLink('sinyal'))
       .row()
       .url('💰 Cashback', deepLink('cashback'))
-      .url('🧮 Kalkulator', deepLink('kalkulator'))
+      .text('🔔 Sinyal Alert', 'menu:signal_alert')
       .row()
       .text('👥 Referral', 'menu:referral')
       .url('🛟 Support', deepLink('support'))
@@ -374,7 +374,7 @@ export function getTelegramBot(): Bot | null {
     const [prefs] = await db.select().from(userPreferences).where(eq(userPreferences.userId, u.id));
     if (on === null) {
       await ctx.reply(
-        `🔔 *Alert Sinyal XAU*: ${prefs?.signalAlertOptIn ? 'AKTIF' : 'NONAKTIF'}\nKhusus VIP Gold ke atas. Ketik /sinyal_alert on untuk mengaktifkan, /sinyal_alert off untuk mematikan.`,
+        `🔔 *Alert Sinyal XAU*: ${prefs?.signalAlertOptIn ? 'AKTIF' : 'NONAKTIF'}\nKhusus VIP Gold ke atas. Ketik /sinyal\_alert on untuk mengaktifkan, /sinyal\_alert off untuk mematikan.`,
         { parse_mode: 'Markdown' }
       );
       return;
@@ -393,8 +393,8 @@ export function getTelegramBot(): Bot | null {
       .values({ userId: u.id, signalAlertOptIn: on })
       .onConflictDoUpdate({ target: userPreferences.userId, set: { signalAlertOptIn: on, updatedAt: new Date() } });
     await ctx.reply(on
-      ? '🔔 *Alert sinyal AKTIF.* Sinyal XAU baru dan update TP/SL akan dikirim ke chat ini. Matikan kapan saja dengan /sinyal_alert off.'
-      : '🔕 *Alert sinyal dimatikan.* Aktifkan lagi dengan /sinyal_alert on.', { parse_mode: 'Markdown' });
+      ? '🔔 *Alert sinyal AKTIF.* Sinyal XAU baru dan update TP/SL akan dikirim ke chat ini. Matikan kapan saja dengan /sinyal\_alert off.'
+      : '🔕 *Alert sinyal dimatikan.* Aktifkan lagi dengan /sinyal\_alert on.', { parse_mode: 'Markdown' });
   };
 
   bot.command('sinyal_alert', async (ctx) => {
@@ -405,6 +405,22 @@ export function getTelegramBot(): Bot | null {
   bot.callbackQuery('signal_alert:off', async (ctx) => {
     await ctx.answerCallbackQuery({ text: 'Alert sinyal dimatikan' });
     await setSignalAlert(ctx, false);
+  });
+
+  bot.callbackQuery('menu:signal_alert', async (ctx) => {
+    await ctx.answerCallbackQuery();
+    if (ctx.chat?.type !== 'private') {
+      await ctx.reply('Alert sinyal hanya bisa diatur lewat chat pribadi dengan bot.');
+      return;
+    }
+    const tgId = ctx.from ? String(ctx.from.id) : '';
+    const [u] = tgId ? await db.select().from(users).where(eq(users.telegramId, tgId)) : [];
+    if (!u) {
+      await ctx.reply('Akun Anda belum terdaftar di Juragan FX. Buka Mini App terlebih dahulu melalui /start.');
+      return;
+    }
+    const [prefs] = await db.select().from(userPreferences).where(eq(userPreferences.userId, u.id));
+    await setSignalAlert(ctx, !(prefs?.signalAlertOptIn));
   });
 
   bot.command('cashback', async (ctx) => {

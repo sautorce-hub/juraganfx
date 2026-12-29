@@ -354,7 +354,7 @@ export function getTelegramBot(): Bot | null {
   bot.command('sinyal', async (ctx) => {
     await pageReply(
       ctx,
-      '📈 *Sinyal XAU M5/M15 — khusus VIP Gold ke atas*\nEnsemble >10 sinyal/hari, TP bertingkat 0,8R/1,6R/2,2R, SL x1,5 cap 60 pips (backtest Nov 2026 biaya Zero PF 1,249 +1.693 pips, 14,81/hari, TP1 kena 63,3%). Disarankan akun Zero Exness (komisi XAUUSD $5,50/lot/sisi, spread bisa tidak nol). Hasil ditampilkan apa adanya di Mini App.',
+      '📈 *Sinyal XAU M5/M15 — khusus VIP Gold ke atas*\nEnsemble >10 sinyal/hari, TP bertingkat 0,8R/1,6R/2,2R, SL x1,5 cap 60 pips (backtest Nov 2026 biaya Zero PF 1,249 +1.693 pips, 14,81/hari, TP1 HIT 63,3%). Disarankan akun Zero Exness (komisi XAUUSD $5,50/lot/sisi, spread bisa tidak nol). Hasil ditampilkan apa adanya di Mini App.',
       '📈 Lihat Sinyal XAU',
       'sinyal'
     );
@@ -824,7 +824,7 @@ export async function processNotificationQueue(limit = 25) {
           .url('🚀 Buka Juragan FX', `https://t.me/${botUsername}/${shortName}?startapp=sinyal`)
           .text('🔕 Matikan Alert', 'signal_alert:off');
         const caption = String(payload.caption || item.body);
-        // Redesign chart analisa per sinyal; fallback banner statis bila render gagal.
+        // Alert varian A kartu level + chart analisa per sinyal; fallback banner statis bila render gagal.
         let imagePath: string | null = null;
         if (payload.entry && payload.tp1 && payload.sl) {
           const { renderSignalChartPng } = await import('./signalChartImage.ts');
@@ -839,6 +839,7 @@ export async function processNotificationQueue(limit = 25) {
             tp3: payload.tp3 ? Number(payload.tp3) : null,
             sl: Number(payload.sl),
             totalPips: payload.totalPips !== null && payload.totalPips !== undefined ? Number(payload.totalPips) : null,
+            publishedAt: payload.publishedAt ? String(payload.publishedAt) : null,
           });
         }
         if (!imagePath) {

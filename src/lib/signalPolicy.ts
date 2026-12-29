@@ -79,7 +79,7 @@ export const SIGNAL_LOGIC_LABEL_ID =
   'Ensemble XAU >10 sinyal/hari';
 export const SIGNAL_ZERO_NOTE_ID =
   'Disarankan akun Zero Exness (komisi XAUUSD $5,50/lot/sisi, spread bisa tidak nol). ' +
-  'Backtest Nov 2026 biaya Zero: 14,81/hari, TP1 kena 63,3%, PF 1,249 +1.693 pips, TP bertingkat 0,8R/1,6R/2,2R, SL x1,5 cap 60 pips.';
+  'Backtest Nov 2026 biaya Zero: 14,81/hari, TP1 HIT 63,3%, PF 1,249 +1.693 pips, TP bertingkat 0,8R/1,6R/2,2R, SL x1,5 cap 60 pips.';
 // Exact parameters from juraganfx-xau-10perday-20261223/backtest_10perday.py
 // (candidate breakout_momentum), closed bars only:
 // M5 close breaks the high/low of the prior 6 M5 bars, candle body >= 0.4

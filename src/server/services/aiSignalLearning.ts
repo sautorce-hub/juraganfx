@@ -148,7 +148,7 @@ export function summarizeSignalDay(
 
   const lines: string[] = [
     `Pelajaran sinyal ${lessonDate} (WIB): terbit ${stats.published}, selesai ${stats.settled}, total ${fmtPips(stats.totalPips)}.`,
-    `Tahap kena: TP1 ${stats.tp1Hit}, TP2 ${stats.tp2Hit}, TP3 ${stats.tp3Hit}, SL ${stats.slHit}, BE ${stats.breakEven}, expired ${stats.expired}.`,
+    `Tahap HIT: TP1 ${stats.tp1Hit}, TP2 ${stats.tp2Hit}, TP3 ${stats.tp3Hit}, SL ${stats.slHit}, BE ${stats.breakEven}, expired ${stats.expired}.`,
   ];
   if (stats.perComponent.length > 0) {
     lines.push(

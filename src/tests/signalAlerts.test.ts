@@ -12,7 +12,7 @@ import { memberships, notificationQueue, tradingSignals, userPreferences, users 
 import { enqueueSignalAlert, formatSignalAlertCaption } from '../server/services/signalAlerts.ts';
 import { setNotifPrefs } from '../server/services/memberFeatures.ts';
 
-describe('Alert sinyal bot Telegram varian B', () => {
+describe('Alert sinyal bot Telegram varian A kartu level', () => {
   beforeAll(async () => { await bootstrapDatabase(); });
   afterAll(async () => { await closeDatabase(); });
 
@@ -66,11 +66,11 @@ describe('Alert sinyal bot Telegram varian B', () => {
     await expect(setNotifPrefs(bronzeUser.id, { signalAlertOptIn: true })).rejects.toThrow(/Gold/);
 
     // Caption update tahap TP/SL/BE senada redesign.
-    expect(formatSignalAlertCaption(sig, 'TP1_HIT', 17.5)).toContain('TP1 KENA');
+    expect(formatSignalAlertCaption(sig, 'TP1_HIT', 17.5)).toContain('TP1 HIT');
     expect(formatSignalAlertCaption(sig, 'TP1_HIT', 17.5)).toContain('SL sekarang di entry');
-    expect(formatSignalAlertCaption(sig, 'TP2_HIT', 40.9)).toContain('TP2 KENA');
+    expect(formatSignalAlertCaption(sig, 'TP2_HIT', 40.9)).toContain('TP2 HIT');
     expect(formatSignalAlertCaption(sig, 'TP3_HIT', 62.8)).toContain('Hasil akhir');
-    expect(formatSignalAlertCaption(sig, 'SL_HIT', -43.7)).toContain('SL KENA');
+    expect(formatSignalAlertCaption(sig, 'SL_HIT', -43.7)).toContain('SL HIT');
     expect(formatSignalAlertCaption(sig, 'BE_CLOSED', 17.5)).toContain('BE');
     expect(formatSignalAlertCaption(sig, 'EXPIRED', 3.2)).toContain('EXPIRED');
 
@@ -81,7 +81,7 @@ describe('Alert sinyal bot Telegram varian B', () => {
     expect(Number(payload.sl)).toBeCloseTo(3612.2);
   });
 
-  it('SVG chart analisa memuat indikator dan level sinyal', async () => {
+  it('SVG varian A kartu level memuat indikator, kartu TP/SL, wording HIT', async () => {
     const { buildSignalChartSvg } = await import('../server/services/signalChartImage.ts');
     const candles = Array.from({ length: 160 }, (_, i) => {
       const c = 3600 + Math.sin(i / 6) * 8 + i * 0.05;
@@ -93,9 +93,29 @@ describe('Alert sinyal bot Telegram varian B', () => {
     }, candles);
     expect(svg).toContain('EMA20');
     expect(svg).toContain('VWAP');
-    expect(svg).toContain('RSI 14');
+    expect(svg).toContain("RSI");
     expect(svg).toContain('TP1');
     expect(svg).toContain('ENTRY');
     expect(svg).toContain('VIP GOLD+');
+    expect(svg).toContain('tutup 50%');
+    expect(svg).toContain('risiko maks');
+    expect(svg).toContain('TP1 HIT');
+    expect(svg).not.toContain('KENA');
+    const svgTp1 = buildSignalChartSvg({
+      signalId: 1, stage: 'TP1_HIT', direction: 'BUY', timeframe: 'M5',
+      entry: 3616.57, tp1: 3620.07, tp2: 3624.45, tp3: 3627.52, sl: 3612.2, totalPips: 17.5,
+    }, candles);
+    expect(svgTp1).toContain('TP1 HIT');
+    expect(svgTp1).toContain(">HIT<");
+    expect(svgTp1).toContain('AKTIF');
+    expect(svgTp1).toContain('Terkunci');
+    expect(svgTp1).not.toContain('KENA');
+    const svgSl = buildSignalChartSvg({
+      signalId: 1, stage: 'SL_HIT', direction: 'BUY', timeframe: 'M5',
+      entry: 3616.57, tp1: 3620.07, tp2: 3624.45, tp3: 3627.52, sl: 3612.2, totalPips: -43.7,
+    }, candles);
+    expect(svgSl).toContain('SL HIT');
+    expect(svgSl).toContain('Hasil akhir');
+    expect(svgSl).not.toContain('KENA');
   });
 });

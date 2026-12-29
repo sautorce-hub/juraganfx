@@ -40,11 +40,11 @@ export function formatSignalAlertCaption(sig: SignalRow, stage: SignalAlertStage
   const signed = (n: number) => `${n >= 0 ? '+' : ''}${n}`;
   if (stage !== 'NEW') {
     const label: Record<string, string> = {
-      TP1_HIT: '✅ *TP1 KENA* — tutup 50%, SL pindah ke entry',
-      TP2_HIT: '✅ *TP2 KENA* — tutup 30%, SL pindah ke TP1',
-      TP3_HIT: '🏆 *TP3 KENA* — tutup sisa 20%, sinyal selesai',
-      SL_HIT: '🛑 *SL KENA* — sinyal selesai',
-      BE_CLOSED: '🛡️ *BE* — SL di entry kena, sisa posisi tertutup',
+      TP1_HIT: '✅ *TP1 HIT* — tutup 50%, SL pindah ke entry',
+      TP2_HIT: '✅ *TP2 HIT* — tutup 30%, SL pindah ke TP1',
+      TP3_HIT: '🏆 *TP3 HIT* — tutup sisa 20%, sinyal selesai',
+      SL_HIT: '🛑 *SL HIT* — sinyal selesai',
+      BE_CLOSED: '🛡️ *BE* — SL di entry HIT, sisa posisi tertutup',
       EXPIRED: '⌛ *SINYAL EXPIRED* — batas waktu tercapai',
     };
     const stagePips: Record<string, number> = {
@@ -81,7 +81,7 @@ export function formatSignalAlertCaption(sig: SignalRow, stage: SignalAlertStage
   if (tp2) lines.push(`🎯 *TP2 ${fmt(tp2)}* (${signed(pips(entry, tp2, dir))} pips · tutup 30%)`);
   if (tp3) lines.push(`🏆 *TP3 ${fmt(tp3)}* (${signed(pips(entry, tp3, dir))} pips · tutup 20%)`);
   lines.push(`🛑 *SL ${fmt(sl)}* (${pips(entry, sl, dir)} pips · risiko maks)`);
-  lines.push('🔁 TP1 kena → SL ke entry · TP2 kena → SL ke TP1');
+  lines.push('🔁 TP1 HIT → SL ke entry · TP2 HIT → SL ke TP1');
   lines.push('_Akun Zero Exness disarankan (komisi $5,50/lot/sisi, spread bisa tidak nol)._');
   return lines.join('\n');
 }
@@ -120,6 +120,7 @@ export async function enqueueSignalAlert(sig: SignalRow, stage: SignalAlertStage
         tp3: sig.tp3Num || sig.tp3 ? Number(sig.tp3Num || sig.tp3) : null,
         sl: Number(sig.stopLossNum || sig.stopLoss),
         totalPips: totalPips ?? null,
+        publishedAt: sig.publishedAt ? new Date(sig.publishedAt).toISOString() : null,
       },
       idempotencyKey: `signal-alert:${sig.id}:${stage}:${userId}`,
     });

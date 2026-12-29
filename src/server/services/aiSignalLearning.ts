@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, inArray, isNotNull, lt, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, isNotNull, lt, or, sql } from 'drizzle-orm';
 import { db } from '../../db/index.ts';
 import { aiSignalLessons, tradingSignals } from '../../db/schema.ts';
 
@@ -101,7 +101,7 @@ export function summarizeSignalDay(
   const stats: SignalDayStats = {
     lessonDate,
     published: publishedCount,
-    settled: settledRows.length,
+    settled: settledRows.filter((r) => r.closedAt !== null).length,
     tp1Hit: 0,
     tp2Hit: 0,
     tp3Hit: 0,
@@ -117,7 +117,7 @@ export function summarizeSignalDay(
 
   for (const row of settledRows) {
     const ind = row.indicatorsJson ?? {};
-    const pips = row.realizedPips ?? 0;
+    const pips = row.closedAt !== null ? row.realizedPips ?? 0 : 0;
     stats.totalPips += pips;
     if (ind.tp1Hit || ['tp1_reached', 'tp2_reached', 'tp3_reached'].includes(row.status)) stats.tp1Hit += 1;
     if (ind.tp2Hit || ['tp2_reached', 'tp3_reached'].includes(row.status)) stats.tp2Hit += 1;
@@ -220,10 +220,15 @@ export async function runDailySignalLearning(lessonDate = previousWibDateString(
     .where(
       and(
         eq(tradingSignals.instrument, 'XAU/USD'),
-        inArray(tradingSignals.status, SETTLED_STATUSES),
-        isNotNull(tradingSignals.closedAt),
-        gte(tradingSignals.closedAt, start),
-        lt(tradingSignals.closedAt, end)
+        or(
+          and(gte(tradingSignals.publishedAt, start), lt(tradingSignals.publishedAt, end)),
+          and(
+            inArray(tradingSignals.status, SETTLED_STATUSES),
+            isNotNull(tradingSignals.closedAt),
+            gte(tradingSignals.closedAt, start),
+            lt(tradingSignals.closedAt, end)
+          )
+        )
       )
     );
 

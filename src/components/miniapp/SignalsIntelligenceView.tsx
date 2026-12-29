@@ -148,6 +148,13 @@ export function SignalsIntelligenceView({ lang, onNavigate }: Props) {
   const [signalAlertOn, setSignalAlertOn] = useState<boolean | null>(null);
   const [signalAlertBusy, setSignalAlertBusy] = useState(false);
   const [signalAlertMsg, setSignalAlertMsg] = useState<string | null>(null);
+  const [aiLearning, setAiLearning] = useState<{ lessonDate: string; summary: string } | null>(null);
+
+  useEffect(() => {
+    apiRequest<{ learning: { lessonDate: string; summary: string } | null }>('/api/public/signal-learning')
+      .then((r) => setAiLearning(r.learning))
+      .catch(() => setAiLearning(null));
+  }, []);
 
   useEffect(() => {
     apiRequest<{ prefs: { signalAlertOptIn?: boolean } }>('/api/member/notif-prefs')
@@ -668,6 +675,23 @@ export function SignalsIntelligenceView({ lang, onNavigate }: Props) {
         >
           {signalAlertOn === null ? '…' : signalAlertOn ? (lang === 'id' ? 'AKTIF' : 'ON') : (lang === 'id' ? 'AKTIFKAN' : 'TURN ON')}
         </button>
+      </div>
+
+      {/* AI belajar harian dari hasil sinyal */}
+      <div className="rounded-2xl bg-[#12100D] border border-amber-400/25 px-3.5 py-3">
+        <div className="text-xs font-bold text-white inline-flex items-center gap-1.5">
+          <Sparkles className="w-4 h-4 text-amber-400 shrink-0" />
+          {lang === 'id' ? 'AI Belajar Harian' : 'AI Daily Learning'}
+        </div>
+        <div className="text-[11px] text-[#B8A99A] mt-0.5">
+          {aiLearning
+            ? (lang === 'id'
+              ? `Terakhir belajar dari sinyal ${aiLearning.lessonDate}: ${aiLearning.summary}`
+              : `Last learned from ${aiLearning.lessonDate} signals: ${aiLearning.summary}`)
+            : (lang === 'id'
+              ? 'AI menganalisis hasil sinyal tiap hari dan menyimpan pelajarannya sebagai memori untuk chat AI.'
+              : 'The AI reviews signal results daily and stores the lessons as memory for the AI chat.')}
+        </div>
       </div>
 
       {/* B2. Market Regime Strip */}

@@ -624,6 +624,14 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS reward_points_lifetime INTEGER NOT NU
 
 ALTER TABLE trading_signals ADD COLUMN IF NOT EXISTS vip_only BOOLEAN NOT NULL DEFAULT false;
 ALTER TABLE user_preferences ADD COLUMN IF NOT EXISTS signal_alert_opt_in BOOLEAN NOT NULL DEFAULT false;
+CREATE TABLE IF NOT EXISTS ai_signal_lessons (
+  id SERIAL PRIMARY KEY,
+  lesson_date TEXT NOT NULL UNIQUE,
+  summary TEXT NOT NULL,
+  stats_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
 
 CREATE TABLE IF NOT EXISTS reward_point_transactions (
   id SERIAL PRIMARY KEY,
@@ -2199,6 +2207,7 @@ export async function bootstrapDatabase(): Promise<void> {
     { jobKey: 'signal_monitor', brokerCode: null, intervalSeconds: sigMonitorInterval, isEnabled: true },
     { jobKey: 'market_scanner', brokerCode: null, intervalSeconds: 300, isEnabled: true },
     { jobKey: 'ai_analysis_daily', brokerCode: null, intervalSeconds: 21600, isEnabled: true },
+    { jobKey: 'ai_signal_learning_daily', brokerCode: null, intervalSeconds: 86400, isEnabled: true },
     { jobKey: 'economic_news_sync', brokerCode: null, intervalSeconds: 3600, isEnabled: true },
     { jobKey: 'membership_lifecycle', brokerCode: null, intervalSeconds: 3600, isEnabled: true },
     { jobKey: 'community_access_sync', brokerCode: null, intervalSeconds: 1800, isEnabled: true },

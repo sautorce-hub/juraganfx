@@ -103,6 +103,7 @@ import {
   SIGNAL_OPEN_STATUSES,
 } from '../services/signalEngine.ts';
 import { dispatchTelegramNotification } from '../services/telegram.ts';
+import { getLatestSignalLearningStatus } from '../services/aiSignalLearning.ts';
 import { stripWinRateFields } from '../services/memberPayload.ts';
 import { parseDec, formatDec } from '../utils/decimal.ts';
 import { getRebateSystemConfig } from '../services/rebateConfig.ts';
@@ -1831,6 +1832,15 @@ traderRouter.get(
     }
   }
 );
+
+traderRouter.get('/public/signal-learning', async (_req, res) => {
+  try {
+    const status = await getLatestSignalLearningStatus();
+    return res.json({ learning: status });
+  } catch {
+    return res.status(500).json({ error: 'Signal learning unavailable' });
+  }
+});
 
 traderRouter.get(
   '/signals/performance',

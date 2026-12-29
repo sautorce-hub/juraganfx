@@ -23,6 +23,7 @@ import { enqueueRecentMilestoneAlerts, enqueueRecentNewSignalAlerts } from './si
 import { checkXauPriceAlerts } from './memberFeatures.ts';
 import { runRobotTradingTick } from './robotTrading.ts';
 import { runIbChangeAutoRecheck } from './ibChange.ts';
+import { runDailySignalLearning } from './aiSignalLearning.ts';
 
 const WORKER_ID = `worker-${crypto.randomBytes(4).toString('hex')}`;
 let jobTimer: NodeJS.Timeout | null = null;
@@ -273,6 +274,20 @@ async function runJobByKeyInner(
         jobKey,
         status: 'success',
         recordsProcessed: 1,
+        message: msg,
+        startedAt,
+        intervalSeconds: job.intervalSeconds,
+      });
+      return res;
+    }
+
+    if (jobKey === 'ai_signal_learning_daily') {
+      const res = await runDailySignalLearning();
+      const msg = `AI belajar dari sinyal ${res.lessonDate}: selesai ${res.stats.settled}, total ${res.stats.totalPips} pips.`;
+      await recordJobRun({
+        jobKey,
+        status: 'success',
+        recordsProcessed: res.stats.settled,
         message: msg,
         startedAt,
         intervalSeconds: job.intervalSeconds,

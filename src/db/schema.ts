@@ -733,6 +733,15 @@ export const signalHistory = pgTable('signal_history', {
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 });
 
+export const aiSignalLessons = pgTable('ai_signal_lessons', {
+  id: serial('id').primaryKey(),
+  lessonDate: text('lesson_date').notNull().unique(),
+  summary: text('summary').notNull(),
+  statsJson: jsonb('stats_json').$type<Record<string, unknown>>().notNull().default({}),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
 export const marketWatchlists = pgTable(
   'market_watchlists',
   {

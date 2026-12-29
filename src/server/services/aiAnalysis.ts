@@ -13,6 +13,7 @@ import { getUserEffectiveTier } from './gamification.ts';
 import { computeIndicatorSnapshot, IndicatorSnapshot } from './indicators.ts';
 import { LedgerError } from './ledger.ts';
 import { getStoredCandles, SupportedTimeframe } from './ohlcvProvider.ts';
+import { getSignalLessonsPromptContext } from './aiSignalLearning.ts';
 
 const RISK_DISCLOSURE_ID =
   'Catatan Kepatuhan: Analisis ini bersifat edukasi dan informasional semata (AI-assisted / rule-based), bukan nasihat keuangan atau jaminan profit. Perdagangan Forex & CFD mengandung risiko kerugian tinggi.';
@@ -2040,6 +2041,7 @@ export async function runPublicChatbotTurn(params: {
     ? 'follows reference rate'
     : 'mengikuti kurs referensi';
 
+  const signalLessonsContext = await getSignalLessonsPromptContext(7);
   const systemInstruction = [
     lang === 'en'
       ? 'You are Juragan AI, the official virtual assistant for the Juragan FX platform.'
@@ -2063,6 +2065,7 @@ export async function runPublicChatbotTurn(params: {
     '- Harga XAU/USD live tersedia di aplikasi dari feed XAUUSD asli (biquote MT5, fallback spot Gold-API berlabel). Bila konteks live di bawah memuat angka harga, sebutkan angka, sumber, dan waktu feed-nya, dan jangan bilang tidak punya harga live. Bila konteks live menyatakan feed tidak tersedia, katakan feed sedang tidak tersedia dan arahkan ke kartu XAU di Beranda; jangan mengarang angka harga atau kurs USD/IDR di luar konteks live yang diberikan. Bila menyebut angka kurs USD/IDR, sebutkan juga sumber dan waktu ambilnya dari konteks live; bila konteks live tidak memuat sumber kurs, jangan sebut angka kurs sama sekali. Bila konteks live memberi CATATAN harga terakhir/feed belum update, sampaikan catatan itu apa adanya.',
     '- Jangan menyangkal fitur yang tercantum dalam fakta di atas. Bila detail yang ditanya tidak ada dalam fakta ini, katakan belum tahu dan arahkan ke menu terkait atau Support, jangan mengarang.',
     `- Live reference context: XAU/USD = ${xauInfo}, USD/IDR = ${idrInfo}.`,
+    ...(signalLessonsContext ? [signalLessonsContext] : []),
     'Compliance rules: Never promise guaranteed profits, never give personal buy/sell financial advice, and prefer "official partner" over overusing "IB". Keep replies under 140 words for readability in the chat widget.',
   ].join('\n');
 

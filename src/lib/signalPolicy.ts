@@ -19,6 +19,12 @@ export const SIGNAL_EXIT_POLICY_SNIPER_CEPAT = 'tp_1p2r_full_60m' as const;
 // of A/B/D OOS PF 0.884, still <1 after costs — unproven live-test.
 export const SIGNAL_EXIT_POLICY_TP_LADDER = 'tp_ladder_1r18r25r_240m' as const;
 export const SIGNAL_EXIT_POLICY_TP_LADDER_V1 = 'tp_ladder_1r2r3r_240m' as const;
+// TP1 0.8R variant approved by user 29 Dec 2026 21:12 WIB (WR_NAIK.md):
+// TP1 closer (0.8R, no longer 1:1 with SL) raised TP1 hit rate
+// 56.5% -> 62.6% in Nov 2026 backtest without reducing volume
+// (14.38/day, PF 1.233, +1,560 pips, Zero-account cost). TP2/TP3 stay
+// 1.8R/2.5R, partials 50/30/20, SL to entry after TP1, to TP1 after TP2.
+export const SIGNAL_EXIT_POLICY_TP_LADDER_08 = 'tp_ladder_08r18r25r_240m' as const;
 export const SIGNAL_TP_LADDER_FRACTIONS = { tp1: 0.5, tp2: 0.3, tp3: 0.2 } as const;
 export const SIGNAL_TP_LADDER_MAX_MINUTES = 240;
 // Only M5 and M15 may form signals (22 Dec 2026); everything else is off.
@@ -53,14 +59,18 @@ export const SIGNAL_FORMATION_PAUSED = false;
 // user approved SL x1.5 capped at 60 pips (SL_WAJAR.md): risk akhir =
 // max(risk awal, min(1.5 x risk awal, $6.00)), TP ladder unchanged.
 // OOS 13.37/day PF 1.013 +1,028 pips, avg SL 64 pips; in-sample still
-// negative PF 0.950. Still NOT proven profitable; live-test at the user's
-// explicit choice. XAUUSD spread on Zero can be non-zero.
+// negative PF 0.950. On 29 Dec 2026 21:12 WIB the user approved TP1
+// 0.8R (WR_NAIK.md, Nov 2026 backtest: 14.38/day, TP1 hit 62.6%,
+// PF 1.233, +1,560 pips, Zero cost) to raise hit rate without losing
+// volume, accepting TP1:SL is no longer 1:1. Still NOT proven
+// profitable; live-test at the user's explicit choice. XAUUSD spread
+// on Zero can be non-zero.
 export const SIGNAL_FORMATION_LOGIC = 'ensemble_xau' as const;
 export const SIGNAL_LOGIC_LABEL_ID =
   'Ensemble XAU >10 sinyal/hari (live-test, belum terbukti)';
 export const SIGNAL_ZERO_NOTE_ID =
   'Disarankan akun Zero Exness (komisi XAUUSD $5,50/lot/sisi, spread bisa tidak nol). ' +
-  'Backtest biaya Zero: OOS 13,37/hari PF 1,013 +1.028 pips, SL x1,5 cap 60 pips rata-rata 64 pips — belum terbukti.';
+  'Backtest Nov 2026 biaya Zero: 14,38/hari, TP1 kena 62,6%, PF 1,233 +1.560 pips, TP1 0,8R, SL x1,5 cap 60 pips — belum terbukti.';
 // Exact parameters from juraganfx-xau-10perday-20261223/backtest_10perday.py
 // (candidate breakout_momentum), closed bars only:
 // M5 close breaks the high/low of the prior 6 M5 bars, candle body >= 0.4

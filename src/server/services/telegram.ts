@@ -354,7 +354,7 @@ export function getTelegramBot(): Bot | null {
   bot.command('sinyal', async (ctx) => {
     await pageReply(
       ctx,
-      '📈 *Sinyal XAU M5/M15 — khusus VIP Gold ke atas*\nLive-test ensemble >10 sinyal/hari, TP bertingkat 1R/1,8R/2,5R, SL x1,5 cap 60 pips (backtest Zero OOS PF 1,013 +1.028 pips, 13,37/hari), belum terbukti. Disarankan akun Zero Exness (komisi XAUUSD $5,50/lot/sisi, spread bisa tidak nol). Hasil ditampilkan apa adanya di Mini App. Bukan jaminan profit.',
+      '📈 *Sinyal XAU M5/M15 — khusus VIP Gold ke atas*\nLive-test ensemble >10 sinyal/hari, TP bertingkat 0,8R/1,8R/2,5R, SL x1,5 cap 60 pips (backtest Nov 2026 biaya Zero PF 1,233 +1.560 pips, 14,38/hari, TP1 kena 62,6%), belum terbukti. Disarankan akun Zero Exness (komisi XAUUSD $5,50/lot/sisi, spread bisa tidak nol). Hasil ditampilkan apa adanya di Mini App. Bukan jaminan profit.',
       '📈 Lihat Sinyal XAU',
       'sinyal'
     );

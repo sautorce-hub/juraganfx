@@ -429,7 +429,7 @@ traderRouter.get('/public/signal-results', async (_req, res) => {
         status: r.status,
         realizedPips: r.realizedPips === null ? null : Number(r.realizedPips),
         realizedR: r.realizedR === null ? null : Number(r.realizedR),
-        partialTp1: ['tp1_partial_50_tp2_final','tp_ladder_1r2r3r_240m','tp_ladder_1r18r25r_240m'].includes(String(((r.indicatorsJson || {}) as Record<string, unknown>).exitPolicy || '')),
+        partialTp1: ['tp1_partial_50_tp2_final','tp_ladder_1r2r3r_240m','tp_ladder_1r18r25r_240m','tp_ladder_08r18r25r_240m'].includes(String(((r.indicatorsJson || {}) as Record<string, unknown>).exitPolicy || '')),
         publishedAt: r.publishedAt ? r.publishedAt.toISOString() : null,
         closedAt: r.closedAt ? r.closedAt.toISOString() : null,
       })),

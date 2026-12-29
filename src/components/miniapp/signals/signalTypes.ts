@@ -180,9 +180,9 @@ const STRATEGY_LABELS: Record<string, { id: string; en: string }> = {
   mean_reversion: { id: 'Mean Reversion', en: 'Mean Reversion' },
   multi_indicator: { id: 'Multi-Indicator Quant', en: 'Multi-Indicator Quant' },
   mtf_pullback: { id: 'MTF Pullback XAU', en: 'MTF Pullback XAU' },
-  breakout_momentum: { id: 'Breakout Momentum XAU (live-test)', en: 'Breakout Momentum XAU (live test)' },
-  sniper_cepat: { id: 'Sniper Cepat XAU (live-test)', en: 'Fast Sniper XAU (live test)' },
-  ensemble_xau: { id: 'Ensemble XAU >10/hari (live-test)', en: 'Ensemble XAU >10/day (live test)' },
+  breakout_momentum: { id: 'Breakout Momentum XAU', en: 'Breakout Momentum XAU' },
+  sniper_cepat: { id: 'Sniper Cepat XAU', en: 'Fast Sniper XAU' },
+  ensemble_xau: { id: 'Ensemble XAU >10/hari', en: 'Ensemble XAU >10/day' },
   manual: { id: 'Analyst Desk', en: 'Analyst Desk' },
 };
 

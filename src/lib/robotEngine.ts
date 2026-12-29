@@ -44,7 +44,7 @@ export const ROBOT_STRATEGIES: RobotStrategyMeta[] = [
     name: 'Breakout Momentum XAU',
     tagline: 'Tembus high/low 6 candle + filter volatilitas ATR',
     description:
-      'Strategi yang sama dengan sinyal live-test Juragan FX: close menembus high/low 6 candle sebelumnya, body candle minimal 40% range searah tembusan, dan ATR14 M15 harus di atas median 96 bar. TP/SL mengikuti form bot (default 1:1), posisi paper maks ditahan 90 menit. Live-test ini belum terbukti (riset out-of-sample masih minus).',
+      'Strategi breakout Juragan FX: close menembus high/low 6 candle sebelumnya, body candle minimal 40% range searah tembusan, dan ATR14 M15 harus di atas median 96 bar. TP/SL mengikuti form bot (default 1:1), posisi paper maks ditahan 90 menit.',
     maxHoldMinutes: 90,
     defaultTpPips: 150,
     defaultSlPips: 150,

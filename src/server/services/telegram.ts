@@ -266,7 +266,7 @@ export function getTelegramBot(): Bot | null {
     `👑 *Selamat datang di Juragan FX Official*\n` +
     `_Forex IB Partner — fokus Exness + XAU/USD_\n\n` +
     `💰 Cashback rebate IB 20–50% sesuai level\n` +
-    `📈 Sinyal XAU M5/M15 khusus VIP Gold ke atas (live-test ensemble >10/hari, belum terbukti, hasil apa adanya)\n` +
+    `📈 Sinyal XAU M5/M15 khusus VIP Gold ke atas (ensemble >10/hari, hasil apa adanya)\n` +
     `🤖 Robot Trading demo/live akun MT5 Exness\n` +
     `🔄 Ganti IB: tutorial minta ganti partner sendiri ke Exness + verifikasi otomatis\n` +
     `🏦 Penarikan cashback transparan\n\n` +
@@ -354,7 +354,7 @@ export function getTelegramBot(): Bot | null {
   bot.command('sinyal', async (ctx) => {
     await pageReply(
       ctx,
-      '📈 *Sinyal XAU M5/M15 — khusus VIP Gold ke atas*\nLive-test ensemble >10 sinyal/hari, TP bertingkat 0,8R/1,8R/2,5R, SL x1,5 cap 60 pips (backtest Nov 2026 biaya Zero PF 1,233 +1.560 pips, 14,38/hari, TP1 kena 62,6%), belum terbukti. Disarankan akun Zero Exness (komisi XAUUSD $5,50/lot/sisi, spread bisa tidak nol). Hasil ditampilkan apa adanya di Mini App. Bukan jaminan profit.',
+      '📈 *Sinyal XAU M5/M15 — khusus VIP Gold ke atas*\nEnsemble >10 sinyal/hari, TP bertingkat 0,8R/1,8R/2,5R, SL x1,5 cap 60 pips (backtest Nov 2026 biaya Zero PF 1,233 +1.560 pips, 14,38/hari, TP1 kena 62,6%). Disarankan akun Zero Exness (komisi XAUUSD $5,50/lot/sisi, spread bisa tidak nol). Hasil ditampilkan apa adanya di Mini App.',
       '📈 Lihat Sinyal XAU',
       'sinyal'
     );
@@ -718,7 +718,7 @@ export function formatSignalTelegramMessage(signal: {
     `Take Profit: \`${tpLine}\``,
     signal.confluenceScore ? `Confluence Score: ${signal.confluenceScore}/100` : null,
     signal.analysis ? `\n${signal.analysis.slice(0, 260)}` : null,
-    `\n_Live-test ensemble, belum terbukti. Disarankan akun Zero Exness (komisi XAUUSD $5,50/lot/sisi, spread bisa tidak nol). Bukan jaminan profit. Kelola risiko Anda._`,
+    `\n_Disarankan akun Zero Exness (komisi XAUUSD $5,50/lot/sisi, spread bisa tidak nol). Kelola risiko Anda._`,
   ]
     .filter(Boolean)
     .join('\n');

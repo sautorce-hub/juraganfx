@@ -69,7 +69,7 @@ export function formatSignalAlertCaption(sig: SignalRow, stage: SignalAlertStage
     }
     if (stage === 'TP1_HIT') lines.push('🛡️ Sisa 50% aman: SL sekarang di entry.');
     if (stage === 'TP2_HIT') lines.push('🛡️ Sisa 20% aman: SL sekarang di TP1.');
-    lines.push('_Live-test ensemble, belum terbukti profit. Kelola risiko Anda._');
+    lines.push('_Kelola risiko Anda._');
     return lines.join('\n');
   }
 
@@ -82,7 +82,7 @@ export function formatSignalAlertCaption(sig: SignalRow, stage: SignalAlertStage
   if (tp3) lines.push(`🏆 *TP3 ${fmt(tp3)}* (${signed(pips(entry, tp3, dir))} pips · tutup 20%)`);
   lines.push(`🛑 *SL ${fmt(sl)}* (${pips(entry, sl, dir)} pips · risiko maks)`);
   lines.push('🔁 TP1 kena → SL ke entry · TP2 kena → SL ke TP1');
-  lines.push('_Live-test, belum terbukti profit · akun Zero Exness disarankan (komisi $5,50/lot/sisi, spread bisa tidak nol). Bukan jaminan profit._');
+  lines.push('_Akun Zero Exness disarankan (komisi $5,50/lot/sisi, spread bisa tidak nol)._');
   return lines.join('\n');
 }
 

@@ -508,7 +508,7 @@ export function evaluateBreakoutMomentumXau(params: {
       `Body candle ${(bodyRatio * 100).toFixed(0)}% range (>=${cfg.minBodyRatio * 100}%) searah breakout`,
       `Volatilitas M15 terpenuhi: ATR14 M15 ${m15Atr.toFixed(2)} >= median 96 bar ${m15AtrMedian96.toFixed(2)}`,
       `SL 0,9xATR14 M5 = $${slDist.toFixed(2)}; TP 1R tutup penuh (1:1), maks 90 menit`,
-      'Live-test breakout M5/M15, belum terbukti',
+      'Breakout M5/M15',
     ],
     scoreBreakdown: {
       trendScore: 0,
@@ -634,7 +634,7 @@ export function evaluateSniperCepatXau(params: {
       `Sweep ${buy ? 'low' : 'high'} ${cfg.donchianBars} bar M5 sebelumnya (${(buy ? donLow : donHigh).toFixed(dec)}), close balik masuk range`,
       `Rejection body ${(bodyRatio * 100).toFixed(0)}% range (>=${cfg.minBodyRatio * 100}%) berlawanan arah sweep`,
       `SL di luar wick sweep + 0,1xATR14 M5 = $${risk.toFixed(2)}; TP1 1R tutup 50% SL pindah entry, TP2 1,8R tutup 30% SL pindah TP1, TP3 2,5R tutup sisa 20%, maks 240 menit`,
-      'Live-test sniper cepat M5, belum terbukti',
+      'Sniper cepat M5',
     ],
     scoreBreakdown: {
       trendScore: 0,
@@ -898,7 +898,7 @@ export function evaluateEnsembleXau(params: {
       `Komponen ensemble terpicu: ${fired.map((f) => f.label).join(' + ')}; dipakai ${chosen.label} (prioritas trap > sweep > VWAP > momentum)`,
       chosen.detail,
       `SL $${risk.toFixed(2)} (1R, dilebarkan x1,5 cap 60 pips dari $${riskAwal.toFixed(2)}); TP1 0,8R tutup 50% SL pindah entry, TP2 1,8R tutup 30% SL pindah TP1, TP3 2,5R tutup sisa 20%, maks 240 menit`,
-      'Live-test ensemble XAU >10 sinyal/hari, belum terbukti',
+      'Ensemble XAU >10 sinyal/hari',
       SIGNAL_ZERO_NOTE_ID,
     ],
     scoreBreakdown: {
@@ -2627,7 +2627,7 @@ export async function runAutomatedSignalScan(options?: {
             publicationMode,
             approvalStatus,
             signalStatus,
-            strategyName: isEnsemble ? 'Ensemble XAU >10 sinyal/hari (live-test, belum terbukti)' : isSniperCepat ? 'Sniper Cepat XAU (live-test, belum terbukti)' : isBreakout ? 'Breakout Momentum XAU (live-test, belum terbukti)' : 'MTF Pullback XAU (tes live)',
+            strategyName: isEnsemble ? 'Ensemble XAU >10 sinyal/hari' : isSniperCepat ? 'Sniper Cepat XAU' : isBreakout ? 'Breakout Momentum XAU' : 'MTF Pullback XAU',
             now,
             aiMeta: null,
           });
@@ -2903,7 +2903,7 @@ export async function runAutomatedSignalScan(options?: {
               timeframe: chosen.timeframe,
               strategy: 'formation_pause',
               reasons: [
-                'Pembentukan sinyal baru dijeda sementara: analisis entry belum terbukti, riset/backtest berjalan. Setup lolos validasi tetapi tidak diterbitkan; lifecycle sinyal aktif tetap berjalan.',
+                'Pembentukan sinyal baru dijeda sementara: analisis entry dalam riset/backtest. Setup lolos validasi tetapi tidak diterbitkan; lifecycle sinyal aktif tetap berjalan.',
               ],
             });
             continue;

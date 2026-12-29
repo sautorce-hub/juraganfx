@@ -2806,6 +2806,6 @@ export async function getSignalPerformanceMetrics(filters?: {
     },
     signals: filtered,
     methodologyNote:
-      'Quantitative signal performance is computed strictly from settled WIN/LOSS outcomes using equal unit risk (1R) and unified broker-aligned pips. Breakout live-test signals close fully at TP 1R (max 90 minutes); older pullback-era signals realized 50% at TP1 with the remainder at break-even/TP2. Active, Break Even (0R), and Expired signals are excluded from Profit Factor and Expectancy. Daily pips count signals settled today in WIB (UTC+7).',
+      'Quantitative signal performance is computed strictly from settled WIN/LOSS outcomes using equal unit risk (1R) and unified broker-aligned pips. Breakout signals close fully at TP 1R (max 90 minutes); older pullback-era signals realized 50% at TP1 with the remainder at break-even/TP2. Active, Break Even (0R), and Expired signals are excluded from Profit Factor and Expectancy. Daily pips count signals settled today in WIB (UTC+7).',
   };
 }

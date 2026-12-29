@@ -49,7 +49,9 @@ describe('Alert sinyal bot Telegram varian B', () => {
     expect(caption).toContain('SINYAL BUY');
     expect(caption).toContain('TP1');
     expect(caption).toContain('tutup 50%');
-    expect(caption).toContain('belum terbukti');
+    expect(caption).not.toContain('belum terbukti');
+    expect(caption.toLowerCase()).not.toContain('live-test');
+    expect(caption).toContain('Akun Zero Exness');
 
     expect(await enqueueSignalAlert(sig, 'NEW')).toBe(1);
     expect(await enqueueSignalAlert(sig, 'NEW')).toBe(0); // idempoten

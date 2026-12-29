@@ -160,10 +160,10 @@ export function SignalResultsSection({ lang, onLaunchWebApp }: { lang: Lang; onL
           <div className="rounded-2xl bg-[#0D1017] border border-white/[0.07] p-4">
             <div className="text-[11px] text-slate-400">{isEn ? 'How Signals Are Made' : 'Cara Sinyal Dibuat'}</div>
             <div className="text-sm font-bold text-[#F8FAFC] mt-1 leading-snug">
-              {isEn ? 'XAU M5/M15 ensemble >10/day live test' : 'Ensemble XAU M5/M15 >10/hari live-test'}
+              {isEn ? 'XAU M5/M15 ensemble >10/day' : 'Ensemble XAU M5/M15 >10/hari'}
             </div>
             <div className="text-[11px] text-slate-500 mt-0.5">
-              {isEn ? 'Tiered TP 0.8R/1.8R/2.5R, not proven yet. Nov 2026 Zero-account backtest PF 1.233 +1,560 pips, 14.38/day, TP1 hit 62.6%, SL x1.5 cap 60 pips. Exness Zero recommended.' : 'TP bertingkat 0,8R/1,8R/2,5R, belum terbukti. Backtest Nov 2026 biaya Zero PF 1,233 +1.560 pips, 14,38/hari, TP1 kena 62,6%, SL x1,5 cap 60 pips. Disarankan akun Zero Exness.'}
+              {isEn ? 'Tiered TP 0.8R/1.8R/2.5R. Nov 2026 Zero-account backtest PF 1.233 +1,560 pips, 14.38/day, TP1 hit 62.6%, SL x1.5 cap 60 pips. Exness Zero recommended.' : 'TP bertingkat 0,8R/1,8R/2,5R. Backtest Nov 2026 biaya Zero PF 1,233 +1.560 pips, 14,38/hari, TP1 kena 62,6%, SL x1,5 cap 60 pips. Disarankan akun Zero Exness.'}
             </div>
           </div>
         </div>
@@ -196,8 +196,8 @@ export function SignalResultsSection({ lang, onLaunchWebApp }: { lang: Lang; onL
               </div>
               <p className="text-xs sm:text-sm text-slate-400 leading-relaxed">
                 {isEn
-                  ? 'Results appear here automatically as soon as the first ensemble signal settles. History was reset to zero on 29 Dec 2026, so the record is built only from the ensemble live test (not proven yet).'
-                  : 'Hasil akan muncul otomatis begitu sinyal ensemble pertama selesai. Riwayat direset ke nol 29 Des 2026, jadi rekam jejak dibangun hanya dari live-test ensemble yang belum terbukti.'}
+                  ? 'Results appear here automatically as soon as the first ensemble signal settles. History was reset to zero on 29 Dec 2026, so the record is built only from ensemble signals.'
+                  : 'Hasil akan muncul otomatis begitu sinyal ensemble pertama selesai. Riwayat direset ke nol 29 Des 2026, jadi rekam jejak dibangun hanya dari sinyal ensemble.'}
               </p>
             </div>
           ) : (

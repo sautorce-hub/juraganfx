@@ -453,7 +453,7 @@ export function LandingPage({
                 <p className="text-sm sm:text-[15px] leading-relaxed text-slate-300 max-w-xl">
                   {isEn
                     ? 'Connect your Exness trading account to the Juragan FX partner network. Enjoy audit-grade ledger rebate tracking, validated quantitative signals, and fast payouts to Indonesian banks, e-wallets, and USDT.'
-                    : 'Hubungkan akun trading Exness Anda ke jaringan mitra Juragan FX. Nikmati pencatatan rebate berbasis ledger audit, sinyal XAU M5/M15 live-test (belum terbukti), serta pencairan cepat ke bank lokal Indonesia, e-wallet, dan USDT.'}
+                    : 'Hubungkan akun trading Exness Anda ke jaringan mitra Juragan FX. Nikmati pencatatan rebate berbasis ledger audit, sinyal XAU M5/M15, serta pencairan cepat ke bank lokal Indonesia, e-wallet, dan USDT.'}
                 </p>
               </div>
 

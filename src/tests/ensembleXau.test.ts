@@ -44,7 +44,7 @@ describe('ensemble XAU >10/hari (definisi backtest 5_ensemble)', () => {
     expect(risk).toBeLessThanOrEqual(6.01);
     expect(c.rawReasons.join(' ')).toContain('cap 60 pips');
     expect(c.rawReasons.join(' ')).toContain('akun Zero Exness');
-    expect(c.rawReasons.join(' ')).toContain('belum terbukti');
+    expect(c.rawReasons.join(' ')).not.toContain('belum terbukti');
     expect(c.rawReasons.join(' ')).toContain('PF 1,233');
     expect(c.rawReasons.join(' ')).toContain('TP1 0,8R');
   });

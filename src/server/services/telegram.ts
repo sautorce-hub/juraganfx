@@ -217,6 +217,9 @@ export function getTelegramBot(): Bot | null {
   if (botInstance) return botInstance;
 
   const bot = new Bot(token);
+  bot.catch((err) => {
+    console.error('[telegram] bot handler error (ignored):', err instanceof Error ? err.message : err);
+  });
   const appUrl = process.env.APP_URL?.trim() || '';
 
   const botUsername = () =>
@@ -374,8 +377,7 @@ export function getTelegramBot(): Bot | null {
     const [prefs] = await db.select().from(userPreferences).where(eq(userPreferences.userId, u.id));
     if (on === null) {
       await ctx.reply(
-        `🔔 *Alert Sinyal XAU*: ${prefs?.signalAlertOptIn ? 'AKTIF' : 'NONAKTIF'}\nKhusus VIP Gold ke atas. Ketik /sinyal\_alert on untuk mengaktifkan, /sinyal\_alert off untuk mematikan.`,
-        { parse_mode: 'Markdown' }
+        `🔔 Alert Sinyal XAU: ${prefs?.signalAlertOptIn ? 'AKTIF' : 'NONAKTIF'}\nKhusus VIP Gold ke atas. Ketik /sinyal_alert on untuk mengaktifkan, /sinyal_alert off untuk mematikan.`
       );
       return;
     }
@@ -383,9 +385,7 @@ export function getTelegramBot(): Bot | null {
       const { hasActiveVipSignalAccess } = await import('./gamification.ts');
       if (!(await hasActiveVipSignalAccess(db, u.id))) {
         const kb = new InlineKeyboard().url('👑 Jadi VIP via IB', deepLink('aktivasi_ib'));
-        await ctx.reply('🔒 Alert sinyal khusus *VIP Gold ke atas*. Naikkan level VIP kamu lewat IB untuk mengaktifkan.', {
-          parse_mode: 'Markdown', reply_markup: kb,
-        });
+        await ctx.reply('🔒 Alert sinyal khusus VIP Gold ke atas. Naikkan level VIP kamu lewat IB untuk mengaktifkan.', { reply_markup: kb });
         return;
       }
     }
@@ -393,8 +393,8 @@ export function getTelegramBot(): Bot | null {
       .values({ userId: u.id, signalAlertOptIn: on })
       .onConflictDoUpdate({ target: userPreferences.userId, set: { signalAlertOptIn: on, updatedAt: new Date() } });
     await ctx.reply(on
-      ? '🔔 *Alert sinyal AKTIF.* Sinyal XAU baru dan update TP/SL akan dikirim ke chat ini. Matikan kapan saja dengan /sinyal\_alert off.'
-      : '🔕 *Alert sinyal dimatikan.* Aktifkan lagi dengan /sinyal\_alert on.', { parse_mode: 'Markdown' });
+      ? '🔔 Alert sinyal AKTIF. Sinyal XAU baru dan update TP/SL akan dikirim ke chat ini. Matikan kapan saja dengan /sinyal_alert off.'
+      : '🔕 Alert sinyal dimatikan. Aktifkan lagi dengan /sinyal_alert on.');
   };
 
   bot.command('sinyal_alert', async (ctx) => {

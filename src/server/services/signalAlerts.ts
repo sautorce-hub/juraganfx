@@ -1,4 +1,4 @@
-import { and, desc, eq, gte } from 'drizzle-orm';
+import { and, asc, desc, eq, gte } from 'drizzle-orm';
 import { db } from '../../db/index.ts';
 import { signalHistory, tradingSignals, userPreferences, users } from '../../db/schema.ts';
 import { hasActiveVipSignalAccess } from './gamification.ts';
@@ -159,7 +159,10 @@ export async function enqueueRecentMilestoneAlerts(windowMinutes = 15): Promise<
     .from(signalHistory)
     .innerJoin(tradingSignals, eq(tradingSignals.id, signalHistory.signalId))
     .where(gte(signalHistory.createdAt, since))
-    .orderBy(desc(signalHistory.createdAt))
+    // Kronologis: TP1 HIT harus terkirim sebelum BE_CLOSED bila keduanya
+    // terjadi dalam tick monitor yang sama (sebelumnya desc membuat BE
+    // sampai duluan, lalu TP1 terlihat seperti posisi masih berjalan).
+    .orderBy(asc(signalHistory.createdAt), asc(signalHistory.id))
     .limit(50);
   let total = 0;
   for (const { history, signal } of rows) {

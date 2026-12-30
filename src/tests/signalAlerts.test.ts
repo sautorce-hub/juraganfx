@@ -8,8 +8,8 @@ process.env.TELEGRAM_BOT_TOKEN = '123456:test-bot-token';
 
 import { bootstrapDatabase } from '../db/bootstrap.ts';
 import { closeDatabase, db } from '../db/index.ts';
-import { memberships, notificationQueue, tradingSignals, userPreferences, users } from '../db/schema.ts';
-import { enqueueSignalAlert, formatSignalAlertCaption } from '../server/services/signalAlerts.ts';
+import { memberships, notificationQueue, signalHistory, tradingSignals, userPreferences, users } from '../db/schema.ts';
+import { enqueueRecentMilestoneAlerts, enqueueSignalAlert, formatSignalAlertCaption } from '../server/services/signalAlerts.ts';
 import { setNotifPrefs } from '../server/services/memberFeatures.ts';
 
 describe('Alert sinyal bot Telegram varian A kartu level', () => {
@@ -73,6 +73,18 @@ describe('Alert sinyal bot Telegram varian A kartu level', () => {
     expect(formatSignalAlertCaption(sig, 'SL_HIT', -43.7)).toContain('SL HIT');
     expect(formatSignalAlertCaption(sig, 'BE_CLOSED', 17.5)).toContain('BE');
     expect(formatSignalAlertCaption(sig, 'EXPIRED', 3.2)).toContain('EXPIRED');
+
+    // Milestone satu tick (TP1 HIT lalu BE) harus antre kronologis:
+    // TP1 dulu, BE sesudahnya, bukan terbalik.
+    await db.insert(signalHistory).values([
+      { signalId: sig.id, previousStatus: 'active', newStatus: 'tp1_reached', snapshotJson: { milestoneKey: 'TP1_HIT' } },
+      { signalId: sig.id, previousStatus: 'tp1_reached', newStatus: 'closed', snapshotJson: { milestoneKey: 'BE_CLOSED' } },
+    ]);
+    await enqueueRecentMilestoneAlerts();
+    const stages = (await db.select().from(notificationQueue))
+      .sort((a, b) => a.id - b.id)
+      .map((r) => (r.payloadJson as Record<string, unknown>).stage);
+    expect(stages).toEqual(['NEW', 'TP1_HIT', 'BE_CLOSED']);
 
     // Payload membawa level untuk gambar chart analisa.
     const payload = queued[0].payloadJson as Record<string, unknown>;

@@ -42,11 +42,27 @@ describe('ensemble XAU >10/hari (definisi backtest 5_ensemble)', () => {
     expect(new Set([c.tp1, c.tp2, c.tp3]).size).toBe(3);
     // SL x1,5 cap 60 pips: risk akhir tidak melebihi cap bila risk awal <= cap
     expect(risk).toBeLessThanOrEqual(6.01);
-    expect(c.rawReasons.join(' ')).toContain('cap 60 pips');
+    expect(c.rawReasons.join(' ')).toContain('minimum 40 cap 60 pips');
+    expect(risk).toBeGreaterThanOrEqual(4);
     expect(c.rawReasons.join(' ')).not.toContain('Zero');
     expect(c.rawReasons.join(' ')).not.toContain('belum terbukti');
     expect(c.rawReasons.join(' ')).toContain('PF 1,494');
     expect(c.rawReasons.join(' ')).toContain('TP1 1,0R');
+  });
+
+  it('risk kecil diangkat ke SL minimum 40 pips, TP1 40 pips', () => {
+    const bars = Array.from({ length: 40 }, (_, i) => ({
+      time: T0 + i * 300, open: 3600, high: 3600.2, low: 3599.8, close: 3600, volume: 100, isClosed: true,
+    }));
+    bars.push({ time: T0 + 40 * 300, open: 3599.8, high: 3600.25, low: 3599.3, close: 3600.15, volume: 100, isClosed: true });
+    const r = evaluateEnsembleXau({ m5Bars: bars, m15Bars: [] });
+    expect(r.decision).toBe('BUY');
+    const c = r.candidate!;
+    const risk = Math.abs(c.entryMin - c.stopLoss);
+    expect(risk).toBeCloseTo(4, 2);
+    expect(c.tp1 - c.entryMin).toBeCloseTo(4, 2);
+    expect(c.tp2 - c.entryMin).toBeCloseTo(6.4, 2);
+    expect(c.tp3 - c.entryMin).toBeCloseTo(8, 2);
   });
 
   it('trap menang prioritas atas sweep di bar yang sama', () => {
@@ -58,8 +74,8 @@ describe('ensemble XAU >10/hari (definisi backtest 5_ensemble)', () => {
     const r = evaluateEnsembleXau({ m5Bars: bars, m15Bars: [] });
     expect(r.decision).toBe('BUY');
     expect(r.component).toBe('failed_breakout_trap');
-    // SL trap = 0,9xATR dari entry, bukan di luar wick sweep
-    expect(r.candidate!.stopLoss).toBeGreaterThan(3597);
+    // SL trap dari 0,9xATR diangkat lantai minimum 40 pips
+    expect(Math.abs(r.candidate!.entryMin - r.candidate!.stopLoss)).toBeGreaterThanOrEqual(4);
   });
 
   it('VWAP mean-reversion longgar terpicu saat harga jauh di bawah VWAP sesi', () => {

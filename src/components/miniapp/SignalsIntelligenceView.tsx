@@ -648,8 +648,8 @@ export function SignalsIntelligenceView({ lang, onNavigate }: Props) {
         <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
         <span>
           {lang === 'id'
-            ? 'Ensemble XAU >10 sinyal/hari M5/M15, TP bertingkat 1,0R/1,6R/2,0R. Backtest seminggu terakhir: 13,0/hari, TP1 HIT 60%, BE 20%, PF 1,494 +920 pips, SL x1,5 cap 60 pips.'
-            : 'Ensemble XAU >10 signals/day M5/M15, tiered TP 1.0R/1.6R/2.0R. Last-week backtest: 13.0/day, TP1 hit 60%, BE 20%, PF 1.494 +920 pips, SL x1.5 capped at 60 pips.'}
+            ? 'Ensemble XAU >10 sinyal/hari M5/M15, TP bertingkat 1,0R/1,6R/2,0R. Backtest seminggu terakhir: 13,0/hari, TP1 HIT 60%, BE 20%, PF 1,494 +916 pips, SL x1,5 minimum 40 cap 60 pips.'
+            : 'Ensemble XAU >10 signals/day M5/M15, tiered TP 1.0R/1.6R/2.0R. Last-week backtest: 13.0/day, TP1 hit 60%, BE 20%, PF 1.494 +916 pips, SL x1.5 minimum 40 capped at 60 pips.'}
         </span>
       </div>
 

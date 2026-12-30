@@ -357,7 +357,7 @@ export function getTelegramBot(): Bot | null {
   bot.command('sinyal', async (ctx) => {
     await pageReply(
       ctx,
-      '📈 *Sinyal XAU M5/M15 — khusus VIP Gold ke atas*\nEnsemble >10 sinyal/hari, TP bertingkat 1,0R/1,6R/2,0R, SL x1,5 cap 60 pips (backtest seminggu terakhir PF 1,494 +920 pips, 13,0/hari, TP1 HIT 60%, BE 20%). Hasil ditampilkan apa adanya di Mini App.',
+      '📈 *Sinyal XAU M5/M15 — khusus VIP Gold ke atas*\nEnsemble >10 sinyal/hari, TP bertingkat 1,0R/1,6R/2,0R, SL x1,5 minimum 40 cap 60 pips (backtest seminggu terakhir PF 1,494 +916 pips, 13,0/hari, TP1 HIT 60%, BE 20%). Hasil ditampilkan apa adanya di Mini App.',
       '📈 Lihat Sinyal XAU',
       'sinyal'
     );

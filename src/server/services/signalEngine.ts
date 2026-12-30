@@ -877,10 +877,11 @@ export function evaluateEnsembleXau(params: {
       { atr, component: chosen.code }
     );
   }
-  // SL x1,5 cap 60 pips (user 29 Dec 2026 15:38 WIB, SL_WAJAR.md):
-  // risk akhir = max(risk awal, min(1,5 x risk awal, $6,00));
-  // cap hanya membatasi pelebaran, SL tidak pernah lebih sempit.
-  const risk = Math.max(riskAwal, Math.min(1.5 * riskAwal, 6));
+  // SL x1,5 cap 60 pips (user 29 Dec 2026 15:38 WIB, SL_WAJAR.md) +
+  // minimum 40 pips (user 30 Dec 2026 19:24 WIB, SL_MINIMUM.md):
+  // risk akhir = max($4,00, risk awal, min(1,5 x risk awal, $6,00));
+  // cap membatasi pelebaran, lantai mencegah jarak kekecilan (26 pips).
+  const risk = Math.max(4, riskAwal, Math.min(1.5 * riskAwal, 6));
   const stopLoss = roundPrice(entry - sign * risk, dec);
 
   const candidate: StrategyCandidate = {
@@ -898,7 +899,7 @@ export function evaluateEnsembleXau(params: {
     rawReasons: [
       `Komponen ensemble terpicu: ${fired.map((f) => f.label).join(' + ')}; dipakai ${chosen.label} (prioritas trap > sweep > VWAP > momentum)`,
       chosen.detail,
-      `SL $${risk.toFixed(2)} (1R, dilebarkan x1,5 cap 60 pips dari $${riskAwal.toFixed(2)}); TP1 1,0R tutup 50% SL pindah entry, TP2 1,6R tutup 30% SL pindah TP1, TP3 2,0R tutup sisa 20%, maks 240 menit`,
+      `SL $${risk.toFixed(2)} (1R, x1,5 minimum 40 cap 60 pips dari $${riskAwal.toFixed(2)}); TP1 1,0R tutup 50% SL pindah entry, TP2 1,6R tutup 30% SL pindah TP1, TP3 2,0R tutup sisa 20%, maks 240 menit`,
       'Ensemble XAU >10 sinyal/hari',
       SIGNAL_ZERO_NOTE_ID,
     ],

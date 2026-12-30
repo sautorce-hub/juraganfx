@@ -37,7 +37,7 @@ export const SIGNAL_EXIT_POLICY_TP_LADDER_08_16_22 = 'tp_ladder_08r16r22r_240m' 
 // TP 1.0/1.6/2.0R variant approved by user 30 Dec 2026 17:33 WIB
 // (JARAK_SEMUA.md, grid 36 combos, week 24-30 Nov 2026 only,
 // Zero cost): TP1 back to 1:1 with SL, BE fell 37.9% -> 20.0%,
-// 13.0/day, TP HIT 60/40/23%, PF 1.494, +920 pips. Partials
+// 13.0/day, TP HIT 60/40/23%, PF 1.494, +916 pips. Partials
 // 50/30/20, SL to entry after TP1, to TP1 after TP2. Older signals
 // keep their stamped policy; only new ensemble signals use this.
 export const SIGNAL_EXIT_POLICY_TP_LADDER_10_16_20 = 'tp_ladder_1r16r2r_240m' as const;
@@ -72,7 +72,7 @@ export const SIGNAL_FORMATION_PAUSED = false;
 // ACCOUNT_ZERO.md, Dukascopy XAUUSD M5, TP ladder 1/1.8/2.5R):
 // Zero cost (commission $5.50/lot/side = 1.1 pips/signal, spread assumed
 // 0) OOS 15.29/day PF 0.982 -1,504 pips. On 29 Dec 2026 15:38 WIB the
-// user approved SL x1.5 capped at 60 pips (SL_WAJAR.md): risk akhir =
+// user approved SL x1.5 minimum 40 capped at 60 pips (SL_WAJAR.md): risk akhir =
 // max(risk awal, min(1.5 x risk awal, $6.00)), TP ladder unchanged.
 // OOS 13.37/day PF 1.013 +1,028 pips, avg SL 64 pips; in-sample still
 // negative PF 0.950. On 29 Dec 2026 21:12 WIB the user approved TP1
@@ -85,7 +85,7 @@ export const SIGNAL_FORMATION_LOGIC = 'ensemble_xau' as const;
 export const SIGNAL_LOGIC_LABEL_ID =
   'Ensemble XAU >10 sinyal/hari';
 export const SIGNAL_ZERO_NOTE_ID =
-  'Backtest seminggu terakhir: 13,0/hari, TP1 HIT 60%, BE 20%, PF 1,494 +920 pips, TP bertingkat 1,0R/1,6R/2,0R, SL x1,5 cap 60 pips.';
+  'Backtest seminggu terakhir: 13,0/hari, TP1 HIT 60%, BE 20%, PF 1,494 +916 pips, TP bertingkat 1,0R/1,6R/2,0R, SL x1,5 minimum 40 cap 60 pips.';
 // Exact parameters from juraganfx-xau-10perday-20261223/backtest_10perday.py
 // (candidate breakout_momentum), closed bars only:
 // M5 close breaks the high/low of the prior 6 M5 bars, candle body >= 0.4

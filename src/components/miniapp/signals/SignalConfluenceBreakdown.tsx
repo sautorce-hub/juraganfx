@@ -85,7 +85,7 @@ export function SignalConfluenceBreakdown({ signal, lang }: { signal: TradingSig
     <div className="rounded-2xl bg-[#14110E] border border-[#241C15]/80 p-3.5 space-y-3">
       <div className="flex items-center justify-between gap-3">
         <div className="text-xs font-semibold text-[#FFF8F0]">
-          {lang === 'id' ? 'Kenapa Sinyal Ini Terbit' : 'Why This Signal Was Published'}
+          {lang === 'id' ? 'Kenapa Signal Ini Terbit' : 'Why This Signal Was Published'}
         </div>
         {score !== null && (
           <span className="text-[11px] font-mono-num font-bold text-[#FFB25E] shrink-0">

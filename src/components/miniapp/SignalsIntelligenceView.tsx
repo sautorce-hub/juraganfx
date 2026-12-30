@@ -174,7 +174,7 @@ export function SignalsIntelligenceView({ lang, onNavigate }: Props) {
       });
       setSignalAlertOn(Boolean(r.prefs?.signalAlertOptIn));
       setSignalAlertMsg(next
-        ? (lang === 'id' ? 'Alert aktif. Sinyal baru + update TP/SL dikirim ke bot Telegram.' : 'Alert on. New signals + TP/SL updates go to the Telegram bot.')
+        ? (lang === 'id' ? 'Alert aktif. Signal baru + update TP/SL dikirim ke bot Telegram.' : 'Alert on. New signals + TP/SL updates go to the Telegram bot.')
         : (lang === 'id' ? 'Alert dimatikan.' : 'Alert off.'));
     } catch {
       setSignalAlertMsg(lang === 'id' ? 'Gagal mengubah alert. Alert khusus VIP Gold ke atas.' : 'Could not change alert. Gold+ only.');
@@ -648,21 +648,21 @@ export function SignalsIntelligenceView({ lang, onNavigate }: Props) {
         <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
         <span>
           {lang === 'id'
-            ? 'Sinyal XAU adaptif per sesi 24 jam M5/M15, TP bertingkat 1,0R/1,6R/2,0R. Backtest seminggu terakhir: 15,8/hari, TP1 HIT 61%, BE 15%, PF 1,645 +1.336 pips, SL x1,5 minimum 40 cap 60 pips.'
+            ? 'Signal XAU adaptif per sesi 24 jam M5/M15, TP bertingkat 1,0R/1,6R/2,0R. Backtest seminggu terakhir: 15,8/hari, TP1 HIT 61%, BE 15%, PF 1,645 +1.336 pips, SL x1,5 minimum 40 cap 60 pips.'
             : 'XAU session-adaptive 24h signals M5/M15, tiered TP 1.0R/1.6R/2.0R. Last-week backtest: 15.8/day, TP1 hit 61%, BE 15%, PF 1.645 +1,336 pips, SL x1.5 minimum 40 capped at 60 pips.'}
         </span>
       </div>
 
-      {/* Alert sinyal ke bot Telegram (opt-in, Gold+) */}
+      {/* Alert Signal ke bot Telegram (opt-in, Gold+) */}
       <div className="rounded-2xl bg-[#12100D] border border-amber-400/25 px-3.5 py-3 flex items-center justify-between gap-3">
         <div className="min-w-0">
           <div className="text-xs font-bold text-white inline-flex items-center gap-1.5">
             <BellRing className="w-4 h-4 text-amber-400 shrink-0" />
-            {lang === 'id' ? 'Alert Sinyal ke Bot Telegram' : 'Signal Alerts to Telegram Bot'}
+            {lang === 'id' ? 'Alert Signal ke Bot Telegram' : 'Signal Alerts to Telegram Bot'}
           </div>
           <div className="text-[11px] text-[#B8A99A] mt-0.5">
             {signalAlertMsg || (lang === 'id'
-              ? 'Sinyal baru + update TP/SL dikirim ke @juraganfxvip_bot. Khusus VIP Gold ke atas.'
+              ? 'Signal baru + update TP/SL dikirim ke @juraganfxvip_bot. Khusus VIP Gold ke atas.'
               : 'New signals + TP/SL updates sent to @juraganfxvip_bot. VIP Gold and above.')}
           </div>
         </div>
@@ -677,7 +677,7 @@ export function SignalsIntelligenceView({ lang, onNavigate }: Props) {
         </button>
       </div>
 
-      {/* AI belajar harian dari hasil sinyal */}
+      {/* AI belajar harian dari hasil signal */}
       <div className="rounded-2xl bg-[#12100D] border border-amber-400/25 px-3.5 py-3">
         <div className="text-xs font-bold text-white inline-flex items-center gap-1.5">
           <Sparkles className="w-4 h-4 text-amber-400 shrink-0" />
@@ -686,10 +686,10 @@ export function SignalsIntelligenceView({ lang, onNavigate }: Props) {
         <div className="text-[11px] text-[#B8A99A] mt-0.5">
           {aiLearning
             ? (lang === 'id'
-              ? `Terakhir belajar dari sinyal ${aiLearning.lessonDate}: ${aiLearning.summary}`
+              ? `Terakhir belajar dari signal ${aiLearning.lessonDate}: ${aiLearning.summary}`
               : `Last learned from ${aiLearning.lessonDate} signals: ${aiLearning.summary}`)
             : (lang === 'id'
-              ? 'AI menganalisis hasil sinyal tiap hari dan menyimpan pelajarannya sebagai memori untuk chat AI.'
+              ? 'AI menganalisis hasil signal tiap hari dan menyimpan pelajarannya sebagai memori untuk chat AI.'
               : 'The AI reviews signal results daily and stores the lessons as memory for the AI chat.')}
         </div>
       </div>
@@ -732,7 +732,7 @@ export function SignalsIntelligenceView({ lang, onNavigate }: Props) {
             <span className="w-1.5 h-1.5 rounded-full bg-amber-400" />
             <span>
               {lang === 'id'
-                ? 'Pembentukan sinyal dijeda sementara'
+                ? 'Pembentukan signal dijeda sementara'
                 : 'Signal formation paused'}
             </span>
           </span>

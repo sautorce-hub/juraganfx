@@ -791,7 +791,7 @@ export async function runRobotTradingTick(deps: RobotTickDeps = {}) {
             }
           }
         } else if (evaluation.decision !== 'NO_TRADE' && signalAgeMinutes > tfMinutes * 3) {
-          reasonText = `Sinyal ${evaluation.decision} sudah basi (${Math.round(signalAgeMinutes)} menit), dilewati.`;
+          reasonText = `Signal ${evaluation.decision} sudah basi (${Math.round(signalAgeMinutes)} menit), dilewati.`;
         }
       }
     }

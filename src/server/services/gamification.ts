@@ -715,7 +715,7 @@ export async function getActiveCashbackBoosterPct(tx: DbOrTx, userId: number): P
 export async function hasActiveVipSignalAccess(tx: DbOrTx, userId: number): Promise<boolean> {
   const eff = await getUserEffectiveTier(tx, userId);
   if (eff.isVipSuperAdmin) return true;
-  // Sinyal XAU khusus VIP Gold ke atas (rank >= 3). Voucher sinyal lama
+  // Signal XAU khusus VIP Gold ke atas (rank >= 3). Voucher signal lama
   // tidak lagi membuka akses; voucher Gold sementara menaikkan rank efektif.
   return eff.rank >= 3;
 }

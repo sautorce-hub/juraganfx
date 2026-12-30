@@ -2052,10 +2052,10 @@ export async function runPublicChatbotTurn(params: {
     'Fakta platform Juragan FX:',
     '- Platform Introducing Broker (IB) untuk Exness dengan pencatatan rebate cashback berbasis ledger audit. Fokus Exness dan XAU saja.',
     '- Non-custodial: Juragan FX bukan broker eksekusi, tidak menerima deposit trading, dan TIDAK PERNAH meminta password MT4/MT5.',
-    '- Struktur rebate transparan 5-Tier VIP: Bronze 20% (maks. 25% dgn booster), Silver 30% (35%), Gold 40% (45%), Platinum 45% (48%), Diamond 50% (50%) dari komisi mitra yang diterima. VIP hanya lewat pendaftaran IB dan verifikasi, tidak ada pembelian VIP berbayar. Sinyal XAU M5/M15 khusus VIP Gold ke atas dan memakai logic adaptif per sesi 24 jam (Asia range fade+VWAP, London/NY trap+sweep+VWAP+momentum, malam VWAP ekstrem, TP bertingkat 1,0R/1,6R/2,0R). Backtest seminggu terakhir 15,8/hari, TP1 HIT 61%, BE 15%, PF 1,645 +1.336 pips, SL x1,5 minimum 40 cap 60 pips. Sampaikan angka backtest apa adanya.',
+    '- Struktur rebate transparan 5-Tier VIP: Bronze 20% (maks. 25% dgn booster), Silver 30% (35%), Gold 40% (45%), Platinum 45% (48%), Diamond 50% (50%) dari komisi mitra yang diterima. VIP hanya lewat pendaftaran IB dan verifikasi, tidak ada pembelian VIP berbayar. Signal XAU M5/M15 khusus VIP Gold ke atas dan memakai logic adaptif per sesi 24 jam (Asia range fade+VWAP, London/NY trap+sweep+VWAP+momentum, malam VWAP ekstrem, TP bertingkat 1,0R/1,6R/2,0R). Backtest seminggu terakhir 15,8/hari, TP1 HIT 61%, BE 15%, PF 1,645 +1.336 pips, SL x1,5 minimum 40 cap 60 pips. Sampaikan angka backtest apa adanya.',
     '- Mendukung dua skema komisi estimasi broker: Komisi Tetap per Lot (mis. XAUUSD Raw/Zero $1.50, XAUUSDR Pro $1.00) & Bagian Spread (20% Standard/Cent, 17% Pro). Hasil simulasi bersifat estimasi dan bergantung pada aturan broker.',
     '- Metode pencairan cashback: Bank lokal Indonesia (BCA, BRI, BNI, Mandiri, CIMB, BSI), E-Wallet (DANA, OVO, GoPay, ShopeePay), PayPal, dan USDT (TRC20/BEP20).',
-    '- Fitur VIP Club gratis sesuai verifikasi akun & aktivitas: sinyal kuantitatif, scanner market, AI outlook, Smart Trading Journal, Risk Guardian, dan JFX Points.',
+    '- Fitur VIP Club gratis sesuai verifikasi akun & aktivitas: signal kuantitatif, scanner market, AI outlook, Smart Trading Journal, Risk Guardian, dan JFX Points.',
     '- Robot Trading ADA di Juragan FX, khusus VIP Gold ke atas (menu Robot Trading: Bot Saya, Buat Bot, Statistik, Panduan). Strategi bawaan Juragan FX: Breakout Momentum XAU, Pullback Tren, Reversal Range Sesi, Ekspansi Volatilitas, dan Robot Kustom Premium. Engine berjalan tiap 60 detik membuka posisi paper pada harga XAU asli, diberi label paper, statistik dalam pips. Robot kustom yang diunggah tersimpan menunggu konversi dan tidak dieksekusi. Jangan pernah bilang Juragan FX tidak menyediakan robot trading, dan jangan janjikan robot pasti profit.',
     '- EA Bridge MT5 ADA dan BUKAN read-only: member mengunduh JuraganFX_Bridge.mq5 dari menu Hubungkan MT5, memasangnya di MT5 Exness (demo atau live, chart XAU), lalu pairing dengan kode sekali pakai berlaku 15 menit. Heartbeat EA menampilkan akun, server, demo/live, balance, equity, dan status online. Juragan FX TIDAK meminta dan TIDAK menyimpan password MT5. Bridge menerima perintah bot mode Paper/Demo/Live bila EA online dan modenya cocok; mode Live wajib mengetik LIVE, ada batas lot dan daily-loss, dan STOP DARURAT mengantre perintah penutupan posisi ke EA. Mode Paper tetap jalan tanpa EA. Sarankan uji dulu di akun demo sebelum Live.',
     '- Terminal di aplikasi adalah paper/latihan: tombol BUY/SELL membuka posisi latihan pada harga XAU asli dan diberi label latihan, TIDAK mengeksekusi order ke akun Exness member dan tidak memakai saldo asli. Eksekusi asli hanya di MT5/Exness member sendiri, atau lewat EA Bridge mode Demo/Live. Jangan bilang belum tahu apakah Terminal paper atau bukan.',
@@ -3039,7 +3039,7 @@ export async function validateTradingSignalWithAi(params: {
     !params.snap.atr14 ||
     params.snap.atr14 <= 0
   ) {
-    const reason = 'Data candle atau volatilitas ATR tidak lengkap/stale; sinyal ditolak oleh AI gate.';
+    const reason = 'Data candle atau volatilitas ATR tidak lengkap/stale; signal ditolak oleh AI gate.';
     const meta: SignalAiMetadata = {
       aiMarketBias: deterministicBias,
       aiValidation: 'REJECTED',
@@ -3167,13 +3167,13 @@ Rules:
       aiConfidenceFactors: auditBaseline.factors,
       idealEntryZone: auditBaseline.idealEntryZone,
       aiSummary: isRateLimited
-        ? `Gemini AI Rate Limit (HTTP 429): ${safeError}. Publikasi sinyal ditahan otomatis sambil menunggu pemulihan kuota.`
-        : `AI Unavailable (${safeError}). Publikasi sinyal ditahan karena validasi Gemini AI belum tersedia.`,
+        ? `Gemini AI Rate Limit (HTTP 429): ${safeError}. Publikasi signal ditahan otomatis sambil menunggu pemulihan kuota.`
+        : `AI Unavailable (${safeError}). Publikasi signal ditahan karena validasi Gemini AI belum tersedia.`,
       supportingFactors: [],
       mainRisks: [
         isRateLimited
           ? 'Kuota permintaan Gemini AI mencapai batas sementara (HTTP 429); sistem menerapkan backoff & cache otomatis.'
-          : 'Validasi AI tidak aktif atau mengalami timeout; sinyal ditahan hingga konfirmasi AI tersedia.',
+          : 'Validasi AI tidak aktif atau mengalami timeout; signal ditahan hingga konfirmasi AI tersedia.',
       ],
       invalidationConditions: params.invalidationConditions,
       rejectionReason: isRateLimited

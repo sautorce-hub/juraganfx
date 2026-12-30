@@ -23,7 +23,7 @@ export const DICTIONARY = {
     partnerBrokers: 'Broker Partner',
     quickAccess: 'Akses Cepat',
     marketOverview: 'Ringkasan Pasar',
-    tradingSignals: 'Sinyal & Analisis',
+    tradingSignals: 'Signal & Analisis',
     economicCalendar: 'Kalender Ekonomi',
     calculators: 'Kalkulator Trading',
     academy: 'Akademi Trading',

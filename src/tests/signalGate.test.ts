@@ -26,7 +26,7 @@ function buildSignedInitData(userObj: Record<string, unknown>, botToken: string)
   return params.toString();
 }
 
-describe('Sinyal XAU khusus VIP Gold ke atas', () => {
+describe('Signal XAU khusus VIP Gold ke atas', () => {
   beforeAll(async () => {
     await bootstrapDatabase();
   });
@@ -34,7 +34,7 @@ describe('Sinyal XAU khusus VIP Gold ke atas', () => {
     await closeDatabase();
   });
 
-  it('config lama tidak bisa menurunkan gerbang sinyal di bawah Gold', () => {
+  it('config lama tidak bisa menurunkan gerbang signal di bawah Gold', () => {
     const cfg = sanitizeFeatureGatesConfig({
       gates: { signals_vip: { minTier: 'bronze' }, signals_basic: { minTier: 'bronze' } },
     });
@@ -43,7 +43,7 @@ describe('Sinyal XAU khusus VIP Gold ke atas', () => {
     expect(cfg.gates.signals_basic.minTier).toBe('bronze');
   });
 
-  it('Bronze/Silver 403 di semua API sinyal, Gold dan admin lolos, dashboard <Gold kosong', async () => {
+  it('Bronze/Silver 403 di semua API signal, Gold dan admin lolos, dashboard <Gold kosong', async () => {
     const [signal] = await db
       .insert(tradingSignals)
       .values({
@@ -52,7 +52,7 @@ describe('Sinyal XAU khusus VIP Gold ke atas', () => {
         entryRange: '3600.00 - 3602.00',
         stopLoss: '3590.00',
         tp1: '3620.00',
-        analysis: 'Sinyal uji gerbang Gold',
+        analysis: 'Signal uji gerbang Gold',
         timeframe: 'M5',
         status: 'active',
         approvalStatus: 'approved',

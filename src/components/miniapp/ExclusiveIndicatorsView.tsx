@@ -629,7 +629,7 @@ export function ExclusiveIndicatorsView({
                 <ShieldAlert className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
                 <div>
                   <span className="font-semibold text-[#FFB25E]">
-                    {lang === 'id' ? 'Sinyal Ditahan (WAIT / NO TRADE): ' : 'Setup Paused (WAIT / NO TRADE): '}
+                    {lang === 'id' ? 'Signal Ditahan (WAIT / NO TRADE): ' : 'Setup Paused (WAIT / NO TRADE): '}
                   </span>
                   {analysis.invalidationConditions}
                 </div>

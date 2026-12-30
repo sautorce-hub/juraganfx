@@ -5,11 +5,11 @@ import { aiSignalLessons, tradingSignals } from '../../db/schema.ts';
 /**
  * Pembelajaran harian AI Juragan FX.
  *
- * Setiap hari server menganalisis hasil sinyal hari sebelumnya (WIB),
+ * Setiap hari server menganalisis hasil signal hari sebelumnya (WIB),
  * menyimpan ringkasan pelajaran ke tabel ai_signal_lessons, dan konteks
  * pelajaran terbaru disuntikkan ke prompt AI chat (GLM/Gemini/Upstage).
  * Modelnya sendiri TIDAK dilatih ulang; yang belajar adalah memori
- * konteks di server. Logic sinyal tidak pernah diubah otomatis di sini.
+ * konteks di server. Logic signal tidak pernah diubah otomatis di sini.
  */
 
 export interface SignalDayRow {
@@ -147,19 +147,19 @@ export function summarizeSignalDay(
     .sort((a, b) => b.totalPips - a.totalPips);
 
   const lines: string[] = [
-    `Pelajaran sinyal ${lessonDate} (WIB): terbit ${stats.published}, selesai ${stats.settled}, total ${fmtPips(stats.totalPips)}.`,
+    `Pelajaran signal ${lessonDate} (WIB): terbit ${stats.published}, selesai ${stats.settled}, total ${fmtPips(stats.totalPips)}.`,
     `Tahap HIT: TP1 ${stats.tp1Hit}, TP2 ${stats.tp2Hit}, TP3 ${stats.tp3Hit}, SL ${stats.slHit}, BE ${stats.breakEven}, expired ${stats.expired}.`,
   ];
   if (stats.perComponent.length > 0) {
     lines.push(
       `Per komponen ensemble: ${stats.perComponent
-        .map((c) => `${c.component} ${c.settled} sinyal ${fmtPips(c.totalPips)}`)
+        .map((c) => `${c.component} ${c.settled} signal ${fmtPips(c.totalPips)}`)
         .join('; ')}.`
     );
   }
   if (stats.perSession.length > 0) {
     lines.push(
-      `Per sesi: ${stats.perSession.map((s) => `${s.session} ${s.settled} sinyal ${fmtPips(s.totalPips)}`).join('; ')}.`
+      `Per sesi: ${stats.perSession.map((s) => `${s.session} ${s.settled} signal ${fmtPips(s.totalPips)}`).join('; ')}.`
     );
   }
   const best = stats.perComponent[0];
@@ -267,7 +267,7 @@ export async function getSignalLessonsPromptContext(limit = 7): Promise<string> 
     if (rows.length === 0) return '';
     const lines = rows.map((r) => `- ${r.summary}`).join('\n');
     return [
-      'Memori belajar harian AI Juragan FX dari hasil sinyal nyata (terbaru di atas). Pakai untuk menjawab soal performa sinyal apa adanya, jangan mengarang di luar data ini, dan ingatkan sampel kecil belum membuktikan apa-apa:',
+      'Memori belajar harian AI Juragan FX dari hasil signal nyata (terbaru di atas). Pakai untuk menjawab soal performa signal apa adanya, jangan mengarang di luar data ini, dan ingatkan sampel kecil belum membuktikan apa-apa:',
       lines,
     ].join('\n');
   } catch (err) {

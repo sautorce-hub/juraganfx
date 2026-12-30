@@ -163,9 +163,9 @@ export const DEFAULT_FEATURE_GATE_RULES: Record<FeatureGateKey, FeatureGateRule>
   },
   signals_vip: {
     key: 'signals_vip',
-    labelId: 'Sinyal XAU Premium',
+    labelId: 'Signal XAU Premium',
     labelEn: 'Premium XAU Signals',
-    descriptionId: 'Sinyal XAU M5/M15 khusus member VIP Gold ke atas, lengkap entry, SL, dan TP.',
+    descriptionId: 'Signal XAU M5/M15 khusus member VIP Gold ke atas, lengkap entry, SL, dan TP.',
     descriptionEn: 'XAU M5/M15 signals for Gold VIP members and above, with entry, SL, and TP levels.',
     category: 'intelligence',
     minTier: 'gold',
@@ -307,7 +307,7 @@ export function sanitizeFeatureGatesConfig(raw: unknown): FeatureGatesConfig {
         minTier = candidate;
       }
     }
-    // Sinyal XAU khusus Gold ke atas: config lama/admin tidak boleh menurunkannya.
+    // Signal XAU khusus Gold ke atas: config lama/admin tidak boleh menurunkannya.
     if (key === 'signals_vip' && TIER_RANK_MAP[minTier] < TIER_RANK_MAP.gold) {
       minTier = 'gold';
     }

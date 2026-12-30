@@ -79,7 +79,7 @@ export function SignalAnalyticsView({
             </h3>
             <p className="text-[11px] text-[#B8A99A] mt-0.5">
               {lang === 'id'
-                ? 'Statistik pips sinyal selesai · Harian reset 00:00 WIB · Mingguan reset Senin 00:00 WIB'
+                ? 'Statistik pips signal selesai · Harian reset 00:00 WIB · Mingguan reset Senin 00:00 WIB'
                 : 'Settled-signal pips statistics · Daily resets 00:00 WIB · Weekly resets Mon 00:00 WIB'}
             </p>
           </div>
@@ -156,7 +156,7 @@ export function SignalAnalyticsView({
                     {lang === 'id' ? 'Kurva Pips Kumulatif' : 'Cumulative Pips Curve'}
                   </div>
                   <div className="text-[11px] text-[#B8A99A]">
-                    {lang === 'id' ? 'Sinyal selesai, urut waktu tutup' : 'Settled signals, by close time'}
+                    {lang === 'id' ? 'Signal selesai, urut waktu tutup' : 'Settled signals, by close time'}
                   </div>
                 </div>
                 <EquityCurveChart points={equityPoints} height={110} />

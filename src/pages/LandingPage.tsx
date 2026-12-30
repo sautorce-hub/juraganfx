@@ -66,7 +66,7 @@ const FAQS = {
   id: [
     {
       q: 'Apa itu Juragan FX?',
-      a: 'Juragan FX adalah platform mitra resmi untuk Exness. Kami membantu trader melacak rebate cashback terverifikasi, menghitung risiko posisi, memantau jadwal ekonomi, mengakses sinyal kuantitatif, dan menarik cashback secara transparan.',
+      a: 'Juragan FX adalah platform mitra resmi untuk Exness. Kami membantu trader melacak rebate cashback terverifikasi, menghitung risiko posisi, memantau jadwal ekonomi, mengakses signal kuantitatif, dan menarik cashback secara transparan.',
     },
     {
       q: 'Apakah Juragan FX menerima deposit dana trading?',
@@ -107,7 +107,7 @@ const VIP_TIER_META: Record<
 > = {
   bronze: { dot: '#CD7F32', noteId: 'Dasar & Edukasi', noteEn: 'Core & Education' },
   silver: { dot: '#CBD5E1', noteId: 'Live Chat & Komunitas', noteEn: 'Live Chat & Community' },
-  gold: { dot: '#E5B95C', noteId: 'Sinyal XAU Premium & Scanner', noteEn: 'Premium XAU Signals & Scanner' },
+  gold: { dot: '#E5B95C', noteId: 'Signal XAU Premium & Scanner', noteEn: 'Premium XAU Signals & Scanner' },
   platinum: { dot: '#F9ECC4', noteId: 'AI & Risk Guardian', noteEn: 'AI & Risk Guardian' },
   diamond: { dot: '#38BDF8', noteId: 'Full Access & Concierge', noteEn: 'Full Access & Concierge' },
 };
@@ -313,7 +313,7 @@ export function LandingPage({
               {isEn ? 'Architecture' : 'Arsitektur'}
             </a>
             <a href="#hasil-sinyal" className="hover:text-[#F9ECC4] transition-colors whitespace-nowrap shrink-0">
-              {isEn ? 'Results' : 'Hasil Sinyal'}
+              {isEn ? 'Results' : 'Hasil Signal'}
             </a>
             <a href="#faq" className="hover:text-[#F9ECC4] transition-colors whitespace-nowrap shrink-0">
               FAQ
@@ -453,7 +453,7 @@ export function LandingPage({
                 <p className="text-sm sm:text-[15px] leading-relaxed text-slate-300 max-w-xl">
                   {isEn
                     ? 'Connect your Exness trading account to the Juragan FX partner network. Enjoy audit-grade ledger rebate tracking, validated quantitative signals, and fast payouts to Indonesian banks, e-wallets, and USDT.'
-                    : 'Hubungkan akun trading Exness Anda ke jaringan mitra Juragan FX. Nikmati pencatatan rebate berbasis ledger audit, sinyal XAU M5/M15, serta pencairan cepat ke bank lokal Indonesia, e-wallet, dan USDT.'}
+                    : 'Hubungkan akun trading Exness Anda ke jaringan mitra Juragan FX. Nikmati pencatatan rebate berbasis ledger audit, signal XAU M5/M15, serta pencairan cepat ke bank lokal Indonesia, e-wallet, dan USDT.'}
                 </p>
               </div>
 
@@ -678,12 +678,12 @@ export function LandingPage({
               <h3 className="text-base sm:text-lg font-semibold text-[#F8FAFC]">
                 {isEn
                   ? '03. Quantitative Signals & Smart Journal'
-                  : '03. Sinyal Kuantitatif & Smart Journal'}
+                  : '03. Signal Kuantitatif & Smart Journal'}
               </h3>
               <p className="text-xs sm:text-sm text-slate-400 leading-relaxed">
                 {isEn
                   ? 'Access multi-timeframe market scanners, MFE/MAE signal lifecycle tracking, precision lot size calculators, and automated trading journals from MT4/MT5 statements.'
-                  : 'Akses market scanner multi-timeframe, pemantauan siklus sinyal MFE/MAE, kalkulator ukuran lot presisi, serta jurnal trading otomatis dari laporan MT4/MT5.'}
+                  : 'Akses market scanner multi-timeframe, pemantauan siklus signal MFE/MAE, kalkulator ukuran lot presisi, serta jurnal trading otomatis dari laporan MT4/MT5.'}
               </p>
             </div>
 
@@ -874,7 +874,7 @@ export function LandingPage({
               </strong>{' '}
               {isEn
                 ? 'Trading leveraged Forex and CFDs carries a high level of risk and may not be suitable for all investors. Juragan FX operates solely as an independent official partner platform, is not an executing broker, does not accept trading deposits, and never guarantees trading profits or signal accuracy. Ensure broker services are legally available in your jurisdiction before registering.'
-                : 'Perdagangan Forex dan CFD dengan leverage memiliki tingkat risiko tinggi dan mungkin tidak sesuai untuk semua investor. Juragan FX bertindak semata-mata sebagai platform mitra resmi independen, bukan broker eksekusi, tidak menerima deposit dana trading, dan tidak menjanjikan keuntungan atau akurasi sinyal. Pastikan layanan broker tersedia secara legal di yurisdiksi Anda sebelum mendaftar.'}
+                : 'Perdagangan Forex dan CFD dengan leverage memiliki tingkat risiko tinggi dan mungkin tidak sesuai untuk semua investor. Juragan FX bertindak semata-mata sebagai platform mitra resmi independen, bukan broker eksekusi, tidak menerima deposit dana trading, dan tidak menjanjikan keuntungan atau akurasi signal. Pastikan layanan broker tersedia secara legal di yurisdiksi Anda sebelum mendaftar.'}
             </div>
           </div>
 

@@ -784,7 +784,7 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
     const booster3 = storeItems.find((i) => i.code === 'booster_3_3d')!;
     const usd2 = storeItems.find((i) => i.code === 'wallet_usd_2')!;
 
-    // Sinyal XAU khusus Gold ke atas: voucher sinyal lama dinonaktifkan dan
+    // Signal XAU khusus Gold ke atas: voucher signal lama dinonaktifkan dan
     // tidak lagi membuka akses untuk tier di bawah Gold.
     expect(vipVoucher.isActive).toBe(false);
     await expect(redeemStoreItem(gamer.id, vipVoucher.id)).rejects.toThrow();
@@ -1816,7 +1816,7 @@ describe('Juragan FX End-to-End Financial, Auth & Integration Tests', () => {
       expect(okJson.ibStatus).toBe('verified');
       expect(okJson.membershipTier).toBe('bronze');
 
-      // Bronze terverifikasi IB tetap tidak bisa membuka Sinyal XAU (khusus Gold ke atas).
+      // Bronze terverifikasi IB tetap tidak bisa membuka Signal XAU (khusus Gold ke atas).
       expect(
         (await fetch(`${baseUrl}/api/signals`, { headers: { Authorization: `Bearer ${authA.token}` } })).status
       ).toBe(403);

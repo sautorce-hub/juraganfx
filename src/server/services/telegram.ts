@@ -253,10 +253,10 @@ export function getTelegramBot(): Bot | null {
       .url('🔌 Hubungkan MT5', deepLink('hubungkan_mt5'))
       .row()
       .url('🔄 Ganti IB', deepLink('ganti_ib'))
-      .url('📈 Sinyal XAU', deepLink('sinyal'))
+      .url('📈 Signal XAU', deepLink('sinyal'))
       .row()
       .url('💰 Cashback', deepLink('cashback'))
-      .text('🔔 Sinyal Alert', 'menu:signal_alert')
+      .text('🔔 Signal Alert', 'menu:signal_alert')
       .row()
       .text('👥 Referral', 'menu:referral')
       .url('🛟 Support', deepLink('support'))
@@ -269,7 +269,7 @@ export function getTelegramBot(): Bot | null {
     `👑 *Selamat datang di Juragan FX Official*\n` +
     `_Forex IB Partner — fokus Exness + XAU/USD_\n\n` +
     `💰 Cashback rebate IB 20–50% sesuai level\n` +
-    `📈 Sinyal XAU M5/M15 khusus VIP Gold ke atas (ensemble >10/hari, hasil apa adanya)\n` +
+    `📈 Signal XAU M5/M15 khusus VIP Gold ke atas (ensemble >10/hari, hasil apa adanya)\n` +
     `🤖 Robot Trading demo/live akun MT5 Exness\n` +
     `🔄 Ganti IB: tutorial minta ganti partner sendiri ke Exness + verifikasi otomatis\n` +
     `🏦 Penarikan cashback transparan\n\n` +
@@ -357,15 +357,15 @@ export function getTelegramBot(): Bot | null {
   bot.command('sinyal', async (ctx) => {
     await pageReply(
       ctx,
-      '📈 *Sinyal XAU M5/M15 — khusus VIP Gold ke atas*\nLogic adaptif per sesi 24 jam, TP bertingkat 1,0R/1,6R/2,0R, SL x1,5 minimum 40 cap 60 pips (backtest seminggu terakhir PF 1,645 +1.336 pips, 15,8/hari, TP1 HIT 61%, BE 15%). Hasil ditampilkan apa adanya di Mini App.',
-      '📈 Lihat Sinyal XAU',
+      '📈 *Signal XAU M5/M15 — khusus VIP Gold ke atas*\nLogic adaptif per sesi 24 jam, TP bertingkat 1,0R/1,6R/2,0R, SL x1,5 minimum 40 cap 60 pips (backtest seminggu terakhir PF 1,645 +1.336 pips, 15,8/hari, TP1 HIT 61%, BE 15%). Hasil ditampilkan apa adanya di Mini App.',
+      '📈 Lihat Signal XAU',
       'sinyal'
     );
   });
 
   const setSignalAlert = async (ctx: { chat?: { type?: string }; from?: { id: number }; reply: Function }, on: boolean | null) => {
     if (ctx.chat?.type !== 'private') {
-      await ctx.reply('Alert sinyal hanya bisa diatur lewat chat pribadi dengan bot.');
+      await ctx.reply('Alert Signal hanya bisa diatur lewat chat pribadi dengan bot.');
       return;
     }
     const tgId = ctx.from ? String(ctx.from.id) : '';
@@ -377,7 +377,7 @@ export function getTelegramBot(): Bot | null {
     const [prefs] = await db.select().from(userPreferences).where(eq(userPreferences.userId, u.id));
     if (on === null) {
       await ctx.reply(
-        `🔔 Alert Sinyal XAU: ${prefs?.signalAlertOptIn ? 'AKTIF' : 'NONAKTIF'}\nKhusus VIP Gold ke atas. Ketik /sinyal_alert on untuk mengaktifkan, /sinyal_alert off untuk mematikan.`
+        `🔔 Alert Signal XAU: ${prefs?.signalAlertOptIn ? 'AKTIF' : 'NONAKTIF'}\nKhusus VIP Gold ke atas. Ketik /sinyal_alert on untuk mengaktifkan, /sinyal_alert off untuk mematikan.`
       );
       return;
     }
@@ -385,7 +385,7 @@ export function getTelegramBot(): Bot | null {
       const { hasActiveVipSignalAccess } = await import('./gamification.ts');
       if (!(await hasActiveVipSignalAccess(db, u.id))) {
         const kb = new InlineKeyboard().url('👑 Jadi VIP via IB', deepLink('aktivasi_ib'));
-        await ctx.reply('🔒 Alert sinyal khusus VIP Gold ke atas. Naikkan level VIP kamu lewat IB untuk mengaktifkan.', { reply_markup: kb });
+        await ctx.reply('🔒 Alert Signal khusus VIP Gold ke atas. Naikkan level VIP kamu lewat IB untuk mengaktifkan.', { reply_markup: kb });
         return;
       }
     }
@@ -393,8 +393,8 @@ export function getTelegramBot(): Bot | null {
       .values({ userId: u.id, signalAlertOptIn: on })
       .onConflictDoUpdate({ target: userPreferences.userId, set: { signalAlertOptIn: on, updatedAt: new Date() } });
     await ctx.reply(on
-      ? '🔔 Alert sinyal AKTIF. Sinyal XAU baru dan update TP/SL akan dikirim ke chat ini. Matikan kapan saja dengan /sinyal_alert off.'
-      : '🔕 Alert sinyal dimatikan. Aktifkan lagi dengan /sinyal_alert on.');
+      ? '🔔 Alert Signal AKTIF. Signal XAU baru dan update TP/SL akan dikirim ke chat ini. Matikan kapan saja dengan /sinyal_alert off.'
+      : '🔕 Alert Signal dimatikan. Aktifkan lagi dengan /sinyal_alert on.');
   };
 
   bot.command('sinyal_alert', async (ctx) => {
@@ -403,14 +403,14 @@ export function getTelegramBot(): Bot | null {
   });
 
   bot.callbackQuery('signal_alert:off', async (ctx) => {
-    await ctx.answerCallbackQuery({ text: 'Alert sinyal dimatikan' });
+    await ctx.answerCallbackQuery({ text: 'Alert Signal dimatikan' });
     await setSignalAlert(ctx, false);
   });
 
   bot.callbackQuery('menu:signal_alert', async (ctx) => {
     await ctx.answerCallbackQuery();
     if (ctx.chat?.type !== 'private') {
-      await ctx.reply('Alert sinyal hanya bisa diatur lewat chat pribadi dengan bot.');
+      await ctx.reply('Alert Signal hanya bisa diatur lewat chat pribadi dengan bot.');
       return;
     }
     const tgId = ctx.from ? String(ctx.from.id) : '';
@@ -556,8 +556,8 @@ export const BOT_COMMANDS = [
   { command: 'start', description: 'Mulai & sambutan Juragan FX' },
   { command: 'menu', description: 'Menu utama Juragan FX' },
   { command: 'robot', description: 'Robot Trading XAU demo/live' },
-  { command: 'sinyal', description: 'Sinyal XAU M5/M15' },
-  { command: 'sinyal_alert', description: 'Alert sinyal XAU ke bot (on/off, khusus Gold+)' },
+  { command: 'sinyal', description: 'Signal XAU M5/M15' },
+  { command: 'sinyal_alert', description: 'Alert Signal XAU ke bot (on/off, khusus Gold+)' },
   { command: 'cashback', description: 'Pusat Cashback rebate IB' },
   { command: 'ganti_ib', description: 'Ganti IB / pindah IB ke Juragan FX' },
   { command: 'hubungkan_mt5', description: 'Hubungkan akun MT5 Exness' },
@@ -578,10 +578,10 @@ export async function setupTelegramBotProfile(): Promise<boolean> {
   try {
     await bot.api.setMyCommands(BOT_COMMANDS);
     await bot.api.setMyDescription(
-      'Juragan FX Official — Forex IB Partner fokus Exness + XAU/USD. Cashback rebate IB 20–50%, Sinyal XAU M5/M15 khusus Gold+, Robot Trading demo/live, Ganti IB, dan penarikan transparan. Platform IB, bukan broker; deposit tetap di akun Exness kamu.'
+      'Juragan FX Official — Forex IB Partner fokus Exness + XAU/USD. Cashback rebate IB 20–50%, Signal XAU M5/M15 khusus Gold+, Robot Trading demo/live, Ganti IB, dan penarikan transparan. Platform IB, bukan broker; deposit tetap di akun Exness kamu.'
     );
     await bot.api.setMyShortDescription(
-      'IB Partner Exness + XAU: cashback 20–50%, sinyal XAU khusus Gold+, robot trading demo/live.'
+      'IB Partner Exness + XAU: cashback 20–50%, signal XAU khusus Gold+, robot trading demo/live.'
     );
     return true;
   } catch (err) {
@@ -771,7 +771,7 @@ export async function processNotificationQueue(limit = 25) {
       if (!optInOk || !(await hasActiveVipSignalAccess(db, item.userId))) {
         await db
           .update(notificationQueue)
-          .set({ status: 'skipped', lastError: !optInOk ? 'Alert sinyal tidak diaktifkan user' : 'Sinyal XAU khusus VIP Gold ke atas' })
+          .set({ status: 'skipped', lastError: !optInOk ? 'Alert Signal tidak diaktifkan user' : 'Signal XAU khusus VIP Gold ke atas' })
           .where(eq(notificationQueue.id, item.id));
         continue;
       }
@@ -824,7 +824,7 @@ export async function processNotificationQueue(limit = 25) {
           .url('🚀 Buka Juragan FX', `https://t.me/${botUsername}/${shortName}?startapp=sinyal`)
           .text('🔕 Matikan Alert', 'signal_alert:off');
         const caption = String(payload.caption || item.body);
-        // Alert varian A kartu level + chart analisa per sinyal; fallback banner statis bila render gagal.
+        // Alert terminal glass premium2 + chart analisa per signal; fallback banner statis bila render gagal.
         let imagePath: string | null = null;
         if (payload.entry && payload.tp1 && payload.sl) {
           const { renderSignalChartPng } = await import('./signalChartImage.ts');

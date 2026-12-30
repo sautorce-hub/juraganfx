@@ -5,11 +5,13 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 
 /**
- * Gambar alert sinyal per sinyal untuk bot Telegram — varian A "kartu level".
- * Chart candlestick XAU M5 asli (biquote MT5, feed yang sama dengan sinyal)
- * + EMA20/EMA50/VWAP/RSI14 + garis Entry/TP1/TP2/TP3/SL, lalu kartu level
- * TP/SL besar di bawahnya. Update tahap: level HIT ditandai centang menyala,
- * yang tidak tercapai diredupkan, hasil pips di bar bawah.
+ * Gambar alert Signal per signal untuk bot Telegram — desain
+ * "terminal glass" premium2 varian A (disetujui user 30 Des 2026).
+ * Chart candlestick XAU M5 asli (biquote MT5, feed yang sama dengan
+ * signal) + EMA20/EMA50/VWAP/RSI14 + garis Entry/TP1/TP2/TP3/SL,
+ * kartu ENTRY, kartu level TP/SL, dan strip update di bawah.
+ * Update tahap: level HIT menyala dengan centang, yang belum tercapai
+ * diredupkan, strip menunjukkan pips terkunci/hasil akhir.
  * SVG dirender jadi PNG via ImageMagick `convert` di server;
  * bila gagal, pemanggil fallback ke banner statis.
  */
@@ -33,14 +35,23 @@ export interface SignalChartData {
 interface Candle { t: number; o: number; h: number; l: number; c: number }
 
 const fmt = (n: number) => n.toLocaleString('id-ID', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const fmtPips = (n: number) => `${n >= 0 ? '+' : ''}${n.toLocaleString('id-ID', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}`;
+const fmtPips = (n: number) => {
+  const r = Math.round(n * 10) / 10;
+  if (r === 0) return '0';
+  const s = Number.isInteger(r)
+    ? String(Math.abs(r))
+    : Math.abs(r).toLocaleString('id-ID', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  return `${r > 0 ? '+' : '-'}${s}`;
+};
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 const C = {
-  ink: '#07070a', panel: '#111015', card: '#17161c', txt: '#fcfaf6', mut: '#aca69e',
-  org: '#f97316', gold: '#f5b731', amber: '#ffb042', grn: '#2dd4a0',
-  red: '#f85a5a', blu: '#60a5fa', pur: '#c084fc', line: '#3a342e', grid: '#26242a',
-  dimBorder: '#2c2a30', dimChip: '#3a3a40', dimTxt: '#6f6f76', dimPips: '#55555c',
+  ink: '#06070a', panel: '#12141c', card: '#10121a', entryCard: '#181a24',
+  txt: '#ffffff', mut: '#969baa', dim: '#696e7d', dimBorder: '#373a46',
+  dimChip: '#2d303c', dimNote: '#5a5f6e',
+  org: '#ff8c00', orgSoft: '#ff9628', gold: '#ffbe3c', grn: '#32dc96',
+  red: '#ff505a', blu: '#60a5fa', pur: '#c084fc', amber: '#ffaa28',
+  dark: '#08080a',
 };
 
 function ema(vals: number[], n: number): number[] {
@@ -87,11 +98,11 @@ const STAGE_PILL: Record<string, { label: string; color: string }> = {
   TP2_HIT: { label: 'TP2 HIT', color: C.grn },
   TP3_HIT: { label: 'TP3 HIT', color: C.gold },
   SL_HIT: { label: 'SL HIT', color: C.red },
-  BE_CLOSED: { label: 'BE', color: C.org },
+  BE_CLOSED: { label: 'BE HIT', color: C.org },
   EXPIRED: { label: 'EXPIRED', color: C.mut },
 };
 
-type LevelState = 'new' | 'hit' | 'active' | 'dim' | 'moved' | 'be';
+type LevelState = 'new' | 'hit' | 'dim';
 
 interface LevelCard {
   lab: string;
@@ -99,9 +110,7 @@ interface LevelCard {
   pips: number;
   sub: string;
   color: string;
-  hitBg: string;
   state: LevelState;
-  status: string;
 }
 
 export function buildSignalChartSvg(data: SignalChartData, candlesAll: Candle[]): string {
@@ -124,7 +133,7 @@ export function buildSignalChartSvg(data: SignalChartData, candlesAll: Candle[])
     pv += tp * vol; vv += vol;
     vwapAll.push(pv / vv);
   }
-  const show = Math.min(72, candlesAll.length);
+  const show = Math.min(56, candlesAll.length);
   const candles = candlesAll.slice(-show);
   const e20 = e20All.slice(-show);
   const e50 = e50All.slice(-show);
@@ -138,60 +147,56 @@ export function buildSignalChartSvg(data: SignalChartData, candlesAll: Candle[])
     || (stage === 'TP2_HIT' && n <= 2)
     || (stage === 'TP3_HIT' && n <= 3)
     || (stage === 'BE_CLOSED' && n === 1);
-  const terminal = stage === 'TP3_HIT' || stage === 'SL_HIT' || stage === 'BE_CLOSED' || stage === 'EXPIRED';
+  const tp1Pips = pipsOf(data.tp1);
+  const lockedTp1 = Math.round(tp1Pips * 0.5 * 10) / 10;
+  const lockedTp2 = Math.round((tp1Pips * 0.5 + (data.tp2 ? pipsOf(data.tp2) * 0.3 : 0)) * 10) / 10;
+  const total = data.totalPips !== null && data.totalPips !== undefined && Number.isFinite(data.totalPips)
+    ? Math.round(data.totalPips * 10) / 10
+    : null;
 
   const cards: LevelCard[] = [];
   const tpDefs = [
-    { lab: 'TP1', v: data.tp1, sub: 'tutup 50%', color: C.grn, hitBg: '#0d2b21' },
-    ...(data.tp2 ? [{ lab: 'TP2', v: data.tp2, sub: 'tutup 30%', color: C.grn, hitBg: '#0d2b21' }] : []),
-    ...(data.tp3 ? [{ lab: 'TP3', v: data.tp3, sub: 'tutup 20%', color: C.gold, hitBg: '#2b2108' }] : []),
+    { lab: 'TP1', v: data.tp1, sub: 'tutup 50%', color: C.grn },
+    ...(data.tp2 ? [{ lab: 'TP2', v: data.tp2, sub: 'tutup 30%', color: C.grn }] : []),
+    ...(data.tp3 ? [{ lab: 'TP3', v: data.tp3, sub: 'tutup 20%', color: C.gold }] : []),
   ];
   tpDefs.forEach((d, i) => {
-    const n = i + 1;
-    let state: LevelState = 'new';
-    let status = '›';
-    if (!isNew) {
-      if (tpHit(n)) { state = 'hit'; status = 'HIT'; }
-      else if (!terminal) { state = 'active'; status = 'AKTIF'; }
-      else { state = 'dim'; status = '—'; }
-    }
-    cards.push({ lab: d.lab, price: d.v, pips: pipsOf(d.v), sub: d.sub, color: d.color, hitBg: d.hitBg, state, status });
+    const state: LevelState = isNew ? 'new' : tpHit(i + 1) ? 'hit' : 'dim';
+    cards.push({ lab: d.lab, price: d.v, pips: pipsOf(d.v), sub: d.sub, color: d.color, state });
   });
-  // Kartu SL: harga mengikuti SL aktif setelah TP1/TP2 HIT.
-  let slPrice = data.sl;
-  let slState: LevelState = 'new';
-  let slStatus = '›';
-  if (stage === 'TP1_HIT') { slPrice = data.entry; slState = 'moved'; slStatus = '→ ENTRY'; }
-  else if (stage === 'TP2_HIT') { slPrice = data.tp1; slState = 'moved'; slStatus = '→ TP1'; }
-  else if (stage === 'SL_HIT') { slState = 'hit'; slStatus = 'HIT'; }
-  else if (stage === 'BE_CLOSED') { slPrice = data.entry; slState = 'be'; slStatus = 'BE'; }
-  else if (terminal) { slState = 'dim'; slStatus = '—'; }
-  cards.push({
-    lab: 'SL', price: slPrice, pips: pipsOf(data.sl), sub: 'risiko maks',
-    color: C.red, hitBg: '#2e1414', state: slState, status: slStatus,
-  });
+  // Kartu SL mengikuti SL aktif setelah TP1/TP2 HIT (preview premium2 A).
+  let slCard: LevelCard;
+  if (stage === 'TP1_HIT') {
+    slCard = { lab: 'SL', price: data.entry, pips: 0, sub: 'SL di entry', color: C.red, state: 'dim' };
+  } else if (stage === 'TP2_HIT') {
+    slCard = { lab: 'SL', price: data.tp1, pips: tp1Pips, sub: 'SL di TP1', color: C.red, state: 'dim' };
+  } else if (stage === 'BE_CLOSED') {
+    slCard = { lab: 'SL', price: data.entry, pips: 0, sub: 'SL di entry', color: C.red, state: 'hit' };
+  } else if (stage === 'SL_HIT') {
+    slCard = { lab: 'SL', price: data.sl, pips: pipsOf(data.sl), sub: 'risiko maks', color: C.red, state: 'hit' };
+  } else {
+    slCard = {
+      lab: 'SL', price: data.sl, pips: pipsOf(data.sl), sub: 'risiko maks',
+      color: C.red, state: isNew ? 'new' : 'dim',
+    };
+  }
+  cards.push(slCard);
 
   const W = 1080;
-  const x0 = 36; const x1 = W - 36;
-  const chartY0 = 176; const chartY1 = 560;
-  const entryY = chartY1 + 24; const entryH = 84;
-  const cardsY = entryY + entryH + 16;
-  const cardH = 104; const cardGap = 16;
-  const cardsH = cards.length * cardH + (cards.length - 1) * cardGap;
-  const bottomY = cardsY + cardsH + 24;
-  const H = bottomY + 92 + 36;
-  const cx0 = x0 + 24; const cx1 = x1 - 168;
-  const cy0 = chartY0 + 64; const cy1 = chartY1 - 64;
+  const cardsY = 800;
+  const stripY = cardsY + cards.length * 96 + 12;
+  const H = stripY + 118 + 36;
+  const cx0 = 84; const cx1 = 890;
+  const cy0 = 252; const cy1 = 566;
 
   const levels = [
-    ...(data.tp3 ? [{ lab: 'TP3', v: data.tp3, c: C.gold, hit: tpHit(3), dim: terminal && !tpHit(3) }] : []),
-    ...(data.tp2 ? [{ lab: 'TP2', v: data.tp2, c: C.grn, hit: tpHit(2), dim: terminal && !tpHit(2) }] : []),
-    { lab: 'TP1', v: data.tp1, c: C.grn, hit: tpHit(1), dim: terminal && !tpHit(1) },
-    { lab: 'ENTRY', v: data.entry, c: C.txt, hit: false, dim: false },
+    ...(data.tp3 ? [{ lab: 'TP3', v: data.tp3, c: C.gold, state: (isNew ? 'new' : tpHit(3) ? 'hit' : 'dim') as LevelState }] : []),
+    ...(data.tp2 ? [{ lab: 'TP2', v: data.tp2, c: C.grn, state: (isNew ? 'new' : tpHit(2) ? 'hit' : 'dim') as LevelState }] : []),
+    { lab: 'TP1', v: data.tp1, c: C.grn, state: (isNew ? 'new' : tpHit(1) ? 'hit' : 'dim') as LevelState },
+    { lab: 'ENTRY', v: data.entry, c: C.txt, state: 'new' as LevelState },
     {
       lab: 'SL', v: data.sl, c: C.red,
-      hit: stage === 'SL_HIT' || stage === 'BE_CLOSED',
-      dim: stage === 'TP3_HIT' || stage === 'EXPIRED',
+      state: (isNew ? 'new' : stage === 'SL_HIT' || stage === 'BE_CLOSED' ? 'hit' : 'dim') as LevelState,
     },
   ];
   let lo = Math.min(...candles.map((c) => c.l), ...levels.map((l) => l.v));
@@ -202,162 +207,185 @@ export function buildSignalChartSvg(data: SignalChartData, candlesAll: Candle[])
   const cw = (cx1 - cx0) / show;
   const X = (i: number) => cx0 + i * cw + cw / 2;
   const font = 'DejaVu Sans, sans-serif';
-  const text = (x: number, y: number, s: string, size: number, fill: string, weight = 'bold', anchor = 'start') =>
-    `<text x="${x}" y="${y}" font-family="${font}" font-size="${size}" font-weight="${weight}" fill="${fill}" text-anchor="${anchor}">${esc(s)}</text>`;
+  const mono = 'DejaVu Sans Mono, monospace';
+  const text = (x: number, y: number, s: string, size: number, fill: string, weight = 'bold', anchor = 'start', family = font) =>
+    `<text x="${x}" y="${y}" font-family="${family}" font-size="${size}" font-weight="${weight}" fill="${fill}" text-anchor="${anchor}">${esc(s)}</text>`;
   const checkMark = (x: number, y: number, color: string, scale = 1) =>
-    `<polyline points="${x - 9 * scale},${y} ${x - 3 * scale},${y + 7 * scale} ${x + 10 * scale},${y - 8 * scale}" fill="none" stroke="${color}" stroke-width="${4 * scale}" stroke-linecap="round" stroke-linejoin="round"/>`;
-
-  let logo = '';
-  try {
-    const logoPath = path.join(process.cwd(), 'public', 'assets', 'jfx-logo-transparan.png');
-    const b64 = fs.readFileSync(logoPath).toString('base64');
-    logo = `<image x="30" y="22" width="104" height="104" href="data:image/png;base64,${b64}"/>`;
-  } catch { /* logo opsional */ }
-
-  const stagePill = STAGE_PILL[stage];
-  const pillText = stagePill ? stagePill.label : `${dir === 'BUY' ? '▲' : '▼'} ${dir}`;
-  const pillColor = stagePill ? stagePill.color : dirColor;
-  const pillW = Math.max(196, 44 + pillText.length * 20);
+    `<polyline points="${x - 10 * scale},${y} ${x - 3 * scale},${y + 8 * scale} ${x + 11 * scale},${y - 9 * scale}" fill="none" stroke="${color}" stroke-width="${5 * scale}" stroke-linecap="round" stroke-linejoin="round"/>`;
+  const tint = (hex: string, f: number) => {
+    const n = parseInt(hex.slice(1), 16);
+    const r = Math.round(((n >> 16) & 255) * f);
+    const g = Math.round(((n >> 8) & 255) * f);
+    const b = Math.round((n & 255) * f);
+    return `rgb(${r},${g},${b})`;
+  };
 
   const parts: string[] = [];
   parts.push(`<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">`);
-  parts.push(`<defs><radialGradient id="glow" cx="88%" cy="0%" r="55%"><stop offset="0%" stop-color="${C.org}" stop-opacity="0.35"/><stop offset="100%" stop-color="${C.org}" stop-opacity="0"/></radialGradient></defs>`);
-  parts.push(`<rect width="${W}" height="${H}" fill="${C.ink}"/><rect width="${W}" height="${H}" fill="url(#glow)"/>`);
-  parts.push(logo);
-  parts.push(text(152, 78, 'JURAGAN FX', 46, C.txt));
-  parts.push(text(154, 118, `${isNew ? 'SINYAL' : 'UPDATE'} ${dir} XAU/USD · ${data.timeframe}`, 23, C.org));
-  parts.push(`<rect x="${W - 56 - pillW}" y="30" width="${pillW}" height="58" rx="29" fill="${pillColor}"/>`);
-  parts.push(text(W - 56 - pillW / 2, 69, pillText, 30, '#0a0f0a', 'bold', 'middle'));
-  parts.push(`<rect x="${W - 252}" y="100" width="196" height="46" rx="23" fill="${C.gold}"/>`);
-  parts.push(text(W - 154, 132, 'VIP GOLD+', 25, '#1e1404', 'bold', 'middle'));
+  parts.push(`<defs><linearGradient id="topglow" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="${C.org}" stop-opacity="0.20"/><stop offset="100%" stop-color="${C.org}" stop-opacity="0"/></linearGradient></defs>`);
+  parts.push(`<rect width="${W}" height="${H}" fill="${C.ink}"/><rect width="${W}" height="320" fill="url(#topglow)"/>`);
 
-  // Panel chart analisa
-  parts.push(`<rect x="${x0}" y="${chartY0}" width="${x1 - x0}" height="${chartY1 - chartY0}" rx="26" fill="${C.panel}" stroke="${C.line}" stroke-width="2"/>`);
-  parts.push(text(x0 + 24, chartY0 + 40, `EMA20 · EMA50 · VWAP · RSI ${rsi[rsi.length - 1].toFixed(1).replace('.', ',')}`, 22, C.mut));
-  for (let i = 0; i < 5; i++) {
-    const v = lo + ((hi - lo) * i) / 4;
-    const yy = Y(v);
-    parts.push(`<line x1="${cx0}" y1="${yy}" x2="${cx1}" y2="${yy}" stroke="${C.grid}" stroke-width="1"/>`);
+  // Header terminal glass
+  parts.push(text(48, 84, 'JURAGAN FX', 40, C.txt));
+  parts.push(text(48, 118, `TERMINAL · XAU/USD ${data.timeframe}`, 24, C.orgSoft, 'bold', 'start', mono));
+  parts.push(`<rect x="790" y="42" width="242" height="62" rx="31" fill="${C.org}"/>`);
+  parts.push(text(911, 84, 'VIP GOLD+', 30, '#0a0a0a', 'bold', 'middle'));
+
+  // Panel chart glass
+  parts.push(`<rect x="48" y="140" width="984" height="520" rx="32" fill="${C.panel}" fill-opacity="0.94" stroke="${C.org}" stroke-opacity="0.45" stroke-width="2"/>`);
+  parts.push(text(80, 218, `${dir === 'BUY' ? '▲' : '▼'} ${isNew ? 'SIGNAL' : 'UPDATE'} ${dir}`, 52, dirColor));
+  const stagePill = STAGE_PILL[stage];
+  if (stagePill) {
+    parts.push(`<rect x="700" y="168" width="300" height="64" rx="32" fill="${stagePill.color}"/>`);
+    parts.push(text(850, 211, stagePill.label, 34, C.dark, 'bold', 'middle'));
+  } else if (data.publishedAt) {
+    const wib = new Date(data.publishedAt)
+      .toLocaleTimeString('id-ID', { timeZone: 'Asia/Jakarta', hour: '2-digit', minute: '2-digit', hour12: false })
+      .replace(':', '.');
+    parts.push(text(1000, 210, `${wib} WIB`, 26, '#aaafbe', 'bold', 'end', mono));
   }
   candles.forEach((c, i) => {
     const cc = c.c >= c.o ? C.grn : C.red;
     const top = Y(Math.max(c.o, c.c));
     const bot = Y(Math.min(c.o, c.c));
-    parts.push(`<line x1="${X(i)}" y1="${Y(c.h)}" x2="${X(i)}" y2="${Y(c.l)}" stroke="${cc}" stroke-width="2"/>`);
-    parts.push(`<rect x="${X(i) - cw * 0.32}" y="${top}" width="${cw * 0.64}" height="${Math.max(bot - top, 3)}" fill="${cc}"/>`);
+    parts.push(`<line x1="${X(i)}" y1="${Y(c.h)}" x2="${X(i)}" y2="${Y(c.l)}" stroke="${cc}" stroke-width="3"/>`);
+    parts.push(`<rect x="${X(i) - cw * 0.3}" y="${top}" width="${cw * 0.6}" height="${Math.max(bot - top, 3)}" fill="${cc}"/>`);
   });
   const poly = (series: number[], color: string) =>
-    `<polyline points="${series.map((v, i) => `${X(i).toFixed(1)},${Y(v).toFixed(1)}`).join(' ')}" fill="none" stroke="${color}" stroke-width="3"/>`;
+    `<polyline points="${series.map((v, i) => `${X(i).toFixed(1)},${Y(v).toFixed(1)}`).join(' ')}" fill="none" stroke="${color}" stroke-width="3" opacity="0.9"/>`;
   parts.push(poly(e20, C.blu), poly(e50, C.pur), poly(vwap, C.amber));
-  const chipYs = levels.map((lv) => Y(lv.v));
+  const chipYs = levels.map((lv) => Math.min(Math.max(Y(lv.v), cy0 + 8), cy1 - 8));
   const order = chipYs.map((y, i) => i).sort((a, b) => chipYs[a] - chipYs[b]);
   for (let k = 1; k < order.length; k++) {
     const prev = order[k - 1]; const cur = order[k];
-    if (chipYs[cur] - chipYs[prev] < 40) chipYs[cur] = chipYs[prev] + 40;
+    if (chipYs[cur] - chipYs[prev] < 46) chipYs[cur] = chipYs[prev] + 46;
   }
-  const overflow = chipYs[order[order.length - 1]] - (chartY1 - 24);
+  const overflow = chipYs[order[order.length - 1]] - (cy1 + 26);
   if (overflow > 0) for (let i = 0; i < chipYs.length; i++) chipYs[i] -= overflow;
   levels.forEach((lv, li) => {
     const yy = Y(lv.v);
     const chipY = chipYs[li];
-    const col = lv.dim ? C.dimTxt : lv.c;
-    parts.push(`<line x1="${cx0}" y1="${yy}" x2="${cx1}" y2="${yy}" stroke="${col}" stroke-width="${lv.hit ? 4 : 2}" stroke-dasharray="10 8"/>`);
+    const col = lv.state === 'dim' ? C.dim : lv.c;
+    parts.push(`<line x1="80" y1="${yy}" x2="900" y2="${yy}" stroke="${col}" stroke-width="${lv.state === 'hit' ? 3 : 2}" stroke-opacity="${lv.state === 'hit' ? 0.85 : 0.55}" stroke-dasharray="14 12"/>`);
     if (Math.abs(chipY - yy) > 4) {
-      parts.push(`<line x1="${cx1}" y1="${yy}" x2="${cx1 + 8}" y2="${chipY}" stroke="${col}" stroke-width="2"/>`);
+      parts.push(`<line x1="900" y1="${yy}" x2="905" y2="${chipY}" stroke="${col}" stroke-width="2" stroke-opacity="0.7"/>`);
     }
-    if (lv.hit || lv.dim) {
-      parts.push(`<rect x="${cx1 + 8}" y="${chipY - 18}" width="154" height="36" rx="9" fill="${C.panel}" stroke="${col}" stroke-width="2"/>`);
-      if (lv.hit) parts.push(checkMark(cx1 + 34, chipY, col, 0.8));
-      parts.push(text(cx1 + (lv.hit ? 98 : 85), chipY + 7, lv.lab, 20, col, 'bold', 'middle'));
+    parts.push(`<rect x="905" y="${chipY - 20}" width="105" height="40" rx="10" fill="${col}"/>`);
+    if (lv.state === 'hit') {
+      parts.push(checkMark(928, chipY, C.dark, 0.75));
+      parts.push(text(968, chipY + 8, lv.lab, 21, C.dark, 'bold', 'middle'));
     } else {
-      parts.push(`<rect x="${cx1 + 8}" y="${chipY - 18}" width="154" height="36" rx="9" fill="${lv.c}"/>`);
-      parts.push(text(cx1 + 85, chipY + 7, lv.lab, 20, '#0a0a0a', 'bold', 'middle'));
+      parts.push(text(957, chipY + 8, lv.lab, 22, C.dark, 'bold', 'middle'));
     }
   });
-  // Strip RSI di dasar panel chart
-  const ry0 = chartY1 - 52; const ry1 = chartY1 - 16;
-  parts.push(`<polyline points="${rsi.map((v, i) => `${X(i).toFixed(1)},${(ry1 - ((ry1 - ry0) * v) / 100).toFixed(1)}`).join(' ')}" fill="none" stroke="${C.amber}" stroke-width="2" opacity="0.75"/>`);
+  parts.push(text(80, 624, `EMA20 · EMA50 · VWAP · RSI ${rsi[rsi.length - 1].toFixed(1).replace('.', ',')}`, 24, C.mut, 'bold', 'start', mono));
 
   // Kartu ENTRY
-  const wib = data.publishedAt
-    ? new Date(data.publishedAt).toLocaleTimeString('id-ID', { timeZone: 'Asia/Jakarta', hour: '2-digit', minute: '2-digit' }).replace(':', '.')
-    : '';
-  const entryRight = stage === 'TP1_HIT' || stage === 'BE_CLOSED'
-    ? { s: 'SL → entry', c: C.org }
-    : stage === 'TP2_HIT'
-      ? { s: 'SL → TP1', c: C.org }
-      : { s: wib ? `${wib} WIB` : '', c: C.mut };
-  parts.push(`<rect x="${x0}" y="${entryY}" width="${x1 - x0}" height="${entryH}" rx="20" fill="#1d1c22" stroke="#4a4750" stroke-width="2"/>`);
-  parts.push(text(x0 + 28, entryY + 54, 'ENTRY', 30, C.mut));
-  parts.push(text(W / 2, entryY + 58, fmt(data.entry), 44, C.txt, 'bold', 'middle'));
-  if (entryRight.s) parts.push(text(x1 - 28, entryY + 52, entryRight.s, 26, entryRight.c, 'bold', 'end'));
+  parts.push(`<rect x="48" y="688" width="984" height="90" rx="26" fill="${C.entryCard}" stroke="#5a5f73" stroke-width="2"/>`);
+  parts.push(text(80, 746, 'ENTRY', 30, '#aaafbe'));
+  parts.push(text(1000, 752, fmt(data.entry), 52, C.txt, 'bold', 'end', mono));
 
-  // Kartu level TP/SL (varian A)
+  // Kartu level TP/SL
   cards.forEach((card, i) => {
-    const y = cardsY + i * (cardH + cardGap);
+    const y = cardsY + i * 96;
+    const hit = card.state === 'hit';
     const dim = card.state === 'dim';
-    const hit = card.state === 'hit' || card.state === 'be';
+    const bg = hit ? tint(card.color, 0.22) : dim ? '#0d0e14' : C.card;
     const border = dim ? C.dimBorder : card.color;
-    const bg = hit ? card.hitBg : dim ? '#141318' : C.card;
     const chipBg = dim ? C.dimChip : card.color;
-    const chipTxt = dim ? '#9a9aa2' : '#0a0a0a';
-    const priceCol = dim ? C.dimTxt : C.txt;
-    const pipsCol = dim ? C.dimPips : card.color;
-    const subCol = dim ? C.dimPips : C.mut;
-    const statusCol = dim ? C.dimPips : card.state === 'new' ? C.mut : card.color;
-    parts.push(`<rect x="${x0}" y="${y}" width="${x1 - x0}" height="${cardH}" rx="22" fill="${bg}" stroke="${border}" stroke-width="2.5"/>`);
-    parts.push(`<rect x="${x0 + 20}" y="${y + 22}" width="150" height="60" rx="16" fill="${chipBg}"/>`);
-    parts.push(text(x0 + 95, y + 63, card.lab, 34, chipTxt, 'bold', 'middle'));
-    parts.push(text(x0 + 196, y + 66, fmt(card.price), 46, priceCol));
-    parts.push(text(640, y + 52, `${card.pips >= 0 ? '+' : ''}${card.pips} pips`, 38, pipsCol));
-    parts.push(text(652, y + 86, card.sub, 24, subCol, 'normal'));
-    parts.push(text(x1 - 30, y + 62, card.status, 28, statusCol, 'bold', 'end'));
-    if (hit) parts.push(checkMark(x1 - 30 - card.status.length * 19 - 18, y + 52, statusCol, 1));
+    const chipTxt = dim ? C.dim : C.dark;
+    const priceCol = dim ? C.dim : C.txt;
+    const pipsCol = dim ? C.dim : card.color;
+    const noteCol = dim ? C.dimNote : hit ? '#c8cdd7' : C.mut;
+    parts.push(`<rect x="48" y="${y}" width="984" height="82" rx="22" fill="${bg}" stroke="${border}" stroke-width="${hit ? 3 : 2}"/>`);
+    if (hit) {
+      parts.push(`<rect x="68" y="${y + 16}" width="128" height="50" rx="14" fill="${chipBg}"/>`);
+      parts.push(checkMark(94, y + 41, chipTxt, 0.9));
+      parts.push(text(148, y + 52, card.lab, 28, chipTxt, 'bold', 'middle'));
+      parts.push(text(222, y + 57, fmt(card.price), 42, priceCol, 'bold', 'start', mono));
+    } else {
+      parts.push(`<rect x="68" y="${y + 16}" width="108" height="50" rx="14" fill="${chipBg}"/>`);
+      parts.push(text(122, y + 52, card.lab, 30, chipTxt, 'bold', 'middle'));
+      parts.push(text(205, y + 57, fmt(card.price), 42, priceCol, 'bold', 'start', mono));
+    }
+    parts.push(text(1000, y + 40, `${fmtPips(card.pips)} pips`, 34, pipsCol, 'bold', 'end'));
+    parts.push(text(1000, y + 70, hit ? `${card.sub} · HIT` : card.sub, 23, noteCol, 'normal', 'end'));
   });
 
-  // Bar bawah: footer sinyal baru / hasil update
+  // Strip bawah: rencana signal baru / update hasil
+  let strip: { title: string; sub: string; big: string; color: string; icon: 'check' | 'cross' | 'clock' };
   if (isNew) {
-    parts.push(text(W / 2, bottomY + 34, 'TP1 HIT → SL ke entry · TP2 HIT → SL ke TP1', 27, C.org, 'bold', 'middle'));
+    strip = {
+      title: 'TP1 HIT → SL ke entry',
+      sub: 'TP2 HIT → SL ke TP1 · satu posisi',
+      big: fmtPips(tp1Pips), color: dirColor, icon: 'check',
+    };
+  } else if (stage === 'TP1_HIT') {
+    strip = {
+      title: 'UPDATE · TP1 HIT',
+      sub: `50% terkunci ${fmtPips(lockedTp1)} pips · sisa 50% jalan, SL di entry`,
+      big: fmtPips(lockedTp1), color: C.grn, icon: 'check',
+    };
+  } else if (stage === 'TP2_HIT') {
+    strip = {
+      title: 'UPDATE · TP2 HIT',
+      sub: `80% terkunci ${fmtPips(lockedTp2)} pips · sisa 20%, SL di TP1`,
+      big: fmtPips(lockedTp2), color: C.grn, icon: 'check',
+    };
+  } else if (stage === 'TP3_HIT') {
+    const v = total ?? Math.round((lockedTp2 + (data.tp3 ? pipsOf(data.tp3) * 0.2 : 0)) * 10) / 10;
+    strip = {
+      title: 'SELESAI · TP3 HIT',
+      sub: `Semua target tercapai · hasil akhir ${fmtPips(v)} pips`,
+      big: fmtPips(v), color: C.gold, icon: 'check',
+    };
+  } else if (stage === 'SL_HIT') {
+    const v = total ?? pipsOf(data.sl);
+    strip = {
+      title: 'SELESAI · SL HIT',
+      sub: `Posisi tertutup · hasil akhir ${fmtPips(v)} pips`,
+      big: fmtPips(v), color: C.red, icon: 'cross',
+    };
+  } else if (stage === 'BE_CLOSED') {
+    const v = total ?? lockedTp1;
+    strip = {
+      title: 'SELESAI · BE HIT',
+      sub: `Sisa 50% tertutup di entry · hasil akhir ${fmtPips(v)} pips`,
+      big: fmtPips(v), color: C.org, icon: 'check',
+    };
   } else {
-    const total = data.totalPips !== null && data.totalPips !== undefined && Number.isFinite(data.totalPips)
-      ? data.totalPips : null;
-    let barText = '';
-    let barColor = C.grn;
-    let barBg = '#0d2b21';
-    if (stage === 'TP1_HIT') {
-      const locked = total ?? Math.round(pipsOf(data.tp1) * 0.5 * 10) / 10;
-      barText = `Terkunci ${fmtPips(locked)} pips · sisa 50% aman`;
-    } else if (stage === 'TP2_HIT') {
-      barText = `Terkunci ${fmtPips(total ?? 0)} pips · sisa 20% aman`;
-    } else if (stage === 'TP3_HIT') {
-      barText = `Hasil akhir ${fmtPips(total ?? 0)} pips`;
-      barColor = C.gold; barBg = '#2b2108';
-    } else if (stage === 'SL_HIT') {
-      barText = `Hasil akhir ${fmtPips(total ?? pipsOf(data.sl))} pips`;
-      barColor = C.red; barBg = '#2e1414';
-    } else if (stage === 'BE_CLOSED') {
-      barText = `Hasil akhir ${fmtPips(total ?? 0)} pips dari TP1`;
-      barColor = C.org; barBg = '#2b1a08';
-    } else {
-      barText = `Hasil akhir ${fmtPips(total ?? 0)} pips`;
-      barColor = C.mut; barBg = '#1d1c22';
-    }
-    parts.push(`<rect x="${x0}" y="${bottomY}" width="${x1 - x0}" height="72" rx="20" fill="${barBg}" stroke="${barColor}" stroke-width="2.5"/>`);
-    parts.push(text(W / 2, bottomY + 47, barText, 32, barColor, 'bold', 'middle'));
+    const v = total ?? 0;
+    strip = {
+      title: 'SELESAI · EXPIRED',
+      sub: `Waktu habis, sisa ditutup · hasil akhir ${fmtPips(v)} pips`,
+      big: fmtPips(v), color: C.mut, icon: 'clock',
+    };
   }
+  parts.push(`<rect x="48" y="${stripY}" width="984" height="118" rx="26" fill="${tint(strip.color, 0.18)}" stroke="${strip.color}" stroke-width="2"/>`);
+  parts.push(`<circle cx="103" cy="${stripY + 59}" r="27" fill="${strip.color}"/>`);
+  if (strip.icon === 'check') {
+    parts.push(checkMark(103, stripY + 59, '#0a0a0a', 1.1));
+  } else if (strip.icon === 'cross') {
+    parts.push(`<path d="M92 ${stripY + 48} L114 ${stripY + 70} M114 ${stripY + 48} L92 ${stripY + 70}" stroke="#0a0a0a" stroke-width="6" stroke-linecap="round"/>`);
+  } else {
+    parts.push(`<path d="M103 ${stripY + 44} L103 ${stripY + 59} L114 ${stripY + 66}" fill="none" stroke="#0a0a0a" stroke-width="5" stroke-linecap="round"/>`);
+  }
+  parts.push(text(152, stripY + 52, strip.title, 34, C.txt));
+  parts.push(text(152, stripY + 94, strip.sub, 26, '#bec3d1', 'normal'));
+  parts.push(text(1004, stripY + 76, strip.big, 42, strip.color, 'bold', 'end'));
 
   parts.push('</svg>');
   return parts.join('\n');
 }
 
 /**
- * Render PNG alert sinyal varian A untuk satu sinyal+tahap, di-cache per
- * id+tahap supaya banyak penerima tidak render ulang. Return null bila gagal
- * (pemanggil fallback banner statis).
+ * Render PNG alert Signal desain terminal glass premium2 untuk satu
+ * signal+tahap, di-cache per id+tahap supaya banyak penerima tidak
+ * render ulang. Return null bila gagal (pemanggil fallback banner).
  */
 export async function renderSignalChartPng(data: SignalChartData): Promise<string | null> {
   try {
-    const cachePath = path.join(os.tmpdir(), `jfx-signal-chart-a-${data.signalId}-${data.stage}.png`);
+    const cachePath = path.join(os.tmpdir(), `jfx-signal-chart-premium2-${data.signalId}-${data.stage}.png`);
     if (fs.existsSync(cachePath) && fs.statSync(cachePath).size > 10_000) return cachePath;
     const candles = await fetchCandles();
     if (candles.length < 60) return null;

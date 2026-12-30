@@ -83,7 +83,7 @@ export const SIGNAL_FORMATION_PAUSED = false;
 // on Zero can be non-zero.
 export const SIGNAL_FORMATION_LOGIC = 'ensemble_xau' as const;
 export const SIGNAL_LOGIC_LABEL_ID =
-  'Sinyal XAU adaptif per sesi 24 jam';
+  'Signal XAU adaptif per sesi 24 jam';
 export const SIGNAL_ZERO_NOTE_ID =
   'Backtest seminggu terakhir: 15,8/hari, TP1 HIT 61%, BE 15%, PF 1,645 +1.336 pips, TP bertingkat 1,0R/1,6R/2,0R, SL x1,5 minimum 40 cap 60 pips, logic adaptif per sesi 24 jam.';
 // Exact parameters from juraganfx-xau-10perday-20261223/backtest_10perday.py

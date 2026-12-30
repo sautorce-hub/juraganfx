@@ -2814,7 +2814,7 @@ export function AdminDashboard({ onExitToLanding }: { onExitToLanding: () => voi
                     onChange={(e) => setSigVipOnly(e.target.checked)}
                     className="accent-[#D4AF37]"
                   />
-                  <span>Sinyal XAU Premium khusus VIP Gold ke atas</span>
+                  <span>Signal XAU Premium khusus VIP Gold ke atas</span>
                 </label>
                 <button type="submit" className="w-full py-2.5 rounded-lg bg-[#D4AF37] text-[#080D15] font-bold">
                   Publish Analysis

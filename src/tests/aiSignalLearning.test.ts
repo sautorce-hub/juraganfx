@@ -15,7 +15,7 @@ import {
   wibDayBounds,
 } from '../server/services/aiSignalLearning.ts';
 
-describe('AI belajar harian dari hasil sinyal', () => {
+describe('AI belajar harian dari hasil signal', () => {
   beforeAll(async () => {
     await bootstrapDatabase();
   });
@@ -53,7 +53,7 @@ describe('AI belajar harian dari hasil sinyal', () => {
     expect(stats.slHit).toBe(1);
     expect(stats.totalPips).toBe(19.2);
     expect(stats.perComponent[0].component).toBe('Failed breakout trap');
-    expect(summary).toContain('Pelajaran sinyal 2026-12-29');
+    expect(summary).toContain('Pelajaran signal 2026-12-29');
     expect(summary).toContain('New York');
   });
 

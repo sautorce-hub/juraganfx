@@ -5,9 +5,9 @@ import { hasActiveVipSignalAccess } from './gamification.ts';
 import { enqueueNotification, escapeTelegramMarkdown } from './telegram.ts';
 
 /**
- * Alert sinyal XAU ke bot Telegram (redesign chart analisa per sinyal).
+ * Alert Signal XAU ke bot Telegram (desain terminal glass premium2).
  * Opt-in eksplisit (signal_alert_opt_in, default false), hanya VIP Gold
- * ke atas. Enqueue idempoten per user/sinyal/tahap; antrean memeriksa
+ * ke atas. Enqueue idempoten per user/signal/tahap; antrean memeriksa
  * ulang opt-in + gate Gold saat pengiriman.
  */
 
@@ -25,6 +25,23 @@ function entryMid(sig: SignalRow): number {
   return a > 0 ? (a + (b > 0 ? b : a)) / 2 : 0;
 }
 
+const fmtPips = (n: number) => {
+  const r = Math.round(n * 10) / 10;
+  const s = Number.isInteger(r)
+    ? String(Math.abs(r))
+    : Math.abs(r).toLocaleString('id-ID', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  return `${r >= 0 ? '+' : '-'}${s}`;
+};
+
+function wibLabel(d: Date): string {
+  const parts = new Intl.DateTimeFormat('id-ID', {
+    timeZone: 'Asia/Jakarta', day: 'numeric', month: 'short',
+    hour: '2-digit', minute: '2-digit', hour12: false,
+  }).formatToParts(d);
+  const get = (t: string) => parts.find((p) => p.type === t)?.value || '';
+  return `${get('day')} ${get('month')}, ${get('hour')}.${get('minute')}`;
+}
+
 export function formatSignalAlertCaption(sig: SignalRow, stage: SignalAlertStage, totalPips?: number | null): string {
   const entry = entryMid(sig);
   const sl = Number(sig.stopLossNum || sig.stopLoss);
@@ -33,56 +50,71 @@ export function formatSignalAlertCaption(sig: SignalRow, stage: SignalAlertStage
   const tp3 = sig.tp3Num || sig.tp3 ? Number(sig.tp3Num || sig.tp3) : null;
   const dir = sig.direction.toUpperCase();
   const arrow = dir === 'BUY' ? '▲' : '▼';
-  const wib = new Date(sig.publishedAt).toLocaleString('id-ID', {
-    timeZone: 'Asia/Jakarta', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit',
-  });
+  const instrument = escapeTelegramMarkdown(sig.instrument);
+  const tp1Pips = pips(entry, tp1, dir);
+  const lockedTp1 = Math.round(tp1Pips * 0.5 * 10) / 10;
+  const lockedTp2 = Math.round((tp1Pips * 0.5 + (tp2 ? pips(entry, tp2, dir) * 0.3 : 0)) * 10) / 10;
+  const finalPips = totalPips !== null && totalPips !== undefined && Number.isFinite(totalPips)
+    ? Math.round(totalPips * 10) / 10
+    : null;
+  const hasilAkhir = (value: number) =>
+    `${value >= 0 ? '📈' : '📉'} Hasil akhir *${fmtPips(value)} pips*`;
 
-  const signed = (n: number) => `${n >= 0 ? '+' : ''}${n}`;
-  if (stage !== 'NEW') {
-    const label: Record<string, string> = {
-      TP1_HIT: '✅ *TP1 HIT* — tutup 50%, SL pindah ke entry',
-      TP2_HIT: '✅ *TP2 HIT* — tutup 30%, SL pindah ke TP1',
-      TP3_HIT: '🏆 *TP3 HIT* — tutup sisa 20%, sinyal selesai',
-      SL_HIT: '🛑 *SL HIT* — sinyal selesai',
-      BE_CLOSED: '🛡️ *BE* — SL di entry HIT, sisa posisi tertutup',
-      EXPIRED: '⌛ *SINYAL EXPIRED* — batas waktu tercapai',
-    };
-    const stagePips: Record<string, number> = {
-      TP1_HIT: Math.round(pips(entry, tp1, dir) * 0.5 * 10) / 10,
-      TP2_HIT: tp2 ? Math.round(pips(entry, tp2, dir) * 0.3 * 10) / 10 : 0,
-      TP3_HIT: tp3 ? Math.round(pips(entry, tp3, dir) * 0.2 * 10) / 10 : 0,
-      SL_HIT: pips(entry, sl, dir),
-      BE_CLOSED: 0,
-      EXPIRED: 0,
-    };
+  if (stage === 'NEW') {
     const lines = [
-      label[stage] || `*Update sinyal ${stage}*`,
-      `${arrow} *${escapeTelegramMarkdown(sig.instrument)} ${dir}* · ${escapeTelegramMarkdown(sig.timeframe)} · *VIP GOLD+*`,
-      `Entry *${fmt(entry)}* · TP1 *${fmt(tp1)}*${tp2 ? ` · TP2 *${fmt(tp2)}*` : ''}${tp3 ? ` · TP3 *${fmt(tp3)}*` : ''} · SL *${fmt(sl)}*`,
+      `${arrow} *SIGNAL ${dir} ${instrument} · ${escapeTelegramMarkdown(sig.timeframe)} · VIP GOLD+*`,
+      `📍 Entry *${fmt(entry)}* · ${wibLabel(new Date(sig.publishedAt))} WIB`,
+      `🎯 TP1 *${fmt(tp1)}* (${fmtPips(tp1Pips)} pips · tutup 50%)`,
     ];
-    if (stage === 'TP1_HIT' || stage === 'TP2_HIT' || stage === 'TP3_HIT') {
-      lines.push(`💰 Tahap ini terkunci: *${signed(stagePips[stage])} pips*`);
-    }
-    if (totalPips !== null && totalPips !== undefined && Number.isFinite(totalPips)) {
-      const done = stage === 'TP3_HIT' || stage === 'SL_HIT' || stage === 'BE_CLOSED' || stage === 'EXPIRED';
-      lines.push(`${done ? '🏁 Hasil akhir' : '📊 Hasil sementara'}: *${signed(Math.round(totalPips * 10) / 10)} pips*`);
-    }
-    if (stage === 'TP1_HIT') lines.push('🛡️ Sisa 50% aman: SL sekarang di entry.');
-    if (stage === 'TP2_HIT') lines.push('🛡️ Sisa 20% aman: SL sekarang di TP1.');
-    lines.push('_Kelola risiko Anda._');
+    if (tp2) lines.push(`🎯 TP2 *${fmt(tp2)}* (${fmtPips(pips(entry, tp2, dir))} pips · tutup 30%)`);
+    if (tp3) lines.push(`🏆 TP3 *${fmt(tp3)}* (${fmtPips(pips(entry, tp3, dir))} pips · tutup 20%)`);
+    lines.push(`🛑 SL *${fmt(sl)}* (${fmtPips(pips(entry, sl, dir))} pips · risiko maks)`);
+    lines.push('🔄 TP1 HIT → SL ke entry · TP2 HIT → SL ke TP1');
     return lines.join('\n');
   }
 
-  const lines = [
-    `${arrow} *SINYAL ${dir} ${escapeTelegramMarkdown(sig.instrument)}* · ${escapeTelegramMarkdown(sig.timeframe)} · *VIP GOLD+*`,
-    `📍 Entry *${fmt(entry)}* · ${wib} WIB`,
-    `🎯 *TP1 ${fmt(tp1)}* (${signed(pips(entry, tp1, dir))} pips · tutup 50%)`,
-  ];
-  if (tp2) lines.push(`🎯 *TP2 ${fmt(tp2)}* (${signed(pips(entry, tp2, dir))} pips · tutup 30%)`);
-  if (tp3) lines.push(`🏆 *TP3 ${fmt(tp3)}* (${signed(pips(entry, tp3, dir))} pips · tutup 20%)`);
-  lines.push(`🛑 *SL ${fmt(sl)}* (${pips(entry, sl, dir)} pips · risiko maks)`);
-  lines.push('🔁 TP1 HIT → SL ke entry · TP2 HIT → SL ke TP1');
-  return lines.join('\n');
+  switch (stage) {
+    case 'TP1_HIT':
+      return [
+        `✅ *TP1 HIT · ${dir} ${instrument}*`,
+        `📍 Entry ${fmt(entry)} → TP1 *${fmt(tp1)}*`,
+        `🔒 Terkunci *${fmtPips(lockedTp1)} pips*, sisa 50% berjalan`,
+        '🛡️ SL sekarang di entry, sisa posisi aman',
+      ].join('\n');
+    case 'TP2_HIT':
+      return [
+        `✅ *TP2 HIT · ${dir} ${instrument}*`,
+        `📍 Entry ${fmt(entry)} → TP2 *${fmt(tp2 ?? tp1)}*`,
+        `🔒 Terkunci *${fmtPips(lockedTp2)} pips*, sisa 20% berjalan`,
+        '🛡️ SL sekarang di TP1, sisa posisi aman',
+      ].join('\n');
+    case 'TP3_HIT':
+      return [
+        `🏆 *TP3 HIT · ${dir} ${instrument}*`,
+        `📍 Entry ${fmt(entry)} → TP3 *${fmt(tp3 ?? tp1)}*`,
+        hasilAkhir(finalPips ?? Math.round((lockedTp2 + (tp3 ? pips(entry, tp3, dir) * 0.2 : 0)) * 10) / 10),
+      ].join('\n');
+    case 'SL_HIT':
+      return [
+        `🛑 *SL HIT · ${dir} ${instrument}*`,
+        `📍 Entry ${fmt(entry)} → SL *${fmt(sl)}*`,
+        hasilAkhir(finalPips ?? pips(entry, sl, dir)),
+      ].join('\n');
+    case 'BE_CLOSED':
+      return [
+        `⚖️ *BE HIT · ${dir} ${instrument}*`,
+        '📍 Sisa 50% tertutup di entry',
+        hasilAkhir(finalPips ?? lockedTp1),
+      ].join('\n');
+    case 'EXPIRED':
+      return [
+        `⌛ *EXPIRED · ${dir} ${instrument}*`,
+        `📍 Entry ${fmt(entry)} · batas waktu tercapai, sisa posisi ditutup`,
+        hasilAkhir(finalPips ?? 0),
+      ].join('\n');
+    default:
+      return `*Update signal ${stage}*`;
+  }
 }
 
 async function eligibleRecipientIds(): Promise<number[]> {
@@ -109,7 +141,7 @@ export async function enqueueSignalAlert(sig: SignalRow, stage: SignalAlertStage
     const row = await enqueueNotification({
       userId,
       category: 'signal',
-      title: stage === 'NEW' ? `Sinyal ${sig.direction} ${sig.instrument}` : `Update sinyal ${sig.instrument} ${stage}`,
+      title: stage === 'NEW' ? `Signal ${sig.direction} ${sig.instrument}` : `Update signal ${sig.instrument} ${stage}`,
       body: caption,
       payloadJson: {
         signalAlert: true, signalId: sig.id, stage, direction: sig.direction, caption,
@@ -128,7 +160,7 @@ export async function enqueueSignalAlert(sig: SignalRow, stage: SignalAlertStage
   return queued;
 }
 
-/** Sinyal baru terbit dalam jendela terakhir (dipanggil job scan). */
+/** Signal baru terbit dalam jendela terakhir (dipanggil job scan). */
 export async function enqueueRecentNewSignalAlerts(windowMinutes = 15): Promise<number> {
   const since = new Date(Date.now() - windowMinutes * 60_000);
   const rows = await db

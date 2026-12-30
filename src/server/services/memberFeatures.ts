@@ -443,7 +443,7 @@ export async function getNotifPrefs(userId: number) {
 export async function setNotifPrefs(userId: number, input: Record<string, boolean>) {
   const allowed = ['notifyRebate', 'notifyWithdrawal', 'notifyReferral', 'notifySignals', 'notifyAnnouncements', 'notifyEconomic', 'signalAlertOptIn'] as const;
   if (input.signalAlertOptIn === true && !(await hasActiveVipSignalAccess(db, userId))) {
-    throw new LedgerError('Alert sinyal khusus VIP Gold ke atas', 403);
+    throw new LedgerError('Alert Signal khusus VIP Gold ke atas', 403);
   }
   const values: Record<string, boolean> = {};
   for (const k of allowed) if (typeof input[k] === 'boolean') values[k] = input[k];
@@ -495,7 +495,7 @@ export async function analyzeXauChart() {
       `Berdasarkan ${xau.candles.length} candle ${xau.candleTimeframe} ${xau.candleSource}: trend jangka pendek ${trend} ` +
       `(EMA9 $${ema9.toFixed(2)} vs EMA21 $${ema21.toFixed(2)}), RSI14 ${rsi.toFixed(1)}, ` +
       `support $${support.toFixed(2)}, resistance $${resistance.toFixed(2)}, harga spot $${xau.price.toFixed(2)}. ` +
-      `Ini analisis teknikal dari data asli, bukan sinyal dan bukan rekomendasi trading.`,
+      `Ini analisis teknikal dari data asli, bukan signal dan bukan rekomendasi trading.`,
   };
 }
 

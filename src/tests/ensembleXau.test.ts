@@ -70,7 +70,7 @@ describe('logic XAU adaptif per sesi 24 jam (LOGIC_24JAM.md gen_final)', () => {
     const bars = flatBars(70);
     // bar lalu close tembus low Donchian6
     bars.push({ time: T0 + 70 * 300, open: 3599.5, high: 3599.8, low: 3597.8, close: 3598, volume: 100, isClosed: true });
-    // bar sinyal: sweep low lagi + close balik masuk body besar (trap + sweep)
+    // bar signal: sweep low lagi + close balik masuk body besar (trap + sweep)
     bars.push({ time: T0 + 71 * 300, open: 3598, high: 3600.8, low: 3597, close: 3600.5, volume: 100, isClosed: true });
     const r = evaluateEnsembleXau({ m5Bars: bars, m15Bars: [] });
     expect(r.decision).toBe('BUY');

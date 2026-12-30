@@ -181,7 +181,7 @@ export function TradingSignalsView({
       <div className="rounded-xl jfx-glass p-3 text-[11px] text-[#B8A99A] flex items-center justify-between gap-2">
         <span>
           {lang === 'id'
-            ? 'Disclaimer: Sinyal & analisis teknikal bersifat edukatif, bukan saran investasi. Juragan FX tidak mengeksekusi order otomatis.'
+            ? 'Disclaimer: Signal & analisis teknikal bersifat edukatif, bukan saran investasi. Juragan FX tidak mengeksekusi order otomatis.'
             : 'Disclaimer: Signals are educational only, not investment advice. Juragan FX never executes automated orders.'}
         </span>
         <span
@@ -211,7 +211,7 @@ export function TradingSignalsView({
 
       {filtered.length === 0 ? (
         <div className="rounded-2xl jfx-glass p-8 text-center text-xs text-[#B8A99A]">
-          {lang === 'id' ? 'Belum ada sinyal analisis pada filter ini.' : 'No trading signals match this filter.'}
+          {lang === 'id' ? 'Belum ada signal analisis pada filter ini.' : 'No trading signals match this filter.'}
         </div>
       ) : (
         <div className="space-y-3">
@@ -246,7 +246,7 @@ export function TradingSignalsView({
                     <Lock className="w-4 h-4 shrink-0" />
                     <span>
                       {lang === 'id'
-                        ? 'Sinyal XAU Premium khusus VIP Gold ke atas'
+                        ? 'Signal XAU Premium khusus VIP Gold ke atas'
                         : 'Premium XAU Signal for Gold VIP and above'}
                     </span>
                   </div>
@@ -989,7 +989,7 @@ export function NotificationsView({ lang, onRead }: { lang: Lang; onRead: () => 
       {signalEvents.length > 0 && (
         <div className="space-y-2">
           <div className="text-[11px] font-bold uppercase tracking-wider text-[#B8A99A]">
-            {lang === 'id' ? 'Aktivitas Sinyal' : 'Signal Activity'}
+            {lang === 'id' ? 'Aktivitas Signal' : 'Signal Activity'}
           </div>
           {signalEvents.slice(0, 8).map((ev) => {
             const label = eventLabel(ev);

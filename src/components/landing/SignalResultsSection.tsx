@@ -101,12 +101,12 @@ export function SignalResultsSection({ lang, onLaunchWebApp }: { lang: Lang; onL
               {isEn ? 'Verified Track Record' : 'Rekam Jejak Terverifikasi'}
             </span>
             <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-[#F8FAFC]">
-              {isEn ? 'Signal Results, Out in the Open' : 'Hasil Sinyal, Terbuka untuk Dicek'}
+              {isEn ? 'Signal Results, Out in the Open' : 'Hasil Signal, Terbuka untuk Dicek'}
             </h2>
             <p className="text-xs sm:text-sm text-slate-400 max-w-2xl">
               {isEn
                 ? 'Every settled signal, with its outcome only — no entry or exit levels are published here. Full details stay inside the Mini App for members.'
-                : 'Setiap sinyal yang sudah selesai, ditampilkan hasilnya saja — tanpa level entry atau exit. Detail lengkapnya tetap di dalam Mini App untuk member.'}
+                : 'Setiap signal yang sudah selesai, ditampilkan hasilnya saja — tanpa level entry atau exit. Detail lengkapnya tetap di dalam Mini App untuk member.'}
             </p>
           </div>
           <button
@@ -138,7 +138,7 @@ export function SignalResultsSection({ lang, onLaunchWebApp }: { lang: Lang; onL
             </div>
           </div>
           <div className="rounded-2xl bg-[#0D1017] border border-white/[0.07] p-4">
-            <div className="text-[11px] text-slate-400">{isEn ? 'Settled Signals' : 'Sinyal Selesai'}</div>
+            <div className="text-[11px] text-slate-400">{isEn ? 'Settled Signals' : 'Signal Selesai'}</div>
             <div className="text-2xl font-bold text-[#F8FAFC] mt-1 tabular-nums">{summary == null ? '—' : summary.total}</div>
             <div className="text-[11px] text-slate-500 mt-0.5 tabular-nums">
               {summary == null ? '' : `${summary.wins}W · ${summary.losses}L · ${summary.breakEvens} BE`}
@@ -154,11 +154,11 @@ export function SignalResultsSection({ lang, onLaunchWebApp }: { lang: Lang; onL
               {summary == null ? '—' : `${summary.totalPips > 0 ? '+' : ''}${summary.totalPips.toFixed(1)}`}
             </div>
             <div className="text-[11px] text-slate-500 mt-0.5">
-              {isEn ? 'Realized pips, all settled signals' : 'Pips terealisasi, semua sinyal selesai'}
+              {isEn ? 'Realized pips, all settled signals' : 'Pips terealisasi, semua signal selesai'}
             </div>
           </div>
           <div className="rounded-2xl bg-[#0D1017] border border-white/[0.07] p-4">
-            <div className="text-[11px] text-slate-400">{isEn ? 'How Signals Are Made' : 'Cara Sinyal Dibuat'}</div>
+            <div className="text-[11px] text-slate-400">{isEn ? 'How Signals Are Made' : 'Cara Signal Dibuat'}</div>
             <div className="text-sm font-bold text-[#F8FAFC] mt-1 leading-snug">
               {isEn ? 'XAU M5/M15 ensemble >10/day' : 'Ensemble XAU M5/M15 >10/hari'}
             </div>
@@ -175,7 +175,7 @@ export function SignalResultsSection({ lang, onLaunchWebApp }: { lang: Lang; onL
                 {isEn ? 'Cumulative Pips Curve' : 'Kurva Pips Kumulatif'}
               </div>
               <div className="text-[11px] text-slate-400">
-                {isEn ? 'Settled signals, by close time' : 'Sinyal selesai, urut waktu tutup'}
+                {isEn ? 'Settled signals, by close time' : 'Signal selesai, urut waktu tutup'}
               </div>
             </div>
             <EquityCurveChart
@@ -192,12 +192,12 @@ export function SignalResultsSection({ lang, onLaunchWebApp }: { lang: Lang; onL
             <div className="p-6 space-y-2">
               <div className="flex items-center gap-2 text-sm font-semibold text-[#F8FAFC]">
                 <CheckCircle2 className="w-4 h-4 text-[#E5B95C]" />
-                {isEn ? 'No settled signal yet' : 'Belum ada sinyal yang selesai'}
+                {isEn ? 'No settled signal yet' : 'Belum ada signal yang selesai'}
               </div>
               <p className="text-xs sm:text-sm text-slate-400 leading-relaxed">
                 {isEn
                   ? 'Results appear here automatically as soon as the first ensemble signal settles. History was reset to zero on 29 Dec 2026, so the record is built only from ensemble signals.'
-                  : 'Hasil akan muncul otomatis begitu sinyal ensemble pertama selesai. Riwayat direset ke nol 29 Des 2026, jadi rekam jejak dibangun hanya dari sinyal ensemble.'}
+                  : 'Hasil akan muncul otomatis begitu signal ensemble pertama selesai. Riwayat direset ke nol 29 Des 2026, jadi rekam jejak dibangun hanya dari signal ensemble.'}
               </p>
             </div>
           ) : (
@@ -248,13 +248,13 @@ export function SignalResultsSection({ lang, onLaunchWebApp }: { lang: Lang; onL
                     ) : replays[r.id]?.signal ? (
                       <div className="rounded-xl bg-[#0B111C] border border-slate-800/70 p-3">
                         <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-2">
-                          {isEn ? 'Signal replay' : 'Putar ulang sinyal'} · {r.instrument} {r.timeframe}
+                          {isEn ? 'Signal replay' : 'Putar ulang signal'} · {r.instrument} {r.timeframe}
                         </div>
                         <SignalReplayChart signal={replays[r.id].signal} candles={replays[r.id].candles} decimals={2} />
                       </div>
                     ) : (
                       <div className="rounded-xl bg-[#0B111C] border border-slate-800 px-3 py-4 text-center text-[11px] text-slate-400">
-                        {isEn ? 'Replay unavailable for this signal.' : 'Replay tidak tersedia untuk sinyal ini.'}
+                        {isEn ? 'Replay unavailable for this signal.' : 'Replay tidak tersedia untuk signal ini.'}
                       </div>
                     )}
                   </div>
@@ -268,7 +268,7 @@ export function SignalResultsSection({ lang, onLaunchWebApp }: { lang: Lang; onL
         <p className="text-[11px] text-slate-500 leading-relaxed">
           {isEn
             ? 'Past results do not guarantee future performance. Signals are market analysis, not financial advice; always manage your own risk.'
-            : 'Hasil masa lalu tidak menjamin hasil di masa depan. Sinyal adalah analisis pasar, bukan saran keuangan; selalu kelola risikomu sendiri.'}
+            : 'Hasil masa lalu tidak menjamin hasil di masa depan. Signal adalah analisis pasar, bukan saran keuangan; selalu kelola risikomu sendiri.'}
         </p>
       </div>
     </section>

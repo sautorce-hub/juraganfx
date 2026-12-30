@@ -1470,6 +1470,25 @@ export async function bootstrapDatabase(): Promise<void> {
   await ensureDatabaseReady();
   await executeRawSql(SCHEMA_DDL);
 
+  // Istilah tampilan: "Sinyal" -> "Signal" di semua permukaan (user
+  // 30 Des 2026). Teks lama di DB diselaraskan; nama command Telegram
+  // /sinyal dan /sinyal_alert tidak diubah.
+  await executeRawSql(`
+    UPDATE memberships SET description_id = replace(replace(replace(replace(replace(replace(replace(replace(description_id, 'SINYAL', 'SIGNAL'), 'Sinyal', 'Signal'), ' sinyal ', ' signal '), ' sinyal.', ' signal.'), ' sinyal,', ' signal,'), ' sinyal:', ' signal:'), ' sinyal)', ' signal)'), ' sinyal' || chr(10), ' signal' || chr(10)) WHERE description_id LIKE '%inyal%';
+    UPDATE reward_store_items SET title_id = replace(replace(replace(replace(replace(replace(replace(replace(title_id, 'SINYAL', 'SIGNAL'), 'Sinyal', 'Signal'), ' sinyal ', ' signal '), ' sinyal.', ' signal.'), ' sinyal,', ' signal,'), ' sinyal:', ' signal:'), ' sinyal)', ' signal)'), ' sinyal' || chr(10), ' signal' || chr(10)), description_id = replace(replace(replace(replace(replace(replace(replace(replace(description_id, 'SINYAL', 'SIGNAL'), 'Sinyal', 'Signal'), ' sinyal ', ' signal '), ' sinyal.', ' signal.'), ' sinyal,', ' signal,'), ' sinyal:', ' signal:'), ' sinyal)', ' signal)'), ' sinyal' || chr(10), ' signal' || chr(10)), terms_text = replace(replace(replace(replace(replace(replace(replace(replace(terms_text, 'SINYAL', 'SIGNAL'), 'Sinyal', 'Signal'), ' sinyal ', ' signal '), ' sinyal.', ' signal.'), ' sinyal,', ' signal,'), ' sinyal:', ' signal:'), ' sinyal)', ' signal)'), ' sinyal' || chr(10), ' signal' || chr(10)) WHERE title_id LIKE '%inyal%' OR description_id LIKE '%inyal%' OR terms_text LIKE '%inyal%';
+    UPDATE telegram_communities SET name = replace(replace(replace(replace(replace(replace(replace(replace(name, 'SINYAL', 'SIGNAL'), 'Sinyal', 'Signal'), ' sinyal ', ' signal '), ' sinyal.', ' signal.'), ' sinyal,', ' signal,'), ' sinyal:', ' signal:'), ' sinyal)', ' signal)'), ' sinyal' || chr(10), ' signal' || chr(10)), description_id = replace(replace(replace(replace(replace(replace(replace(replace(description_id, 'SINYAL', 'SIGNAL'), 'Sinyal', 'Signal'), ' sinyal ', ' signal '), ' sinyal.', ' signal.'), ' sinyal,', ' signal,'), ' sinyal:', ' signal:'), ' sinyal)', ' signal)'), ' sinyal' || chr(10), ' signal' || chr(10)) WHERE name LIKE '%inyal%' OR description_id LIKE '%inyal%';
+    UPDATE vip_chat_rooms SET name_id = replace(replace(replace(replace(replace(replace(replace(replace(name_id, 'SINYAL', 'SIGNAL'), 'Sinyal', 'Signal'), ' sinyal ', ' signal '), ' sinyal.', ' signal.'), ' sinyal,', ' signal,'), ' sinyal:', ' signal:'), ' sinyal)', ' signal)'), ' sinyal' || chr(10), ' signal' || chr(10)), description_id = replace(replace(replace(replace(replace(replace(replace(replace(description_id, 'SINYAL', 'SIGNAL'), 'Sinyal', 'Signal'), ' sinyal ', ' signal '), ' sinyal.', ' signal.'), ' sinyal,', ' signal,'), ' sinyal:', ' signal:'), ' sinyal)', ' signal)'), ' sinyal' || chr(10), ' signal' || chr(10)) WHERE name_id LIKE '%inyal%' OR description_id LIKE '%inyal%';
+    UPDATE educational_quizzes SET title_id = replace(replace(replace(replace(replace(replace(replace(replace(title_id, 'SINYAL', 'SIGNAL'), 'Sinyal', 'Signal'), ' sinyal ', ' signal '), ' sinyal.', ' signal.'), ' sinyal,', ' signal,'), ' sinyal:', ' signal:'), ' sinyal)', ' signal)'), ' sinyal' || chr(10), ' signal' || chr(10)), questions_json = (replace(replace(replace(replace(replace(replace(replace(replace(questions_json::text, 'SINYAL', 'SIGNAL'), 'Sinyal', 'Signal'), ' sinyal ', ' signal '), ' sinyal.', ' signal.'), ' sinyal,', ' signal,'), ' sinyal:', ' signal:'), ' sinyal)', ' signal)'), ' sinyal' || chr(10), ' signal' || chr(10)))::jsonb WHERE title_id LIKE '%inyal%' OR questions_json::text LIKE '%inyal%';
+    UPDATE signal_strategies SET name = replace(replace(replace(replace(replace(replace(replace(replace(name, 'SINYAL', 'SIGNAL'), 'Sinyal', 'Signal'), ' sinyal ', ' signal '), ' sinyal.', ' signal.'), ' sinyal,', ' signal,'), ' sinyal:', ' signal:'), ' sinyal)', ' signal)'), ' sinyal' || chr(10), ' signal' || chr(10)), description = replace(replace(replace(replace(replace(replace(replace(replace(description, 'SINYAL', 'SIGNAL'), 'Sinyal', 'Signal'), ' sinyal ', ' signal '), ' sinyal.', ' signal.'), ' sinyal,', ' signal,'), ' sinyal:', ' signal:'), ' sinyal)', ' signal)'), ' sinyal' || chr(10), ' signal' || chr(10)) WHERE name LIKE '%inyal%' OR description LIKE '%inyal%';
+    UPDATE ai_signal_lessons SET summary = replace(replace(replace(replace(replace(replace(replace(replace(summary, 'SINYAL', 'SIGNAL'), 'Sinyal', 'Signal'), ' sinyal ', ' signal '), ' sinyal.', ' signal.'), ' sinyal,', ' signal,'), ' sinyal:', ' signal:'), ' sinyal)', ' signal)'), ' sinyal' || chr(10), ' signal' || chr(10)) WHERE summary LIKE '%inyal%';
+    UPDATE trading_signals SET analysis = replace(replace(replace(replace(replace(replace(replace(replace(analysis, 'SINYAL', 'SIGNAL'), 'Sinyal', 'Signal'), ' sinyal ', ' signal '), ' sinyal.', ' signal.'), ' sinyal,', ' signal,'), ' sinyal:', ' signal:'), ' sinyal)', ' signal)'), ' sinyal' || chr(10), ' signal' || chr(10)), invalidation_conditions = replace(replace(replace(replace(replace(replace(replace(replace(invalidation_conditions, 'SINYAL', 'SIGNAL'), 'Sinyal', 'Signal'), ' sinyal ', ' signal '), ' sinyal.', ' signal.'), ' sinyal,', ' signal,'), ' sinyal:', ' signal:'), ' sinyal)', ' signal)'), ' sinyal' || chr(10), ' signal' || chr(10)), evaluation_notes = replace(replace(replace(replace(replace(replace(replace(replace(evaluation_notes, 'SINYAL', 'SIGNAL'), 'Sinyal', 'Signal'), ' sinyal ', ' signal '), ' sinyal.', ' signal.'), ' sinyal,', ' signal,'), ' sinyal:', ' signal:'), ' sinyal)', ' signal)'), ' sinyal' || chr(10), ' signal' || chr(10)), confidence_reasons_json = (replace(replace(replace(replace(replace(replace(replace(replace(confidence_reasons_json::text, 'SINYAL', 'SIGNAL'), 'Sinyal', 'Signal'), ' sinyal ', ' signal '), ' sinyal.', ' signal.'), ' sinyal,', ' signal,'), ' sinyal:', ' signal:'), ' sinyal)', ' signal)'), ' sinyal' || chr(10), ' signal' || chr(10)))::jsonb WHERE analysis LIKE '%inyal%' OR invalidation_conditions LIKE '%inyal%' OR evaluation_notes LIKE '%inyal%' OR confidence_reasons_json::text LIKE '%inyal%';
+    UPDATE notifications SET title = replace(replace(replace(replace(replace(replace(replace(replace(title, 'SINYAL', 'SIGNAL'), 'Sinyal', 'Signal'), ' sinyal ', ' signal '), ' sinyal.', ' signal.'), ' sinyal,', ' signal,'), ' sinyal:', ' signal:'), ' sinyal)', ' signal)'), ' sinyal' || chr(10), ' signal' || chr(10)), body = replace(replace(replace(replace(replace(replace(replace(replace(body, 'SINYAL', 'SIGNAL'), 'Sinyal', 'Signal'), ' sinyal ', ' signal '), ' sinyal.', ' signal.'), ' sinyal,', ' signal,'), ' sinyal:', ' signal:'), ' sinyal)', ' signal)'), ' sinyal' || chr(10), ' signal' || chr(10)) WHERE title LIKE '%inyal%' OR body LIKE '%inyal%';
+    UPDATE articles SET title_id = replace(replace(replace(replace(replace(replace(replace(replace(title_id, 'SINYAL', 'SIGNAL'), 'Sinyal', 'Signal'), ' sinyal ', ' signal '), ' sinyal.', ' signal.'), ' sinyal,', ' signal,'), ' sinyal:', ' signal:'), ' sinyal)', ' signal)'), ' sinyal' || chr(10), ' signal' || chr(10)), summary_id = replace(replace(replace(replace(replace(replace(replace(replace(summary_id, 'SINYAL', 'SIGNAL'), 'Sinyal', 'Signal'), ' sinyal ', ' signal '), ' sinyal.', ' signal.'), ' sinyal,', ' signal,'), ' sinyal:', ' signal:'), ' sinyal)', ' signal)'), ' sinyal' || chr(10), ' signal' || chr(10)), content_id = replace(replace(replace(replace(replace(replace(replace(replace(content_id, 'SINYAL', 'SIGNAL'), 'Sinyal', 'Signal'), ' sinyal ', ' signal '), ' sinyal.', ' signal.'), ' sinyal,', ' signal,'), ' sinyal:', ' signal:'), ' sinyal)', ' signal)'), ' sinyal' || chr(10), ' signal' || chr(10)) WHERE title_id LIKE '%inyal%' OR summary_id LIKE '%inyal%' OR content_id LIKE '%inyal%';
+    UPDATE promotions SET title_id = replace(replace(replace(replace(replace(replace(replace(replace(title_id, 'SINYAL', 'SIGNAL'), 'Sinyal', 'Signal'), ' sinyal ', ' signal '), ' sinyal.', ' signal.'), ' sinyal,', ' signal,'), ' sinyal:', ' signal:'), ' sinyal)', ' signal)'), ' sinyal' || chr(10), ' signal' || chr(10)), description_id = replace(replace(replace(replace(replace(replace(replace(replace(description_id, 'SINYAL', 'SIGNAL'), 'Sinyal', 'Signal'), ' sinyal ', ' signal '), ' sinyal.', ' signal.'), ' sinyal,', ' signal,'), ' sinyal:', ' signal:'), ' sinyal)', ' signal)'), ' sinyal' || chr(10), ' signal' || chr(10)), eligibility_rules = replace(replace(replace(replace(replace(replace(replace(replace(eligibility_rules, 'SINYAL', 'SIGNAL'), 'Sinyal', 'Signal'), ' sinyal ', ' signal '), ' sinyal.', ' signal.'), ' sinyal,', ' signal,'), ' sinyal:', ' signal:'), ' sinyal)', ' signal)'), ' sinyal' || chr(10), ' signal' || chr(10)), terms_text = replace(replace(replace(replace(replace(replace(replace(replace(terms_text, 'SINYAL', 'SIGNAL'), 'Sinyal', 'Signal'), ' sinyal ', ' signal '), ' sinyal.', ' signal.'), ' sinyal,', ' signal,'), ' sinyal:', ' signal:'), ' sinyal)', ' signal)'), ' sinyal' || chr(10), ' signal' || chr(10)) WHERE title_id LIKE '%inyal%' OR description_id LIKE '%inyal%' OR eligibility_rules LIKE '%inyal%' OR terms_text LIKE '%inyal%';
+    UPDATE missions SET title_id = replace(replace(replace(replace(replace(replace(replace(replace(title_id, 'SINYAL', 'SIGNAL'), 'Sinyal', 'Signal'), ' sinyal ', ' signal '), ' sinyal.', ' signal.'), ' sinyal,', ' signal,'), ' sinyal:', ' signal:'), ' sinyal)', ' signal)'), ' sinyal' || chr(10), ' signal' || chr(10)), description_id = replace(replace(replace(replace(replace(replace(replace(replace(description_id, 'SINYAL', 'SIGNAL'), 'Sinyal', 'Signal'), ' sinyal ', ' signal '), ' sinyal.', ' signal.'), ' sinyal,', ' signal,'), ' sinyal:', ' signal:'), ' sinyal)', ' signal)'), ' sinyal' || chr(10), ' signal' || chr(10)) WHERE title_id LIKE '%inyal%' OR description_id LIKE '%inyal%';
+    UPDATE notification_queue SET title = replace(replace(replace(replace(replace(replace(replace(replace(title, 'SINYAL', 'SIGNAL'), 'Sinyal', 'Signal'), ' sinyal ', ' signal '), ' sinyal.', ' signal.'), ' sinyal,', ' signal,'), ' sinyal:', ' signal:'), ' sinyal)', ' signal)'), ' sinyal' || chr(10), ' signal' || chr(10)), body = replace(replace(replace(replace(replace(replace(replace(replace(body, 'SINYAL', 'SIGNAL'), 'Sinyal', 'Signal'), ' sinyal ', ' signal '), ' sinyal.', ' signal.'), ' sinyal,', ' signal,'), ' sinyal:', ' signal:'), ' sinyal)', ' signal)'), ' sinyal' || chr(10), ' signal' || chr(10)), payload_json = (replace(replace(replace(replace(replace(replace(replace(replace(payload_json::text, 'SINYAL', 'SIGNAL'), 'Sinyal', 'Signal'), ' sinyal ', ' signal '), ' sinyal.', ' signal.'), ' sinyal,', ' signal,'), ' sinyal:', ' signal:'), ' sinyal)', ' signal)'), ' sinyal' || chr(10), ' signal' || chr(10)))::jsonb WHERE status = 'pending' AND (title LIKE '%inyal%' OR body LIKE '%inyal%' OR payload_json::text LIKE '%inyal%');
+  `);
+
   // Seed system roles
   const roleSeeds = [
     { slug: 'super_admin', name: 'Super Admin', description: 'Full system access across configuration, finance, and security' },
@@ -1586,7 +1605,7 @@ export async function bootstrapDatabase(): Promise<void> {
       icon: 'crown',
       color: '#D4AF37',
       badgeStyle: 'gold',
-      descriptionId: 'Akses Sinyal AI VIP, Market Scanner, dan komunitas Gold mulai 50 lot terverifikasi (rebate dasar 40%, maks. 45%).',
+      descriptionId: 'Akses Signal AI VIP, Market Scanner, dan komunitas Gold mulai 50 lot terverifikasi (rebate dasar 40%, maks. 45%).',
       descriptionEn: 'Unlocks Premium VIP Signals, Market Scanner, and Gold Telegram community at 50 verified lots (40% base rebate, max 45% w/ booster).',
       cashbackBonusPct: '20.0000',
       minVerifiedAccounts: 1,
@@ -1619,7 +1638,7 @@ export async function bootstrapDatabase(): Promise<void> {
       },
       benefitsJson: [
         'Rebate dasar 40% dari komisi mitra (maks. 45% dengan Cashback Booster)',
-        'Sinyal XAU Premium & Market Scanner + Watchlist Alert',
+        'Signal XAU Premium & Market Scanner + Watchlist Alert',
         'Komunitas Telegram Gold, prioritas penarikan & kuota AI 30/hari',
       ],
       isActive: true,
@@ -2397,16 +2416,16 @@ export async function bootstrapDatabase(): Promise<void> {
     {
       code: 'vip_signal_7d',
       category: 'vip_access',
-      titleId: 'Voucher Akses Sinyal AI VIP (7 Hari)',
+      titleId: 'Voucher Akses Signal AI VIP (7 Hari)',
       titleEn: 'VIP AI Signal Access Pass (7 Days)',
-      descriptionId: 'Buka seluruh sinyal VIP eksklusif selama 7 hari tanpa harus menunggu tier Gold.',
+      descriptionId: 'Buka seluruh signal VIP eksklusif selama 7 hari tanpa harus menunggu tier Gold.',
       descriptionEn: 'Unlock all exclusive VIP trading signals for 7 days without waiting for Gold tier.',
       rewardType: 'vip_signal_voucher',
       pointsCost: 300,
       valueNumeric: '1.000000',
       durationDays: 7,
       minMembershipTier: 'bronze',
-      termsText: 'Dinonaktifkan: Sinyal XAU khusus VIP Gold ke atas.',
+      termsText: 'Dinonaktifkan: Signal XAU khusus VIP Gold ke atas.',
       isActive: false,
       sortOrder: 3,
     },
@@ -2512,7 +2531,7 @@ export async function bootstrapDatabase(): Promise<void> {
   for (const item of storeSeeds) {
     await db.insert(rewardStoreItems).values(item).onConflictDoNothing({ target: rewardStoreItems.code });
   }
-  // Sinyal XAU khusus Gold ke atas: voucher sinyal lama dinonaktifkan di DB live.
+  // Signal XAU khusus Gold ke atas: voucher signal lama dinonaktifkan di DB live.
   await db
     .update(rewardStoreItems)
     .set({ isActive: false })
@@ -2753,7 +2772,7 @@ export async function bootstrapDatabase(): Promise<void> {
           optionsId: [
             'Dari deposit dana trader ke Juragan FX',
             'Dari pembagian komisi IB resmi broker (Exness) atas transaksi terverifikasi',
-            'Dari keuntungan sinyal trading yang dijamin pasti profit',
+            'Dari keuntungan signal trading yang dijamin pasti profit',
             'Dari biaya tambahan tersembunyi di luar broker',
           ],
           optionsEn: [
@@ -2837,7 +2856,7 @@ export async function bootstrapDatabase(): Promise<void> {
       communityType: 'vip_signals',
       chatId: process.env.TELEGRAM_VIP_CHANNEL_ID?.trim() || '',
       minMembershipTier: 'gold',
-      descriptionId: 'Kanal sinyal teknikal tervalidasi & pembaruan status TP/SL otomatis untuk Gold+ VIP.',
+      descriptionId: 'Kanal signal teknikal tervalidasi & pembaruan status TP/SL otomatis untuk Gold+ VIP.',
       descriptionEn: 'Validated technical signals and automated TP/SL status monitoring channel for Gold+ VIPs.',
       isActive: true,
     },
@@ -2913,7 +2932,7 @@ export async function bootstrapDatabase(): Promise<void> {
       code: 'gold-desk',
       nameId: 'Gold+ Trading Desk',
       nameEn: 'Gold+ Trading Desk',
-      descriptionId: 'Diskusi teknikal XAU/USD, FX majors, dan konfluensi sinyal khusus member Gold+ VIP.',
+      descriptionId: 'Diskusi teknikal XAU/USD, FX majors, dan konfluensi signal khusus member Gold+ VIP.',
       descriptionEn: 'Technical XAU/USD, FX majors, and signal confluence discussion exclusively for Gold+ VIP members.',
       minMembershipTier: 'gold',
       sortOrder: 2,

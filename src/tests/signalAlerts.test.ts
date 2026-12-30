@@ -12,7 +12,7 @@ import { memberships, notificationQueue, signalHistory, tradingSignals, userPref
 import { enqueueRecentMilestoneAlerts, enqueueSignalAlert, formatSignalAlertCaption } from '../server/services/signalAlerts.ts';
 import { setNotifPrefs } from '../server/services/memberFeatures.ts';
 
-describe('Alert sinyal bot Telegram varian A kartu level', () => {
+describe('Alert Signal bot Telegram terminal glass premium2', () => {
   beforeAll(async () => { await bootstrapDatabase(); });
   afterAll(async () => { await closeDatabase(); });
 
@@ -46,7 +46,7 @@ describe('Alert sinyal bot Telegram varian A kartu level', () => {
     }).returning();
 
     const caption = formatSignalAlertCaption(sig, 'NEW');
-    expect(caption).toContain('SINYAL BUY');
+    expect(caption).toContain('SIGNAL BUY');
     expect(caption).toContain('TP1');
     expect(caption).toContain('tutup 50%');
     expect(caption).not.toContain('belum terbukti');
@@ -71,7 +71,7 @@ describe('Alert sinyal bot Telegram varian A kartu level', () => {
     expect(formatSignalAlertCaption(sig, 'TP2_HIT', 40.9)).toContain('TP2 HIT');
     expect(formatSignalAlertCaption(sig, 'TP3_HIT', 62.8)).toContain('Hasil akhir');
     expect(formatSignalAlertCaption(sig, 'SL_HIT', -43.7)).toContain('SL HIT');
-    expect(formatSignalAlertCaption(sig, 'BE_CLOSED', 17.5)).toContain('BE');
+    expect(formatSignalAlertCaption(sig, 'BE_CLOSED', 17.5)).toContain('BE HIT');
     expect(formatSignalAlertCaption(sig, 'EXPIRED', 3.2)).toContain('EXPIRED');
 
     // Milestone satu tick (TP1 HIT lalu BE) harus antre kronologis:
@@ -93,7 +93,7 @@ describe('Alert sinyal bot Telegram varian A kartu level', () => {
     expect(Number(payload.sl)).toBeCloseTo(3612.2);
   });
 
-  it('SVG varian A kartu level memuat indikator, kartu TP/SL, wording HIT', async () => {
+  it('SVG terminal glass premium2 memuat indikator, kartu TP/SL, wording HIT', async () => {
     const { buildSignalChartSvg } = await import('../server/services/signalChartImage.ts');
     const candles = Array.from({ length: 160 }, (_, i) => {
       const c = 3600 + Math.sin(i / 6) * 8 + i * 0.05;
@@ -111,23 +111,28 @@ describe('Alert sinyal bot Telegram varian A kartu level', () => {
     expect(svg).toContain('VIP GOLD+');
     expect(svg).toContain('tutup 50%');
     expect(svg).toContain('risiko maks');
+    expect(svg).toContain('SIGNAL BUY');
+    expect(svg).toContain('TERMINAL');
     expect(svg).toContain('TP1 HIT');
+    expect(svg).not.toContain('SINYAL');
     expect(svg).not.toContain('KENA');
     const svgTp1 = buildSignalChartSvg({
       signalId: 1, stage: 'TP1_HIT', direction: 'BUY', timeframe: 'M5',
       entry: 3616.57, tp1: 3620.07, tp2: 3624.45, tp3: 3627.52, sl: 3612.2, totalPips: 17.5,
     }, candles);
+    expect(svgTp1).toContain('UPDATE BUY');
     expect(svgTp1).toContain('TP1 HIT');
-    expect(svgTp1).toContain(">HIT<");
-    expect(svgTp1).toContain('AKTIF');
-    expect(svgTp1).toContain('Terkunci');
+    expect(svgTp1).toContain('tutup 50% · HIT');
+    expect(svgTp1).toContain('SL di entry');
+    expect(svgTp1).toContain('terkunci');
+    expect(svgTp1).not.toContain('SINYAL');
     expect(svgTp1).not.toContain('KENA');
     const svgSl = buildSignalChartSvg({
       signalId: 1, stage: 'SL_HIT', direction: 'BUY', timeframe: 'M5',
       entry: 3616.57, tp1: 3620.07, tp2: 3624.45, tp3: 3627.52, sl: 3612.2, totalPips: -43.7,
     }, candles);
     expect(svgSl).toContain('SL HIT');
-    expect(svgSl).toContain('Hasil akhir');
+    expect(svgSl).toContain('hasil akhir');
     expect(svgSl).not.toContain('KENA');
   });
 });

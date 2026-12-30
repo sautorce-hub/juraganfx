@@ -373,7 +373,7 @@ export function HomeTab({
           {teaser && teaserBadge && (
             <div className="flex items-center gap-2 text-xs flex-wrap">
               <CheckCircle2 className="w-4 h-4 text-[#10B981] shrink-0" />
-              <span className="text-[#B8A99A]">{lang === 'id' ? 'Sinyal terakhir:' : 'Latest signal:'}</span>
+              <span className="text-[#B8A99A]">{lang === 'id' ? 'Signal terakhir:' : 'Latest signal:'}</span>
               <span className="font-bold text-[#FFF8F0]">
                 {teaser.instrument} ·{' '}
                 <span className={teaser.direction === 'BUY' ? 'text-[#10B981]' : 'text-[#EF4444]'}>{teaser.direction}</span>{' '}
@@ -980,7 +980,7 @@ export function HomeTab({
                 </div>
                 <p className="text-xs text-[#B8A99A] leading-relaxed">
                   {lang === 'id'
-                    ? 'Hasil sinyal terbaru. Sinyal XAU khusus VIP Gold ke atas — naik tier via IB untuk membuka entry, SL, dan TP.'
+                    ? 'Hasil signal terbaru. Signal XAU khusus VIP Gold ke atas — naik tier via IB untuk membuka entry, SL, dan TP.'
                     : 'Latest signal result. XAU signals are for Gold VIP and above — climb tiers via IB to unlock entry, SL, and TP.'}
                 </p>
                 <button
@@ -999,7 +999,7 @@ export function HomeTab({
                 <Lock className="w-3.5 h-3.5 text-[#C2703D] shrink-0" />
                 <span>
                   {lang === 'id'
-                    ? 'Sinyal XAU khusus VIP Gold ke atas · Naik tier via IB untuk membuka akses.'
+                    ? 'Signal XAU khusus VIP Gold ke atas · Naik tier via IB untuk membuka akses.'
                     : 'XAU signals are for Gold VIP and above · Climb tiers via IB to unlock access.'}
                 </span>
               </div>

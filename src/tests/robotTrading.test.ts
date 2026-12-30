@@ -219,7 +219,7 @@ describe('Robot Trading — gate VIP Gold + CRUD + engine paper', () => {
       const { bot } = await created.json();
       expect(bot.status).toBe('jalan');
 
-      // Engine: sinyal breakout segar -> posisi paper BUY terbuka di harga injeksi.
+      // Engine: signal breakout segar -> posisi paper BUY terbuka di harga injeksi.
       const tick1 = await runRobotTradingTick({
         now: NOW,
         m5Bars: breakoutTrigger(),
@@ -232,7 +232,7 @@ describe('Robot Trading — gate VIP Gold + CRUD + engine paper', () => {
       expect(openPos.side).toBe('BUY');
       expect(Number(openPos.takeProfitPrice)).toBeCloseTo(2612.8, 4);
 
-      // Tick ulang sinyal yang sama tidak membuka posisi kedua.
+      // Tick ulang signal yang sama tidak membuka posisi kedua.
       const tickDup = await runRobotTradingTick({
         now: new Date(NOW.getTime() + 60_000),
         m5Bars: breakoutTrigger(),

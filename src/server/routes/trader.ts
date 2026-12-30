@@ -446,7 +446,7 @@ traderRouter.get('/public/signal-results', async (_req, res) => {
     });
   } catch {
     return res.status(503).json({
-      error: 'Hasil sinyal sementara tidak tersedia.',
+      error: 'Hasil signal sementara tidak tersedia.',
       results: [],
       equityCurve: [],
       summary: { total: 0, wins: 0, losses: 0, breakEvens: 0, dailyPips: 0, totalPips: 0 },
@@ -737,7 +737,7 @@ traderRouter.get('/dashboard', requireUserAuth, async (req: AuthenticatedRequest
                 indicatorsJson: null,
                 marketStructureJson: null,
                 supportingLevelsJson: null,
-                analysis: 'Sinyal XAU khusus member VIP Gold ke atas.',
+                analysis: 'Signal XAU khusus member VIP Gold ke atas.',
               }
             : {
                 ...sig,
@@ -1797,7 +1797,7 @@ traderRouter.get(
                 typeof sigInd.exitPolicy === 'string' ? sigInd.exitPolicy : null
               ),
               displayStatus: formatSignalDisplayStatus(sig, false),
-              analysis: 'Sinyal XAU khusus member VIP Gold ke atas.',
+              analysis: 'Signal XAU khusus member VIP Gold ke atas.',
             };
           }
 
@@ -2187,7 +2187,7 @@ traderRouter.get(
       );
       const unlocked = snapshot.isVipSuperAdmin || effTier.rank >= minRank;
       if (!unlocked) {
-        return res.status(403).json({ error: 'Riwayat sinyal ini khusus member VIP tier lebih tinggi.' });
+        return res.status(403).json({ error: 'Riwayat signal ini khusus member VIP tier lebih tinggi.' });
       }
       const history = await db
         .select()
@@ -2521,7 +2521,7 @@ traderRouter.patch('/profile/preferences', requireUserAuth, async (req: Authenti
   try {
     const input = prefSchema.parse(req.body);
     if (input.signalAlertOptIn === true && !(await hasActiveVipSignalAccess(db, req.user!.id))) {
-      return res.status(403).json({ error: 'Alert sinyal khusus VIP Gold ke atas' });
+      return res.status(403).json({ error: 'Alert Signal khusus VIP Gold ke atas' });
     }
     const [updated] = await db
       .insert(userPreferences)

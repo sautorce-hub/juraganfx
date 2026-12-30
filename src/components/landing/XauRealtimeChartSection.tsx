@@ -213,7 +213,7 @@ export function XauRealtimeChartSection({
               <span>
                 {isEn
                   ? 'Open Full Scanner & Signals in Mini App'
-                  : 'Buka Scanner & Sinyal Lengkap di Mini App'}
+                  : 'Buka Scanner & Signal Lengkap di Mini App'}
               </span>
               <ArrowRight className="w-3.5 h-3.5" />
             </button>

@@ -334,7 +334,7 @@ adminVipRouter.post(
         .where(eq(telegramCommunities.isActive, true));
       const signalTierRank = getTierRank(updated.minMembershipTier || 'gold');
       for (const comm of communities) {
-        // Sinyal XAU khusus Gold ke atas: komunitas Bronze/Silver tidak menerima level sinyal.
+        // Signal XAU khusus Gold ke atas: komunitas Bronze/Silver tidak menerima level signal.
         if (
           comm.chatId &&
           getTierRank(comm.minMembershipTier) >= Math.max(signalTierRank, getTierRank('gold'))

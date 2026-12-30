@@ -283,7 +283,7 @@ async function runJobByKeyInner(
 
     if (jobKey === 'ai_signal_learning_daily') {
       const res = await runDailySignalLearning();
-      const msg = `AI belajar dari sinyal ${res.lessonDate}: selesai ${res.stats.settled}, total ${res.stats.totalPips} pips.`;
+      const msg = `AI belajar dari signal ${res.lessonDate}: selesai ${res.stats.settled}, total ${res.stats.totalPips} pips.`;
       await recordJobRun({
         jobKey,
         status: 'success',

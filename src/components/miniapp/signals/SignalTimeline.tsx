@@ -42,7 +42,7 @@ export function SignalTimeline({
   const steps: Step[] = [
     {
       key: 'published',
-      labelId: 'Sinyal diterbitkan',
+      labelId: 'Signal diterbitkan',
       labelEn: 'Signal published',
       time: signal.publishedAt,
       state: 'done',
@@ -95,7 +95,7 @@ export function SignalTimeline({
   return (
     <div className="rounded-2xl bg-[#14110E] border border-[#241C15]/80 p-3.5 space-y-1">
       <div className="text-xs font-semibold text-[#FFF8F0] pb-1">
-        {lang === 'id' ? 'Jejak Perjalanan Sinyal' : 'Signal Journey'}
+        {lang === 'id' ? 'Jejak Perjalanan Signal' : 'Signal Journey'}
       </div>
       {steps.map((step, idx) => {
         const last = idx === steps.length - 1;

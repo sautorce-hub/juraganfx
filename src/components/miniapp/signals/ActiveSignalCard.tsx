@@ -146,11 +146,11 @@ export function ActiveSignalCard({ signal, lang, onSelect, onUnlockRequest }: Pr
               <Lock className="w-4 h-4 text-[#F97316] shrink-0" />
               <div className="min-w-0">
                 <div className="text-xs font-semibold text-[#FFB25E]">
-                  {lang === 'id' ? 'Sinyal VIP Terkunci' : 'VIP Signal Locked'}
+                  {lang === 'id' ? 'Signal VIP Terkunci' : 'VIP Signal Locked'}
                 </div>
                 <div className="text-[11px] text-[#B8A99A] truncate">
                   {lang === 'id'
-                    ? 'Sinyal XAU khusus VIP Gold ke atas. Naik tier via IB untuk membuka.'
+                    ? 'Signal XAU khusus VIP Gold ke atas. Naik tier via IB untuk membuka.'
                     : 'Upgrade to Gold VIP or activate a Signal Voucher.'}
                 </div>
               </div>

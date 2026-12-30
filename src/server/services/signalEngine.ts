@@ -165,9 +165,9 @@ export interface MultiIndicatorSetupAnalysis {
 }
 
 // Keputusan user 16 Des 2026 malam: tes live logic mtf_pullback khusus
-// XAU/USD saja; BTC/USD dimatikan dari sinyal (ETH sudah mati sebelumnya).
+// XAU/USD saja; BTC/USD dimatikan dari signal (ETH sudah mati sebelumnya).
 // Riwayat/statistik BTC/ETH lama tetap utuh; konstanta ini hanya mengatur
-// pembentukan sinyal baru.
+// pembentukan signal baru.
 export const SIGNAL_ALLOWED_PAIRS = ['XAU/USD'] as const;
 export const SIGNAL_ALLOWED_TIMEFRAMES: SupportedTimeframe[] = ['M5', 'M15'];
 
@@ -348,7 +348,7 @@ export function evaluateMtfPullbackXau(params: {
   if (slDist < MTF_PULLBACK_XAU.slMinUsd || slDist > MTF_PULLBACK_XAU.slMaxUsd) {
     return noTrade(
       [
-        `Jarak SL mtf_pullback $${slDist.toFixed(2)} di luar batas riset $${MTF_PULLBACK_XAU.slMinUsd}-$${MTF_PULLBACK_XAU.slMaxUsd}; sinyal dilewati.`,
+        `Jarak SL mtf_pullback $${slDist.toFixed(2)} di luar batas riset $${MTF_PULLBACK_XAU.slMinUsd}-$${MTF_PULLBACK_XAU.slMaxUsd}; signal dilewati.`,
       ],
       { atr, ema63, m15Bias }
     );
@@ -482,7 +482,7 @@ export function evaluateBreakoutMomentumXau(params: {
   if (slDist < cfg.slMinUsd || slDist > cfg.slMaxUsd) {
     return noTrade(
       [
-        `Jarak SL breakout $${slDist.toFixed(2)} di luar batas riset $${cfg.slMinUsd}-$${cfg.slMaxUsd}; sinyal dilewati.`,
+        `Jarak SL breakout $${slDist.toFixed(2)} di luar batas riset $${cfg.slMinUsd}-$${cfg.slMaxUsd}; signal dilewati.`,
       ],
       { atr, m15Atr, m15AtrMedian96 }
     );
@@ -613,7 +613,7 @@ export function evaluateSniperCepatXau(params: {
   if (risk < cfg.slMinUsd || risk > cfg.slMaxUsd) {
     return noTrade(
       [
-        `Jarak SL sniper cepat $${risk.toFixed(2)} di luar batas riset $${cfg.slMinUsd}-$${cfg.slMaxUsd}; sinyal dilewati.`,
+        `Jarak SL sniper cepat $${risk.toFixed(2)} di luar batas riset $${cfg.slMinUsd}-$${cfg.slMaxUsd}; signal dilewati.`,
       ],
       { atr }
     );
@@ -661,14 +661,14 @@ export interface EnsembleXauEvaluation {
 /**
  * Logic XAU adaptif per sesi 24 jam persis backtest final kandidat
  * (backtest_logic24jam.py gen_final, LOGIC_24JAM.md; user 30 Dec 2026
- * 19:38 WIB). Sesi dari jam WIB bar sinyal: Asia 06-14 range fade
+ * 19:38 WIB). Sesi dari jam WIB bar signal: Asia 06-14 range fade
  * Donchian24 > VWAP MR rolling 48 bar z>=1,5 > sweep; London 14-19
  * dan NY 19-00 ensemble trap > sweep > VWAP sesi > breakout momentum
  * (inti logic sebelumnya); malam 00-06 hanya VWAP ekstrem rolling
  * z>=2,0 body >=0,5. Arah berlawanan di bar sama dibuang semua, arah
  * sama ambil prioritas tertinggi beserta SL/batas risk komponen itu
  * (tanpa fallback). Weekend freeze Jumat 20:00 UTC - Minggu 22:00
- * UTC. Entry = close bar sinyal (backtest: open bar berikutnya; scan
+ * UTC. Entry = close bar signal (backtest: open bar berikutnya; scan
  * live terbit tepat setelah close M5, konvensi live yang sama seperti
  * logic sebelumnya). Exit TP ladder 1,0R/50%/SL entry, 1,6R/30%/SL
  * TP1, 2,0R/20%, maks 240 menit, SL x1,5 minimum 40 cap 60 pips.
@@ -710,7 +710,7 @@ export function evaluateEnsembleXau(params: {
   if (weekendFreeze) {
     return noTrade(['Freeze weekend XAU: tidak ada entry Jumat 20:00 UTC - Minggu 22:00 UTC.']);
   }
-  // Sesi dari jam WIB bar sinyal (UTC+7), sama seperti sesi() backtest.
+  // Sesi dari jam WIB bar signal (UTC+7), sama seperti sesi() backtest.
   const wibHour = (hour + 7) % 24;
   const session: 'asia' | 'london' | 'ny' | 'malam' =
     wibHour >= 6 && wibHour < 14 ? 'asia'
@@ -789,7 +789,7 @@ export function evaluateEnsembleXau(params: {
   }
 
   // 3) vwap_mr_longgar (London/NY saja): VWAP sesi dari 07:00 UTC
-  //    tanggal bar sinyal, termasuk bar sinyal, bobot tick volume
+  //    tanggal bar signal, termasuk bar signal, bobot tick volume
   //    (min 1e-6 seperti backtest).
   if (ensembleSession) {
     const dayStartUtc = Date.UTC(
@@ -831,7 +831,7 @@ export function evaluateEnsembleXau(params: {
   }
 
   // 4) breakout_momentum (London/NY saja): ATR M15 tertutup terakhir
-  //    yang tutupnya tidak melewati tutup bar sinyal, vs median 96
+  //    yang tutupnya tidak melewati tutup bar signal, vs median 96
   //    nilai ATR M15 terakhir.
   if (ensembleSession && bodyRatio >= cfg.momentumMinBodyRatio) {
     const m5CloseSec = last.time + 300;
@@ -963,7 +963,7 @@ export function evaluateEnsembleXau(params: {
   if (riskAwal < chosen.riskMin || riskAwal > chosen.riskMax) {
     return noTrade(
       [
-        `Jarak SL (${chosen.label}) $${riskAwal.toFixed(2)} di luar batas riset $${chosen.riskMin}-$${chosen.riskMax}; sinyal dilewati.`,
+        `Jarak SL (${chosen.label}) $${riskAwal.toFixed(2)} di luar batas riset $${chosen.riskMin}-$${chosen.riskMax}; signal dilewati.`,
       ],
       { atr, component: chosen.code }
     );
@@ -991,7 +991,7 @@ export function evaluateEnsembleXau(params: {
       `Sesi ${sessionLabel}; komponen terpicu: ${fired.map((f) => f.label).join(' + ')}; dipakai ${chosen.label} (prioritas tertinggi sesi ini)`,
       chosen.detail,
       `SL $${risk.toFixed(2)} (1R, x1,5 minimum 40 cap 60 pips dari $${riskAwal.toFixed(2)}); TP1 1,0R tutup 50% SL pindah entry, TP2 1,6R tutup 30% SL pindah TP1, TP3 2,0R tutup sisa 20%, maks 240 menit`,
-      'Sinyal XAU adaptif per sesi 24 jam',
+      'Signal XAU adaptif per sesi 24 jam',
       SIGNAL_ZERO_NOTE_ID,
     ],
     scoreBreakdown: {
@@ -2466,7 +2466,7 @@ export async function runAutomatedSignalScan(options?: {
           symbol: options?.symbols?.[0] || 'ALL',
           timeframe: tf,
           strategy: 'timeframe_policy',
-          reasons: [`Timeframe ${tf} dinonaktifkan sementara untuk pembentukan sinyal baru berdasarkan diagnosis 15 Des 2026.`],
+          reasons: [`Timeframe ${tf} dinonaktifkan sementara untuk pembentukan signal baru berdasarkan diagnosis 15 Des 2026.`],
         });
       } else if (isSignalTimeframeAllowed(tf)) {
         if (!allowedTimeframes.includes(tf)) allowedTimeframes.push(tf);
@@ -2608,7 +2608,7 @@ export async function runAutomatedSignalScan(options?: {
             symbol: inst.symbol,
             timeframe: allowedTimeframes[0] || 'M5',
             strategy: 'session_policy',
-            reasons: ['Pembentukan sinyal baru dijeda pada sesi London 14:00-20:00 WIB berdasarkan diagnosis 15 Des 2026; lifecycle sinyal aktif tetap berjalan.'],
+            reasons: ['Pembentukan signal baru dijeda pada sesi London 14:00-20:00 WIB berdasarkan diagnosis 15 Des 2026; lifecycle signal aktif tetap berjalan.'],
           });
           continue;
         }
@@ -2700,7 +2700,7 @@ export async function runAutomatedSignalScan(options?: {
               timeframe: 'M5',
               strategy: 'formation_pause',
               reasons: [
-                `Pembentukan sinyal dijeda (SIGNAL_FORMATION_PAUSED); setup ${strategyCode} lolos tetapi tidak diterbitkan.`,
+                `Pembentukan signal dijeda (SIGNAL_FORMATION_PAUSED); setup ${strategyCode} lolos tetapi tidak diterbitkan.`,
               ],
             });
             continue;
@@ -2720,7 +2720,7 @@ export async function runAutomatedSignalScan(options?: {
             publicationMode,
             approvalStatus,
             signalStatus,
-            strategyName: isEnsemble ? 'Sinyal XAU Adaptif Sesi 24 Jam' : isSniperCepat ? 'Sniper Cepat XAU' : isBreakout ? 'Breakout Momentum XAU' : 'MTF Pullback XAU',
+            strategyName: isEnsemble ? 'Signal XAU Adaptif Sesi 24 Jam' : isSniperCepat ? 'Sniper Cepat XAU' : isBreakout ? 'Breakout Momentum XAU' : 'MTF Pullback XAU',
             now,
             aiMeta: null,
           });
@@ -2732,7 +2732,7 @@ export async function runAutomatedSignalScan(options?: {
               timeframe: 'M5',
               strategy: 'single_active_pair_guard',
               reasons: [
-                `Sinyal aktif ${existingActive?.direction ?? ''} sudah terbuka untuk ${inst.symbol}; setup ${strategyCode} baru dilewati (satu posisi aktif).`,
+                `Signal aktif ${existingActive?.direction ?? ''} sudah terbuka untuk ${inst.symbol}; setup ${strategyCode} baru dilewati (satu posisi aktif).`,
               ],
             });
           }
@@ -2996,7 +2996,7 @@ export async function runAutomatedSignalScan(options?: {
               timeframe: chosen.timeframe,
               strategy: 'formation_pause',
               reasons: [
-                'Pembentukan sinyal baru dijeda sementara: analisis entry dalam riset/backtest. Setup lolos validasi tetapi tidak diterbitkan; lifecycle sinyal aktif tetap berjalan.',
+                'Pembentukan signal baru dijeda sementara: analisis entry dalam riset/backtest. Setup lolos validasi tetapi tidak diterbitkan; lifecycle signal aktif tetap berjalan.',
               ],
             });
             continue;

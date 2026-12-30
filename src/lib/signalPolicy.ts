@@ -34,6 +34,13 @@ export const SIGNAL_EXIT_POLICY_TP_LADDER_08 = 'tp_ladder_08r18r25r_240m' as con
 // Older signals keep their stamped policy; only new ensemble signals
 // use this ladder.
 export const SIGNAL_EXIT_POLICY_TP_LADDER_08_16_22 = 'tp_ladder_08r16r22r_240m' as const;
+// TP 1.0/1.6/2.0R variant approved by user 30 Dec 2026 17:33 WIB
+// (JARAK_SEMUA.md, grid 36 combos, week 24-30 Nov 2026 only,
+// Zero cost): TP1 back to 1:1 with SL, BE fell 37.9% -> 20.0%,
+// 13.0/day, TP HIT 60/40/23%, PF 1.494, +920 pips. Partials
+// 50/30/20, SL to entry after TP1, to TP1 after TP2. Older signals
+// keep their stamped policy; only new ensemble signals use this.
+export const SIGNAL_EXIT_POLICY_TP_LADDER_10_16_20 = 'tp_ladder_1r16r2r_240m' as const;
 export const SIGNAL_TP_LADDER_FRACTIONS = { tp1: 0.5, tp2: 0.3, tp3: 0.2 } as const;
 export const SIGNAL_TP_LADDER_MAX_MINUTES = 240;
 // Only M5 and M15 may form signals (22 Dec 2026); everything else is off.
@@ -79,7 +86,7 @@ export const SIGNAL_LOGIC_LABEL_ID =
   'Ensemble XAU >10 sinyal/hari';
 export const SIGNAL_ZERO_NOTE_ID =
   'Disarankan akun Zero Exness (komisi XAUUSD $5,50/lot/sisi, spread bisa tidak nol). ' +
-  'Backtest Nov 2026 biaya Zero: 14,81/hari, TP1 HIT 63,3%, PF 1,249 +1.693 pips, TP bertingkat 0,8R/1,6R/2,2R, SL x1,5 cap 60 pips.';
+  'Backtest seminggu terakhir biaya Zero: 13,0/hari, TP1 HIT 60%, BE 20%, PF 1,494 +920 pips, TP bertingkat 1,0R/1,6R/2,0R, SL x1,5 cap 60 pips.';
 // Exact parameters from juraganfx-xau-10perday-20261223/backtest_10perday.py
 // (candidate breakout_momentum), closed bars only:
 // M5 close breaks the high/low of the prior 6 M5 bars, candle body >= 0.4

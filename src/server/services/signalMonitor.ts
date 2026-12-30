@@ -22,6 +22,7 @@ import {
   SIGNAL_EXIT_POLICY_TP_LADDER,
   SIGNAL_EXIT_POLICY_TP_LADDER_08,
   SIGNAL_EXIT_POLICY_TP_LADDER_08_16_22,
+  SIGNAL_EXIT_POLICY_TP_LADDER_10_16_20,
   SIGNAL_EXIT_POLICY_TP_LADDER_V1,
   SIGNAL_TP1_PARTIAL_FRACTION,
   SIGNAL_TP_LADDER_FRACTIONS,
@@ -405,7 +406,7 @@ export function getSignalMaxDurationMinutes(
   if (exitPolicy === SIGNAL_EXIT_POLICY_SNIPER_CEPAT) {
     return SNIPER_CEPAT_XAU.maxDurationMinutes;
   }
-  if ((exitPolicy === SIGNAL_EXIT_POLICY_TP_LADDER || exitPolicy === SIGNAL_EXIT_POLICY_TP_LADDER_V1 || exitPolicy === SIGNAL_EXIT_POLICY_TP_LADDER_08 || exitPolicy === SIGNAL_EXIT_POLICY_TP_LADDER_08_16_22)) {
+  if ((exitPolicy === SIGNAL_EXIT_POLICY_TP_LADDER || exitPolicy === SIGNAL_EXIT_POLICY_TP_LADDER_V1 || exitPolicy === SIGNAL_EXIT_POLICY_TP_LADDER_08 || exitPolicy === SIGNAL_EXIT_POLICY_TP_LADDER_08_16_22 || exitPolicy === SIGNAL_EXIT_POLICY_TP_LADDER_10_16_20)) {
     return SIGNAL_TP_LADDER_MAX_MINUTES;
   }
   const norm = instrument.trim().toUpperCase();
@@ -509,7 +510,7 @@ export function formatSignalDisplayStatus(
 ): string {
   const ind = (sig.indicatorsJson || {}) as Record<string, unknown>;
   const partialPolicy = ind.exitPolicy === SIGNAL_EXIT_POLICY;
-  const ladderPolicy = ind.exitPolicy === SIGNAL_EXIT_POLICY_TP_LADDER || ind.exitPolicy === SIGNAL_EXIT_POLICY_TP_LADDER_V1 || ind.exitPolicy === SIGNAL_EXIT_POLICY_TP_LADDER_08 || ind.exitPolicy === SIGNAL_EXIT_POLICY_TP_LADDER_08_16_22;
+  const ladderPolicy = ind.exitPolicy === SIGNAL_EXIT_POLICY_TP_LADDER || ind.exitPolicy === SIGNAL_EXIT_POLICY_TP_LADDER_V1 || ind.exitPolicy === SIGNAL_EXIT_POLICY_TP_LADDER_08 || ind.exitPolicy === SIGNAL_EXIT_POLICY_TP_LADDER_08_16_22 || ind.exitPolicy === SIGNAL_EXIT_POLICY_TP_LADDER_10_16_20;
   if (ladderPolicy && sig.closedAt) {
     if (sig.evaluationNotes?.includes('Max duration')) {
       return ind.tp2Hit ? 'EXPIRED · TP2 HIT' : ind.tp1Hit ? 'EXPIRED · TP1 HIT' : 'EXPIRED';
@@ -601,7 +602,7 @@ export function computeSignalLiveMetrics(
   const ind = (sig.indicatorsJson || {}) as Record<string, unknown>;
   const exitPolicy = typeof ind.exitPolicy === 'string' ? ind.exitPolicy : null;
   const partialPolicy = exitPolicy === SIGNAL_EXIT_POLICY;
-  const ladderPolicy = (exitPolicy === SIGNAL_EXIT_POLICY_TP_LADDER || exitPolicy === SIGNAL_EXIT_POLICY_TP_LADDER_V1 || exitPolicy === SIGNAL_EXIT_POLICY_TP_LADDER_08 || exitPolicy === SIGNAL_EXIT_POLICY_TP_LADDER_08_16_22);
+  const ladderPolicy = (exitPolicy === SIGNAL_EXIT_POLICY_TP_LADDER || exitPolicy === SIGNAL_EXIT_POLICY_TP_LADDER_V1 || exitPolicy === SIGNAL_EXIT_POLICY_TP_LADDER_08 || exitPolicy === SIGNAL_EXIT_POLICY_TP_LADDER_08_16_22 || exitPolicy === SIGNAL_EXIT_POLICY_TP_LADDER_10_16_20);
   const fullTpPolicy =
     exitPolicy === SIGNAL_EXIT_POLICY_BREAKOUT || exitPolicy === SIGNAL_EXIT_POLICY_SNIPER_CEPAT;
   const isLiveRunning =
@@ -1048,7 +1049,7 @@ export async function evaluateSignalLifecycleTick(options?: {
 
     const existingInd = ((sig.indicatorsJson || {}) as Record<string, unknown>);
     const partialPolicy = existingInd.exitPolicy === SIGNAL_EXIT_POLICY;
-    const ladderPolicy = existingInd.exitPolicy === SIGNAL_EXIT_POLICY_TP_LADDER || existingInd.exitPolicy === SIGNAL_EXIT_POLICY_TP_LADDER_V1 || existingInd.exitPolicy === SIGNAL_EXIT_POLICY_TP_LADDER_08 || existingInd.exitPolicy === SIGNAL_EXIT_POLICY_TP_LADDER_08_16_22;
+    const ladderPolicy = existingInd.exitPolicy === SIGNAL_EXIT_POLICY_TP_LADDER || existingInd.exitPolicy === SIGNAL_EXIT_POLICY_TP_LADDER_V1 || existingInd.exitPolicy === SIGNAL_EXIT_POLICY_TP_LADDER_08 || existingInd.exitPolicy === SIGNAL_EXIT_POLICY_TP_LADDER_08_16_22 || existingInd.exitPolicy === SIGNAL_EXIT_POLICY_TP_LADDER_10_16_20;
     // Breakout live-test: TP=1R closes fully, no partial/BE, 90m expiry.
     // Sniper cepat live-test: TP=1.2R closes fully, no partial/BE, 60m expiry.
     const fullTpPolicy =

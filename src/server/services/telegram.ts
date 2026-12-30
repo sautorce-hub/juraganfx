@@ -357,7 +357,7 @@ export function getTelegramBot(): Bot | null {
   bot.command('sinyal', async (ctx) => {
     await pageReply(
       ctx,
-      '📈 *Sinyal XAU M5/M15 — khusus VIP Gold ke atas*\nEnsemble >10 sinyal/hari, TP bertingkat 1,0R/1,6R/2,0R, SL x1,5 cap 60 pips (backtest seminggu terakhir biaya Zero PF 1,494 +920 pips, 13,0/hari, TP1 HIT 60%, BE 20%). Disarankan akun Zero Exness (komisi XAUUSD $5,50/lot/sisi, spread bisa tidak nol). Hasil ditampilkan apa adanya di Mini App.',
+      '📈 *Sinyal XAU M5/M15 — khusus VIP Gold ke atas*\nEnsemble >10 sinyal/hari, TP bertingkat 1,0R/1,6R/2,0R, SL x1,5 cap 60 pips (backtest seminggu terakhir PF 1,494 +920 pips, 13,0/hari, TP1 HIT 60%, BE 20%). Hasil ditampilkan apa adanya di Mini App.',
       '📈 Lihat Sinyal XAU',
       'sinyal'
     );
@@ -718,7 +718,7 @@ export function formatSignalTelegramMessage(signal: {
     `Take Profit: \`${tpLine}\``,
     signal.confluenceScore ? `Confluence Score: ${signal.confluenceScore}/100` : null,
     signal.analysis ? `\n${signal.analysis.slice(0, 260)}` : null,
-    `\n_Disarankan akun Zero Exness (komisi XAUUSD $5,50/lot/sisi, spread bisa tidak nol). Kelola risiko Anda._`,
+    `\n_Kelola risiko Anda._`,
   ]
     .filter(Boolean)
     .join('\n');

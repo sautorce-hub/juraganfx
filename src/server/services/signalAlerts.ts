@@ -82,7 +82,6 @@ export function formatSignalAlertCaption(sig: SignalRow, stage: SignalAlertStage
   if (tp3) lines.push(`🏆 *TP3 ${fmt(tp3)}* (${signed(pips(entry, tp3, dir))} pips · tutup 20%)`);
   lines.push(`🛑 *SL ${fmt(sl)}* (${pips(entry, sl, dir)} pips · risiko maks)`);
   lines.push('🔁 TP1 HIT → SL ke entry · TP2 HIT → SL ke TP1');
-  lines.push('_Akun Zero Exness disarankan (komisi $5,50/lot/sisi, spread bisa tidak nol)._');
   return lines.join('\n');
 }
 

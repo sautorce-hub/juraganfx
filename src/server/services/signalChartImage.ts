@@ -318,7 +318,6 @@ export function buildSignalChartSvg(data: SignalChartData, candlesAll: Candle[])
   // Bar bawah: footer sinyal baru / hasil update
   if (isNew) {
     parts.push(text(W / 2, bottomY + 34, 'TP1 HIT → SL ke entry · TP2 HIT → SL ke TP1', 27, C.org, 'bold', 'middle'));
-    parts.push(text(W / 2, bottomY + 72, 'Akun Zero Exness disarankan', 24, C.mut, 'normal', 'middle'));
   } else {
     const total = data.totalPips !== null && data.totalPips !== undefined && Number.isFinite(data.totalPips)
       ? data.totalPips : null;

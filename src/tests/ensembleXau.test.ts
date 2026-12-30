@@ -27,7 +27,7 @@ describe('ensemble XAU >10/hari (definisi backtest 5_ensemble)', () => {
     expect(ENSEMBLE_XAU.maxDurationMinutes).toBe(240);
   });
 
-  it('sweep longgar: candidate TP1=1,0R TP2=1,6R TP3=2,0R berbeda + label Zero', () => {
+  it('sweep longgar: candidate TP1=1,0R TP2=1,6R TP3=2,0R berbeda', () => {
     const bars = flatBars(40);
     bars.push({ time: T0 + 40 * 300, open: 3599.2, high: 3600.6, low: 3597.5, close: 3600.4, volume: 100, isClosed: true });
     const r = evaluateEnsembleXau({ m5Bars: bars, m15Bars: [] });
@@ -43,7 +43,7 @@ describe('ensemble XAU >10/hari (definisi backtest 5_ensemble)', () => {
     // SL x1,5 cap 60 pips: risk akhir tidak melebihi cap bila risk awal <= cap
     expect(risk).toBeLessThanOrEqual(6.01);
     expect(c.rawReasons.join(' ')).toContain('cap 60 pips');
-    expect(c.rawReasons.join(' ')).toContain('akun Zero Exness');
+    expect(c.rawReasons.join(' ')).not.toContain('Zero');
     expect(c.rawReasons.join(' ')).not.toContain('belum terbukti');
     expect(c.rawReasons.join(' ')).toContain('PF 1,494');
     expect(c.rawReasons.join(' ')).toContain('TP1 1,0R');

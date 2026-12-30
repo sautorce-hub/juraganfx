@@ -1,6 +1,6 @@
-import { and, asc, desc, eq, gte } from 'drizzle-orm';
+import { and, asc, eq, gte } from 'drizzle-orm';
 import { db } from '../../db/index.ts';
-import { signalHistory, tradingSignals, userPreferences, users } from '../../db/schema.ts';
+import { notificationQueue, signalHistory, tradingSignals, userPreferences, users } from '../../db/schema.ts';
 import { hasActiveVipSignalAccess } from './gamification.ts';
 import { enqueueNotification, escapeTelegramMarkdown } from './telegram.ts';
 
@@ -9,6 +9,11 @@ import { enqueueNotification, escapeTelegramMarkdown } from './telegram.ts';
  * Opt-in eksplisit (signal_alert_opt_in, default false), hanya VIP Gold
  * ke atas. Enqueue idempoten per user/signal/tahap; antrean memeriksa
  * ulang opt-in + gate Gold saat pengiriman.
+ *
+ * Test public (user 30 Des 2026): signal full level + update TP/SL/BE
+ * juga auto-post ke channel @Juragan_EA lewat antrean yang sama,
+ * idempoten per signal/tahap dan kronologis. Matikan cepat dengan
+ * env SIGNAL_CHANNEL_AUTOPOST=false (+ restart juragan-fx).
  */
 
 export type SignalAlertStage = 'NEW' | 'TP1_HIT' | 'TP2_HIT' | 'TP3_HIT' | 'SL_HIT' | 'BE_CLOSED' | 'EXPIRED';
@@ -131,28 +136,71 @@ async function eligibleRecipientIds(): Promise<number[]> {
   return ids;
 }
 
+export function signalChannelAutopostEnabled(): boolean {
+  const v = (process.env.SIGNAL_CHANNEL_AUTOPOST || '').trim().toLowerCase();
+  return v !== 'false' && v !== '0' && v !== 'off';
+}
+
+export function signalChannelChatId(): string {
+  const explicit = (process.env.SIGNAL_CHANNEL_CHAT_ID || '').trim();
+  if (explicit) return explicit;
+  const username = (process.env.TELEGRAM_CHANNEL_USERNAME || 'Juragan_EA').trim().replace(/^@+/, '');
+  return `@${username}`;
+}
+
 export async function enqueueSignalAlert(sig: SignalRow, stage: SignalAlertStage, totalPips?: number | null): Promise<number> {
   if (sig.instrument.toUpperCase() !== 'XAU/USD') return 0;
-  const recipients = await eligibleRecipientIds();
-  if (recipients.length === 0) return 0;
   const caption = formatSignalAlertCaption(sig, stage, totalPips);
+  const payloadJson = {
+    signalAlert: true, signalId: sig.id, stage, direction: sig.direction, caption,
+    timeframe: sig.timeframe, entry: entryMid(sig),
+    tp1: Number(sig.tp1Num || sig.tp1),
+    tp2: sig.tp2Num || sig.tp2 ? Number(sig.tp2Num || sig.tp2) : null,
+    tp3: sig.tp3Num || sig.tp3 ? Number(sig.tp3Num || sig.tp3) : null,
+    sl: Number(sig.stopLossNum || sig.stopLoss),
+    totalPips: totalPips ?? null,
+    publishedAt: sig.publishedAt ? new Date(sig.publishedAt).toISOString() : null,
+  };
+  const title = stage === 'NEW'
+    ? `Signal ${sig.direction} ${sig.instrument}`
+    : `Update signal ${sig.instrument} ${stage}`;
   let queued = 0;
+
+  // Auto-post channel test public: full level + update, idempoten per
+  // signal/tahap. Update tanpa postingan NEW di channel tidak diposting
+  // (menghindari update yatim saat fitur baru diaktifkan di tengah signal).
+  if (signalChannelAutopostEnabled()) {
+    let postToChannel = stage === 'NEW';
+    if (!postToChannel) {
+      const [newPost] = await db
+        .select({ id: notificationQueue.id })
+        .from(notificationQueue)
+        .where(eq(notificationQueue.idempotencyKey, `signal-channel:${sig.id}:NEW`))
+        .limit(1);
+      postToChannel = Boolean(newPost);
+    }
+    if (postToChannel) {
+      const row = await enqueueNotification({
+        userId: null,
+        chatId: signalChannelChatId(),
+        category: 'signal',
+        title,
+        body: caption,
+        payloadJson: { ...payloadJson, channelPost: true },
+        idempotencyKey: `signal-channel:${sig.id}:${stage}`,
+      });
+      if (row) queued++;
+    }
+  }
+
+  const recipients = await eligibleRecipientIds();
   for (const userId of recipients) {
     const row = await enqueueNotification({
       userId,
       category: 'signal',
-      title: stage === 'NEW' ? `Signal ${sig.direction} ${sig.instrument}` : `Update signal ${sig.instrument} ${stage}`,
+      title,
       body: caption,
-      payloadJson: {
-        signalAlert: true, signalId: sig.id, stage, direction: sig.direction, caption,
-        timeframe: sig.timeframe, entry: entryMid(sig),
-        tp1: Number(sig.tp1Num || sig.tp1),
-        tp2: sig.tp2Num || sig.tp2 ? Number(sig.tp2Num || sig.tp2) : null,
-        tp3: sig.tp3Num || sig.tp3 ? Number(sig.tp3Num || sig.tp3) : null,
-        sl: Number(sig.stopLossNum || sig.stopLoss),
-        totalPips: totalPips ?? null,
-        publishedAt: sig.publishedAt ? new Date(sig.publishedAt).toISOString() : null,
-      },
+      payloadJson,
       idempotencyKey: `signal-alert:${sig.id}:${stage}:${userId}`,
     });
     if (row) queued++;
@@ -167,7 +215,8 @@ export async function enqueueRecentNewSignalAlerts(windowMinutes = 15): Promise<
     .select()
     .from(tradingSignals)
     .where(and(gte(tradingSignals.publishedAt, since), eq(tradingSignals.instrument, 'XAU/USD')))
-    .orderBy(desc(tradingSignals.publishedAt))
+    // Kronologis supaya postingan channel urut waktu terbit.
+    .orderBy(asc(tradingSignals.publishedAt), asc(tradingSignals.id))
     .limit(10);
   let total = 0;
   for (const sig of rows) {

@@ -53,14 +53,19 @@ describe('Alert Signal bot Telegram terminal glass premium2', () => {
     expect(caption.toLowerCase()).not.toContain('live-test');
     expect(caption).not.toContain('Zero');
 
-    expect(await enqueueSignalAlert(sig, 'NEW')).toBe(1);
+    // 1 postingan channel test public + 1 alert Gold opt-in.
+    expect(await enqueueSignalAlert(sig, 'NEW')).toBe(2);
     expect(await enqueueSignalAlert(sig, 'NEW')).toBe(0); // idempoten
     const queued = await db.select().from(notificationQueue);
-    expect(queued).toHaveLength(1);
-    expect(queued[0].userId).toBe(goldUser.id);
-    expect(queued[0].userId).not.toBe(bronzeUser.id);
-    expect(queued[0].userId).not.toBe(noOpt.id);
-    expect((queued[0].payloadJson as Record<string, unknown>).signalAlert).toBe(true);
+    expect(queued).toHaveLength(2);
+    const channelRow = queued.find((r) => r.userId === null);
+    const userRow = queued.find((r) => r.userId !== null);
+    expect(channelRow?.chatId).toBe('@Juragan_EA');
+    expect((channelRow?.payloadJson as Record<string, unknown>).channelPost).toBe(true);
+    expect(userRow?.userId).toBe(goldUser.id);
+    expect(userRow?.userId).not.toBe(bronzeUser.id);
+    expect(userRow?.userId).not.toBe(noOpt.id);
+    expect((userRow?.payloadJson as Record<string, unknown>).signalAlert).toBe(true);
 
     // Bronze tidak bisa mengaktifkan lewat prefs.
     await expect(setNotifPrefs(bronzeUser.id, { signalAlertOptIn: true })).rejects.toThrow(/Gold/);
@@ -81,13 +86,35 @@ describe('Alert Signal bot Telegram terminal glass premium2', () => {
       { signalId: sig.id, previousStatus: 'tp1_reached', newStatus: 'closed', snapshotJson: { milestoneKey: 'BE_CLOSED' } },
     ]);
     await enqueueRecentMilestoneAlerts();
-    const stages = (await db.select().from(notificationQueue))
-      .sort((a, b) => a.id - b.id)
+    const allRows = (await db.select().from(notificationQueue)).sort((a, b) => a.id - b.id);
+    const userStages = allRows.filter((r) => r.userId !== null)
       .map((r) => (r.payloadJson as Record<string, unknown>).stage);
-    expect(stages).toEqual(['NEW', 'TP1_HIT', 'BE_CLOSED']);
+    const channelStages = allRows.filter((r) => r.userId === null)
+      .map((r) => (r.payloadJson as Record<string, unknown>).stage);
+    expect(userStages).toEqual(['NEW', 'TP1_HIT', 'BE_CLOSED']);
+    expect(channelStages).toEqual(['NEW', 'TP1_HIT', 'BE_CLOSED']);
+
+    // Saklar env mematikan auto-post channel, alert Gold tetap jalan.
+    const [sig2] = await db.insert(tradingSignals).values({
+      instrument: 'XAU/USD', direction: 'SELL', timeframe: 'M5',
+      entryRange: '3616.57 - 3616.57', entryMin: '3616.570000', entryMax: '3616.570000',
+      stopLoss: '3620.07', stopLossNum: '3620.070000',
+      tp1: '3612.20', tp1Num: '3612.200000',
+      analysis: 'uji saklar channel', status: 'closed', approvalStatus: 'approved',
+      vipOnly: true, minMembershipTier: 'gold', publishedAt: new Date(),
+    }).returning();
+    process.env.SIGNAL_CHANNEL_AUTOPOST = 'false';
+    try {
+      expect(await enqueueSignalAlert(sig2, 'NEW')).toBe(1);
+    } finally {
+      delete process.env.SIGNAL_CHANNEL_AUTOPOST;
+    }
+    const sig2Channel = (await db.select().from(notificationQueue))
+      .filter((r) => r.idempotencyKey === `signal-channel:${sig2.id}:NEW`);
+    expect(sig2Channel).toHaveLength(0);
 
     // Payload membawa level untuk gambar chart analisa.
-    const payload = queued[0].payloadJson as Record<string, unknown>;
+    const payload = userRow?.payloadJson as Record<string, unknown>;
     expect(Number(payload.entry)).toBeCloseTo(3616.57);
     expect(Number(payload.tp1)).toBeCloseTo(3620.07);
     expect(Number(payload.sl)).toBeCloseTo(3612.2);

@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { Bot, InlineKeyboard, InputFile, webhookCallback } from 'grammy';
-import { and, desc, eq, lte } from 'drizzle-orm';
+import { and, asc, desc, eq, lte } from 'drizzle-orm';
 import { db } from '../../db/index.ts';
 import {
   brokers,
@@ -730,7 +730,8 @@ export async function processNotificationQueue(limit = 25) {
     .select()
     .from(notificationQueue)
     .where(eq(notificationQueue.status, 'pending'))
-    .orderBy(notificationQueue.createdAt)
+    // Kronologis; id sebagai penentu bila createdAt sama (TP1 sebelum BE).
+    .orderBy(asc(notificationQueue.createdAt), asc(notificationQueue.id))
     .limit(limit * 2);
 
   const pending = pendingRows
@@ -821,8 +822,9 @@ export async function processNotificationQueue(limit = 25) {
         const botUsername = (process.env.TELEGRAM_BOT_USERNAME?.trim() || 'juraganfxvip_bot').replace(/^@+/, '');
         const shortName = process.env.TELEGRAM_MINI_APP_SHORT_NAME?.trim() || 'app';
         const kb = new InlineKeyboard()
-          .url('🚀 Buka Juragan FX', `https://t.me/${botUsername}/${shortName}?startapp=sinyal`)
-          .text('🔕 Matikan Alert', 'signal_alert:off');
+          .url('🚀 Buka Juragan FX', `https://t.me/${botUsername}/${shortName}?startapp=sinyal`);
+        // Postingan channel test public: tanpa tombol Matikan Alert.
+        if (payload.channelPost !== true) kb.text('🔕 Matikan Alert', 'signal_alert:off');
         const caption = String(payload.caption || item.body);
         // Alert terminal glass premium2 + chart analisa per signal; fallback banner statis bila render gagal.
         let imagePath: string | null = null;

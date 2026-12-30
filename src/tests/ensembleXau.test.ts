@@ -21,15 +21,15 @@ function m15Flat(endBeforeSec: number) {
   }));
 }
 
-describe('ensemble XAU >10/hari (definisi backtest 5_ensemble)', () => {
+describe('logic XAU adaptif per sesi 24 jam (LOGIC_24JAM.md gen_final)', () => {
   it('logic live = ensemble, maks hold 240 menit', () => {
     expect(SIGNAL_FORMATION_LOGIC).toBe('ensemble_xau');
     expect(ENSEMBLE_XAU.maxDurationMinutes).toBe(240);
   });
 
   it('sweep longgar: candidate TP1=1,0R TP2=1,6R TP3=2,0R berbeda', () => {
-    const bars = flatBars(40);
-    bars.push({ time: T0 + 40 * 300, open: 3599.2, high: 3600.6, low: 3597.5, close: 3600.4, volume: 100, isClosed: true });
+    const bars = flatBars(70);
+    bars.push({ time: T0 + 70 * 300, open: 3599.2, high: 3600.6, low: 3597.5, close: 3600.4, volume: 100, isClosed: true });
     const r = evaluateEnsembleXau({ m5Bars: bars, m15Bars: [] });
     expect(r.decision).toBe('BUY');
     expect(r.component).toBe('sweep_longgar');
@@ -46,15 +46,16 @@ describe('ensemble XAU >10/hari (definisi backtest 5_ensemble)', () => {
     expect(risk).toBeGreaterThanOrEqual(4);
     expect(c.rawReasons.join(' ')).not.toContain('Zero');
     expect(c.rawReasons.join(' ')).not.toContain('belum terbukti');
-    expect(c.rawReasons.join(' ')).toContain('PF 1,494');
+    expect(c.rawReasons.join(' ')).toContain('PF 1,645');
+    expect(c.rawReasons.join(' ')).toContain('15,8/hari');
     expect(c.rawReasons.join(' ')).toContain('TP1 1,0R');
   });
 
   it('risk kecil diangkat ke SL minimum 40 pips, TP1 40 pips', () => {
-    const bars = Array.from({ length: 40 }, (_, i) => ({
+    const bars = Array.from({ length: 70 }, (_, i) => ({
       time: T0 + i * 300, open: 3600, high: 3600.2, low: 3599.8, close: 3600, volume: 100, isClosed: true,
     }));
-    bars.push({ time: T0 + 40 * 300, open: 3599.8, high: 3600.25, low: 3599.3, close: 3600.15, volume: 100, isClosed: true });
+    bars.push({ time: T0 + 70 * 300, open: 3599.8, high: 3600.25, low: 3599.3, close: 3600.15, volume: 100, isClosed: true });
     const r = evaluateEnsembleXau({ m5Bars: bars, m15Bars: [] });
     expect(r.decision).toBe('BUY');
     const c = r.candidate!;
@@ -66,11 +67,11 @@ describe('ensemble XAU >10/hari (definisi backtest 5_ensemble)', () => {
   });
 
   it('trap menang prioritas atas sweep di bar yang sama', () => {
-    const bars = flatBars(40);
+    const bars = flatBars(70);
     // bar lalu close tembus low Donchian6
-    bars.push({ time: T0 + 40 * 300, open: 3599.5, high: 3599.8, low: 3597.8, close: 3598, volume: 100, isClosed: true });
+    bars.push({ time: T0 + 70 * 300, open: 3599.5, high: 3599.8, low: 3597.8, close: 3598, volume: 100, isClosed: true });
     // bar sinyal: sweep low lagi + close balik masuk body besar (trap + sweep)
-    bars.push({ time: T0 + 41 * 300, open: 3598, high: 3600.8, low: 3597, close: 3600.5, volume: 100, isClosed: true });
+    bars.push({ time: T0 + 71 * 300, open: 3598, high: 3600.8, low: 3597, close: 3600.5, volume: 100, isClosed: true });
     const r = evaluateEnsembleXau({ m5Bars: bars, m15Bars: [] });
     expect(r.decision).toBe('BUY');
     expect(r.component).toBe('failed_breakout_trap');
@@ -79,23 +80,23 @@ describe('ensemble XAU >10/hari (definisi backtest 5_ensemble)', () => {
   });
 
   it('VWAP mean-reversion longgar terpicu saat harga jauh di bawah VWAP sesi', () => {
-    const bars = Array.from({ length: 40 }, (_, i) => {
-      const close = 3620 - i * 0.5;
+    const bars = Array.from({ length: 70 }, (_, i) => {
+      const close = 3635 - i * 0.5;
       return {
         time: T0 + i * 300, open: close + 0.4, high: close + 0.7,
         low: close - 0.7, close, volume: 100, isClosed: true,
       };
     });
-    bars.push({ time: T0 + 40 * 300, open: 3600.3, high: 3602.3, low: 3599.9, close: 3601.35, volume: 100, isClosed: true });
+    bars.push({ time: T0 + 70 * 300, open: 3600.3, high: 3602.3, low: 3599.9, close: 3601.35, volume: 100, isClosed: true });
     const r = evaluateEnsembleXau({ m5Bars: bars, m15Bars: [] });
     expect(r.decision).toBe('BUY');
     expect(r.component).toBe('vwap_mr_longgar');
   });
 
   it('breakout momentum butuh volatilitas M15 >= median 96', () => {
-    const bars = flatBars(40);
-    bars.push({ time: T0 + 40 * 300, open: 3600.5, high: 3602.8, low: 3600.2, close: 3602.5, volume: 100, isClosed: true });
-    const lastTime = T0 + 40 * 300;
+    const bars = flatBars(70);
+    bars.push({ time: T0 + 70 * 300, open: 3600.5, high: 3602.8, low: 3600.2, close: 3602.5, volume: 100, isClosed: true });
+    const lastTime = T0 + 70 * 300;
     const ok = evaluateEnsembleXau({ m5Bars: bars, m15Bars: m15Flat(lastTime - 600) });
     expect(ok.decision).toBe('BUY');
     expect(ok.component).toBe('breakout_momentum');
@@ -103,19 +104,50 @@ describe('ensemble XAU >10/hari (definisi backtest 5_ensemble)', () => {
     expect(noM15.decision).toBe('NO_TRADE');
   });
 
-  it('di luar sesi 07-21 UTC dan weekend freeze tidak ada entry', () => {
-    const night = flatBars(40, Date.UTC(2026, 11, 28, 3, 0) / 1000);
-    night.push({ time: Date.UTC(2026, 11, 28, 6, 20) / 1000, open: 3599.2, high: 3600.6, low: 3597.5, close: 3600.4, volume: 100, isClosed: true });
-    expect(evaluateEnsembleXau({ m5Bars: night, m15Bars: [] }).decision).toBe('NO_TRADE');
+  it('sesi Asia aktif (dulu di luar jam), malam hanya VWAP ekstrem, weekend freeze tetap', () => {
+    // Senin 00:00 UTC = 07:00 WIB sesi Asia: setup yang dulu ditolak
+    // jam aktif sekarang terbit.
+    const asia = flatBars(70, Date.UTC(2026, 11, 28, 0, 0) / 1000);
+    asia.push({ time: Date.UTC(2026, 11, 28, 5, 50) / 1000, open: 3599.2, high: 3600.6, low: 3597.5, close: 3600.4, volume: 100, isClosed: true });
+    expect(evaluateEnsembleXau({ m5Bars: asia, m15Bars: [] }).decision).toBe('BUY');
+    // Malam 00-06 WIB (17-23 UTC): bentuk sweep saja tidak cukup.
+    const malam = flatBars(70, Date.UTC(2026, 11, 28, 17, 0) / 1000);
+    malam.push({ time: Date.UTC(2026, 11, 28, 22, 50) / 1000, open: 3599.2, high: 3600.6, low: 3597.5, close: 3600.4, volume: 100, isClosed: true });
+    expect(evaluateEnsembleXau({ m5Bars: malam, m15Bars: [] }).decision).toBe('NO_TRADE');
     // Jumat 1 Jan 2027 20:00 UTC = freeze weekend
-    const fri = flatBars(40, Date.UTC(2027, 0, 1, 16, 40) / 1000);
+    const fri = flatBars(70, Date.UTC(2027, 0, 1, 14, 5) / 1000);
     fri.push({ time: Date.UTC(2027, 0, 1, 20, 0) / 1000, open: 3599.2, high: 3600.6, low: 3597.5, close: 3600.4, volume: 100, isClosed: true });
     expect(evaluateEnsembleXau({ m5Bars: fri, m15Bars: [] }).decision).toBe('NO_TRADE');
   });
 
+  it('range fade Asia menang prioritas atas sweep di tepi Donchian24', () => {
+    const bars = flatBars(70, Date.UTC(2026, 11, 28, 0, 0) / 1000);
+    bars.push({ time: Date.UTC(2026, 11, 28, 5, 50) / 1000, open: 3600.6, high: 3601.2, low: 3599.8, close: 3599.9, volume: 100, isClosed: true });
+    const r = evaluateEnsembleXau({ m5Bars: bars, m15Bars: [] });
+    expect(r.decision).toBe('SELL');
+    expect(r.component).toBe('range_fade');
+    expect(r.reasons.join(' ')).toContain('Asia 06-14 WIB');
+  });
+
+  it('VWAP ekstrem malam terpicu saat z rolling <= -2 body besar', () => {
+    const start = Date.UTC(2026, 11, 28, 17, 0) / 1000;
+    const bars = Array.from({ length: 70 }, (_, i) => {
+      const close = i < 60 ? 3655 - i * 0.1 : 3646 - (i - 60) * 3;
+      return {
+        time: start + i * 300, open: close + 0.4, high: close + 0.7,
+        low: close - 0.7, close, volume: 100, isClosed: true,
+      };
+    });
+    bars.push({ time: start + 70 * 300, open: 3616.3, high: 3619.3, low: 3615.9, close: 3618.3, volume: 100, isClosed: true });
+    const r = evaluateEnsembleXau({ m5Bars: bars, m15Bars: [] });
+    expect(r.decision).toBe('BUY');
+    expect(r.component).toBe('vwap_ekstrem_malam');
+    expect(r.reasons.join(' ')).toContain('Malam 00-06 WIB');
+  });
+
   it('risk di luar batas komponen dilewati', () => {
-    const bars = flatBars(40);
-    bars.push({ time: T0 + 40 * 300, open: 3592, high: 3600.6, low: 3585, close: 3600.4, volume: 100, isClosed: true });
+    const bars = flatBars(70);
+    bars.push({ time: T0 + 70 * 300, open: 3592, high: 3600.6, low: 3585, close: 3600.4, volume: 100, isClosed: true });
     const r = evaluateEnsembleXau({ m5Bars: bars, m15Bars: [] });
     expect(r.decision).toBe('NO_TRADE');
     expect(r.reasons.join(' ')).toContain('di luar batas riset');

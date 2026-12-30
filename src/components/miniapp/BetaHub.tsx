@@ -494,7 +494,7 @@ export function BetaHub({
       case 'signalroom':
         return panel('Signal Room VIP', (
           <div className="space-y-2 text-sm">
-            <p className="text-white/85">Sinyal XAU <b>ensemble &gt;10 sinyal/hari</b> khusus <b>VIP Gold ke atas</b>, timeframe <b>M5/M15</b>, jam aktif 14:00–04:00 WIB, TP bertingkat TP1 1,0R (50%, SL ke entry) · TP2 1,6R (30%, SL ke TP1) · TP3 2,0R (20%). Backtest seminggu terakhir 13,0/hari, TP1 HIT 60%, BE 20%, PF 1,494 +916 pips, SL x1,5 minimum 40 cap 60 pips. Hasil berjalan ditampilkan apa adanya, tidak ada sinyal karangan.</p>
+            <p className="text-white/85">Sinyal XAU <b>adaptif per sesi 24 jam</b> khusus <b>VIP Gold ke atas</b>, timeframe <b>M5/M15</b>, aktif 24 jam (Asia range fade, London/NY ensemble, malam VWAP ekstrem), TP bertingkat TP1 1,0R (50%, SL ke entry) · TP2 1,6R (30%, SL ke TP1) · TP3 2,0R (20%). Backtest seminggu terakhir 15,8/hari, TP1 HIT 61%, BE 15%, PF 1,645 +1.336 pips, SL x1,5 minimum 40 cap 60 pips. Hasil berjalan ditampilkan apa adanya, tidak ada sinyal karangan.</p>
             <button className={btn} onClick={() => onNavigate('signals')}>Lihat sinyal & riwayat asli</button>
           </div>
         ));
@@ -683,7 +683,7 @@ export function BetaHub({
                 ['Rebate saya berapa?', () => `Tier kamu ${data.user.membershipTier}. Saldo dompet $${balance.toFixed(2)}, cashback seumur hidup $${lifetime.toFixed(2)}. Ladder: Bronze 20%, Silver 30%, Gold 40%, Platinum 45%, Diamond 50% dari komisi partner terkonfirmasi.`],
                 ['Poin saya?', () => `Kamu punya ${points} JFX Points, streak check-in ${streak} hari. Tambah poin lewat misi harian dan Pusat Reward.`],
                 ['Cara jadi VIP?', () => 'VIP didapat lewat registrasi dan verifikasi akun Exness di bawah jaringan IB Juragan FX, tanpa bayar.'],
-                ['Sinyal aktif?', () => 'Sinyal XAU khusus VIP Gold ke atas, ensemble >10 sinyal/hari M5/M15, jam aktif 14:00–04:00 WIB, TP bertingkat 1,0R/1,6R/2,0R. Backtest seminggu terakhir PF 1,494 +916 pips, 13,0/hari, TP1 HIT 60%, BE 20%, SL x1,5 minimum 40 cap 60 pips). Hasilnya ditampilkan apa adanya di menu Sinyal.'],
+                ['Sinyal aktif?', () => 'Sinyal XAU khusus VIP Gold ke atas, adaptif per sesi 24 jam M5/M15 (Asia range fade, London/NY ensemble, malam VWAP ekstrem), TP bertingkat 1,0R/1,6R/2,0R. Backtest seminggu terakhir PF 1,645 +1.336 pips, 15,8/hari, TP1 HIT 61%, BE 15%, SL x1,5 minimum 40 cap 60 pips). Hasilnya ditampilkan apa adanya di menu Sinyal.'],
               ].map(([q, a]) => (
                 <button key={q as string} className={btnGhost} onClick={() => setAiAnswer((a as () => string)())}>{q as string}</button>
               ))}

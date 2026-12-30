@@ -182,7 +182,7 @@ const STRATEGY_LABELS: Record<string, { id: string; en: string }> = {
   mtf_pullback: { id: 'MTF Pullback XAU', en: 'MTF Pullback XAU' },
   breakout_momentum: { id: 'Breakout Momentum XAU', en: 'Breakout Momentum XAU' },
   sniper_cepat: { id: 'Sniper Cepat XAU', en: 'Fast Sniper XAU' },
-  ensemble_xau: { id: 'Ensemble XAU >10/hari', en: 'Ensemble XAU >10/day' },
+  ensemble_xau: { id: 'XAU Adaptif Sesi 24 Jam', en: 'XAU Session-Adaptive 24h' },
   manual: { id: 'Analyst Desk', en: 'Analyst Desk' },
 };
 

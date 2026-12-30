@@ -659,17 +659,19 @@ export interface EnsembleXauEvaluation {
 }
 
 /**
- * ensemble XAU logic exactly as backtested in the >10/day research
- * (CANDIDATES 5_ensemble in backtest_10perhari.py; see ENSEMBLE_XAU in
- * signalPolicy). Gabungan failed-breakout trap + sweep longgar + VWAP
- * mean-reversion longgar + breakout momentum di bar M5 tertutup yang
- * sama: arah berlawanan di bar sama dibuang semua, arah sama ambil
- * prioritas trap > sweep > vwap > momentum beserta SL/batas risk
- * komponen itu (tanpa fallback). Sesi dinilai dari jam bar sinyal
- * (07:00-21:00 UTC), sama seperti base_ok di backtest. Entry = close
- * bar sinyal (backtest: open bar berikutnya; scan live terbit tepat
- * setelah close M5, konvensi live yang sama seperti logic sebelumnya).
- * Exit TP ladder 1R/50%/SL entry, 1,8R/30%/SL TP1, 2,5R/20%, 240m.
+ * Logic XAU adaptif per sesi 24 jam persis backtest final kandidat
+ * (backtest_logic24jam.py gen_final, LOGIC_24JAM.md; user 30 Dec 2026
+ * 19:38 WIB). Sesi dari jam WIB bar sinyal: Asia 06-14 range fade
+ * Donchian24 > VWAP MR rolling 48 bar z>=1,5 > sweep; London 14-19
+ * dan NY 19-00 ensemble trap > sweep > VWAP sesi > breakout momentum
+ * (inti logic sebelumnya); malam 00-06 hanya VWAP ekstrem rolling
+ * z>=2,0 body >=0,5. Arah berlawanan di bar sama dibuang semua, arah
+ * sama ambil prioritas tertinggi beserta SL/batas risk komponen itu
+ * (tanpa fallback). Weekend freeze Jumat 20:00 UTC - Minggu 22:00
+ * UTC. Entry = close bar sinyal (backtest: open bar berikutnya; scan
+ * live terbit tepat setelah close M5, konvensi live yang sama seperti
+ * logic sebelumnya). Exit TP ladder 1,0R/50%/SL entry, 1,6R/30%/SL
+ * TP1, 2,0R/20%, maks 240 menit, SL x1,5 minimum 40 cap 60 pips.
  */
 export function evaluateEnsembleXau(params: {
   m5Bars: OhlcvBar[];
@@ -691,9 +693,11 @@ export function evaluateEnsembleXau(params: {
   });
 
   const m5 = params.m5Bars;
-  if (m5.length < 31) {
+  // Backtest menilai bar mulai indeks 60 (warmup indikator); rolling
+  // VWAP 48 bar dan Donchian24 butuh riwayat itu.
+  if (m5.length < 61) {
     return noTrade([
-      `Data candle tertutup kurang untuk ensemble (M5 ${m5.length}/31).`,
+      `Data candle tertutup kurang untuk logic 24 jam (M5 ${m5.length}/61).`,
     ]);
   }
   const last = m5[m5.length - 1];
@@ -706,11 +710,19 @@ export function evaluateEnsembleXau(params: {
   if (weekendFreeze) {
     return noTrade(['Freeze weekend XAU: tidak ada entry Jumat 20:00 UTC - Minggu 22:00 UTC.']);
   }
-  if (hour < cfg.activeStartHourUtc || hour >= cfg.activeEndHourUtc) {
-    return noTrade([
-      `Di luar jam aktif ensemble 07:00-21:00 UTC (bar sinyal ${String(hour).padStart(2, '0')}:00 UTC).`,
-    ]);
-  }
+  // Sesi dari jam WIB bar sinyal (UTC+7), sama seperti sesi() backtest.
+  const wibHour = (hour + 7) % 24;
+  const session: 'asia' | 'london' | 'ny' | 'malam' =
+    wibHour >= 6 && wibHour < 14 ? 'asia'
+    : wibHour >= 14 && wibHour < 19 ? 'london'
+    : wibHour >= 19 ? 'ny'
+    : 'malam';
+  const sessionLabel =
+    session === 'asia' ? 'Asia 06-14 WIB'
+    : session === 'london' ? 'London 14-19 WIB'
+    : session === 'ny' ? 'NY 19-00 WIB'
+    : 'Malam 00-06 WIB';
+  const ensembleSession = session === 'london' || session === 'ny';
 
   const atr = atrLastResearch(m5, cfg.atrPeriod);
   if (atr === null || !(atr > 0)) {
@@ -737,8 +749,8 @@ export function evaluateEnsembleXau(params: {
   }
   const fired: EnsembleComponent[] = [];
 
-  // 1) failed_breakout_trap (prioritas tertinggi)
-  if (bodyRatio >= cfg.trapMinBodyRatio) {
+  // 1) failed_breakout_trap (London/NY saja, prioritas tertinggi)
+  if (ensembleSession && bodyRatio >= cfg.trapMinBodyRatio) {
     if (prev.close > prevDonHigh && last.close < donHigh && last.close < last.open) {
       fired.push({
         priority: 0, code: 'failed_breakout_trap', label: 'Failed breakout trap',
@@ -754,11 +766,12 @@ export function evaluateEnsembleXau(params: {
     }
   }
 
-  // 2) sweep_longgar
-  if (bodyRatio >= cfg.sweepMinBodyRatio) {
+  // 2) sweep_longgar (Asia/London/NY; di Asia prioritas di bawah
+  //    range fade dan VWAP MR, di London/NY di bawah trap)
+  if (session !== 'malam' && bodyRatio >= cfg.sweepMinBodyRatio) {
     if (last.high > donHigh && last.close < donHigh && last.close < last.open) {
       fired.push({
-        priority: 1, code: 'sweep_longgar', label: 'Sweep longgar',
+        priority: session === 'asia' ? 2 : 1, code: 'sweep_longgar', label: 'Sweep longgar',
         direction: 'SELL',
         stopLoss: last.high + cfg.sweepSlWickBufferAtrMultiple * atr,
         riskMin: 0.8, riskMax: 9,
@@ -766,7 +779,7 @@ export function evaluateEnsembleXau(params: {
       });
     } else if (last.low < donLow && last.close > donLow && last.close > last.open) {
       fired.push({
-        priority: 1, code: 'sweep_longgar', label: 'Sweep longgar',
+        priority: session === 'asia' ? 2 : 1, code: 'sweep_longgar', label: 'Sweep longgar',
         direction: 'BUY',
         stopLoss: last.low - cfg.sweepSlWickBufferAtrMultiple * atr,
         riskMin: 0.8, riskMax: 9,
@@ -775,9 +788,10 @@ export function evaluateEnsembleXau(params: {
     }
   }
 
-  // 3) vwap_mr_longgar: VWAP sesi dari 07:00 UTC tanggal bar sinyal,
-  //    termasuk bar sinyal, bobot tick volume (min 1e-6 seperti backtest).
-  {
+  // 3) vwap_mr_longgar (London/NY saja): VWAP sesi dari 07:00 UTC
+  //    tanggal bar sinyal, termasuk bar sinyal, bobot tick volume
+  //    (min 1e-6 seperti backtest).
+  if (ensembleSession) {
     const dayStartUtc = Date.UTC(
       barDate.getUTCFullYear(), barDate.getUTCMonth(), barDate.getUTCDate(),
       cfg.activeStartHourUtc
@@ -816,9 +830,10 @@ export function evaluateEnsembleXau(params: {
     }
   }
 
-  // 4) breakout_momentum: ATR M15 tertutup terakhir yang tutupnya tidak
-  //    melewati tutup bar sinyal, vs median 96 nilai ATR M15 terakhir.
-  if (bodyRatio >= cfg.momentumMinBodyRatio) {
+  // 4) breakout_momentum (London/NY saja): ATR M15 tertutup terakhir
+  //    yang tutupnya tidak melewati tutup bar sinyal, vs median 96
+  //    nilai ATR M15 terakhir.
+  if (ensembleSession && bodyRatio >= cfg.momentumMinBodyRatio) {
     const m5CloseSec = last.time + 300;
     const m15Closed = params.m15Bars.filter((b) => b.time + 900 <= m5CloseSec);
     let volOk = false;
@@ -842,10 +857,86 @@ export function evaluateEnsembleXau(params: {
     }
   }
 
+  // 5) range_fade (Asia saja, prioritas tertinggi di Asia): tepi
+  //    Donchian24 disentuh/ditembus wick, close balik ke dalam range
+  //    sempit (lebar < 4,5xATR), body berlawanan >=0,35. SL luar wick
+  //    + 0,1xATR, risk $0,80-$9.
+  if (session === 'asia' && bodyRatio >= cfg.rangeFadeMinBodyRatio) {
+    const prior24 = m5.slice(-1 - cfg.rangeDonchianBars, -1);
+    const don24High = Math.max(...prior24.map((b) => b.high));
+    const don24Low = Math.min(...prior24.map((b) => b.low));
+    if (don24High - don24Low < cfg.rangeMaxWidthAtrMultiple * atr) {
+      if (last.high >= don24High && last.close < don24High && last.close < last.open) {
+        fired.push({
+          priority: 0, code: 'range_fade', label: 'Range fade Asia',
+          direction: 'SELL',
+          stopLoss: last.high + cfg.sweepSlWickBufferAtrMultiple * atr,
+          riskMin: 0.8, riskMax: 9,
+          detail: `Wick menyentuh tepi atas range ${cfg.rangeDonchianBars} bar (${don24High.toFixed(dec)}), close balik ke dalam, body ${(bodyRatio * 100).toFixed(0)}% berlawanan -> fade SELL sesi Asia`,
+        });
+      } else if (last.low <= don24Low && last.close > don24Low && last.close > last.open) {
+        fired.push({
+          priority: 0, code: 'range_fade', label: 'Range fade Asia',
+          direction: 'BUY',
+          stopLoss: last.low - cfg.sweepSlWickBufferAtrMultiple * atr,
+          riskMin: 0.8, riskMax: 9,
+          detail: `Wick menyentuh tepi bawah range ${cfg.rangeDonchianBars} bar (${don24Low.toFixed(dec)}), close balik ke dalam, body ${(bodyRatio * 100).toFixed(0)}% berlawanan -> fade BUY sesi Asia`,
+        });
+      }
+    }
+  }
+
+  // 6) VWAP rolling 48 bar (Asia z>=1,5 body >=0,35 + close melewati
+  //    tengah range; malam z>=2,0 body >=0,5 tanpa syarat tengah
+  //    range, satu-satunya komponen malam). SL ekstrem 4 bar terakhir
+  //    + 0,15xATR, risk $0,80-$12.
+  if (session === 'asia' || session === 'malam') {
+    const window = m5.slice(-cfg.rollingVwapBars);
+    let pv = 0, vv = 0, p2v = 0;
+    for (const b of window) {
+      const tp = (b.high + b.low + b.close) / 3;
+      const w = Math.max(b.volume ?? 0, 1e-6);
+      pv += tp * w; vv += w; p2v += tp * tp * w;
+    }
+    const vwap = pv / vv;
+    const sd = Math.sqrt(Math.max(p2v / vv - vwap * vwap, 1e-9));
+    const z = (last.close - vwap) / sd;
+    const extreme = m5.slice(-cfg.vwapSlExtremeBars);
+    const zThreshold = session === 'asia' ? cfg.asiaVwapZThreshold : cfg.nightVwapZThreshold;
+    const minBody = session === 'asia' ? cfg.vwapMinBodyRatio : cfg.nightMinBodyRatio;
+    const code = session === 'asia' ? 'vwap_mr_asia' : 'vwap_ekstrem_malam';
+    const label = session === 'asia' ? 'VWAP mean-reversion Asia' : 'VWAP ekstrem malam';
+    if (sd >= cfg.vwapMinSdUsd && bodyRatio >= minBody) {
+      if (
+        z < -zThreshold && last.close > last.open &&
+        (session === 'malam' || last.close > last.low + 0.5 * range)
+      ) {
+        fired.push({
+          priority: session === 'asia' ? 1 : 0, code, label,
+          direction: 'BUY',
+          stopLoss: Math.min(...extreme.map((b) => b.low)) - cfg.vwapSlBufferAtrMultiple * atr,
+          riskMin: 0.8, riskMax: 12,
+          detail: `Harga ${Math.abs(z).toFixed(2)} sd di bawah VWAP rolling ${cfg.rollingVwapBars} bar (${vwap.toFixed(dec)}), candle berbalik naik body ${(bodyRatio * 100).toFixed(0)}% sesi ${sessionLabel}`,
+        });
+      } else if (
+        z > zThreshold && last.close < last.open &&
+        (session === 'malam' || last.close < last.high - 0.5 * range)
+      ) {
+        fired.push({
+          priority: session === 'asia' ? 1 : 0, code, label,
+          direction: 'SELL',
+          stopLoss: Math.max(...extreme.map((b) => b.high)) + cfg.vwapSlBufferAtrMultiple * atr,
+          riskMin: 0.8, riskMax: 12,
+          detail: `Harga ${z.toFixed(2)} sd di atas VWAP rolling ${cfg.rollingVwapBars} bar (${vwap.toFixed(dec)}), candle berbalik turun body ${(bodyRatio * 100).toFixed(0)}% sesi ${sessionLabel}`,
+        });
+      }
+    }
+  }
+
   if (fired.length === 0) {
     return noTrade(
       [
-        `Belum ada setup ensemble: trap/sweep/VWAP/momentum belum ada yang terpicu di bar M5 ini (body ${(bodyRatio * 100).toFixed(0)}% range, Donchian${cfg.donchianBars} ${donLow.toFixed(dec)}-${donHigh.toFixed(dec)}).`,
+        `Belum ada setup logic 24 jam sesi ${sessionLabel} di bar M5 ini (body ${(bodyRatio * 100).toFixed(0)}% range, Donchian${cfg.donchianBars} ${donLow.toFixed(dec)}-${donHigh.toFixed(dec)}).`,
       ],
       { atr }
     );
@@ -854,7 +945,7 @@ export function evaluateEnsembleXau(params: {
   if (directions.size > 1) {
     return noTrade(
       [
-        `Setup ensemble dibuang: komponen berlawanan arah di bar yang sama (${fired.map((f) => `${f.label} ${f.direction}`).join(', ')}).`,
+        `Setup logic 24 jam dibuang: komponen berlawanan arah di bar yang sama (${fired.map((f) => `${f.label} ${f.direction}`).join(', ')}).`,
       ],
       { atr }
     );
@@ -872,7 +963,7 @@ export function evaluateEnsembleXau(params: {
   if (riskAwal < chosen.riskMin || riskAwal > chosen.riskMax) {
     return noTrade(
       [
-        `Jarak SL ensemble (${chosen.label}) $${riskAwal.toFixed(2)} di luar batas riset $${chosen.riskMin}-$${chosen.riskMax}; sinyal dilewati.`,
+        `Jarak SL (${chosen.label}) $${riskAwal.toFixed(2)} di luar batas riset $${chosen.riskMin}-$${chosen.riskMax}; sinyal dilewati.`,
       ],
       { atr, component: chosen.code }
     );
@@ -897,10 +988,10 @@ export function evaluateEnsembleXau(params: {
     tp3: roundPrice(entry + sign * 2.0 * risk, dec),
     riskReward: 1.38,
     rawReasons: [
-      `Komponen ensemble terpicu: ${fired.map((f) => f.label).join(' + ')}; dipakai ${chosen.label} (prioritas trap > sweep > VWAP > momentum)`,
+      `Sesi ${sessionLabel}; komponen terpicu: ${fired.map((f) => f.label).join(' + ')}; dipakai ${chosen.label} (prioritas tertinggi sesi ini)`,
       chosen.detail,
       `SL $${risk.toFixed(2)} (1R, x1,5 minimum 40 cap 60 pips dari $${riskAwal.toFixed(2)}); TP1 1,0R tutup 50% SL pindah entry, TP2 1,6R tutup 30% SL pindah TP1, TP3 2,0R tutup sisa 20%, maks 240 menit`,
-      'Ensemble XAU >10 sinyal/hari',
+      'Sinyal XAU adaptif per sesi 24 jam',
       SIGNAL_ZERO_NOTE_ID,
     ],
     scoreBreakdown: {
@@ -910,7 +1001,7 @@ export function evaluateEnsembleXau(params: {
       volatilityScore: 0,
       candlestickScore: 0,
     },
-    invalidationConditions: `SL ensemble ${stopLoss.toFixed(dec)} tertembus membatalkan setup ${chosen.label} ${chosen.direction}; setelah TP1 SL sisa di entry, setelah TP2 SL sisa di TP1.`,
+    invalidationConditions: `SL ${stopLoss.toFixed(dec)} tertembus membatalkan setup ${chosen.label} ${chosen.direction}; setelah TP1 SL sisa di entry, setelah TP2 SL sisa di TP1.`,
   };
   return {
     decision: chosen.direction,
@@ -2629,7 +2720,7 @@ export async function runAutomatedSignalScan(options?: {
             publicationMode,
             approvalStatus,
             signalStatus,
-            strategyName: isEnsemble ? 'Ensemble XAU >10 sinyal/hari' : isSniperCepat ? 'Sniper Cepat XAU' : isBreakout ? 'Breakout Momentum XAU' : 'MTF Pullback XAU',
+            strategyName: isEnsemble ? 'Sinyal XAU Adaptif Sesi 24 Jam' : isSniperCepat ? 'Sniper Cepat XAU' : isBreakout ? 'Breakout Momentum XAU' : 'MTF Pullback XAU',
             now,
             aiMeta: null,
           });

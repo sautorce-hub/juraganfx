@@ -83,9 +83,9 @@ export const SIGNAL_FORMATION_PAUSED = false;
 // on Zero can be non-zero.
 export const SIGNAL_FORMATION_LOGIC = 'ensemble_xau' as const;
 export const SIGNAL_LOGIC_LABEL_ID =
-  'Ensemble XAU >10 sinyal/hari';
+  'Sinyal XAU adaptif per sesi 24 jam';
 export const SIGNAL_ZERO_NOTE_ID =
-  'Backtest seminggu terakhir: 13,0/hari, TP1 HIT 60%, BE 20%, PF 1,494 +916 pips, TP bertingkat 1,0R/1,6R/2,0R, SL x1,5 minimum 40 cap 60 pips.';
+  'Backtest seminggu terakhir: 15,8/hari, TP1 HIT 61%, BE 15%, PF 1,645 +1.336 pips, TP bertingkat 1,0R/1,6R/2,0R, SL x1,5 minimum 40 cap 60 pips, logic adaptif per sesi 24 jam.';
 // Exact parameters from juraganfx-xau-10perday-20261223/backtest_10perday.py
 // (candidate breakout_momentum), closed bars only:
 // M5 close breaks the high/low of the prior 6 M5 bars, candle body >= 0.4
@@ -165,6 +165,23 @@ export const ENSEMBLE_XAU = {
   activeStartHourUtc: 7,
   activeEndHourUtc: 21,
   maxDurationMinutes: 240,
+  // Logic adaptif per sesi 24 jam (user 30 Dec 2026 19:38 WIB,
+  // LOGIC_24JAM.md, backtest_logic24jam.py gen_final, week 24-30 Nov
+  // 2026: 15,8/day, TP1 HIT 60,8%, BE 15,2%, PF 1,645, +1.336 pips).
+  // Asia 06-14 WIB: range fade Donchian24 (lebar < 4,5xATR, body
+  // >=0,35, SL luar wick + 0,1xATR, risk $0,80-$9) > VWAP MR rolling
+  // 48 bar z>=1,5 > sweep. London 14-19 + NY 19-00 WIB: ensemble
+  // trap > sweep > VWAP sesi > breakout (inti lama). Malam 00-06 WIB:
+  // hanya VWAP ekstrem rolling 48 bar z>=2,0 body >=0,5 (tanpa syarat
+  // close melewati tengah range), risk $0,80-$12. Weekend freeze dan
+  // exit TP ladder 1,0/1,6/2,0R tidak berubah.
+  rangeDonchianBars: 24,
+  rangeMaxWidthAtrMultiple: 4.5,
+  rangeFadeMinBodyRatio: 0.35,
+  rollingVwapBars: 48,
+  asiaVwapZThreshold: 1.5,
+  nightVwapZThreshold: 2.0,
+  nightMinBodyRatio: 0.5,
 } as const;
 // Previous live logic parameters, kept for the legacy evaluator/tests and
 // for reading pullback-era signals. Not used for new formation anymore.

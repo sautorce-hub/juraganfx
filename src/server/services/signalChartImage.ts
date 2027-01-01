@@ -182,9 +182,45 @@ export function buildSignalChartSvg(data: SignalChartData, candlesAll: Candle[])
   }
   cards.push(slCard);
 
+  // Baris SISA POSISI (preview disetujui user 1 Jan 2027): status sisa
+  // posisi setelah TP1 HIT — MASIH JALAN, BE HIT, atau CLOSED.
+  let sisa: { title: string; sub: string; color: string; icon: 'check' | 'dot' } | null = null;
+  if (stage === 'TP1_HIT') {
+    sisa = {
+      title: 'SISA 50% · MASIH JALAN',
+      sub: `Aktif · SL di entry ${fmt(data.entry)}${data.tp2 ? ` · target TP2 ${fmt(data.tp2)}` : ''}`,
+      color: C.grn, icon: 'dot',
+    };
+  } else if (stage === 'TP2_HIT') {
+    sisa = {
+      title: 'SISA 20% · MASIH JALAN',
+      sub: `Aktif · SL di TP1 ${fmt(data.tp1)}${data.tp3 ? ` · target TP3 ${fmt(data.tp3)}` : ''}`,
+      color: C.grn, icon: 'dot',
+    };
+  } else if (stage === 'BE_CLOSED') {
+    sisa = {
+      title: 'SISA 50% · BE HIT',
+      sub: `Tertutup di entry ${fmt(data.entry)} · posisi selesai`,
+      color: C.org, icon: 'check',
+    };
+  } else if (stage === 'TP3_HIT') {
+    sisa = {
+      title: 'SISA 20% · CLOSED',
+      sub: 'Tertutup final · tidak ada sisa aktif',
+      color: C.gold, icon: 'check',
+    };
+  } else if (stage === 'EXPIRED') {
+    sisa = {
+      title: 'SISA · CLOSED',
+      sub: 'Tertutup final · tidak ada sisa aktif',
+      color: C.mut, icon: 'check',
+    };
+  }
+
   const W = 1080;
   const cardsY = 800;
-  const stripY = cardsY + cards.length * 96 + 12;
+  const sisaY = cardsY + cards.length * 96 + 12;
+  const stripY = sisaY + (sisa ? 118 + 12 : 0);
   const H = stripY + 118 + 36;
   const cx0 = 84; const cx1 = 890;
   const cy0 = 252; const cy1 = 566;
@@ -312,6 +348,20 @@ export function buildSignalChartSvg(data: SignalChartData, candlesAll: Candle[])
     parts.push(text(1000, y + 70, hit ? `${card.sub} · HIT` : card.sub, 23, noteCol, 'normal', 'end'));
   });
 
+  // Kartu SISA POSISI di bawah kartu level, di atas strip hasil.
+  if (sisa) {
+    parts.push(`<rect x="48" y="${sisaY}" width="984" height="118" rx="26" fill="${tint(sisa.color, 0.18)}" stroke="${sisa.color}" stroke-width="3"/>`);
+    parts.push(`<circle cx="103" cy="${sisaY + 59}" r="27" fill="${sisa.color}"/>`);
+    if (sisa.icon === 'check') {
+      parts.push(checkMark(103, sisaY + 59, '#0a0a0a', 1.1));
+    } else {
+      parts.push(`<circle cx="103" cy="${sisaY + 59}" r="11" fill="#0a0a0a"/>`);
+    }
+    parts.push(text(152, sisaY + 36, 'SISA POSISI', 24, C.mut, 'bold', 'start', mono));
+    parts.push(text(152, sisaY + 78, sisa.title, 40, sisa.color));
+    parts.push(text(152, sisaY + 106, sisa.sub, 25, '#bec3d1', 'normal'));
+  }
+
   // Strip bawah: rencana signal baru / update hasil
   let strip: { title: string; sub: string; big: string; color: string; icon: 'check' | 'cross' | 'clock' };
   if (isNew) {
@@ -385,7 +435,7 @@ export function buildSignalChartSvg(data: SignalChartData, candlesAll: Candle[])
  */
 export async function renderSignalChartPng(data: SignalChartData): Promise<string | null> {
   try {
-    const cachePath = path.join(os.tmpdir(), `jfx-signal-chart-premium2-${data.signalId}-${data.stage}.png`);
+    const cachePath = path.join(os.tmpdir(), `jfx-signal-chart-premium2-sisa-${data.signalId}-${data.stage}.png`);
     if (fs.existsSync(cachePath) && fs.statSync(cachePath).size > 10_000) return cachePath;
     const candles = await fetchCandles();
     if (candles.length < 60) return null;

@@ -78,6 +78,14 @@ describe('Alert Signal bot Telegram terminal glass premium2', () => {
     expect(formatSignalAlertCaption(sig, 'SL_HIT', -43.7)).toContain('SL HIT');
     expect(formatSignalAlertCaption(sig, 'BE_CLOSED', 17.5)).toContain('BE HIT');
     expect(formatSignalAlertCaption(sig, 'EXPIRED', 3.2)).toContain('EXPIRED');
+    // Baris SISA POSISI (preview 1 Jan 2027): MASIH JALAN / BE HIT / CLOSED.
+    expect(formatSignalAlertCaption(sig, 'TP1_HIT', 17.5)).toContain('SISA POSISI: SISA 50% MASIH JALAN');
+    expect(formatSignalAlertCaption(sig, 'TP2_HIT', 40.9)).toContain('SISA POSISI: SISA 20% MASIH JALAN');
+    expect(formatSignalAlertCaption(sig, 'BE_CLOSED', 17.5)).toContain('SISA POSISI: SISA 50% BE HIT');
+    expect(formatSignalAlertCaption(sig, 'TP3_HIT', 62.8)).toContain('SISA POSISI: SISA 20% CLOSED');
+    expect(formatSignalAlertCaption(sig, 'EXPIRED', 3.2)).toContain('SISA POSISI: SISA CLOSED');
+    expect(formatSignalAlertCaption(sig, 'NEW')).not.toContain('SISA POSISI');
+    expect(formatSignalAlertCaption(sig, 'SL_HIT', -43.7)).not.toContain('SISA POSISI');
 
     // Milestone satu tick (TP1 HIT lalu BE) harus antre kronologis:
     // TP1 dulu, BE sesudahnya, bukan terbalik.
@@ -152,6 +160,19 @@ describe('Alert Signal bot Telegram terminal glass premium2', () => {
     expect(svgTp1).toContain('tutup 50% · HIT');
     expect(svgTp1).toContain('SL di entry');
     expect(svgTp1).toContain('terkunci');
+    expect(svgTp1).toContain('SISA POSISI');
+    expect(svgTp1).toContain('SISA 50% · MASIH JALAN');
+    const svgBe = buildSignalChartSvg({
+      signalId: 1, stage: 'BE_CLOSED', direction: 'BUY', timeframe: 'M5',
+      entry: 3616.57, tp1: 3620.07, tp2: 3624.45, tp3: 3627.52, sl: 3612.2, totalPips: 17.5,
+    }, candles);
+    expect(svgBe).toContain('SISA 50% · BE HIT');
+    const svgTp3 = buildSignalChartSvg({
+      signalId: 1, stage: 'TP3_HIT', direction: 'BUY', timeframe: 'M5',
+      entry: 3616.57, tp1: 3620.07, tp2: 3624.45, tp3: 3627.52, sl: 3612.2, totalPips: 62.8,
+    }, candles);
+    expect(svgTp3).toContain('SISA 20% · CLOSED');
+    expect(svg).not.toContain('SISA POSISI');
     expect(svgTp1).not.toContain('SINYAL');
     expect(svgTp1).not.toContain('KENA');
     const svgSl = buildSignalChartSvg({

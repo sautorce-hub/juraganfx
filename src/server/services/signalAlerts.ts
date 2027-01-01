@@ -85,6 +85,7 @@ export function formatSignalAlertCaption(sig: SignalRow, stage: SignalAlertStage
         `📍 Entry ${fmt(entry)} → TP1 *${fmt(tp1)}*`,
         `🔒 Terkunci *${fmtPips(lockedTp1)} pips*, sisa 50% berjalan`,
         '🛡️ SL sekarang di entry, sisa posisi aman',
+        `📌 SISA POSISI: SISA 50% MASIH JALAN${tp2 ? ` · target TP2 ${fmt(tp2)}` : ''}`,
       ].join('\n');
     case 'TP2_HIT':
       return [
@@ -92,11 +93,13 @@ export function formatSignalAlertCaption(sig: SignalRow, stage: SignalAlertStage
         `📍 Entry ${fmt(entry)} → TP2 *${fmt(tp2 ?? tp1)}*`,
         `🔒 Terkunci *${fmtPips(lockedTp2)} pips*, sisa 20% berjalan`,
         '🛡️ SL sekarang di TP1, sisa posisi aman',
+        `📌 SISA POSISI: SISA 20% MASIH JALAN${tp3 ? ` · target TP3 ${fmt(tp3)}` : ''}`,
       ].join('\n');
     case 'TP3_HIT':
       return [
         `🏆 *TP3 HIT · ${dir} ${instrument}*`,
         `📍 Entry ${fmt(entry)} → TP3 *${fmt(tp3 ?? tp1)}*`,
+        '📌 SISA POSISI: SISA 20% CLOSED · tertutup final',
         hasilAkhir(finalPips ?? Math.round((lockedTp2 + (tp3 ? pips(entry, tp3, dir) * 0.2 : 0)) * 10) / 10),
       ].join('\n');
     case 'SL_HIT':
@@ -109,12 +112,14 @@ export function formatSignalAlertCaption(sig: SignalRow, stage: SignalAlertStage
       return [
         `⚖️ *BE HIT · ${dir} ${instrument}*`,
         '📍 Sisa 50% tertutup di entry',
+        '📌 SISA POSISI: SISA 50% BE HIT · posisi selesai',
         hasilAkhir(finalPips ?? lockedTp1),
       ].join('\n');
     case 'EXPIRED':
       return [
         `⌛ *EXPIRED · ${dir} ${instrument}*`,
         `📍 Entry ${fmt(entry)} · batas waktu tercapai, sisa posisi ditutup`,
+        '📌 SISA POSISI: SISA CLOSED · tertutup final',
         hasilAkhir(finalPips ?? 0),
       ].join('\n');
     default:
